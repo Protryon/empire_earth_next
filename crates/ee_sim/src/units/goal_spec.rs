@@ -10,6 +10,7 @@ use std::ffi::c_void;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
+use crate::units::goal_obj::{self, GoalSeed};
 use crate::units::host::EeGoalSpec;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::location::GOAL_LOCATION;
@@ -124,7 +125,7 @@ pub(crate) fn resolve(id: u32) -> u64 {
     if id == EE_UNIT_ID_NONE {
         return 0;
     }
-    crate::units::ffi::ee_units_resolve(id) as usize as u64
+    crate::units::ffi::UnitLookup::Live.resolve(id) as u64
 }
 
 /// Resolve the complete plan under the caller's borrow. Looking the unit up
@@ -138,15 +139,46 @@ fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     plan(spec, &unit, &complex_of, &player_of)
 }
 
+/// Seed self-contained orders in the allocation borrow. Orders acquiring
+/// external references must keep their original constructor and callback order.
+/// Without a registered host even a location only receives its final movement edit.
+fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>) {
+    let deferred = |p: GoalPlan| (GoalSeed::Bare(p.kind), p.arg, Some(p));
+    if !has_host {
+        return deferred(plan);
+    }
+    let [x, y, z, yaw] = plan.f;
+    let seed = match (plan.kind, plan.op, plan.group_movement) {
+        (GOAL_LOCATION, GoalAction::NewLocation, movement) => {
+            GoalSeed::Location(crate::units::location::EeUnitsLocationGoal {
+                location: [x, y, z],
+                yaw,
+                forced_move: plan.i[0] != 0,
+                should_face: plan.i[1] != 0,
+                auto_waypoint: plan.i[2] != 0,
+                group_movement: movement.unwrap_or(false),
+                group_path_state: plan.i[3] as u8,
+            })
+        }
+        (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
+        (GOAL_PATROL, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
+        (GOAL_EXPLORE, GoalAction::NewExplore, None) => GoalSeed::Explore,
+        _ => return deferred(plan),
+    };
+    (seed, plan.arg, None)
+}
+
+fn make_from(resolve: impl FnOnce(&crate::World) -> Option<GoalPlan>) -> Option<u64> {
+    let (goal, deferred) = goal_obj::allocate(|world| Some(prepare(resolve(world)?, goal_obj::has_host())))?;
+    if let Some(body) = deferred {
+        initialize(goal, &body);
+    }
+    Some(goal)
+}
+
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    let allocated = crate::units::goal_obj::allocate(|world| {
-        let plan = plan_in(world, spec)?;
-        Some((plan.kind, plan.arg, plan))
-    });
-    let Some((goal, plan)) = allocated else { return std::ptr::null_mut() };
-    initialize(goal, &plan);
-    goal as usize as *mut c_void
+    make_from(|world| plan_in(world, spec)).unwrap_or(0) as usize as *mut c_void
 }
 
 /// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
@@ -154,21 +186,38 @@ pub fn clone(goal: u64) -> u64 {
     crate::units::goal_obj::clone_goal(goal)
 }
 
-/// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
-#[cfg(not(test))]
-pub fn set_transport(goal: u64, unit: u32) {
-    let action = GoalAction::UnloadSetTransport;
+/// The cargo test follows the saved ID index and its store fallback.
+pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
     if unit == EE_UNIT_ID_NONE {
-        crate::units::goal_obj::invoke(goal, action, (0, 0));
-        return;
+        return false;
     }
-    let (call, complex) = crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
-        let units = world.units();
-        let complex = units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
-        let call = crate::units::goal_obj::GoalCall::from_record(goal, action, world.goals().get_raw(goal));
-        (call, complex)
+    let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(unit));
+    let Some((_, source)) = key.resolve(world) else {
+        return false;
+    };
+    let carries = source.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+        matches!(c.fields.mCategory, 0x10 | 0x11 | 0x12 | 0x21 | 0x1d) || c.fields.mIsParatrooperBomber
     });
-    call.invoke((complex, 0));
+    carries
+        && source.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| !u.complex.mCargo.is_empty())
+}
+
+/// SetTransport follows the live registry, which may still refer to an
+/// older generation during reload. Invoke only after releasing the arena.
+pub(super) fn transport_assignment(
+    world: &crate::World,
+    goal: u64,
+    unit: u32,
+) -> (crate::units::goal_obj::GoalCall, u64) {
+    let units = world.units();
+    let complex =
+        crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
+    let call = crate::units::goal_obj::GoalCall::from_record(
+        goal,
+        GoalAction::UnloadSetTransport,
+        world.goals().get_raw(goal),
+    );
+    (call, complex)
 }
 
 /// The unload goal's `CanUnloadAtDestination()`.
@@ -178,9 +227,7 @@ pub fn can_unload(goal: u64) -> bool {
 
 /// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
 pub fn make(p: &GoalPlan) -> u64 {
-    let goal = crate::units::goal_obj::goal_new(p.kind, p.arg);
-    initialize(goal, p);
-    goal
+    make_from(|_| Some(p.clone())).expect("a resolved plan has no missing inputs")
 }
 
 fn initialize(goal: u64, p: &GoalPlan) {

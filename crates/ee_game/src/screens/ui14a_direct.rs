@@ -22,8 +22,7 @@ use crate::screens::es_direct;
 use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
-use crate::screens::main_group_ffi::ee_screens_main_group_member;
+use crate::screens::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
 
@@ -149,15 +148,17 @@ pub(crate) fn first_min_range(rec: &FormCallHead) -> f32 {
 pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
+fn panel<'a>(rec: &FormCallHead<'a>) -> Panel<'a> {
+    Panel { group: main_group_key(form(rec) as usize), scope: rec.scope }
+}
 pub(crate) fn mf_group_refresh(rec: &FormCallHead) {
-    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_REFRESH, 0, 0);
+    super::main_group::refresh(&mut panel(rec));
 }
 pub(crate) fn mf_group_wants_refresh(rec: &FormCallHead) -> bool {
-    let group = main_group_key(form(rec) as usize);
-    ee_screens_main_group_member(group, EE_SCREENS_MGR_DO_WANTS_REFRESH, 0, 0) != 0
+    super::main_group::wants_refresh(&mut panel(rec))
 }
 pub(crate) fn mf_main_group_open(rec: &FormCallHead) {
-    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_OPEN, 0, 0);
+    super::main_group::open(&mut panel(rec));
 }
 pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mL20 = 0)
@@ -195,8 +196,8 @@ pub(crate) fn mf_chat_top(rec: &FormCallHead, value: i64) {
 pub(crate) fn mf_hide_messages(rec: &FormCallHead) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
 }
-pub(crate) fn mf_update_cursor(_rec: &FormCallHead) {
-    crate::screens::cursor_ffi::ee_screens_update_cursor_kind()
+pub(crate) fn mf_update_cursor(rec: &FormCallHead) {
+    crate::screens::cursor_ffi::ee_screens_update_cursor_kind(rec.scope)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
@@ -696,7 +697,7 @@ pub(crate) fn with_form_args<R>(
 ) -> R {
     let mut o = super::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
-    f(&mut FormCallHead { o, text: Default::default() })
+    crate::sim_world::WorldScope::with_current(|scope| f(&mut FormCallHead { o, ..FormCallHead::new(scope) }))
 }
 
 pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
@@ -937,11 +938,6 @@ pub(crate) fn pt_progress(unit: usize) -> f32 {
     super::hud_views::portrait_queue(unit).1
 }
 
-pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
-    let class = tt::nd(tt::live(node)).mUnitClass as u32;
-    r::player_upgrade(r::unit_player(unit), class)
-}
-
 // ---- the map's tiles
 
 /// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).
@@ -961,7 +957,9 @@ pub(crate) fn mm_tile_exists(x: i64, y: i64) -> bool {
 
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)
 
+use crate::screens::game_actions::Ga;
 use crate::screens::game_actions_ffi as gaf;
+use crate::screens::hud_views::ScreenWorld;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
@@ -974,21 +972,35 @@ pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: 
         |a| gaf::ee_screens_ga_build_wall(a, start_x, start_y, end_x, end_y),
     );
 }
+impl FormCallHead<'_> {
+    /// The action uses this form invocation's token, even when placement
+    /// or scrolling reenters the form while its action slot is detached.
+    fn run_action<R>(
+        &self,
+        slot: fn(&mut MfO) -> &mut GameAction,
+        run: impl FnOnce(&mut Ga<'_, ScreenWorld<'_>>) -> R,
+    ) -> Option<R> {
+        dispatch_action(form(self), slot, |fields| {
+            let mut world = ScreenWorld::new(self.scope);
+            run(&mut Ga::new(fields, &mut world))
+        })
+    }
+}
 pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32) {
-    dispatch_action(form(rec), |o| &mut o.mBuild, |a| gaf::ee_screens_ga_build(a, x, y));
+    rec.run_action(|o| &mut o.mBuild, |a| a.build(x, y));
 }
 pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> i64 {
-    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_check(a, x, y)).unwrap_or_default() as i64
+    rec.run_action(|o| &mut o.mCalamity, |a| a.check((x, y))).unwrap_or_default() as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec));
-    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_cast(a, x, y));
+    let at = crate::screens::uit_direct::sh_form_mouse(form(rec));
+    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at));
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
     let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
-    dispatch_action(form(rec), |o| &mut o.mScroll, |a| gaf::ee_screens_ga_scroll_update(a, p.x, p.y));
+    rec.run_action(|o| &mut o.mScroll, |a| a.scroll_update((p.x, p.y)));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
 /// gestures cannot overwrite the coordinates of a previously posted action.

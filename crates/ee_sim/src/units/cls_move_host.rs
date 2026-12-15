@@ -181,14 +181,11 @@ impl MoveHost for ClsGame {
         );
         point(p)
     }
-    fn add_path_attempts(&mut self, goal: u64, n: i32) {
-        crate::world::game_hooks::with_world_mut(|w| goal_obj::goal_add_path_attempts_in(w, goal, n));
-    }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
         crate::combat::goal_attack::ee_combat_attack_of(goal).sidestep as u32
     }
-    fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        crate::combat::goal_attack::set_sidestep_count(goal, n);
+    fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
+        change.apply(attack);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
@@ -244,12 +241,6 @@ impl MoveHost for ClsGame {
     }
     fn next_waypoint(&mut self, unit: u64) {
         waypoints::advance_waypoint(unit);
-    }
-    fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint {
-        crate::units::cls_transport::TrHost::next_waypoint(self, unit)
-    }
-    fn queue_goals(&mut self, unit: u64) -> i32 {
-        crate::units::cls_transport::TrHost::queue_goals(self, unit, 0)
     }
     fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
         crate::units::uc_rest::game::distance_3d(unit, [p.x, p.y, p.z])
@@ -312,8 +303,10 @@ impl MoveHost for ClsGame {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         let avoids = crate::units::player_kind::avoids_enemies(rec::unit_player_handle(unit), unit);
         let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
-        self.add_path_attempts(goal, 1);
-        let from = tile_of(unit);
+        let from = crate::world::game_hooks::with_world_mut(|world| {
+            goal_obj::goal_add_path_attempts_in(world, goal, 1);
+            rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+        });
         crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
             unit,
             from: (from.0 as i32, from.1 as i32),
@@ -345,11 +338,6 @@ pub fn ee_units_mv_find_path(class: u64, unit: u64) {
 /// `EEUnitClass::NextWaypoint(unit)`.
 pub fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
     mv::next_waypoint(&mut game(), class, unit);
-}
-
-/// `EEUnitClass::BaseHasArrived(unit, value)`.
-pub fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
-    u8::from(mv::base_has_arrived(&mut game(), class, unit, value))
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.

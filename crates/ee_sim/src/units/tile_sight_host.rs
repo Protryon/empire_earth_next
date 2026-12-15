@@ -81,7 +81,7 @@ impl SightWorld for Game<'_> {
 
 pub(crate) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
     crate::units::rec::with_read(|token| {
-        let world = WorldView::global(token);
+        let world = token.view();
         f(&mut Game { world, token });
     });
 }
@@ -152,12 +152,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
 
     fn local_sees(&mut self, shared: bool) -> bool {
         let local = self.game.current_player();
-        local == self.player
-            || (shared
-                && crate::world::player_fields::allied_with(local, self.player)
-                && [local, self.player]
-                    .into_iter()
-                    .all(|p| crate::world::PlayerView::of(self.game.token, p).is_some_and(|pl| pl.shared_los())))
+        local == self.player || (shared && crate::world::player_fields::relation(local, self.player).shared_sight)
     }
 
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>) {

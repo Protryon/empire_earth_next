@@ -599,12 +599,11 @@ mod imp {
     fn unit_model(u: P) -> P {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
-            let un = rec::un(u);
-            return ee_sim::units::uu_body::player_class_graphic(
-                &mut ee_sim::units::uu_body::game::host(),
-                rec::unit_player(u) as u64,
-                rec::class_handle(un.mUnitClass) as u64,
-            ) as P;
+            return rec::read_unit(rec::UnitKey::Handle(u), |world, unit| {
+                let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+                Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
+            })
+            .unwrap_or_default();
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
     }

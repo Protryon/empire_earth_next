@@ -42,6 +42,7 @@ pub mod next_state;
 mod next_sync;
 pub mod next_value;
 pub mod personality;
+mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
@@ -53,6 +54,7 @@ pub mod units_lua;
 mod units_research;
 pub mod units_save;
 pub mod units_state;
+mod wall_scan;
 
 #[cfg(test)]
 mod golden;
@@ -65,6 +67,7 @@ mod golden_lua;
 pub struct Session {
     pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
     traces: trace_line::Traces,
+    reflexes: reflex_times::ReflexTimes,
     inbox: chat::Inbox,
     names: names_db::Tables,
     llm: llm::Client,
@@ -75,20 +78,6 @@ impl Session {
         self.inbox.clear();
         self.llm.clear();
     }
-}
-
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
-}
-
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
 }
 
 /// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.

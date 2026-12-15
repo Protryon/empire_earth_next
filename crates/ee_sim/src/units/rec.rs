@@ -11,18 +11,12 @@
 use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
+pub(crate) use crate::world::unit::UnitKey;
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
-/// Runs `f` on the world's [`Units`](crate::world::unit::Units) arena.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
-#[inline]
-pub(crate) fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.units()))
-}
-
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
@@ -40,19 +34,12 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Resolves a transitional `u64` handle to a [`UnitId`](crate::ids::UnitId) via the global `Units` arena.
 #[inline]
 pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
-    if handle == 0 {
-        return None;
-    }
-    with_units(|units| units.id_of_handle(handle))
+    with_world_unit(handle, |_, id, _| id)
 }
 
-/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
+/// Read the unit's complex part from its own arena.
 pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    with_units(|units| {
-        let u = units.get_by_handle(unit)?;
-        let cid = u.unit.mComplexUnit?;
-        units.get(cid).map(f)
-    })
+    with_world_unit(unit, |world, _, unit| world.units().get(unit.unit.mComplexUnit?).map(f))?
 }
 
 /// Resolves `handle`'s `mComplexUnit` in one arena borrow.
@@ -76,12 +63,6 @@ pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t
     UnitView::of(t, handle)
 }
 
-/// Resolve links from the same World as the unit. Release the borrow before host callbacks.
-#[inline]
-pub(crate) fn with_unit_view<R>(handle: u64, f: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| UnitView::from_world_handle(w, handle).map(|u| f(w, u)))
-}
-
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
 pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
@@ -101,14 +82,14 @@ pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    with_world_unit(handle, |_, unit| f(unit))
+    with_world_unit(handle, |_, _, unit| f(unit))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
     if handle == 0 {
@@ -117,13 +98,27 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
 }
 
-/// Resolve a unit and a linked record under the same World borrow.
-#[inline]
-pub(crate) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> R) -> Option<R> {
-    if handle == 0 {
+/// Update the complex fields of this exact record. This does not follow
+/// the mComplexUnit link to a different part of a multi-part unit.
+pub(crate) fn write_complex(
+    unit: u64,
+    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
+) -> bool {
+    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
+}
+
+/// Resolve the unit and its generational ID once. Linked records are read
+/// from the same owner and callbacks must run after this borrow ends.
+#[track_caller]
+pub(crate) fn with_world_unit<R>(
+    key: impl Into<UnitKey>,
+    read: impl FnOnce(&crate::World, crate::ids::UnitId, &Unit) -> R,
+) -> Option<R> {
+    let key = key.into();
+    if matches!(key, UnitKey::Handle(0)) {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(|u| read(w, u)))
+    crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))
 }
 
 /// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
@@ -131,11 +126,11 @@ pub(crate) fn with_unit_and_class<R>(
     unit: u64,
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
-    with_world_unit(unit, |w, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
+    with_world_unit(unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R) -> Option<R> {
     with_unit_and_class(handle, |_, u, class| class.map(|c| f(u, c)))?
@@ -150,7 +145,7 @@ pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId
 /// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_player_handle(handle: u64) -> u64 {
-    with_world_unit(handle, |w, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
+    with_world_unit(handle, |w, _, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
 }
 
 /// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
@@ -168,27 +163,20 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
 /// Resolves `handle`'s `mTile` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
-    with_world_unit(handle, |w, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
-}
-
-pub(crate) fn read_token() -> WorldRead {
-    // SAFETY: the hosts' callers run on the thread that holds the world
-    {
-        WorldRead::begin()
-    }
+    with_world_unit(handle, |w, _, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
 }
 
 /// Runs `f` with a [`WorldRead`] token on the simulation thread.
 #[inline]
 pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = read_token();
+    let t = WorldRead::begin();
     f(&t)
 }
 
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
-pub(crate) fn with_published_map<R>(f: impl FnOnce(crate::world::MapView<'_>) -> R) -> Option<R> {
-    with_read(|token| WorldView::global(token)?.map().map(f))
+pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
+    token.view()?.map()
 }
 
 /// Safe view of a live tile handle (returns `None` when `tile == 0`).
@@ -238,6 +226,30 @@ pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>)
     with_read(|t| tile_view(t, tile).map(f))
 }
 
+/// A tile supplied by the caller can belong to an editor map. Coordinates,
+/// in contrast, always refer to the published RTS map.
+pub(super) enum TileSource {
+    Handle(u64),
+    Published(i64, i64),
+}
+
+impl TileSource {
+    /// Preserve one position per entry, including null and stale handles.
+    pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
+        crate::world::game_hooks::with_world(|world| {
+            let collect =
+                |tile: crate::world::TileView<'_>| tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            match self {
+                Self::Handle(tile) => with_tile(tile, collect),
+                Self::Published(x, y) => {
+                    let tile = MapSource::Published.select(world)?.tile(x, y)?;
+                    Some(collect(crate::world::TileView::from_tile(tile)))
+                }
+            }
+        })
+    }
+}
+
 /// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
     with_read(|t| player_view(t, player).map(f))
@@ -269,18 +281,29 @@ pub(crate) fn with_node<R>(node: u64, f: impl FnOnce(crate::world::tech_view::No
 #[derive(Clone, Copy)]
 pub(crate) enum MapSource {
     Active(u64),
+    /// RTS publication can lag behind terrain installation, or select a
+    /// different map while the editor is testing a game.
+    Published,
     Installed(u64),
 }
 
 impl MapSource {
-    #[cfg(not(test))]
     pub(crate) fn terrain(handle: u64) -> Self {
-        use crate::units::uu::UuHost;
-        Self::Installed(if handle == 0 { crate::units::uu_host::Game.map() } else { handle })
+        if handle == 0 {
+            Self::Published
+        } else {
+            Self::Installed(handle)
+        }
     }
 
-    fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+    fn published_handle(world: &crate::World) -> Option<u64> {
+        // Only take the address. The arena validates it before any map read.
+        Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
+    }
+
+    pub(super) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
+            Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
             Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
         }
@@ -293,6 +316,7 @@ impl MapSource {
     pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         crate::world::game_hooks::with_world_mut(|world| {
             let map = match self {
+                Self::Published => world.map_by_handle_mut(Self::published_handle(world)?),
                 Self::Installed(handle) => world.map_by_handle_mut(handle),
                 Self::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
             }?;
@@ -315,16 +339,23 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
         .flatten()
 }
 
-/// `gWorld.mLoadingSavedGame`.
-pub(crate) fn loading_saved_game() -> bool {
-    let t = read_token();
-    WorldView::global(&t).is_some_and(|w| w.loading_saved_game())
+/// Apply the edit even during save restoration. Only return follow-up work
+/// (such as rescaling live units) during normal play. Callers run it after
+/// releasing the world so callbacks can acquire their own borrows.
+#[track_caller]
+pub(crate) fn edit_before_live_update<R>(edit: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let update = edit(world)?;
+        let loading = WorldView::from_world(world).is_some_and(|view| view.loading_saved_game());
+        (!loading).then_some(update)
+    })
 }
 
 /// Tick data used by unit updates, searches and captures. Copy the clock values
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
 pub(super) struct Tick {
+    pub game_time: i32,
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
@@ -333,11 +364,17 @@ pub(super) struct Tick {
 
 pub(super) fn current_tick() -> Tick {
     with_read(|token| {
-        let Some(record) = WorldView::global(token).and_then(|w| w.physics()) else {
+        let Some(record) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
         let tick = record.get();
-        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone, random: tick.mTickRandom }
+        Tick {
+            game_time: tick.mGameTime,
+            ms: tick.mTickTimeMs,
+            seconds: tick.mTickSeconds,
+            number: tick.mNumTicksDone,
+            random: tick.mTickRandom,
+        }
     })
 }
 
@@ -350,7 +387,7 @@ pub fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFi
 /// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
 #[inline]
 pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
-    with_world_unit(handle, |w, u| {
+    with_world_unit(handle, |w, _, u| {
         let st = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
         Some(f(w.upgrade(st)?))
     })?
@@ -384,8 +421,11 @@ impl ClassRef {
 
 /// Reads one registered class without retaining the world while using the result.
 #[inline]
-pub fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(f))
+pub fn with_class_ref<R>(
+    key: impl Into<ClassRef>,
+    f: impl FnOnce(&crate::world::UnitClass, &crate::World) -> R,
+) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(|class| f(class, w)))
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
@@ -420,7 +460,10 @@ mod terrain_tests {
         let mut w = crate::World::new();
         let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
-        let named = MapSource::Installed(first);
+        // No RTS world has been published. A terrain request without a
+        // specific handle must not silently use the last installed map.
+        assert!(MapSource::terrain(0).select(&w).is_none());
+        let named = MapSource::terrain(first);
         assert_eq!(named.select(&w).unwrap().as_handle(), first);
         assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
         assert!(MapSource::Active(first).select(&w).is_none());

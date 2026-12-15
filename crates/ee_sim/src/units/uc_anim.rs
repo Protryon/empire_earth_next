@@ -24,6 +24,32 @@ const TERRAIN_SHALLOW_WATER: i32 = 10;
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
+/// Sample after the graphics tag callback, releasing the unit and its tile
+/// before asking the environment for the current storm coverage.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BreathWeather {
+    Cold,
+    CheckStorm([i32; 2]),
+    MissingUnit,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn breath_weather(self, time: f32) -> BreathWeather {
+        if !(time < 0.45 && time > 0.075) {
+            return BreathWeather::Cold;
+        }
+        let Some(unit) = self.key.and_then(|key| self.world.units().get(key)) else {
+            return BreathWeather::MissingUnit;
+        };
+        let tile = unit.rts.mTile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
+        if tile.is_some_and(|t| t.terrain_type() == TERRAIN_SNOW) {
+            BreathWeather::Cold
+        } else {
+            BreathWeather::CheckStorm([unit.rts.mTileX, unit.rts.mTileY])
+        }
+    }
+}
+
 /// A placed unit's tile and complex handle are captured before editing the active map.
 pub trait UcRegions {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
@@ -47,8 +73,8 @@ impl AnimationSnapshot {
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
         let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
         let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-        // Projection of a player-specific foundation model may call back into
-        // the simulation. Its clock is sampled again after that projection.
+        // Foundations use player-specific graphics. Keep their clock
+        // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
             (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => {
                 Some(stats.links.mModel.raw() as u64)
@@ -115,8 +141,16 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
 
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let Some(model) = crate::units::host_fwd::ModelLookup::Clock.read(unit) else { return };
-    crate::units::rec::with_graphic_fields(model.handle, |graphic| apply_animation_model(input, graphic));
+    // The animation clock tests the unit itself, not its complex link.
+    let model = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
+            crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
+        } else {
+            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.model_handle())
+        }
+    })
+    .unwrap_or(0);
+    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
@@ -155,16 +189,12 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse && h.has_breath_tag(unit, i.state) {
-            let mut allowed = true;
-            let tile = h.unit_tile(unit);
-            let time_of_day = h.time_of_day();
-            if time_of_day < 0.45 && time_of_day > 0.075 && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW) {
-                allowed = h.in_snow(unit);
-            }
-            if allowed && h.seen_by_current(unit) {
-                h.horse_breath(unit);
-            }
+        if h.class_profile(class).horse
+            && h.has_breath_tag(unit, i.state)
+            && h.cold_enough_for_breath(unit)
+            && h.seen_by_current(unit)
+        {
+            h.horse_breath(unit);
         }
     }
     let sound = match o.sound {
@@ -373,10 +403,9 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     });
     if timer.due != 0 && state.hit_points > 0 {
         let mut healed = false;
-        let count = h.passenger_count(unit);
-        for i in 0..count {
-            // The previous hit-point update can change the next cargo's state.
-            let Some((cargo, input)) = h.healing_input(unit, i) else { continue };
+        let mut scan = GarrisonScan::new(unit);
+        while !scan.finished() {
+            let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
             let change = ee_combat_heal_captured(&input);
             if change.set != 0 {
                 h.set_unit_hit_points(cargo, change.hit_points);

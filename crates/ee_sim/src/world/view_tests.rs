@@ -353,7 +353,11 @@ fn players_world_map_and_tiles() {
         ([0.25, 0.5, 0.75], 0x77, 1, 0, 0)
     );
     assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
-    let ids: Vec<u32> = p.units().map(|u| u.id()).collect();
+    let ids: Vec<u32> = crate::world::game_hooks::with_world(|world| {
+        let ids = p.units_in(world).map(|u| u.id()).collect();
+        assert!(p.units_in(world).nth(1).unwrap().class().is_some());
+        ids
+    });
     assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
     assert_eq!(player_view(&t, &f.player).id(), 1);
     let m = w.map().unwrap();
@@ -363,9 +367,10 @@ fn players_world_map_and_tiles() {
     assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
     // the players' counts, two to a word, masked to a byte as GetVisibility does
     assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
-    let on_tile: Vec<Option<u32>> = t0.units().map(|u| u.map(|u| u.id())).collect();
+    let on_tile: Vec<Option<u32>> =
+        crate::world::game_hooks::with_world(|world| t0.units_in(world).map(|u| u.map(|u| u.id())).collect());
     assert_eq!(on_tile, [Some(0x0100_0001), None]);
-    assert_eq!(m.tile(1, 1).unwrap().units().count(), 0);
+    assert_eq!(crate::world::game_hooks::with_world(|world| m.tile(1, 1).unwrap().units_in(world).count()), 0);
     // SAFETY: the fixture's
     assert_eq!({ TileView::of(&t, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
     // SAFETY: as above
@@ -429,8 +434,10 @@ fn a_unit_by_id_is_the_stores_object() {
     let f = fixture();
     let id = 0x7e00_0001;
     let object = f.soldier_addr as u64;
-    crate::units::store::with_store(|s| {
-        s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
+    crate::world::game_hooks::with_world_mut(|world| {
+        world.with_unit_store_ctx(|s, _| {
+            s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
+        })
     });
     let t = read_token();
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
@@ -444,7 +451,7 @@ fn a_unit_by_id_is_the_stores_object() {
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
     assert!(UnitView::by_id(&t, id).is_none());
-    crate::units::store::with_store(|s| s.remove(id, object));
+    crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
 }
 
 #[test]
@@ -509,21 +516,22 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let (classes_guard, classes) =
         crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new()), None, Some(UnitClass::new())]);
-    let t = read_token();
     let world = WorldView::fixture(&w);
     assert_eq!(world.handle(), addr(&*w) as u64);
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
     assert!(world.player(1).unwrap().has_computer_player());
-    assert_eq!(ClassView::count(&t), 3);
-    assert_eq!(ClassView::by_index(&t, 0).unwrap().handle(), classes[0]);
-    assert!(ClassView::by_index(&t, 1).is_none());
-    assert_eq!(ClassView::by_index(&t, 2).unwrap().handle(), classes[2]);
-    assert!(ClassView::by_index(&t, 3).is_none());
+    crate::world::unit_class::with_class_table(|table| {
+        assert_eq!(table.len(), 3);
+        assert_eq!(table.handle_at(0), Some(classes[0]));
+        assert!(table.at(1).is_none());
+        assert_eq!(table.handle_at(2), Some(classes[2]));
+        assert!(table.at(3).is_none());
+    });
     // no registered table: an empty one
     drop(classes_guard);
     let (_empty_guard, _) = crate::world::unit_class::install_test_classes(Vec::new());
-    assert_eq!(ClassView::count(&t), 0);
+    crate::world::unit_class::with_class_table(|table| assert!(table.is_empty()));
 }
 
 /// The HUD's reads (the UI thread lane): a selected group's units in place, the stats' own class and button.
@@ -533,9 +541,10 @@ fn group_and_stats_links() {
     let empty = crate::units::group_obj::detached(&[]);
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
-    let (_classes_guard, classes) = crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new())]);
-    let class = classes[0];
-    let mut s = UnitClassUpgrade::new(Some(crate::ids::ClassId::new(0)));
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let class = world.unit_classes_mut().insert(id, UnitClass::new());
+    let mut s = UnitClassUpgrade::new(Some(id));
     s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);
@@ -551,8 +560,9 @@ fn group_and_stats_links() {
     assert!(group.is_empty());
     assert_eq!(group.first_unit_handle(), 0);
     let stats = { super::view::StatsView::of(&t, addr(&*s) as u64) }.unwrap();
-    assert_eq!(stats.class_handle(), class);
-    assert_eq!(stats.class().unwrap().handle(), class);
+    let owner = stats.upgrade().class_id().unwrap();
+    assert_eq!(owner, id);
+    assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
     assert!(player.selected_group().is_none());
@@ -591,6 +601,12 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     u.unit.mUnitClass = Some(cid);
     let (uid, uh) = world.units_mut().insert(u, false);
 
+    let mut next = Box::new(Unit::new(true));
+    next.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    next.unit.mUnitClass = Some(cid);
+    let (next_id, next_handle) = world.units_mut().insert(next, false);
+    world.units_mut().get_mut(uid).unwrap().rts.mNext = Some(next_id);
+
     // Typed &World constructors succeed without WorldRead.
     let uv = UnitView::from_world_id(&world, uid).expect("unit by id");
     assert_eq!(UnitView::from_world_handle(&world, uh).map(|v| v.handle()), Some(uh));
@@ -602,6 +618,11 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(MapView::from_world_handle(&world, map_handle).map(|m| m.size()), Some(2));
     assert_eq!(TileView::from_world(&world, pos).map(|t| t.terrain_type()), Some(5));
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
+    // Follow links across multiple hops with no global world installed.
+    assert_eq!(uv.next().map(|u| u.handle()), Some(next_handle));
+    assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    assert_eq!(uv.player().map(|p| p.id()), Some(2));
+    assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(5));
     assert_eq!(uv.class_in(&world).map(|c| c.family()), Some(7));
     assert_eq!(uv.player_in(&world).map(|p| p.id()), Some(2));
     assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(5));
@@ -619,6 +640,19 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 }
 
 #[test]
+fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
+    let record = FakeWorld::default();
+    let mut owner = crate::World::new();
+    let standalone = crate::World::new();
+    owner.published_rts = addr(&record) as u64;
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), owner.published_rts);
+    assert!(WorldView::from_world(&standalone).is_none());
+    owner.clear();
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
+    assert!(read_token().view().is_none());
+}
+
+#[test]
 fn simultaneous_world_views_keep_their_own_records_and_options() {
     let mut first = FakeWorld::default();
     first.rts.mNumPlayers = 4;
@@ -633,7 +667,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!b.game_options().get().mIsScenarioGame);
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
-    assert!(WorldView::global(&read_token()).is_none());
+    assert!(read_token().view().is_none());
 }
 
 #[test]

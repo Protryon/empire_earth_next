@@ -25,8 +25,6 @@ const HUNT_ACTION: i64 = 0x7e0;
 pub enum UnitRead {
     ActiveGroup,
     HitPoints,
-    ResourceAmount,
-    ResourceType,
     CommandType,
     GarrisonCount,
     CargoRoom,
@@ -35,6 +33,59 @@ pub enum UnitRead {
     TileX,
     TileY,
     Id,
+}
+
+/// The carrier and destination belong to the same simulation tick. Release
+/// both records before depositing, which can change the load and play audio.
+#[derive(Clone, Copy)]
+pub struct Deposit {
+    pub amount: i64,
+    pub carried: u64,
+    pub accepted: u64,
+}
+
+impl Deposit {
+    pub(super) fn read(world: &crate::World, unit: u64, container: u64) -> Option<Self> {
+        let carrier = world.units().get_by_handle(unit)?;
+        let amount = i64::from(carrier.unit.mResourceAmount);
+        if amount <= 0 {
+            return None;
+        }
+        let target = world.units().get_by_handle(container)?;
+        Some(Self {
+            amount,
+            carried: u64::from(carrier.unit.mResourceType),
+            accepted: u64::from(target.unit.mResourceType),
+        })
+    }
+    fn allowed(&self) -> bool {
+        self.amount > 0 && (self.accepted == RESOURCE_ANY || self.carried == self.accepted)
+    }
+}
+
+/// `kResourceAny`
+pub(super) const RESOURCE_ANY: u64 = 1;
+
+#[derive(Clone, Copy, Default)]
+pub struct GatherTime {
+    pub ticks: i32,
+    pub stone: bool,
+}
+
+impl GatherTime {
+    pub(super) fn read(world: &crate::World, unit: u64, resource: u64) -> Self {
+        use crate::world::UnitView;
+        let target = UnitView::from_world_handle(world, resource).expect("a resource handle");
+        let land =
+            target.class_in(world).is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.category() as usize));
+        let kind = target.resource_type();
+        let index = crate::units::uu_reads::resource_index(kind, target.has_tile_node(), land);
+        let ticks = UnitView::from_world_handle(world, unit)
+            .and_then(|u| u.stats())
+            .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
+            .unwrap_or_default();
+        Self { ticks: ticks as i32, stone: kind == RESOURCE_STONE }
+    }
 }
 
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
@@ -47,8 +98,8 @@ pub trait GoalSplitHost {
     fn position(&mut self, unit: u64) -> [f32; 3];
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
-    /// `ee_units_uu_resource_index(unit)`
-    fn resource_index(&mut self, unit: u64) -> i64;
+    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
+    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime;
 }
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -246,11 +297,8 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         GoalOp::Deposit => {
-            if h.read(a, UnitRead::ResourceAmount) > 0 {
-                let kind = h.read(a, UnitRead::ResourceType);
-                if op_ints(h, GoalOp::CanTake, a, b, &[kind]) != 0 {
-                    h.deposit_load(a, b);
-                }
+            if h.deposit(a, b).is_some_and(|load| load.allowed()) {
+                h.deposit_load(a, b);
             }
             0
         }
@@ -372,15 +420,13 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
         // the gathering's (world.rs)
         GoalOp::TakeOne => {
             op0(h, GoalOp::DepleteOne, a, 0);
-            op0(h, GoalOp::AddResourceAmount, b, 0);
-            op0(h, GoalOp::SetLastResource, b, a);
+            op0(h, GoalOp::CreditGatherer, b, a);
             0
         }
         GoalOp::WorkTimer => {
             // the gather time of the resource (variant-scaled except stone)
-            let index = h.resource_index(b);
-            let mut rate = op_ints(h, GoalOp::GatherTime, a, 0, &[index]) as i32;
-            if h.read(b, UnitRead::ResourceType) as u64 != RESOURCE_STONE {
+            let GatherTime { ticks: mut rate, stone } = h.gather_time(a, b);
+            if !stone {
                 let mut args = EeUnitsGoalIo::default();
                 h.raw(GoalOp::WorkTimeFactor, 0, 0, &mut args);
                 rate = ee_base::math::um::lrintf(args.f[0] * rate as f32);
@@ -406,7 +452,6 @@ impl GoalSplitHost for FfiSplit<'_> {
         }
         let request = match op {
             GoalOp::RandomContinent => GoalService::RandomContinent,
-            GoalOp::NodeNewClass => GoalService::ResearchedClass { node: a },
             GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
             GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
             GoalOp::RefreshGroup => GoalService::RefreshGroup,
@@ -421,8 +466,6 @@ impl GoalSplitHost for FfiSplit<'_> {
             match what {
                 UnitRead::ActiveGroup => u.active_group_handle() as i64,
                 UnitRead::HitPoints => u.hit_points(),
-                UnitRead::ResourceAmount => u.resource_amount(),
-                UnitRead::ResourceType => u.resource_type() as i64,
                 UnitRead::CommandType => i64::from(u.command_type()),
                 UnitRead::GarrisonCount => i64::from(u.complex_fields().mGarrisonCount),
                 UnitRead::CargoRoom => i64::from(u.complex_fields().mCargoRoom),
@@ -443,14 +486,23 @@ impl GoalSplitHost for FfiSplit<'_> {
         #[cfg(test)]
         let _ = (unit, container);
     }
-    fn resource_index(&mut self, unit: u64) -> i64 {
-        #[cfg(not(test))]
-        return i64::from(crate::units::uu_ffi::ee_units_uu_resource_index(unit));
-        #[cfg(test)]
-        {
-            let _ = unit;
-            0
-        }
+    #[cfg(not(test))]
+    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
+        use crate::units::cu_records::RecordQuery;
+        crate::units::goal_view::DepositAt(container).live(unit)
+    }
+    #[cfg(test)]
+    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
+        crate::world::game_hooks::with_world(|world| Deposit::read(world, unit, container))
+    }
+    #[cfg(not(test))]
+    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+        use crate::units::cu_records::RecordQuery;
+        crate::units::goal_view::GatherFrom(resource).live(unit)
+    }
+    #[cfg(test)]
+    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource))
     }
 }
 

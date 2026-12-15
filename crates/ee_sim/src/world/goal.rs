@@ -209,6 +209,18 @@ impl Goals {
         None
     }
 
+    /// Borrow kind state for an in-place edit. A stale id never addresses its replacement.
+    pub(crate) fn kind_state_mut(&mut self, raw: u64) -> Option<&mut GoalKind> {
+        if let Some(g) = GoalId::from_raw(raw).and_then(|id| self.arena.get_mut(id)) {
+            return Some(&mut g.state);
+        }
+        #[cfg(test)]
+        if let Some(s) = self.test_fallback.get_mut(&raw) {
+            return Some(s);
+        }
+        None
+    }
+
     /// Stores the [`GoalKind`] state for a transitional `u64` goal handle.
     pub fn set_kind_state(&mut self, raw: u64, state: GoalKind) {
         if let Some(g) = self.get_raw_mut(raw) {

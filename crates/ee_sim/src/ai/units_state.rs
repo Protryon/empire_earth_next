@@ -171,6 +171,60 @@ impl Retirement {
     }
 }
 
+/// Keep the player registered while Lua closes: finalizers can inspect it.
+/// Without a VM the same edit can detach the remaining player data.
+pub(super) struct RetirePlayer {
+    pub player: super::CpHandle,
+    pub reason: Retirement,
+}
+
+#[derive(Default)]
+pub(super) struct Released {
+    pub computer: Option<Box<crate::world::ComputerPlayer>>,
+    pub units: Option<UnitsState>,
+}
+
+impl RetirePlayer {
+    fn close_in(&self, world: &mut crate::World) -> (crate::cp::objects::CpNextStateHandle, Released) {
+        let interpreter = self.reason.detach(self.player, world);
+        if interpreter.is_null() {
+            (interpreter, self.finish_in(world))
+        } else {
+            (interpreter, Released::default())
+        }
+    }
+
+    fn finish_in(&self, world: &mut crate::World) -> Released {
+        let mut released = Released::default();
+        match self.reason {
+            Retirement::Reset => released.units = self.player.remove_units(world),
+            Retirement::Destroy => {
+                released.computer = world.player_by_handle_mut(self.player.0).and_then(|p| p.computer.take())
+            }
+        }
+        released
+    }
+}
+
+#[cfg(not(test))]
+pub(super) struct DetachInterpreter<'a>(pub &'a RetirePlayer);
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for DetachInterpreter<'_> {
+    type Output = (crate::cp::objects::CpNextStateHandle, Released);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.0.close_in(world)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for RetirePlayer {
+    type Output = Released;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.finish_in(world)
+    }
+}
+
 impl super::CpHandle {
     /// State lookup, including players under construction before slot assignment.
     pub(super) fn units_key(self, world: &crate::World) -> Option<UnitsStateId> {
@@ -221,10 +275,49 @@ impl super::CpHandle {
             .mUnitsState
             .take()?;
         let mut state = world.ai_units_states_mut().remove(key)?;
-        for handle in std::mem::take(&mut state.routes).into_values() {
-            crate::astar::request::release_in(world, handle);
-        }
+        release_routes(world, std::mem::take(&mut state.routes));
         Some(state)
+    }
+}
+
+/// Take a plain-data copy for Lua before charging the script budget. The
+/// live queue must remain untouched if charging or writing the table raises.
+pub(super) struct BindingEntry<'a> {
+    pub player: super::CpHandle,
+    pub used: bool,
+    pub events: Option<&'a mut [UnitsEvent; MAX_EVENTS]>,
+}
+
+impl BindingEntry<'_> {
+    fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
+        let key = self.player.ensure_units(w);
+        let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
+        state.used |= self.used;
+        let n = state.events.len();
+        if let Some(out) = self.events {
+            out[..n].copy_from_slice(&state.events);
+        }
+        (key, n)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for BindingEntry<'_> {
+    type Output = (UnitsStateId, usize);
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        self.begin_in(w)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) struct LoadUnits<'a>(pub super::CpHandle, pub &'a [u8]);
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for LoadUnits<'_> {
+    type Output = bool;
+    fn apply_in(self, w: &mut crate::World) -> bool {
+        let key = self.0.ensure_units(w);
+        w.ai_units_states_mut().get_mut(key).expect("live UnitsState").load(self.1)
     }
 }
 
@@ -254,7 +347,50 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
         .is_some_and(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some())
 }
 
+fn release_routes(world: &mut crate::World, routes: BTreeMap<i64, u64>) {
+    for handle in routes.into_values() {
+        crate::astar::request::release_in(world, handle);
+    }
+}
+
+impl UnitsState {
+    pub(super) fn route_length(&self, world: &crate::World, handle: i64) -> i64 {
+        let Some(request) = self.routes.get(&handle) else { return -2 };
+        crate::ids::PathRequestId::from_raw(*request)
+            .and_then(|id| world.path_requests.get(id))
+            .filter(|q| q.r.done)
+            .map_or(-1, |q| q.path.len() as i64)
+    }
+}
+
 impl UnitsStateId {
+    /// Keep this generation reserved during a pure world query. The closure
+    /// can inspect the unit and class arenas, but cannot replace the slot.
+    pub(super) fn scan<R>(self, world: &mut crate::World, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
+        let mut state = std::mem::take(world.ai_units_states_mut().get_mut(self).expect("live UnitsState"));
+        let value = f(world, &mut state);
+        *world.ai_units_states_mut().get_mut(self).expect("reserved UnitsState") = state;
+        value
+    }
+
+    pub(super) fn clear_routes(self, world: &mut crate::World) {
+        let state = world.ai_units_states_mut().get_mut(self).expect("live UnitsState");
+        let old = std::mem::take(&mut state.routes);
+        release_routes(world, old);
+    }
+
+    pub(super) fn take_route(self, world: &mut crate::World, handle: i64) {
+        let state = world.ai_units_states_mut().get_mut(self).expect("live UnitsState");
+        state.tiles.clear();
+        let Some(request) = state.routes.remove(&handle) else { return };
+        self.scan(world, |world, state| {
+            if let Some(q) = crate::ids::PathRequestId::from_raw(request).and_then(|id| world.path_requests.get(id)) {
+                state.tiles.extend(q.path.iter().map(|&[x, y]| (x, y)));
+            }
+        });
+        crate::astar::request::release_in(world, request);
+    }
+
     /// Update the script's held set and the engine's detachment together.
     /// Buildings change ownership in the script only.
     pub(super) fn set_held(self, world: &mut crate::World, id: crate::ids::UnitId, take: bool) {
@@ -1074,6 +1210,38 @@ mod tests {
     }
 
     #[test]
+    fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, n) = BindingEntry { player, used: false, events: None }.begin_in(&mut world);
+        assert_eq!(n, 0);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
+        let mut events = [UnitsEvent::default(); MAX_EVENTS];
+        let (same, n) = BindingEntry { player, used: true, events: Some(&mut events) }.begin_in(&mut world);
+        assert_eq!((same, n), (key, 1));
+        let state = player.units_in(&world).unwrap();
+        assert!(state.used);
+        assert_eq!(state.events, events[..n]);
+        assert_eq!(events[0].unit, 123);
+    }
+
+    #[test]
+    fn retiring_without_an_interpreter_finishes_immediately() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let (vm, reset) = RetirePlayer { player, reason: Retirement::Reset }.close_in(&mut world);
+        assert!(vm.is_null() && reset.units.is_some() && reset.computer.is_none());
+        assert!(world.ai_units_states().get(key).is_none());
+        let (vm, destroy) = RetirePlayer { player, reason: Retirement::Destroy }.close_in(&mut world);
+        assert!(vm.is_null() && destroy.units.is_none() && destroy.computer.is_some());
+        assert!(world.player_by_handle(player.0).unwrap().computer().is_none());
+    }
+
+    #[test]
     fn reset_preserves_units_until_lua_closes_but_destruction_drops_them_first() {
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
@@ -1090,6 +1258,26 @@ mod tests {
         assert!(me.units_key(&world).is_none());
         assert!(world.ai_units_states().get(key).is_none());
         assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.mLists.is_none());
+    }
+
+    #[test]
+    fn missing_and_stale_route_requests_clear_old_tiles_without_losing_other_state() {
+        let mut world = crate::World::new();
+        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = me.ensure_units(&mut world);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.tiles.push((5, 6));
+        state.routes.insert(10, 0);
+        state.routes.insert(11, 0);
+        state.held.insert(57);
+        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 12), -2);
+        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -1);
+        key.take_route(&mut world, 10);
+        assert!(me.units_in(&world).unwrap().tiles.is_empty());
+        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -2);
+        key.clear_routes(&mut world);
+        assert!(me.units_in(&world).unwrap().routes.is_empty());
+        assert!(me.units_in(&world).unwrap().held.contains(&57));
     }
 
     #[test]

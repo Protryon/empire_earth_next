@@ -146,13 +146,17 @@ fn game_time_bits(game_time: i64) -> u32 {
 
 fn tick() -> EeGfxEffectTick {
     let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
-    let w = crate::gamecpp::records::g_fields().mWindDirection;
+    let (w, viewer) = {
+        let fields = crate::gamecpp::records::g_fields();
+        (fields.mWindDirection, fields.mCurrentPlayer)
+    };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
         free_camera: crate::sim_world::shared().camera.free(),
+        viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
         game_time,
@@ -199,10 +203,12 @@ fn ask_complex(ask: *mut c_void) -> P {
 
 fn farm_set_variant(ask: *mut c_void, variant: i32) {
     let unit = ask_effect_unit(ask as P);
-    super::records::with_units_mut(|units| {
-        let cx_id = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
-        units.get_mut(cx_id).expect("live complex unit").complex.mCloaked = variant as u32;
-    });
+    super::records::edit_unit(
+        unit as P,
+        |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
+        |target, value| target.complex.mCloaked = value,
+    )
+    .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     let unit = ask_effect_unit(ask as P);

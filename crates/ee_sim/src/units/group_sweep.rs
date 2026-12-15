@@ -6,7 +6,7 @@
 //! capture's digest gates it like the others; a dry host mismatch stops EE-SIM (exit code 3).
 //!
 //! The cases are built from plain facts of the world ([`PlayerFacts`], [`WorldFacts`]: read through the world views
-//! and the tech tree's views by [`ee_units_group_command_sweep`]) by [`player_cases`], in the C++ sweep's order and
+//! and the tech tree's views by [`GroupSweep`]) by [`player_cases`], in the C++ sweep's order and
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::units::dry::DryHost;
@@ -600,75 +600,82 @@ fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl Host>) {
     }
 }
 
-#[cfg(not(test))]
-pub mod game {
-    use std::ffi::c_void;
+use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-    use super::*;
-    use crate::units::{group_host::GameGroups, group_obj::GroupHost, host::GameHost};
-    use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+const AI_KIND_HERO: u64 = 0x1b;
+const UNIT_TYPE_HOUSE: u64 = 0x25;
+const UNIT_TYPE_CAPITOL: u64 = 0x29;
+const TECH_TELEPORT: i64 = 1916;
+const CALAMITY_GROUP_CAST: i32 = 0x12;
 
-    const AI_KIND_HERO: u64 = 0x1b;
-    const UNIT_TYPE_HOUSE: u64 = 0x25;
-    const UNIT_TYPE_CAPITOL: u64 = 0x29;
-    const TECH_TELEPORT: i64 = 1916;
-    const CALAMITY_GROUP_CAST: i32 = 0x12;
+fn land_building(c: &ClassView<'_>) -> bool {
+    let k = c.category();
+    crate::units::cls_dispatch::is_land_building(k as usize)
+}
 
-    fn land_building(c: &ClassView<'_>) -> bool {
-        let k = c.category();
-        crate::units::cls_dispatch::is_land_building(k as usize)
+/// `IsTransport()`: land, helicopter, naval and space transports and the fortress
+fn transport(c: &ClassView<'_>) -> bool {
+    matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
+}
+
+fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
+    let class = u.class_in(world).map(|c| OwnClass {
+        unit_type: c.unit_type(),
+        land_building: land_building(&c),
+        garrison: c.unit_class().fields.mGarrisonCapacity > 0,
+        transport: transport(&c),
+    });
+    OwnUnit {
+        id: u.id(),
+        class,
+        tile: u.tile_xy(),
+        power: u.power(),
+        damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
     }
+}
 
-    /// `IsTransport()`: land, helicopter, naval and space transports and the fortress
-    fn transport(c: &ClassView<'_>) -> bool {
-        matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
-    }
-
-    fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
-        let class = u.class_in(world).map(|c| OwnClass {
-            unit_type: c.unit_type(),
-            land_building: land_building(&c),
-            garrison: c.unit_class().fields.mGarrisonCapacity > 0,
-            transport: transport(&c),
-        });
-        OwnUnit {
-            id: u.id(),
-            class,
-            tile: u.tile_xy(),
-            power: u.power(),
-            damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
-        }
-    }
-
-    /// The tree's node ids, epoch by epoch, in the order of `GetNodeIDs`, with each node's data (None: no data).
-    fn nodes(p: &PlayerView<'_>) -> Vec<(i64, Option<crate::tech::nodes::EeTechNodeDataFields>)> {
-        let mut out = Vec::new();
-        let Some(tree) = p.tech_tree() else { return out };
-        for e in 0..tree.epochs() {
-            let mut ids: Vec<i32> = Vec::new();
-            tree.epoch_node_ids(e, &mut ids);
-            for id in ids {
-                if let Some(n) = tree.node(id as i64) {
-                    out.push((id as i64, n.data()));
-                }
+/// The tree's node ids, epoch by epoch, in the order of `GetNodeIDs`, with each node's data (None: no data).
+fn nodes(world: &crate::World, p: &PlayerView<'_>) -> Vec<(i64, Option<crate::tech::nodes::EeTechNodeDataFields>)> {
+    let mut out = Vec::new();
+    let Some(tree) = p.player().objects.mTechnologies else { return out };
+    let store = world.tech();
+    for &epoch in store.tree_fields(tree).epochs() {
+        let Some(lists) = store.lists(epoch) else { continue };
+        for &id in lists.nodes.keys() {
+            // GetNodeIDs followed by Get(id), even for a duplicate key in a different epoch.
+            if let Some(node) = store.tree_get(tree, id) {
+                out.push((id as i64, store.node_data(node).map(|d| d.fields)));
             }
         }
-        out
     }
+    out
+}
 
-    fn player_facts(t: &WorldRead, index: usize, n: usize) -> Option<(PlayerFacts, u64)> {
-        // Roster and next player are read together. The tech tree and calamity
-        // host calls below can access the world themselves.
-        let (player, own, next_first) = GameGroups.inspect(|world, _| {
-            let w = WorldView::from_world(world)?;
-            let p = w.player(index)?;
-            let own = p.units_in(world).filter(|u| u.is_complex()).map(|u| own_unit(world, &u)).collect();
-            let next_first =
-                w.player((index + 1) % n).and_then(|q| q.units_in(world).find(|u| u.is_complex()).map(|u| u.id()));
-            Some((p.handle(), own, next_first))
-        })?;
-        let p = PlayerView::of(t, player)?;
-        let nodes = nodes(&p);
+struct PlayerInput {
+    handle: u64,
+    facts: PlayerFacts,
+    tiles: [Option<(i64, i64)>; 3],
+    calamity_indices: Vec<(i32, u32)>,
+    teleport: bool,
+}
+
+impl PlayerInput {
+    fn read(world: &crate::World, w: WorldView<'_>, index: usize, n: usize) -> Option<Self> {
+        let p = w.player(index)?;
+        let own: Vec<_> = p.units_in(world).filter(|u| u.is_complex()).map(|u| own_unit(world, &u)).collect();
+        let next_first =
+            w.player((index + 1) % n).and_then(|q| q.units_in(world).find(|u| u.is_complex()).map(|u| u.id()));
+        // Only the forward, reverse and path-point selections' lead units supply a tile.
+        let tiles = [
+            own.first(),
+            own.last(),
+            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)),
+        ]
+        .map(|unit| {
+            let (x, y) = unit?.tile;
+            w.map()?.tile(x, y).map(|_| (x, y))
+        });
+        let nodes = nodes(world, &p);
         let find = |unit_type: u64| {
             nodes
                 .iter()
@@ -676,35 +683,20 @@ pub mod game {
                 .map_or(NONE, |(id, _)| *id as i32)
         };
         let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
-        // the calamity technologies: the first of each class kind (0x12, cast by all the selected, any other), then
-        // Teleport when the tree has it
-        let mut host = GameHost::live();
-        let mut slots = [NONE; 3];
-        for (id, d) in &nodes {
-            let Some(d) = d else { continue };
-            if d.mCalamity == 0 || *id == TECH_TELEPORT {
-                continue;
-            }
-            let Some((_, class_enum, by_all)) = host.calamity_of(HostRef(p.handle() as *mut c_void), *id as i32) else {
-                continue;
-            };
-            let slot = if class_enum == CALAMITY_GROUP_CAST {
-                0
-            } else if by_all {
-                1
-            } else {
-                2
-            };
-            if slots[slot] == NONE {
-                slots[slot] = *id as i32;
-            }
-        }
-        let mut calamities: Vec<i32> = slots.iter().copied().filter(|&s| s != NONE).collect();
-        if p.tech_tree().is_some_and(|tree| tree.node(TECH_TELEPORT).is_some()) {
-            calamities.push(TECH_TELEPORT as i32);
-        }
+        let calamity_indices = nodes
+            .iter()
+            .filter_map(|(id, d)| {
+                let index = d.as_ref()?.mCalamity;
+                (index != 0 && *id != TECH_TELEPORT).then_some((*id as i32, index))
+            })
+            .collect();
+        let teleport = p
+            .player()
+            .objects
+            .mTechnologies
+            .is_some_and(|tree| world.tech().tree_get(tree, TECH_TELEPORT as i32).is_some());
         // the first technology of each kind 0-9 and the first hero's
-        let research = GameGroups.inspect(|world, _| {
+        let research = {
             let mut by_kind = [NONE; 11];
             for (id, d) in &nodes {
                 let Some(d) = d else { continue };
@@ -720,54 +712,101 @@ pub mod game {
                 }
             }
             by_kind.into_iter().filter(|&k| k != NONE).collect()
-        });
-        Some((
-            PlayerFacts { index: index as u32, id: p.id(), own, next_first, build_techs, calamities, research },
-            player,
-        ))
+        };
+        Some(Self {
+            facts: PlayerFacts {
+                index: index as u32,
+                id: p.id(),
+                own,
+                next_first,
+                build_techs,
+                calamities: Vec::new(),
+                research,
+            },
+            handle: p.handle(),
+            tiles,
+            calamity_indices,
+            teleport,
+        })
     }
 
-    /// EE-SIM runs this sweep every five game minutes. Only the dry command
-    /// cases suppress their nested town geometry.
-    pub fn ee_units_group_command_sweep() {
-        if !crate::app::capture::ee_app_capture_active() {
-            return;
-        }
-        crate::units::goal_obj::with_world_read(|t| {
-            let Some((n, facts)) = GameGroups.inspect(|world, _| {
-                let w = WorldView::from_world(world)?;
-                let n = w.num_players() as usize;
-                let resource = (0..n)
-                    .filter_map(|p| w.player(p))
-                    .find_map(|p| p.units_in(world).find(|u| u.is_unit() && u.resource_amount() > 0))
-                    .map(|u| (u.id(), u.class_in(world).map(|c| c.unit_type())));
-                let map_size = w.map().map_or(0, |m| m.size());
-                Some((n, WorldFacts { resource, map_size }))
-            }) else {
-                return;
+    fn resolve(&mut self, db: &crate::tech::calamity_record::Calamities) {
+        use crate::tech::calamity_class::ClassKey;
+        let mut slots = [NONE; 3];
+        for &(tech, index) in &self.calamity_indices {
+            let Some(class) = db.class(ClassKey::Index(index)).filter(|c| c.handle != 0) else { continue };
+            let slot = if class.kind == CALAMITY_GROUP_CAST {
+                0
+            } else if class.cast_by_all {
+                1
+            } else {
+                2
             };
-            for index in 0..n {
-                let Some((p, player)) = player_facts(t, index, n) else { continue };
-                let player = player as *mut c_void;
-                let on_map = |x: i64, y: i64| {
-                    GameGroups.inspect(|world, _| {
-                        WorldView::from_world(world).and_then(|view| view.map()).is_some_and(|m| m.tile(x, y).is_some())
-                    })
-                };
-                player_cases(&p, &facts, on_map, |c, units| {
-                    let mut host = DryHost::new(GameHost::for_sweep(), units);
-                    run_body(c, HostRef(player), &mut host);
-                    let (log, mismatches) = host.finish();
-                    crate::app::capture::commit(SWEEP_TAG, &record(c, p.index, units, &log, mismatches));
-                    if mismatches != 0 {
-                        eprintln!(
-                            "EE-GROUP-COMMAND: body {} player {} selection {} target {}: {} dry host mismatches",
-                            c.body, p.index, c.selection, c.target, mismatches
-                        );
-                        crate::app::capture::ee_app_capture_flush();
-                        std::process::exit(3);
-                    }
-                });
+            if slots[slot] == NONE {
+                slots[slot] = tech;
+            }
+        }
+        self.facts.calamities = slots.into_iter().filter(|&id| id != NONE).collect();
+        if self.teleport {
+            self.facts.calamities.push(TECH_TELEPORT as i32);
+        }
+    }
+}
+
+/// Snapshot the group command sweep together with the decision and selection sweeps.
+pub(crate) struct GroupSweep {
+    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
+    facts: WorldFacts,
+    players: Vec<PlayerInput>,
+}
+
+impl GroupSweep {
+    pub(crate) fn read(world: &crate::World, view: WorldView<'_>) -> Self {
+        let n = view.num_players() as usize;
+        let resource = (0..n)
+            .filter_map(|p| view.player(p))
+            .find_map(|p| p.units_in(world).find(|u| u.is_unit() && u.resource_amount() > 0))
+            .map(|u| (u.id(), u.class_in(world).map(|c| c.unit_type())));
+        let map_size = view.map().map_or(0, |m| m.size());
+        Self {
+            calamities: world.shared.environment.calamities.clone(),
+            facts: WorldFacts { resource, map_size },
+            players: (0..n).filter_map(|i| PlayerInput::read(world, view, i, n)).collect(),
+        }
+    }
+
+    /// Resolve the calamity database and issue cases only after the World borrow ends.
+    pub(crate) fn visit(self, mut issue: impl FnMut(u64, u32, &SweepCase, &[u32])) {
+        for mut input in self.players {
+            input.resolve(&self.calamities);
+            let p = &input.facts;
+
+            player_cases(
+                p,
+                &self.facts,
+                |x, y| input.tiles.contains(&Some((x, y))),
+                |c, units| issue(input.handle, p.index, c, units),
+            );
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn run(self, owner: &crate::app::capture::Recording) {
+        use crate::units::host::GameHost;
+        use std::ffi::c_void;
+        self.visit(|player, index, c, units| {
+            let player = player as *mut c_void;
+            let mut host = DryHost::new(GameHost::for_sweep(), units);
+            run_body(c, HostRef(player), &mut host);
+            let (log, mismatches) = host.finish();
+            owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));
+            if mismatches != 0 {
+                eprintln!(
+                    "EE-GROUP-COMMAND: body {} player {} selection {} target {}: {} dry host mismatches",
+                    c.body, index, c.selection, c.target, mismatches
+                );
+                crate::app::capture::ee_app_capture_flush();
+                std::process::exit(3);
             }
         });
     }

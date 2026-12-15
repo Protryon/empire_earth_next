@@ -112,7 +112,11 @@ impl UpgradeLocks {
 pub trait MediaHost {
     /// the media slot's pointer and its store
     fn slot(&mut self, slot: MediaSlot) -> u64;
-    fn set_slot(&mut self, slot: MediaSlot, value: u64);
+    /// Resolve the old slot and its loaded state together under the database lock.
+    fn loaded_slot(&mut self, slot: MediaSlot) -> Option<u64>;
+    /// Store the slot and report whether the new media should be loaded. An
+    /// intervening unload callback can change the count or destroy the upgrade.
+    fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool;
     /// `mMediaCount`, `mButtonLoadCount` and their stores
     fn counts(&mut self) -> (i32, i32);
     fn set_counts(&mut self, media: i32, buttons: i32);
@@ -168,12 +172,10 @@ pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: MediaSlot, value: u64) {
     wait_for_media(h);
     h.enter(Lock::Database);
     let kind = kind_of(slot);
-    let old = h.slot(slot);
-    if h.counts().0 > 0 && old != 0 {
+    if let Some(old) = h.loaded_slot(slot) {
         h.unload(kind, old);
     }
-    h.set_slot(slot, value);
-    if h.counts().0 > 0 && value != 0 {
+    if h.set_slot(slot, value) && value != 0 {
         h.load(kind, value);
     }
     h.leave(Lock::Database);
@@ -375,7 +377,7 @@ pub mod game {
     }
 
     use crate::ids::StatsHandle;
-    use crate::world::unit_class_upgrade::{upgrade_class_handle, with_upgrade, with_upgrade_mut};
+    use crate::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
 
     /// The parts of a live upgrade needed by the loader. Refresh after each callback or lock
     /// transition, since another loader may have replaced media or completed a pending load.
@@ -399,38 +401,53 @@ pub mod game {
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
         guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
+        opening: Option<MediaSnapshot>,
+    }
+
+    impl MediaSnapshot {
+        fn read(upgrade: StatsHandle) -> Option<(Self, std::sync::Arc<UpgradeLocks>)> {
+            with_upgrade(upgrade.raw_u64(), |u, world| {
+                (
+                    Self {
+                        loading_media: u.is_loading_media.load(Ordering::Acquire),
+                        loading_buttons: u.is_loading_buttons.load(Ordering::Acquire),
+                        links: u.links,
+                        counts: (u.fields.mMediaCount, u.fields.mButtonLoadCount),
+                        templates: u.fields.mAreaEffectTemplates,
+                    },
+                    world.upgrade_locks.clone(),
+                )
+            })
+        }
     }
 
     impl Game {
-        fn snapshot(&self) -> Option<MediaSnapshot> {
-            with_upgrade(self.upgrade.raw_u64(), |u, _| MediaSnapshot {
-                loading_media: u.is_loading_media.load(Ordering::Acquire),
-                loading_buttons: u.is_loading_buttons.load(Ordering::Acquire),
-                links: u.links,
-                counts: (u.fields.mMediaCount, u.fields.mButtonLoadCount),
-                templates: u.fields.mAreaEffectTemplates,
-            })
-        }
-
-        fn apply(&self, change: MediaChange) {
-            with_upgrade_mut(self.upgrade.raw_u64(), |u, _| match change {
-                MediaChange::Slot(slot, value) => u.links.set_media_slot(slot, value),
-                MediaChange::Counts(media, buttons) => {
-                    u.fields.mMediaCount = media;
-                    u.fields.mButtonLoadCount = buttons;
-                }
-                MediaChange::LoadingMedia(value) => u.is_loading_media.store(value, Ordering::Release),
-                MediaChange::LoadingButtons(value) => u.is_loading_buttons.store(value, Ordering::Release),
-            });
-        }
-
         fn live(upgrade: StatsHandle, player: u64) -> Option<Self> {
-            with_upgrade(upgrade.raw_u64(), |_, world| Self {
-                upgrade,
-                player,
-                locks: world.upgrade_locks.clone(),
-                guard: None,
+            let (opening, locks) = MediaSnapshot::read(upgrade)?;
+            Some(Self { upgrade, player, locks, guard: None, opening: Some(opening) })
+        }
+
+        // The first wait or destruction check can use the state observed when
+        // resolving the handle. A lock acquisition always discards it.
+        fn snapshot(&mut self) -> Option<MediaSnapshot> {
+            self.opening.take().or_else(|| MediaSnapshot::read(self.upgrade).map(|(snapshot, _)| snapshot))
+        }
+
+        fn apply(&mut self, change: MediaChange) -> bool {
+            self.opening = None;
+            with_upgrade_mut(self.upgrade.raw_u64(), |u, _| {
+                match change {
+                    MediaChange::Slot(slot, value) => u.links.set_media_slot(slot, value),
+                    MediaChange::Counts(media, buttons) => {
+                        u.fields.mMediaCount = media;
+                        u.fields.mButtonLoadCount = buttons;
+                    }
+                    MediaChange::LoadingMedia(value) => u.is_loading_media.store(value, Ordering::Release),
+                    MediaChange::LoadingButtons(value) => u.is_loading_buttons.store(value, Ordering::Release),
+                }
+                u.fields.mMediaCount > 0
             })
+            .unwrap_or(false)
         }
     }
 
@@ -438,8 +455,11 @@ pub mod game {
         fn slot(&mut self, slot: MediaSlot) -> u64 {
             self.snapshot().map_or(0, |s| s.links.media_slot(slot))
         }
-        fn set_slot(&mut self, slot: MediaSlot, value: u64) {
-            self.apply(MediaChange::Slot(slot, value));
+        fn loaded_slot(&mut self, slot: MediaSlot) -> Option<u64> {
+            self.snapshot().filter(|s| s.counts.0 > 0).map(|s| s.links.media_slot(slot)).filter(|&v| v != 0)
+        }
+        fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool {
+            self.apply(MediaChange::Slot(slot, value))
         }
         fn counts(&mut self) -> (i32, i32) {
             self.snapshot().map(|s| s.counts).unwrap_or_default()
@@ -479,17 +499,16 @@ pub mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
-            // player (units round 21: were the host's cases)
-            let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
-            let player = self.player;
-            if buttons {
-                crate::units::uc_media::buttons(class, player, load);
-            } else {
-                crate::units::uck_dispatch::game::class_media(class, player, load);
+            let assets = with_upgrade(self.upgrade.raw_u64(), |upgrade, world| {
+                crate::units::uc_media::ClassMedia::resolve(world, upgrade, self.player, buttons)
+            })
+            .flatten();
+            if let Some(assets) = assets {
+                assets.apply(self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {
+            self.opening = None;
             debug_assert!(self.guard.is_none());
             self.guard = Some((lock, self.locks.enter(lock)));
         }
@@ -505,12 +524,6 @@ pub mod game {
     /// Choose a sound for a live upgrade, releasing the world before audio playback.
     pub fn sound(upgrade: u64, selection: bool, index: i32) -> u64 {
         crate::world::game_hooks::with_world_mut(|w| w.upgrade_sound(upgrade, selection, index))
-    }
-
-    pub fn create_upgrade(class: u64) -> u64 {
-        let handle = crate::world::unit_class_upgrade::new_upgrade(class);
-        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), handle);
-        handle
     }
 
     pub fn destroy_upgrade(upgrade: u64) {
@@ -573,6 +586,7 @@ mod tests {
         sleeps: u32,
         log: Vec<String>,
         failing: u64,
+        drop_last_on_unload: bool,
         held: Option<Lock>,
     }
 
@@ -580,8 +594,14 @@ mod tests {
         fn slot(&mut self, slot: MediaSlot) -> u64 {
             self.slots[slot as usize]
         }
-        fn set_slot(&mut self, slot: MediaSlot, value: u64) {
+        fn loaded_slot(&mut self, slot: MediaSlot) -> Option<u64> {
+            assert_eq!(self.held, Some(Lock::Database));
+            let value = self.slot(slot);
+            (self.counts.0 > 0 && value != 0).then_some(value)
+        }
+        fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool {
             self.slots[slot as usize] = value;
+            self.counts.0 > 0
         }
         fn counts(&mut self) -> (i32, i32) {
             self.counts
@@ -607,6 +627,9 @@ mod tests {
         }
         fn unload(&mut self, kind: Media, object: u64) {
             self.log.push(format!("unload {kind:?} {object}"));
+            if self.drop_last_on_unload {
+                self.counts.0 = 0;
+            }
         }
         fn templates(&mut self, load: bool) {
             self.log.push(format!("templates {load}"));
@@ -678,6 +701,16 @@ mod tests {
         f.counts.0 = 1;
         set(&mut f, MediaSlot::Button, 10);
         assert_eq!(f.log, vec!["unload Button 1", "load Button 10"]);
+    }
+
+    #[test]
+    fn replacement_rechecks_the_load_count_after_unloading_the_old_media() {
+        let mut f = Fake { counts: (1, 0), drop_last_on_unload: true, ..Default::default() };
+        f.slots[MediaSlot::Model as usize] = 44;
+        set(&mut f, MediaSlot::Model, 45);
+        assert_eq!(f.slot(MediaSlot::Model), 45);
+        assert_eq!(f.log, ["unload Model 44"]);
+        assert_eq!(f.held, None);
     }
 
     #[test]

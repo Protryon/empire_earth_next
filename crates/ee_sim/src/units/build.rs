@@ -14,9 +14,10 @@
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{detach, with_goals};
 use crate::units::load::{um_ceil, um_floor};
 use crate::units::physics::lrintf;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -89,7 +90,7 @@ impl Build {
     }
 
     /// `EEUGBuildRepair(inArg)`: no player, building or class, no technology
-    fn empty() -> Build {
+    pub(super) fn empty() -> Build {
         Build {
             location: [0.0; 3],
             center: [0.0; 3],
@@ -136,14 +137,7 @@ pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
 }
 
 fn put(goal: u64, state: Build) {
-    let _ = replace(goal, Some(state));
-}
-
-fn replace(goal: u64, state: Option<Build>) -> Option<Build> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Build))) {
-        Some(GoalKind::Build(previous)) => Some(previous),
-        _ => None,
-    }
+    GoalUpdate::Build(state).apply(goal);
 }
 
 /// Initial facts for one build tick. Re-read changes after work callbacks.
@@ -301,7 +295,7 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    if let Some(state) = replace(goal, None) {
+    if let Some(GoalKind::Build(state)) = detach(goal) {
         release(state, host);
     }
 }
@@ -888,7 +882,10 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 
 
 /// `Load`'s part after the base goal's (the building's id resolved by `repair`).
 pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    let mut b = get(goal);
+    load_state(get(goal), goal, (major, minor), host)
+}
+
+pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), host: &mut dyn BuildHost) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {

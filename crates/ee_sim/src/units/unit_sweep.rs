@@ -20,7 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 pub trait PlacementHost {
     fn create_unit(&mut self, class: u64, player: u64, tile: (i64, i64)) -> u64;
@@ -38,7 +38,6 @@ pub struct ClassInfo {
 }
 
 pub trait UnitOrders: PlacementHost {
-    fn is_building(&mut self, class: u64) -> bool;
     fn produce(&mut self, from: u64, class: u64) -> bool;
     fn order(&mut self, unit: u64, target: u64, attack: bool);
 }
@@ -137,10 +136,6 @@ pub fn target_of(domains: u8, class_index: usize, space: u64, carrier: u64, dock
     }
 }
 
-fn on_map(u: &UnitView<'_>) -> bool {
-    u.complex_unit_handle() != 0 && u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().0 != -10000
-}
-
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
 /// activates it, and the active list holds ids), the queued placements flushed, built when it has a tile node, put
 /// on the ground -> its id (0: none).
@@ -177,29 +172,39 @@ fn produce(h: &mut dyn UnitOrders, from: u64, class: u64) -> bool {
     done
 }
 
-fn anchor(h: &mut dyn UnitOrders, p: &PlayerView<'_>) -> u64 {
+fn anchor(world: &crate::World, player: PlayerView<'_>) -> u64 {
     let mut first = 0;
-    for u in p.units() {
-        if !on_map(&u) {
+    for u in player.units_in(world) {
+        let Some(complex) = u.complex_unit_in(world) else { continue };
+        if u.hit_points() <= 0 || !u.has_tile_node() || u.tile_xy().0 == -10000 {
             continue;
         }
-        let complex = u.complex_unit_handle();
-        let class = u.complex_unit().and_then(|c| c.class()).map_or(0, |c| c.handle());
-        if h.is_building(class) {
-            return complex;
+        if complex
+            .class_in(world)
+            .is_some_and(|class| crate::units::cls_dispatch::is_building(class.category() as usize))
+        {
+            return complex.handle();
         }
         if first == 0 {
-            first = complex;
+            first = complex.handle();
         }
     }
     first
 }
 
-fn producer(t: &WorldRead, id: u32) -> u64 {
-    if id == 0 {
-        return 0;
+/// The previous producer, its replacement class and the placement origin must
+/// belong to the same arena. Never retain these borrows across placement.
+fn producer_plan(
+    world: &crate::World,
+    anchor: &crate::world::Unit,
+    id: u32,
+    index: usize,
+) -> Option<(u64, (i64, i64))> {
+    if producer_in(world, id) != 0 {
+        return None;
     }
-    UnitView::by_id(t, id).filter(on_map).map_or(0, |u| u.complex_unit_handle())
+    let class = world.unit_classes().handle_at(index)?;
+    Some((class, (i64::from(anchor.rts.mTileX), i64::from(anchor.rts.mTileY))))
 }
 
 /// `EECanPlaceOnTile(player, NULL, type, x, y, false, 1, NULL)` (uu_ffi.rs; never in a unit test).
@@ -221,8 +226,7 @@ fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
     }
 }
 
-fn find_spot(t: &WorldRead, world: WorldView<'_>, player: u64, ty: i64, anchor: u64) -> Option<(i64, i64)> {
-    let (cx, cy) = crate::units::rec::unit_view(t, anchor)?.tile_xy();
+fn find_spot(world: WorldView<'_>, player: u64, ty: i64, (cx, cy): (i64, i64)) -> Option<(i64, i64)> {
     // Re-read the published map after every placement callback.
     let map = world.map()?;
     ring_tiles(cx, cy, 40)
@@ -235,21 +239,28 @@ fn make_producers(
     t: &WorldRead,
     world: WorldView<'_>,
     producers: &mut [u32; 5],
-    player: u64,
-    anchor: u64,
+    player: PlayerView<'_>,
     finish: &mut impl FnMut(u64),
-) {
-    for (i, &ty) in PRODUCER_TYPES.iter().enumerate() {
-        if producer(t, producers[i]) != 0 {
-            continue;
-        }
-        let Some(class) = ClassView::by_index(t, ty as usize) else { continue };
-        let Some((x, y)) = find_spot(t, world, player, ty, anchor) else { continue };
-        let id = create(h, t, class.handle(), player, (x, y), finish);
+) -> u64 {
+    // The anchor is chosen once. A placement may change its position or
+    // remove it, so revalidate it before planning another producer.
+    let mut selected = None;
+    let mut pending = PRODUCER_TYPES.into_iter().enumerate();
+    while let Some((i, ty, class, origin)) = crate::world::game_hooks::with_world(|w| {
+        let handle = *selected.get_or_insert_with(|| anchor(w, player));
+        let unit = w.units().get_by_handle(handle)?;
+        pending.find_map(|(i, ty)| {
+            let (class, origin) = producer_plan(w, unit, producers[i], ty as usize)?;
+            Some((i, ty, class, origin))
+        })
+    }) {
+        let Some((x, y)) = find_spot(world, player.handle(), ty, origin) else { continue };
+        let id = create(h, t, class, player.handle(), (x, y), finish);
         if id != 0 {
             producers[i] = id as u32;
         }
     }
+    selected.unwrap_or_default()
 }
 
 /// Do not retain class or unit references across ProduceUnit or the
@@ -341,17 +352,23 @@ pub struct UnitSweep {
 impl UnitSweep {
     /// Finish each placed producer synchronously on the invoking driver's input stream.
     #[cfg(not(test))]
-    pub fn run(&mut self, finish: impl FnMut(u64)) {
+    pub fn run(&mut self, token: &WorldRead, world: Option<WorldView<'_>>, finish: impl FnMut(u64)) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, finish);
+        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, token, world, finish);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 
     /// One call of the sweep -> (made, failed).
-    pub fn sweep(&mut self, h: &mut dyn UnitOrders, call: i64, mut finish: impl FnMut(u64)) -> (i64, i64) {
-        let t = crate::units::rec::read_token();
-        let Some(world) = WorldView::global(&t) else { return (0, 0) };
+    pub fn sweep(
+        &mut self,
+        h: &mut dyn UnitOrders,
+        call: i64,
+        t: &WorldRead,
+        world: Option<WorldView<'_>>,
+        mut finish: impl FnMut(u64),
+    ) -> (i64, i64) {
+        let Some(world) = world else { return (0, 0) };
         let n = world.num_players() as usize;
         let producers = &mut self.producers;
         if producers.len() < n {
@@ -360,13 +377,10 @@ impl UnitSweep {
         let mut anchors = vec![0u64; n];
         for (p, a) in anchors.iter_mut().enumerate().skip(1) {
             let Some(player) = world.player(p) else { continue };
-            *a = anchor(h, &player);
-            if *a != 0 {
-                make_producers(h, &t, world, &mut producers[p], player.handle(), *a, &mut finish);
-            }
+            *a = make_producers(h, t, world, &mut producers[p], player, &mut finish);
         }
         let (mut made, mut failed) = (0, 0);
-        let classes = ClassView::count(&t);
+        let mut class_count = None;
         for p in 1..n {
             if anchors[p] == 0 {
                 continue;
@@ -383,13 +397,20 @@ impl UnitSweep {
                 continue;
             }
             let town = anchors[q];
-            let carrier = producer(&t, producers[q][CARRIER]);
-            let dock = producer(&t, producers[q][DOCK]);
-            let space = producer(&t, producers[q][SPACE_CARRIER]);
-            let mut candidates = (((p + call as usize) & 1)..classes).step_by(2);
-            while let Some(Production { class: handle, index: c, domains, from, before }) =
+            // Freeze the class range for the sweep and targets for this player.
+            // No callback precedes the first candidate scan. Subsequent scans
+            // still resolve each class and producer afresh after every order.
+            let mut scan = None;
+            while let Some((Production { class: handle, index: c, domains, from, before }, [carrier, dock, space])) =
                 crate::world::game_hooks::with_world(|w| {
-                    next_production(w, player, anchors[p], &producers[p], &mut candidates, &mut failed)
+                    let (candidates, targets) = scan.get_or_insert_with(|| {
+                        let end = *class_count.get_or_insert_with(|| w.class_count());
+                        let candidates = (((p + call as usize) & 1)..end).step_by(2);
+                        let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
+                        (candidates, targets)
+                    });
+                    next_production(w, player, anchors[p], &producers[p], candidates, &mut failed)
+                        .map(|production| (production, *targets))
                 })
             {
                 if !produce(h, from, handle) {

@@ -32,6 +32,8 @@ use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
+    /// Stable RTS record bound at game registration. Standalone worlds have no game record.
+    pub(super) published_rts: u64,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -141,8 +143,6 @@ pub struct World {
     /// Nested A* search events and path-manager capture records for this world.
     pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
-    /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
-    pub(crate) event_table: crate::scenario::event::EvTable,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
@@ -166,15 +166,6 @@ pub struct World {
     pub(crate) reload_range: Option<(f32, f32)>,
 
     // ---- Wave 5 Lane 1: remaining sim/AI/netmsg/scenario state ----
-    /// Per-player AI citizen loss traces (`EECPNextArmy`; moved from `ai::next_game::LOSSES`).
-    #[cfg(not(test))]
-    pub(crate) ai_losses: Vec<crate::ai::next_game::Losses>,
-    /// Per-player AI militia reflex cool-down timestamps (moved from `ai::next_reflex::MILITIA_LAST`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) ai_militia_last: [u32; 64],
-    /// Per-player AI naval-flee reflex cool-down timestamps (moved from `ai::next_reflex::NAVAL_LAST`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) ai_naval_last: [u32; 64],
     /// Computer-player update schedule (`EEArtificialIntelligence`; moved from `ai::next_schedule::SCHEDULE`).
     #[cfg(not(test))]
     pub(crate) ai_schedule: crate::ai::next_game::schedule::Schedule,
@@ -185,10 +176,6 @@ pub struct World {
     // ---- Wave 5 Lane 2: loaded DB/script lookup tables (outlive a game; preserved across `World::clear`) ----
     /// Database unit sets (`gUnitSetManager`; moved from `app::unit_sets::TABLE`).
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
-    /// Combat damage multiplier tables (`gDamageTable` and difficulty twins; moved from `combat::damage_table::TABLES`).
-    pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
-    /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
-    pub(crate) civ_tables: crate::tech::civ::CivTables,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -226,6 +213,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared,
             recording: Default::default(),
+            published_rts: 0,
             ai_session,
             towns: TownTable::default(),
             area_ids: Default::default(),
@@ -253,7 +241,6 @@ impl Default for World {
             cm_capturing: false,
             search_runs: Vec::new(),
             path_scopes: Vec::new(),
-            event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),
@@ -266,15 +253,9 @@ impl Default for World {
             fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
             reload_range: None,
             #[cfg(not(test))]
-            ai_losses: Vec::new(),
-            ai_militia_last: [0; 64],
-            ai_naval_last: [0; 64],
-            #[cfg(not(test))]
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
             scenario_ev_text: Vec::new(),
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
-            damage_tables: None,
-            civ_tables: crate::tech::civ::CivTables::default(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }
@@ -314,12 +295,12 @@ impl World {
         self.collision_period = 1;
     }
 
-    /// The tech trees' nodes, epochs and node data.
+    /// The tech trees' nodes, epochs, node data and event tables.
     pub fn tech(&self) -> &crate::tech::store::TechStore {
         &self.tech
     }
 
-    /// The tech trees' nodes, epochs and node data, mutably.
+    /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
     }
@@ -412,6 +393,12 @@ impl World {
         self.players[id.index()].replace(player)
     }
 
+    /// The same session serves staged and installed players across map setup.
+    /// Clone its handle before invoking game callbacks outside this borrow.
+    pub fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
+        &self.ai_session
+    }
+
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
     /// stable transitional handle address.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
@@ -419,6 +406,19 @@ impl World {
         let handle = player.as_handle();
         self.unplaced_players.push(player);
         handle
+    }
+
+    // A staged address is valid only while its unplaced allocation belongs to this world.
+    // Installation can select a different slot from the one reserved during setup.
+    fn remove_unplaced(&mut self, index: usize) -> Box<Player> {
+        let player = self.unplaced_players.swap_remove(index);
+        let addr = player.as_handle() as usize;
+        for staged in &mut self.staging_players {
+            if *staged == addr {
+                *staged = 0;
+            }
+        }
+        player
     }
 
     /// Moves a registered unplaced [`Player`] (matching `handle`) into slot `id`, returning any previously stored
@@ -429,7 +429,7 @@ impl World {
             return None;
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
-            let player = self.unplaced_players.swap_remove(pos);
+            let player = self.remove_unplaced(pos);
             return self.set_player(id, player);
         }
         None
@@ -488,7 +488,7 @@ impl World {
             }
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| (std::ptr::from_ref(&**p) as usize) == addr) {
-            return Some(self.unplaced_players.swap_remove(pos));
+            return Some(self.remove_unplaced(pos));
         }
         None
     }
@@ -674,6 +674,20 @@ impl World {
     }
 
     // ---- WP-E: Units ----
+
+    /// Queue edits can inspect the registry and arena without re-entering
+    /// the World or allowing a callback to remove a unit mid-snapshot.
+    pub(crate) fn with_active_lists<R>(
+        &mut self,
+        f: impl FnOnce(
+            &mut crate::app::active::ActiveLists,
+            &mut crate::units::order::UpdateOrder,
+            Option<crate::app::active::Roster<'_>>,
+        ) -> R,
+    ) -> R {
+        let roster = crate::app::active::Roster { ids: &self.unit_ids, units: &self.units };
+        f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
 
     /// Shared access to the owned [`Units`] arena.
     pub fn units(&self) -> &Units {
@@ -866,12 +880,36 @@ mod tests {
     }
 
     #[test]
+    fn detached_players_do_not_leave_staged_aliases_on_address_reuse() {
+        let mut w = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        let other = PlayerId::new(2).unwrap();
+        let first = w.register_unplaced_player(Box::new(Player::new_computer()));
+        let second = w.register_unplaced_player(Box::new(Player::new_computer()));
+        w.stage_player(slot, first as usize);
+        w.stage_player(other, second as usize);
+        let detached = w.take_player_by_addr(first as usize).unwrap();
+        assert_eq!(w.player_handle(slot), 0);
+        assert_eq!(w.player_id_of_addr(first as usize), None);
+        assert_eq!(w.register_unplaced_player(detached), first);
+        assert_eq!(w.player_id_of_addr(first as usize), None);
+        assert_eq!(w.player_handle(other), second);
+
+        w.install_player_from_handle(slot, second);
+        assert_eq!(w.player_handle(other), 0);
+        assert_eq!(w.player_handle(slot), second);
+        assert_eq!(w.player_id_of_addr(second as usize), Some(slot));
+    }
+
+    #[test]
     fn registered_players_follow_their_world_session() {
         let mut first = World::new();
         let mut second = World::new();
         let slot = PlayerId::new(1).unwrap();
+        let setup = first.ai_session().clone();
+        first.clear();
         let handle = first.register_unplaced_player(Box::new(Player::new_computer()));
-        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &first.ai_session));
+        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &setup));
         first.install_player_from_handle(slot, handle);
         let player = first.take_player(slot).unwrap();
         second.set_player(slot, player);

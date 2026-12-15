@@ -102,7 +102,6 @@ struct World {
     moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
-    herd_units: Vec<u64>,
 }
 
 impl World {
@@ -142,13 +141,17 @@ impl RestHost for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn town_continent(&mut self, town: u64) -> u16 {
-        self.observe(TownContinent, town, 0, 0);
-        self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
-    }
-    fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
-        self.calls.push((TownClosest, town, x as i64, y as i64));
-        self.closest.iter().find(|(id, _)| *id == town).unwrap().1
+    fn nearest_town(&mut self, player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
+        closest_in_order((x, y), &self.towns(player), |town| {
+            if let Some(expected) = continent {
+                self.observe(TownContinent, town, 0, 0);
+                if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
+                    return None;
+                }
+            }
+            self.calls.push((TownClosest, town, x as i64, y as i64));
+            Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
+        })
     }
     fn goal_queues(&mut self, unit: u64) -> u32 {
         self.observe(GoalQueues, unit, 0, 0);
@@ -220,9 +223,19 @@ impl RestHost for World {
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
     }
-    fn town_patrol(&mut self, town: u64) -> u64 {
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+        let town = self.list_at(player, PlayerList::Towns, index);
+        if town == 0 {
+            return None;
+        }
         self.observe(TownPatrol, town, 0, 0);
-        self.town_patrols.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
+        (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
+    }
+    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
+        self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
+            self.observe(TownPatrol, town, 0, 0);
+            self.town_patrols.contains(&(town, group))
+        })
     }
     fn set_town_patrol(&mut self, town: u64, group: u64) {
         self.observe(TownSetPatrol, town, group as i64, 0);
@@ -395,9 +408,6 @@ impl RestHost for World {
     fn block_ring(&mut self, _: i32, _: i32, _: i32, tiles: &mut Vec<[i32; 2]>) {
         self.refs.push(('b', 0));
         tiles.clone_from(&self.ring);
-    }
-    fn herd_units(&mut self, _: u64) -> Vec<u64> {
-        self.herd_units.clone()
     }
     fn movable(&mut self, u: u64) -> bool {
         u != 0x66
@@ -712,8 +722,8 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 
 #[test]
 fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
-    let mut w = World { herd_units: vec![0x41, 0x42], ..Default::default() };
-    kill_herd_units(&mut w, 0x30, false);
+    let mut w = World::default();
+    kill_herd_units(&mut w, &[0x41, 0x42], false);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
     let mut w = World { upgrades: vec![0, 0x90, 0], ..Default::default() };
@@ -785,4 +795,44 @@ fn finish_load_preserves_each_handle_and_version_before_advancing() {
             (NextUnit, 17, 0, 0)
         ]
     );
+}
+
+#[test]
+fn nearest_town_reads_one_players_live_slots_in_reverse() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let mut slots = Vec::new();
+    for (x, continent) in [(2, 5), (4, 7)] {
+        let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+        let record = world.towns_mut().get_mut(town).unwrap();
+        record.area.tiles.set.insert(ee_base::sparse::EePoint { x, y: 1 });
+        record.town.mContinent = continent;
+        slots.push(town);
+    }
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
+    let handle = world.register_unplaced_player(owner);
+    let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, handle);
+    assert_eq!(nearest(None), slots[1]);
+    assert_eq!(nearest(Some(5)), slots[0]);
+    assert_eq!(nearest(Some(8)), 0);
+}
+
+#[test]
+fn patrol_adoption_rechecks_the_towns_live_link() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    let player = world.register_unplaced_player(owner);
+    let route = world.patrol_groups_mut().alloc(Default::default());
+    assert_eq!(UnpatrolledTown(0).read(&world, player), None);
+    assert_eq!(UnpatrolledTown(1).read(&world, player), Some(town));
+    assert!(!OwnsPatrol(route.to_raw()).read(&world, player));
+    world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
+    assert!(OwnsPatrol(route.to_raw()).read(&world, player));
+    assert_eq!(UnpatrolledTown(1).read(&world, player), None);
 }

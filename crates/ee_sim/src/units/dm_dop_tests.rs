@@ -24,6 +24,12 @@ struct Rec {
     player: u64,
     flag_status: i64,
 }
+impl Rec {
+    fn repair(&mut self, d: u64) -> i64 {
+        let image = self.image(d);
+        repair_pointers(self, d, SavedImage { unit: image.unit as u32, player: image.player as i32, model: None })
+    }
+}
 impl Records for Rec {
     fn image(&self, d: u64) -> Image {
         if d == D {
@@ -184,7 +190,7 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
 fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
     let mut r = Rec { unit: 0x200, player: 0x300, ..Default::default() };
     r.image.tile = 0x400;
-    assert_eq!(repair_pointers(&mut r, D), 0);
+    assert_eq!(r.repair(D), 0);
     assert_eq!(
         r.log,
         [
@@ -199,18 +205,18 @@ fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
 #[test]
 fn repair_pointers_frees_a_simple_one_whose_unit_is_gone_and_fails_a_complex_one() {
     let mut r = Rec { player: 0x300, ..Default::default() };
-    assert_eq!(repair_pointers(&mut r, D), 0);
+    assert_eq!(r.repair(D), 0);
     assert!(r.log.ends_with(&[Change(RESET), Dispose(D)]));
     assert!(!r.log.iter().any(|e| matches!(e, Media(..))));
     let mut r = Rec { unit: 0x200, ..Default::default() };
     r.image.complex = true;
-    assert_eq!(repair_pointers(&mut r, D), 9);
+    assert_eq!(r.repair(D), 9);
     assert!(!r.log.contains(&Dispose(D)));
 }
 #[test]
 fn missing_viewer_balances_media_and_reference_before_disposal() {
     let mut r = Rec { unit: 0x200, ..Default::default() };
-    assert_eq!(repair_pointers(&mut r, D), 0);
+    assert_eq!(r.repair(D), 0);
     assert_eq!(r.log[1], Reference(0x200));
     assert!(r.log.ends_with(&[Media(0x200, true), Media(0x200, false), Release(0x200), Change(RESET), Dispose(D)]));
 }

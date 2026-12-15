@@ -31,14 +31,12 @@ pub trait FlightHost {
     fn launch_arc(&mut self, obj: u64, time: i32) -> EeCombatArcIn;
     fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32);
     fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn;
-    /// Read the motion and the velocity setter's minimum from the same upgrade.
-    fn missile_motion(&mut self, obj: u64) -> (EeCombatFlightIn, f32);
+    /// Commit the missile velocity before publishing its flight record.
+    fn move_missile(&mut self, obj: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut);
     /// `gWorld.mMap->GetGroundPoint(p, ground)`'s z
     fn ground_z(&mut self, p: [f32; 3]) -> f32;
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
     fn drop_target(&mut self, obj: u64) -> [f32; 3];
-    /// `SetVelocity(v)`
-    fn set_velocity(&mut self, obj: u64, bc: f32, v: f32);
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]);
     /// `EECombatCapture(tag, in, out)`: a record of the two byte ranges while the capture runs
@@ -110,37 +108,50 @@ pub fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
     h.update_tile(obj, &out.matrix);
 }
 
-/// `EEPMMissile::Accelerate`: faster along its heading (capped at its top speed), moved by one tick.
-fn missile_accelerate_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let (mut input, bc) = h.missile_motion(obj);
-    // The boost capture did not include the turn rate.
-    input.max_angular = 0.;
-    let out = missile_accelerate(&input);
-    h.set_velocity(obj, bc, out.speed);
-    capture(h, TAG_ACCELERATE, &input, &out);
-    h.update_tile(obj, &out.matrix);
-}
-
-/// `EEPMMissile::Home`: turned toward its drop target by at most its turn rate a tick, slowed the further it points
-/// off target, moved by one tick.
-fn missile_home_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let target = h.drop_target(obj);
-    let (mut input, bc) = h.missile_motion(obj);
-    input.target = target;
-    let out = missile_home(&input);
-    h.set_velocity(obj, bc, out.speed);
-    capture(h, TAG_HOME, &input, &out);
-    h.update_tile(obj, &out.matrix);
-}
-
-/// `EEPMMissile::Step0`: the missile's position as its contact point, then straight on while its boost time lasts,
-/// else homing on its target.
-pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    if h.begin_flight(obj) > 0 {
-        missile_accelerate_step(h, obj);
+fn advance(mut input: EeCombatFlightIn, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
+    let out = if let Some(target) = target {
+        input.target = target;
+        missile_home(&input)
     } else {
-        missile_home_step(h, obj);
+        // Boost captures have a zero turn rate.
+        input.max_angular = 0.;
+        missile_accelerate(&input)
+    };
+    (input, out)
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Target lookup can reenter simulation. Only read the motion and commit
+    /// its resulting velocity here, once the target has been resolved.
+    pub(super) fn move_missile(self, seconds: f32, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
+        let mut input = EeCombatFlightIn { step: seconds, ..Default::default() };
+        let Some(key) = self.key else { return advance(input, target) };
+        let unit = self.world.units().get(key).expect("resolved missile");
+        input.location = std::array::from_fn(|i| unit.physical_model.location.m[i / 4][i % 4]);
+        input.speed = unit.complex.mVelocity;
+        let bc = if let Some(stats) = unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())) {
+            input.max_speed = stats.fields.mMaxVelocity;
+            input.accel = stats.fields.mAcceleration;
+            input.max_angular = stats.fields.mMaxAngularVelocity;
+            stats.fields.mBC
+        } else {
+            0.
+        };
+        let (input, out) = advance(input, target);
+        let unit = self.world.units_mut().get_mut(key).expect("resolved missile");
+        crate::units::cu_inline::set_velocity(&mut unit.complex, bc, out.speed);
+        (input, out)
     }
+}
+
+/// `EEPMMissile::Step0`: boost straight ahead while the flight timer is
+/// positive, then turn toward the drop point before each tile update.
+pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
+    let (tag, target) =
+        if h.begin_flight(obj) > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
+    let (input, out) = h.move_missile(obj, target);
+    capture(h, tag, &input, &out);
+    h.update_tile(obj, &out.matrix);
 }
 
 /// Trample distance squared comes from row 79. Before the table loads the model uses 0.5.
@@ -193,7 +204,7 @@ pub(super) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates 
 
 #[cfg(not(test))]
 pub(crate) fn unit_rates(unit: u64) -> MotionRates {
-    crate::units::host_fwd::with_world_unit(unit, rates_in).unwrap_or_default()
+    crate::units::host_fwd::with_world_unit(unit, |w, _, u| rates_in(w, u)).unwrap_or_default()
 }
 
 pub(super) fn turn_input_in(
@@ -305,9 +316,9 @@ mod tests {
                 ..Default::default()
             }
         }
-        fn missile_motion(&mut self, _: u64) -> (EeCombatFlightIn, f32) {
+        fn move_missile(&mut self, _: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
             let [max_speed, accel, max_angular] = self.stats;
-            (
+            let (input, out) = advance(
                 EeCombatFlightIn {
                     location: self.location,
                     step: self.tick,
@@ -317,8 +328,11 @@ mod tests {
                     max_angular,
                     ..Default::default()
                 },
-                0.,
-            )
+                target,
+            );
+            self.log.push(format!("velocity {}", out.speed));
+            self.velocity = out.speed;
+            (input, out)
         }
         fn ground_z(&mut self, _: [f32; 3]) -> f32 {
             self.log.push("ground".into());
@@ -327,10 +341,6 @@ mod tests {
         fn drop_target(&mut self, _: u64) -> [f32; 3] {
             self.log.push("drop".into());
             self.target
-        }
-        fn set_velocity(&mut self, _: u64, _: f32, v: f32) {
-            self.log.push(format!("velocity {v}"));
-            self.velocity = v;
         }
         fn update_tile(&mut self, _: u64, m: &[f32; 16]) {
             self.log.push("tile".into());
@@ -459,6 +469,29 @@ mod tests {
         missile_step0(&mut u, 1);
         assert_eq!(u.log[0], "drop");
         assert_eq!(&u.log[2..], ["CBMH", "tile"]);
+    }
+
+    #[test]
+    fn boost_commits_the_velocity_and_upgrade_floor_together() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mAcceleration = 8.;
+        stats.fields.mMaxVelocity = 7.;
+        stats.fields.mMaxAngularVelocity = 3.;
+        stats.fields.mBC = 5.;
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.complex.mVelocity = 1.;
+        unit.physical_model.location.m[0][3] = 12.;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        let (input, out) = UnitStep::new(&mut world, handle, false).move_missile(0.25, None);
+        assert_eq!([input.speed, input.location[3], input.max_angular, out.speed], [1., 12., 0., 3.]);
+        let u = world.units().get(id).unwrap();
+        assert_eq!([u.complex.mVelocity, u.complex.mF21C], [3., 5.]);
+        world.units_mut().remove(id);
+        let (input, _) = UnitStep::new(&mut world, handle, false).move_missile(0.25, None);
+        assert_eq!([input.step, input.speed], [0.25, 0.]);
     }
 
     #[test]

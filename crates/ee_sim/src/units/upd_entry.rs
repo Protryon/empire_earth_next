@@ -23,7 +23,7 @@ impl UpdateTarget {
 #[cfg(not(test))]
 impl UpdateTarget {
     fn record(self) -> Option<crate::units::store::EeUnitRecord> {
-        crate::units::store::with_store(|s| crate::units::step::record_of(s, self.id, self.unit).copied())
+        crate::units::store::live_record(self.id).filter(|record| record.object == self.unit)
     }
 
     /// Record reads validate the original unit identity after each callback.

@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rec::write_complex;
 use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
@@ -134,7 +135,6 @@ pub enum GoalService<'a> {
     AppendText { buffer: usize, text: &'a str },
     AppendClassName { buffer: usize, unit: u64 },
     RandomContinent,
-    ResearchedClass { node: u64 },
     ReplaceUnit { unit: u64, class: u64 },
     FinishBuilding { building: u64 },
     RefreshGroup,
@@ -364,8 +364,6 @@ pub enum GoalOp {
     ClassTechnology,
     /// node `a`'s `GetIsAvailable()`
     NodeAvailable,
-    /// `b->CanTake(a, i[0])`
-    CanTake,
     /// `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
     ReplaceUnit,
     /// node `a`'s `mData->mID`
@@ -440,12 +438,8 @@ pub enum GoalOp {
     FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
-    /// `a->AddResourceAmount(1)`
-    AddResourceAmount,
-    /// `a->SetLastResource(b)`
-    SetLastResource,
-    /// `a->mStats->mGatherTimes[i[0]]`
-    GatherTime,
+    /// Credit one unit to the gatherer and replace its last resource.
+    CreditGatherer,
     /// the game variant's `mWorkTimeFactor` into `f[0]`
     WorkTimeFactor,
     /// `a->SetWorkTimer(i[0])`
@@ -529,16 +523,75 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
+/// Bodies that start a load by copying their current record. Capture only
+/// after the base callbacks, and never retain an arena reference while reading.
+pub(super) enum LoadBody {
+    Other,
+    Build(crate::units::build::Build),
+    Calamity(crate::units::calamity::Cast),
+    Gather(crate::units::gather::Gather),
+    Location(crate::units::location::EeUnitsLocationGoal),
+}
+
 /// Loading the six serialized fields must preserve the runtime active flag.
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Build(crate::units::build::Build),
+    Calamity(crate::units::calamity::Cast),
+    Patrol(crate::units::patrol::Patrol),
     Active(bool),
+    Attempts { value: i32, has_host: bool },
+    Explore { state: crate::units::explore::Explore, reset_attempts: bool },
+    ExploreTile(crate::astar::continent_grid::EePoint),
 }
 
-impl OpHost<'_> {
-    pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
-        let Some(g) = goal_obj::goal_base(goal) else { return GoalBase::default() };
+impl GoalUpdate {
+    pub(super) fn apply(self, goal: u64) -> LoadBody {
+        goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
+    }
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> LoadBody {
+        use crate::world::GoalKind;
+        match self {
+            Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
+            Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
+            Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
+            Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
+            Self::Explore { state, reset_attempts } => {
+                goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
+                if reset_attempts {
+                    goal_obj::update_attempts(goals, goal, 0, None, true);
+                }
+            }
+            Self::ExploreTile(tile) => crate::units::explore::set_tile_in(goals, goal, tile),
+            Self::Active(active) => {
+                if let Some(g) = goals.get_raw_mut(goal) {
+                    g.is_active = active
+                }
+            }
+            Self::Restore(f) => {
+                let Some(g) = goals.get_raw_mut(goal) else { return LoadBody::Other };
+                g.action = f.action;
+                g.b1c = f.b1c;
+                g.id = f.id;
+                g.b1d = f.b1d;
+                g.start_time = f.start_time;
+                g.creation_time = f.creation_time;
+                return match &g.state {
+                    GoalKind::Build(b) => LoadBody::Build(*b),
+                    GoalKind::Calamity(c) => LoadBody::Calamity(*c),
+                    GoalKind::Gather(g) => LoadBody::Gather(*g),
+                    GoalKind::Location(l) => LoadBody::Location(*l),
+                    _ => LoadBody::Other,
+                };
+            }
+        }
+        LoadBody::Other
+    }
+}
+
+impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
+    fn from(g: goal_obj::GoalBaseSnapshot) -> Self {
         GoalBase {
             action: g.action,
             b1c: g.b1c,
@@ -548,32 +601,10 @@ impl OpHost<'_> {
             creation_time: g.creation_time,
         }
     }
-    pub(super) fn update_goal(&self, goal: u64, change: GoalUpdate) {
-        goal_obj::with_goals_mut(|goals| {
-            let Some(g) = goals.get_raw_mut(goal) else { return };
-            match change {
-                GoalUpdate::Active(active) => g.is_active = active,
-                GoalUpdate::Restore(f) => {
-                    g.action = f.action;
-                    g.b1c = f.b1c;
-                    g.id = f.id;
-                    g.b1d = f.b1d;
-                    g.start_time = f.start_time;
-                    g.creation_time = f.creation_time;
-                }
-            }
-        })
-    }
-
-    /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
-    fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64) -> i32 {
-        let mut f = self.base_fields(goal);
-        if op == GoalAction::Save {
-            return base_save(self, &f);
-        }
-        let result = base_load(self, a as u32, b as u32, &mut f);
-        self.update_goal(goal, GoalUpdate::Restore(f));
-        result
+}
+impl OpHost<'_> {
+    pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
+        goal_obj::goal_base(goal).map(GoalBase::from).unwrap_or_default()
     }
 }
 
@@ -648,11 +679,6 @@ fn read_player<R: Default>(player: u64, f: impl FnOnce(crate::world::PlayerView<
     crate::units::rec::with_player(player, f).unwrap_or_default()
 }
 
-/// Runs `f` on a live `TileView` (returns default when `tile == 0`).
-fn read_tile<R: Default>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> R {
-    crate::units::rec::with_tile(tile, f).unwrap_or_default()
-}
-
 fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> R {
     crate::units::rec::with_class(class, f).unwrap_or_default()
 }
@@ -660,7 +686,11 @@ fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassVi
 /// Resolve linked fields under the same borrow as the unit. No host calls or
 /// independent arena lookups may run inside the read.
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R) -> R {
-    crate::units::rec::with_unit_view(unit, |world, view| f(world, &view)).expect("a unit handle")
+    crate::units::rec::with_world_unit(unit, |world, id, _| {
+        let view = crate::world::UnitView::from_world_id(world, id).expect("validated unit");
+        f(world, &view)
+    })
+    .expect("a unit handle")
 }
 
 fn same_player(unit: u64, other: u64) -> bool {
@@ -668,13 +698,6 @@ fn same_player(unit: u64, other: u64) -> bool {
         let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
         u.player_in(world).map(|p| p.handle()) == other.player_in(world).map(|p| p.handle())
     })
-}
-
-/// A store on the complex unit `unit`'s record, where the adapter called the C++ host's setter before (the units
-/// behaviour lane, round 1: `SET_PHYSICS_ACTION`, `SPEND_POWER`, `BUILDERS_ADD`, `SET_PRODUCTION_TIME`,
-/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`).
-fn write_complex(unit: u64, f: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    crate::units::rec::with_unit_mut(unit, |u| f(&mut u.complex));
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
@@ -905,7 +928,7 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |_, u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        goal_obj::set_path_attempts(goal, 0, None, Some(self.0));
+        GoalUpdate::Attempts { value: 0, has_host: true }.apply(goal);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action]);
@@ -1132,6 +1155,9 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
+    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
+        GoalUpdate::Explore { state, reset_attempts: true }.apply(goal);
+    }
     fn player_human(&mut self, unit: u64) -> bool {
         player_human(unit)
     }
@@ -1294,8 +1320,21 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn mining_beam(&mut self, unit: u64, resource: u64) {
         self.op(GoalOp::MiningBeam, unit, resource);
     }
-    fn set_resource_type(&mut self, unit: u64, resource_type: i32) {
-        crate::units::rec::with_unit_mut(unit, |u| u.unit.mResourceType = resource_type as u32);
+    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
+        use crate::units::{dop_records::RecordUpdate, world::AdoptResource};
+        let facing = AdoptResource { kind: resource_type, face }.commit(unit);
+        #[cfg(not(test))]
+        {
+            use crate::units::{cu_more, world::Facing};
+            let game = &mut crate::units::cu_body::game::Game::default();
+            match facing {
+                None => {}
+                Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),
+                Some(Facing::Square { x, y, size }) => cu_more::face_toward_square(game, unit, x, y, size),
+            }
+        }
+        #[cfg(test)]
+        let _ = facing;
     }
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
         // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type
@@ -1849,17 +1888,23 @@ impl GatherHost for OpHost<'_> {
         })
     }
     fn set_active(&mut self, goal: u64, active: bool) {
-        self.update_goal(goal, GoalUpdate::Active(active));
+        GoalUpdate::Active(active).apply(goal);
     }
     fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
         self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (x, y) = read_unit(unit, |_, u| u.tile_xy());
-        let tile = crate::units::uu_direct::map_tile(x as i32, y as i32);
-        let on_tile = read_tile(tile, |v| v.units().any(|u| u.is_some_and(|u| u.handle() == resource)));
-        let farm = read_unit(resource, |world, r| r.class_in(world).map_or(0, |c| c.unit_type())) == UNIT_TYPE_FARM;
+        let (on_tile, farm) = read_unit(unit, |world, u| {
+            let (x, y) = u.tile_xy();
+            let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
+            let farm = resource.class().map_or(0, |c| c.unit_type()) == UNIT_TYPE_FARM;
+            let on_tile = crate::units::rec::MapSource::Published
+                .select(world)
+                .and_then(|map| map.tile(x, y))
+                .is_some_and(|tile| tile.units().contains(&resource.handle()));
+            (on_tile, farm)
+        });
         let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(unit, resource) };
         let naval = read_unit(unit, |world, u| u.class_in(world).map_or(0, |c| c.category())) == CATEGORY_NAVAL_CITIZEN;
         if result && !naval {
@@ -1907,7 +1952,7 @@ impl GatherHost for OpHost<'_> {
             crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
                 .unwrap_or(0);
         if active != 0 {
-            goal_obj::set_path_attempts(active, 0, None, None);
+            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
         }
     }
 }
@@ -2054,15 +2099,63 @@ pub fn run_goal(
     host: &EeUnitsGoalHost,
 ) -> i64 {
     let (op, kind) = dispatch;
-    let (a, b) = targets;
-    let table = host;
-    // the base goal's record first (EEUnitGoal's Save and Load; not the heal goal's), for every kind
-    if (op == GoalAction::Load || op == GoalAction::Save) && kind != GOAL_HEAL_UNIT {
-        let result = OpHost(table).base_record(op, goal, a, b);
+    if matches!(op, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
+        let base = OpHost(host).base_fields(goal);
+        return run_record(dispatch, goal, targets, io, host, base);
+    }
+    run_kind(dispatch, goal, targets, io, host)
+}
+
+/// Only the base is captured before the stream callbacks. The kind-specific
+/// body resolves its own live state after the final base field has transferred.
+pub(super) fn run_record(
+    dispatch: (GoalAction, u8),
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    host: &EeUnitsGoalHost,
+    base: GoalBase,
+) -> i64 {
+    let mut h = OpHost(host);
+    if dispatch.0 == GoalAction::Save {
+        let result = base_save(&mut h, &base);
         if result != 0 {
             return i64::from(result);
         }
+    } else {
+        let version = (targets.0 as u32, targets.1 as u32);
+        let mut fields = base;
+        let result = base_load(&mut h, version.0, version.1, &mut fields);
+        let start = GoalUpdate::Restore(fields).apply(goal);
+        if result != 0 {
+            return i64::from(result);
+        }
+        match (dispatch.1, start) {
+            (GOAL_BUILD_REPAIR, LoadBody::Build(b)) => {
+                return i64::from(crate::units::build::load_state(b, goal, version, &mut h))
+            }
+            (GOAL_CAST_CALAMITY, LoadBody::Calamity(c)) => {
+                return i64::from(crate::units::calamity::load_state(c, goal, &mut h))
+            }
+            (GOAL_GATHER, LoadBody::Gather(g)) => return i64::from(crate::units::gather::load_state(g, goal, &mut h)),
+            (GOAL_LOCATION, LoadBody::Location(l)) => {
+                return i64::from(crate::units::location::load_state(l, goal, version, &mut h))
+            }
+            _ => {}
+        }
     }
+    run_kind(dispatch, goal, targets, io, host)
+}
+
+fn run_kind(
+    dispatch: (GoalAction, u8),
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    table: &EeUnitsGoalHost,
+) -> i64 {
+    let (op, kind) = dispatch;
+    let (a, b) = targets;
     if op == GoalAction::UnfinishedFarm {
         return crate::units::world::unfinished_farm(&mut OpHost(table), a) as i64;
     }
@@ -2171,11 +2264,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::ring_corners(0, x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-        let tile = crate::units::uu_direct::map_tile(x, y);
-        if tile == 0 {
-            return None;
-        }
-        read_tile(tile, |v| Some(v.units().map(|u| u.map_or(0, |u| u.handle())).collect()))
+        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles()
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))
@@ -2209,5 +2298,35 @@ mod work_site_tests {
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         assert!(build_unit_in(&world, &view, false).human);
         assert!(!build_unit_in(&world, &view, true).human);
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use crate::units::location::EeUnitsLocationGoal;
+    use crate::world::{goal::Goals, GoalKind};
+
+    #[test]
+    fn body_load_starts_from_the_live_state_after_base_field_callbacks() {
+        let mut arena = Goals::new();
+        let id = arena.alloc(GOAL_LOCATION, true, 0);
+        let handle = id.to_raw();
+        arena.set_kind_state(handle, GoalKind::Location(EeUnitsLocationGoal::default()));
+        let base = GoalBase { action: 14, id: 77, ..Default::default() };
+        // A stream callback can update the live goal between the initial
+        // dispatch and the last base field. Older versions omit some fields.
+        let updated = EeUnitsLocationGoal { forced_move: true, location: [9., -7., 3.], ..Default::default() };
+        arena.set_kind_state(handle, GoalKind::Location(updated));
+        let start = GoalUpdate::Restore(base).apply_in(&mut arena, handle);
+        assert!(matches!(start,LoadBody::Location(location) if location==updated));
+        let record = arena.get(id).unwrap();
+        assert!(record.is_active);
+        assert_eq!(record.id, 77);
+        arena.remove(id);
+        let replacement = arena.alloc(GOAL_LOCATION, false, 0);
+        let current_id = arena.get(replacement).unwrap().id;
+        assert!(matches!(GoalUpdate::Restore(base).apply_in(&mut arena, handle), LoadBody::Other));
+        assert_eq!(arena.get(replacement).unwrap().id, current_id);
     }
 }

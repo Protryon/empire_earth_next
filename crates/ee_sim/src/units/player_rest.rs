@@ -38,8 +38,7 @@ pub trait RestHost {
     fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
     fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn town_continent(&mut self, town: u64) -> u16;
-    fn closest_tile(&mut self, town: u64, point: (i32, i32)) -> (i32, i32);
+    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn next_unit(&mut self, player: u64, previous: u64) -> u64;
@@ -52,7 +51,8 @@ pub trait RestHost {
     /// Reattach to the AI and return the group to leave when there is no pending work.
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
-    fn town_patrol(&mut self, town: u64) -> u64;
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
     fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
@@ -136,9 +136,6 @@ pub trait RestHost {
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
     fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>);
-    /// herd `herd`'s units (`EEHerd::GetUnits`: its unit handles resolved, in order)
-    fn herd_units(&mut self, herd: u64) -> Vec<u64>;
-
     fn movable(&mut self, unit: u64) -> bool;
     /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
     /// epoch range
@@ -160,13 +157,14 @@ pub trait RestHost {
 /// walked from the end), 0 for none.
 pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
     let continent = h.continent_id(x, y);
+    h.nearest_town(p, (x, y), same.then_some(continent))
+}
+
+fn closest_in_order((x, y): (i32, i32), towns: &[u64], mut tile: impl FnMut(u64) -> Option<(i32, i32)>) -> u64 {
     let mut best: i32 = 0;
     let mut area = 0u64;
-    for &town in h.towns(p).iter().rev() {
-        if town == 0 || (same && h.town_continent(town) != continent) {
-            continue;
-        }
-        let (cx, cy) = h.closest_tile(town, (x, y));
+    for &town in towns.iter().rev().filter(|&&t| t != 0) {
+        let Some((cx, cy)) = tile(town) else { continue };
         let (dy, dx) = (cy.wrapping_sub(y), cx.wrapping_sub(x));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
         if area == 0 || distance < best {
@@ -175,6 +173,24 @@ pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, sam
         }
     }
     area
+}
+
+/// Borrow the list and all of its town records together. The continent
+/// manager has already answered the map query before this read starts.
+struct NearestTown {
+    point: (i32, i32),
+    continent: Option<u16>,
+}
+impl crate::units::player::PlayerQuery for NearestTown {
+    type Output = u64;
+    fn read(self, world: &crate::World, player: u64) -> u64 {
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        let (x, y) = self.point;
+        let point = ee_base::sparse::EePoint { x, y };
+        closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
+            crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
+        })
+    }
 }
 
 fn with_saved<H: RestHost + ?Sized, R>(h: &mut H, p: u64, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
@@ -288,12 +304,34 @@ pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, player: u64, unit: u64) -
     outcome
 }
 
+/// Fetch the list entry and patrol link together after each callback.
+pub(super) struct UnpatrolledTown(pub usize);
+impl crate::units::player::PlayerQuery for UnpatrolledTown {
+    type Output = Option<u64>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let lists = world.player_by_handle(player)?.lists.as_deref()?;
+        let &town = lists[PlayerList::Towns].get(self.0)?;
+        (town != 0 && world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_none()).then_some(town)
+    }
+}
+
+struct OwnsPatrol(u64);
+impl crate::units::player::PlayerQuery for OwnsPatrol {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        lists[PlayerList::Towns]
+            .iter()
+            .filter_map(|&town| world.towns().get(town)?.town.mPatrolGroup)
+            .any(|id| id.to_raw() == self.0)
+    }
+}
+
 /// `RefreshTownGroups`: each town without a patrol group gets one, the last first.
 pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let n = h.towns(p).len();
     for i in (0..n).rev() {
-        let town = h.list_at(p, PlayerList::Towns, i);
-        if town != 0 && h.town_patrol(town) == 0 {
+        if let Some(town) = h.unpatrolled_town(p, i) {
             h.refresh_town(town);
         }
     }
@@ -418,8 +456,7 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
         if group == 0 || !h.pg_is_town_patrol(group) {
             continue;
         }
-        let towns = h.towns(p);
-        if towns.iter().any(|&t| t != 0 && h.town_patrol(t) == group) {
+        if h.owns_town_patrol(p, group) {
             continue;
         }
         for point in h.pg_points(group) {
@@ -648,8 +685,8 @@ pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, herd: u64, killed: bool) {
-    for u in h.herd_units(herd).into_iter().rev() {
+pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool) {
+    for &u in members.iter().rev() {
         h.kill_herd_unit(u, killed);
     }
 }
@@ -811,12 +848,9 @@ pub mod game {
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {
             crate::astar::world_view::registered().continent_id_at(x, y)
         }
-        fn town_continent(&mut self, town: u64) -> u16 {
-            crate::astar::objects::town_fields_get(town).map(|t| t.mContinent).unwrap_or_default()
-        }
-        fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
-            let pt = crate::astar::cm_io::closest_town_tile(town, ee_base::sparse::EePoint { x, y });
-            (pt.x, pt.y)
+        fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
+            use crate::units::player::PlayerQuery;
+            NearestTown { point, continent }.query(player)
         }
         fn goal_queues(&mut self, unit: u64) -> u32 {
             crate::units::goals::unit_queues(unit).len() as u32
@@ -869,10 +903,13 @@ pub mod game {
                 unit,
             );
         }
-        fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_fields_get(town)
-                .map(|t| t.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-                .unwrap_or_default()
+        fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+            use crate::units::player::PlayerQuery;
+            UnpatrolledTown(index).query(player)
+        }
+        fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
+            use crate::units::player::PlayerQuery;
+            OwnsPatrol(group).query(player)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
             crate::astar::objects::with_town_fields_mut(town, |t| {
@@ -1070,11 +1107,6 @@ pub mod game {
         fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>) {
             let (x, y, size) = (x as i32, y as i32, size as i32);
             crate::units::uu_ffi::block_ring(0, x, y, size, size, tiles, false, true);
-        }
-        fn herd_units(&mut self, herd: u64) -> Vec<u64> {
-            let ids: Vec<u32> =
-                crate::astar::objects::with_herd_fields(herd, |f| f.mLists.units.clone()).unwrap_or_default();
-            ids.into_iter().map(crate::units::goal_spec::resolve).collect()
         }
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0

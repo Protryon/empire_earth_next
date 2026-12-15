@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::combat::pursuer::pursuer_of;
 use crate::combat::search::*;
-use crate::combat::walks::EeCombatHandle;
+use crate::combat::walks::{EeCombatHandle, TargetCheck};
 
 #[test]
 fn permute_is_the_original_shuffle() {
@@ -57,6 +57,7 @@ struct World {
     regions: BTreeMap<(i32, i32), Vec<EeCombatHandle>>,
     /// the x-sorted list (handles; 99 is the dummy head)
     list: Vec<EeCombatHandle>,
+    link_reads: Vec<EeCombatHandle>,
     log: Vec<String>,
     traces: Vec<(EeCombatHandle, i32, i32)>,
 }
@@ -90,14 +91,10 @@ impl SearchHost for World {
     fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
         self.unit(unit).position
     }
-    fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle {
-        let at = self.list.iter().position(|&u| u == unit).unwrap() as i32;
-        let next = if prev { at - 1 } else { at + 1 };
-        if next < 0 || next as usize >= self.list.len() {
-            0
-        } else {
-            self.list[next as usize]
-        }
+    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
+        self.link_reads.push(unit);
+        let at = self.list.iter().position(|&u| u == unit).unwrap();
+        [self.list.get(at.wrapping_sub(1)).copied().unwrap_or(0), self.list.get(at + 1).copied().unwrap_or(0)]
     }
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         unit == 99
@@ -144,11 +141,11 @@ impl SearchHost for World {
     fn attacks_unit(&mut self, t: u64) -> bool {
         self.check("attacks_unit", t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.check("not_enemy", t)
-    }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.check("tech_kind_6", t)
+    fn list_target(&mut self, t: u64) -> TargetCheck {
+        let kind_six = self.check("tech_kind_6", t);
+        let enemy = !self.check("not_enemy", t);
+        let nature = enemy && self.check("nature", t);
+        TargetCheck { kind_six, enemy, nature }
     }
     fn alive(&mut self, t: u64) -> bool {
         self.check("alive", t)
@@ -332,6 +329,7 @@ fn search_along_list_walks_both_ways() {
     let far = w.add(enemy((30, 5), 4.0));
     w.list = vec![99, left, unit, right, far];
     let out = search_along_list(&input(), unit, &mut w);
+    assert_eq!(w.link_reads, [unit, left, right]);
     // forward (prev) to `left`, then the backward side: `right` is blocked (no shoots-high test there)
     assert_eq!(w.traces, vec![(left, EE_COMBAT_SEARCH_TRACE_BEST, 166), (right, EE_COMBAT_SEARCH_TRACE_REJECTED, 0)]);
     assert_eq!(out.best, left);

@@ -50,19 +50,23 @@ pub fn forest_resource_kind(h: u64) -> i32 {
     crate::astar::objects::with_forest(h, |f| f.resource_kind as i32).unwrap_or(0)
 }
 
-/// The forest `h`'s next renewal (`GetNextRenewal`; player/tech round 12: was EESaveLoad.cpp's case).
-pub fn forest_next_renewal(h: u64) -> u32 {
-    crate::astar::objects::with_forest(h, |f| f.next_renewal).unwrap_or(0)
-}
-
 /// `SetNextRenewal`.
 pub fn set_forest_next_renewal(h: u64, time: u32) {
     crate::astar::objects::with_forest(h, |f| f.next_renewal = time);
 }
 
 /// The empty-set result is the input point, also used for a retired town.
-pub(crate) fn closest_town_tile(town: u64, point: EePoint) -> EePoint {
-    crate::astar::objects::with_area(town, |_, tiles| tiles.set.closest_point(point)).unwrap_or(point)
+pub(crate) fn closest_town_tile(
+    world: &crate::World,
+    town: u64,
+    point: EePoint,
+    continent: Option<u16>,
+) -> Option<EePoint> {
+    let record = world.towns().get(town);
+    if continent.is_some_and(|c| record.map_or(0, |r| r.town.mContinent) != c) {
+        return None;
+    }
+    Some(record.map_or(point, |r| r.area.tiles.set.closest_point(point)))
 }
 
 /// The area `h`'s tile count (`GetNumTiles`).
@@ -79,9 +83,33 @@ pub fn area_tile_points(h: u64) -> Vec<EePoint> {
     list
 }
 
-/// `gContinentManager.GetForests()`: the forests table.
-pub fn forests() -> Vec<u64> {
-    crate::astar::world_view::cm().map_or(Vec::new(), |r| r.table(EeAStarCmTable::Forests).to_vec())
+/// Preserve table order, including repeated entries. Stale and dormant
+/// forests have no pending renewal to serialize.
+fn renewing_forests(areas: &AreaTable, handles: &[u64]) -> Vec<crate::units::world_save::ForestRenewal> {
+    handles
+        .iter()
+        .filter_map(|&h| {
+            let forest = areas.forest(h)?;
+            let time = forest.rec.next_renewal;
+            if time == 0 {
+                return None;
+            }
+            let mut points = Vec::new();
+            forest.base.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+            Some((time, points.into_iter().map(|p| (p.x, p.y)).collect()))
+        })
+        .collect()
+}
+
+#[cfg(not(test))]
+pub fn saved_timers() -> crate::units::world_save::SavedTimers {
+    super::world_view::with_manager(|world, manager| {
+        let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
+        crate::units::world_save::SavedTimers {
+            forests: renewing_forests(world.areas(), handles),
+            schedule: crate::ai::next_game::schedule::snapshot(world),
+        }
+    })
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
@@ -1471,7 +1499,8 @@ mod tests {
         let town = objects::new_town_storage(0);
         let herd = objects::new_herd(9);
         let query = EePoint { x: 2, y: 1 };
-        assert_eq!(closest_town_tile(town, query), query);
+        let closest = || crate::world::game_hooks::with_world(|w| closest_town_tile(w, town, query, None).unwrap());
+        assert_eq!(closest(), query);
         objects::with_area(town, |area, tiles| {
             area.set_hull(&[
                 EeHullPoint::new(0, 0),
@@ -1489,13 +1518,13 @@ mod tests {
         assert!(cm_host::contains(town, 1, 1));
         assert!(!cm_host::contains(town, 2, 1)); // inside the hull, absent from the set
         assert!(!cm_host::contains(town, 8, 8)); // present in the set, outside the hull
-        assert_eq!(closest_town_tile(town, query), EePoint { x: 3, y: 1 });
+        assert_eq!(closest(), EePoint { x: 3, y: 1 });
 
         objects::delete_town_storage(town);
         objects::delete_herd_storage(herd);
         assert!(!cm_host::contains(town, 1, 1));
         assert_eq!(cm_io::area_tile_count(herd), 0);
-        assert_eq!(closest_town_tile(town, query), query);
+        assert_eq!(closest(), query);
     }
 
     fn set() -> EeSparseArray {
@@ -1536,6 +1565,26 @@ mod tests {
         // a count past the bytes left is refused
         let big = 100u32.to_le_bytes();
         assert_eq!(In { bytes: &big, at: 0 }.count(), None);
+    }
+
+    #[test]
+    fn renewal_snapshot_keeps_table_order_and_ignores_missing_and_dormant_forests() {
+        let mut w = crate::World::new();
+        let mut add = |time, x| {
+            let (_, h) = w.areas_mut().alloc(EeAStarCmTable::Forests);
+            let AreaPayload::Forest(f) = w.areas_mut().payload_mut(h).unwrap() else { unreachable!() };
+            f.rec.next_renewal = time;
+            f.base.tiles.set.create(&[EePoint { x, y: 7 }]);
+            h
+        };
+        let a = add(55, 3);
+        let b = add(11, 4);
+        let sleeping = add(0, 5);
+        let wrong = w.areas_mut().alloc(EeAStarCmTable::Hills).1;
+        assert_eq!(
+            renewing_forests(w.areas(), &[0, b, wrong, sleeping, a, b]),
+            [(11, vec![(4, 7)]), (55, vec![(3, 7)]), (11, vec![(4, 7)])]
+        );
     }
 
     #[test]

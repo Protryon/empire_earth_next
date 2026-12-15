@@ -1839,8 +1839,8 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
                     x::form_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 }
                 _ => {
-                    let u = crate::rts::units::ee_rts_unit_resolve(unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32)
-                        as usize;
+                    let u = ee_sim::units::ffi::UnitLookup::Live
+                        .resolve(unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32);
                     if u != 0 && w1 == "add" {
                         x::form_call(EE_SCREENS_SEFM_SELECT_UNIT, 0, u, None);
                     } else if u != 0 {

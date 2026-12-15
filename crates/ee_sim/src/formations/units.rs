@@ -136,7 +136,7 @@ pub struct EeFormationFields {
 }
 
 /// A group formation (RTTI EEFormation > UReferenceCounter, vtable 0x43f838; units round 21: Rust's): its members and
-/// its reference count, the object deleted at the last [`formation_dereference`]. The original's eight subclasses only
+/// its reference count, the object deleted at the last [`formation_dereference_in`]. The original's eight subclasses only
 /// gave a type its constructor's members (capture.rs `shape_of`).
 #[derive(Debug)]
 struct Formation {
@@ -188,7 +188,7 @@ pub fn formation_new(kind: i32) -> u64 {
     if !(0..8).contains(&kind) {
         return 0;
     }
-    replace_formation(FormationChange::Replace { old: 0, source: FormationSource::New(kind) })
+    replace_formation(FormationChange::Create(kind))
 }
 
 /// Retain a live formation in its owning world.
@@ -201,7 +201,7 @@ pub fn formation_reference_in(world: &mut crate::World, formation: u64) {
     }
 }
 
-/// [`formation_dereference`] operating directly on `world`.
+/// Release the owned formation reference and retire its storage when last.
 pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
     if formation == 0 {
         return;
@@ -222,7 +222,16 @@ pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
 /// A shared zero handle releases the old reference without acquiring another.
 pub enum FormationSource {
     New(i32),
+    /// A network formation order also applies to the selection's saved group.
+    Selection {
+        kind: i32,
+        b5c: bool,
+    },
     Shared(u64),
+    /// Borrow the formation from another group in the same world.
+    FromGroup(u64),
+    /// Take over the reference created before the UI posted the menu command.
+    Menu(u64),
 }
 
 fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
@@ -233,6 +242,19 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
                 return old;
             }
             f
+        }
+        FormationSource::Selection { kind, b5c } => {
+            let next = formation_new_in(w, kind);
+            formation_fields_mut_in(w, next).mB5C = b5c;
+            next
+        }
+        FormationSource::Menu(handle) => {
+            formation_fields_mut_in(w, handle).mB5C = true;
+            handle
+        }
+        FormationSource::FromGroup(group) => {
+            let handle = crate::units::group_obj::formation_of_in(w, group);
+            return replace_in(w, old, FormationSource::Shared(handle));
         }
         FormationSource::Shared(handle) => {
             if old == handle {
@@ -246,55 +268,36 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
     next
 }
 
-/// A selection shares a single new formation with its saved group.
+/// Menu commands create a pending reference before posting. Direct group
+/// orders create or adopt a reference while assigning the group.
 pub(crate) enum FormationChange {
-    Replace { old: u64, source: FormationSource },
+    Create(i32),
     Group { group: u64, source: FormationSource },
-    Selection { group: u64, kind: i32, b5c: bool },
 }
 
 fn replace_group_in(w: &mut crate::World, group: u64, source: FormationSource) -> u64 {
-    let old = w.groups().get_raw(group).expect("live group").formation;
-    let next = replace_in(w, old, source);
+    let active = w.groups().get_raw(group).expect("live group");
+    let saved = active.saved_group;
+    let selection = matches!(source, FormationSource::Selection { .. });
+    let next = replace_in(w, active.formation, source);
     w.groups_mut().get_raw_mut(group).unwrap().formation = next;
+    // Only a distinct saved group needs its own reference to the new formation.
+    if selection && saved != 0 && saved != group {
+        replace_group_in(w, saved, FormationSource::Shared(next));
+    }
     next
 }
 
 fn change_in(w: &mut crate::World, change: FormationChange) -> u64 {
     match change {
-        FormationChange::Replace { old, source } => replace_in(w, old, source),
+        FormationChange::Create(kind) => formation_new_in(w, kind),
         FormationChange::Group { group, source } => replace_group_in(w, group, source),
-        FormationChange::Selection { group, kind, b5c } => {
-            // The active group takes over the initial reference. Retain once more
-            // for a distinct saved group, releasing both previous references.
-            let next = formation_new_in(w, kind);
-            formation_fields_mut_in(w, next).mB5C = b5c;
-            let active = w.groups_mut().get_raw_mut(group).expect("live selection");
-            let old = std::mem::replace(&mut active.formation, next);
-            let saved = active.saved_group;
-            formation_dereference_in(w, old);
-            if saved != 0 && saved != group {
-                replace_group_in(w, saved, FormationSource::Shared(next));
-            }
-            next
-        }
     }
 }
 
 /// Balance all references while holding one borrow of the formation store.
 pub(crate) fn replace_formation(change: FormationChange) -> u64 {
     crate::world::game_hooks::with_world_mut(|w| change_in(w, change))
-}
-
-/// A formation message applies to the selection and its saved hot-key group together.
-pub fn change_selection_formation(group: u64, kind: i32, b5c: bool) {
-    replace_formation(FormationChange::Selection { group, kind, b5c });
-}
-
-pub fn formation_dereference(formation: u64) {
-    if formation != 0 {
-        replace_formation(FormationChange::Replace { old: formation, source: FormationSource::Shared(0) });
-    }
 }
 
 /// Shared reference to the fields of live formation `formation` in `world`.
@@ -305,11 +308,6 @@ pub fn formation_fields_in(world: &crate::World, formation: u64) -> &EeFormation
 /// Mutable reference to the fields of live formation `formation` in `world`.
 pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut EeFormationFields {
     &mut world.formations.entries.get_mut(&formation).expect("live formation handle").fields
-}
-
-/// Runs `f` mutably on the fields of the live formation `formation` (a [`formation_new`] handle).
-pub fn with_formation_fields<R>(formation: u64, f: impl FnOnce(&mut EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(formation_fields_mut_in(w, formation)))
 }
 
 /// `EEFormation::Place(units, slots)` in `world` into a fresh slot list (one slot per unit; a circle's appending
@@ -370,7 +368,12 @@ impl crate::units::group_obj::PathLayout for PathFormation<'_> {
 }
 
 /// Active group placement persists its new centre and optional yaw.
-fn place_at_in(w: &mut crate::World, center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
+pub(crate) fn place_at_in(
+    w: &mut crate::World,
+    center: Vec3,
+    group: u64,
+    yaw: Option<f32>,
+) -> Vec<EeFormationUnitSlot> {
     let formation = crate::units::group_obj::formation_of_in(w, group);
     let fields = formation_fields_mut_in(w, formation);
     fields.mCenter = center;
@@ -381,11 +384,6 @@ fn place_at_in(w: &mut crate::World, center: Vec3, group: u64, yaw: Option<f32>)
         fields.mOrientation = t.m;
     }
     formation_arrange_in(w, formation, group)
-}
-
-#[cfg(not(test))]
-pub(crate) fn place_at(center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world_mut(|w| place_at_in(w, center, group, yaw))
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
@@ -481,6 +479,25 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_transfers_its_reference_only_to_the_current_group() {
+        use crate::world::Group;
+        let mut w = crate::World::new();
+        let saved = w.groups_mut().alloc(Group::default()).to_raw();
+        let active = w.groups_mut().alloc(Group { saved_group: saved, ..Default::default() }).to_raw();
+        let original = replace_group_in(&mut w, saved, FormationSource::New(2));
+        assert_eq!(replace_group_in(&mut w, active, FormationSource::FromGroup(saved)), original);
+        assert_eq!(w.formations.entries[&original].references, 2);
+        let pending = formation_new_in(&mut w, 5);
+        formation_fields_mut_in(&mut w, pending).mB5C = false;
+        assert_eq!(replace_group_in(&mut w, active, FormationSource::Menu(pending)), pending);
+        assert_eq!(w.formations.entries[&original].references, 1);
+        assert_eq!(w.formations.entries[&pending].references, 1);
+        assert!(formation_fields_in(&w, pending).mB5C);
+        assert_eq!(w.groups().get_raw(saved).unwrap().formation, original);
+        assert_eq!(w.groups().get_raw(active).unwrap().formation, pending);
+    }
+
+    #[test]
     fn a_selection_and_its_saved_group_share_exactly_two_references() {
         use crate::world::Group;
         let mut w = crate::World::new();
@@ -490,18 +507,29 @@ mod tests {
         let shared = FormationChange::Group { group, source: FormationSource::Shared(f) };
         assert_eq!(change_in(&mut w, shared), f);
         assert_eq!(w.formations.entries[&f].references, 2);
-        let next = change_in(&mut w, FormationChange::Selection { group, kind: 6, b5c: false });
+        let next = change_in(
+            &mut w,
+            FormationChange::Group { group, source: FormationSource::Selection { kind: 6, b5c: false } },
+        );
         assert_eq!(w.formations.entries.len(), 1);
         assert_eq!(w.formations.entries[&next].references, 2);
         assert!(!formation_fields_in(&w, next).mB5C);
         assert_eq!(w.groups().get_raw(saved).unwrap().formation, next);
         assert_eq!(w.groups().get_raw(group).unwrap().formation, next);
         w.groups_mut().get_raw_mut(group).unwrap().saved_group = 0;
-        let other = change_in(&mut w, FormationChange::Selection { group, kind: 2, b5c: true });
+        let other = change_in(
+            &mut w,
+            FormationChange::Group { group, source: FormationSource::Selection { kind: 2, b5c: true } },
+        );
         assert_eq!(w.formations.entries[&next].references, 1);
         assert_eq!(w.formations.entries[&other].references, 1);
         assert_eq!(w.groups().get_raw(saved).unwrap().formation, next);
         assert_eq!(w.groups().get_raw(group).unwrap().formation, other);
+        w.groups_mut().get_raw_mut(group).unwrap().saved_group = group;
+        let own = replace_group_in(&mut w, group, FormationSource::Selection { kind: 4, b5c: true });
+        assert_eq!(w.formations.entries[&own].references, 1);
+        assert!(!w.formations.entries.contains_key(&other));
+        assert_eq!(w.groups().get_raw(saved).unwrap().formation, next);
     }
 
     #[test]

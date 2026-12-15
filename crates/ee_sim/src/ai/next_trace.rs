@@ -44,18 +44,20 @@ struct Counters {
 #[derive(Debug)]
 pub(crate) struct Stats {
     players: Box<[Counters]>,
+    losses: Vec<Losses>,
     next_hash: u32,
 }
 
 impl Default for Stats {
     fn default() -> Self {
-        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), next_hash: 0 }
+        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), losses: Vec::new(), next_hash: 0 }
     }
 }
 
 impl Stats {
     fn reset(&mut self) {
         self.players.fill(Counters::default());
+        self.losses.clear();
         self.next_hash = 0;
     }
 
@@ -82,12 +84,27 @@ fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
-pub fn ee_ai_new_game() {
-    crate::ai::ai_world_mut(|w| {
-        with_stats(&w.ai_session, Stats::reset);
-        w.ai_losses.clear();
-        super::reflex::new_game(w);
-    });
+pub fn ee_ai_new_game(session: &Session) {
+    with_stats(session, Stats::reset);
+    session.reflexes.reset();
+}
+
+pub(super) fn with_losses<R>(session: &Session, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
+    with_stats(session, |stats| {
+        let all = &mut stats.losses;
+        if all.len() < 64 {
+            all.resize_with(64, Losses::default);
+        }
+        let l = &mut all[id];
+        if now < l.time {
+            // a new game in the same process
+            l.hits.clear();
+            l.incidents.clear();
+            l.next_id = 0;
+        }
+        l.time = now;
+        f(l)
+    })
 }
 
 fn counters<R>(session: &Session, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
@@ -337,12 +354,14 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut acts = [0 as i32; 7];
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
-        for u in g.me.units() {
-            let Some(c) = u.complex_unit() else { continue };
+        let mut cursor = Scan::new(g.t, &g.me);
+        while let Some((c, k)) = cursor.next_matching(|world, u| {
+            let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0 {
-                continue;
+                return None;
             }
-            let Some(k) = u.class() else { continue };
+            Some((c, u.class_in(world)?))
+        }) {
             let category = k.category();
             if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
                 citizens += 1;
@@ -424,16 +443,14 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mut free = 0usize; // the citizens idle or gathering
-        for u in g.me.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if u.class().map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
-                && hp(&u) > 0
+        visit_living(g.t, &g.me, |world, u, c| {
+            if u.class_in(world).map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
                 && xy(&c).0 != NO_TILE
-                && c.active_goal().is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                && c.active_goal_in(world).is_none_or(|(gk, _)| gk == GOAL_GATHER)
             {
                 free += 1;
             }
-        }
+        });
         let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
         let saved = scope(session, "cp");
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
@@ -668,7 +685,7 @@ fn sync_state(dump: Option<&mut Vec<u8>>) -> u32 {
     if !crate::world::game_hooks::is_installed() {
         return 0;
     }
-    crate::ai::ai_world(|w| {
+    crate::world::game_hooks::with_world(|w| {
         let Some(view) = WorldView::from_world(w) else { return 0 };
         let rts = view.rts();
         let slots = &rts.get().mPlayers;
@@ -724,7 +741,8 @@ mod tests {
 
     #[test]
     fn new_game_clears_the_per_game_statics() {
-        let session = &crate::ai::ai_world(|w| w.ai_session.clone());
+        let world = crate::World::new();
+        let session = world.ai_session();
         counters(session, 5, |c| {
             c.lost[0] = 3;
             c.income[2] = 7;
@@ -732,18 +750,18 @@ mod tests {
             c.profile_sum = 99;
         });
         with_stats(session, |s| s.next_hash = 20000);
-        with_losses(5, 1000, |l| {
+        with_losses(session, 5, 1000, |l| {
             l.next_id = 4;
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        ee_ai_new_game();
+        ee_ai_new_game(session);
         counters(session, 5, |c| {
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
         assert_eq!(with_stats(session, |s| s.next_hash), 0);
         // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(5, 2000, |l| {
+        with_losses(session, 5, 2000, |l| {
             assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
         });
     }

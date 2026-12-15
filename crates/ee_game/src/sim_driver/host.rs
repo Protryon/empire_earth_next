@@ -71,7 +71,7 @@ pub trait Game: Send + Sync {
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_active(&self) -> bool;
-    fn capture_five_minutes(&self, world: Option<ee_sim::world::WorldView<'_>>);
+    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead);
     fn capture_messages(&self);
     fn cast_calamities(&self, n: i32);
     fn capture_minute(&self);
@@ -80,7 +80,12 @@ pub trait Game: Send + Sync {
     fn end_sweep(&self, arg: i32);
     fn hold_capture(&self);
     fn close_scenario_dialog(&self);
-    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep);
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
     fn engine_choice(&self, name: &str) -> i32;
@@ -191,8 +196,13 @@ impl Game for CppGame {
     fn capture_active(&self) -> bool {
         ee_sim::app::capture::ee_app_capture_active()
     }
-    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep) {
-        sweep.run(|unit| {
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    ) {
+        sweep.run(token, world, |unit| {
             ee_sim::units::cu_body::game::set_built_with_input(
                 unit,
                 true,
@@ -202,8 +212,8 @@ impl Game for CppGame {
             );
         });
     }
-    fn capture_five_minutes(&self, world: Option<ee_sim::world::WorldView<'_>>) {
-        super::sim_host::capture_five_minutes(world)
+    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead) {
+        super::sim_host::capture_five_minutes(token)
     }
     fn capture_messages(&self) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()

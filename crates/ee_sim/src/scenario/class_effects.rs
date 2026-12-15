@@ -201,65 +201,81 @@ impl PendingSight {
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::world_views::{with_read, write_world, ScenarioContext};
-    use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class};
+    use crate::scenario::world_views::{read_world, write_world, ScenarioContext};
+    use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
     use crate::world::view::{PlayerView, UnitView};
 
+    #[derive(Default)]
     struct Target {
         player: u64,
         upgrade: u64,
+        id: i32,
+        unit_type: Option<u32>,
+        sight: Option<SightChange>,
     }
     impl Target {
-        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>) -> Self {
-            let player = scene.player(slot as usize).unwrap_or(0);
-            let upgrade = ty
-                .filter(|_| player != 0)
-                .map_or(0, |ty| crate::units::player_upgrades::at(player, ty as i32 as usize));
-            Self { player, upgrade }
+        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>, sight: Option<AttributeChange>) -> Self {
+            let Some(owner) = scene.view.and_then(|view| view.player(slot as usize)) else {
+                return Self::default();
+            };
+            let mut target = Self { player: owner.handle(), id: owner.id() as i32, ..Self::default() };
+            if let Some(ty) = ty {
+                read_world(|world| {
+                    let Some(player) = world.player_by_handle(target.player) else { return };
+                    let Some(&upgrade) = player.objects.upgrades.get(ty as i32 as usize) else { return };
+                    target.upgrade = upgrade;
+                    let Some(u) = world.upgrade(upgrade) else { return };
+                    let class = u.class_id().and_then(|id| world.class(id));
+                    target.unit_type = class.map(|c| c.fields.mUnitType);
+                    target.sight = sight.map(|change| SightChange {
+                        first: PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
+                        class: class.map_or(0, crate::world::UnitClass::as_handle),
+                        result: adjustment(change)
+                            .scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
+                    });
+                });
+            }
+            target
         }
-        fn player_id(&self) -> i32 {
-            with_read(|t| PlayerView::of(t, self.player).map_or(0, |p| p.id() as i32))
-        }
-        fn unit_type(&self) -> Option<u32> {
-            with_upgrade_class(self.upgrade, |_, c| c.map(|c| c.fields.mUnitType)).flatten()
-        }
-        fn remove_sight(&self, change: AttributeChange) -> Option<PendingSight> {
-            let (class, result) = with_upgrade_class(self.upgrade, |u, c| {
-                let a = adjustment(change);
-                let base = c.map_or(0., |c| c.fields.mLineOfSight);
-                (c.map_or(0, crate::world::UnitClass::as_handle), a.scalar(base, u.fields.mLineOfSight))
-            })?;
-            let first = with_read(|t| PlayerView::of(t, self.player)?.first_unit().map(|u| u.handle())).unwrap_or(0);
-            Some(PendingSight::remove(
+    }
+
+    struct SightChange {
+        first: u64,
+        class: u64,
+        result: f32,
+    }
+    impl SightChange {
+        fn remove(self) -> PendingSight {
+            let Self { class, result, first } = self;
+            PendingSight::remove(
                 result,
                 first,
                 |node| {
-                    with_read(|t| {
-                        let u = UnitView::of(t, node)?;
-                        let owner = u.complex_unit_handle();
-                        (owner != 0 && u.class().map_or(0, |c| c.handle()) == class).then_some(owner)
+                    read_world(|w| {
+                        let u = UnitView::from_world_handle(w, node)?;
+                        let owner = u.complex_unit_handle_in(w);
+                        (owner != 0 && u.class_in(w).map_or(0, |c| c.handle()) == class).then_some(owner)
                     })
                 },
-                |node| with_read(|t| UnitView::of(t, node)?.next().map(|u| u.handle())).unwrap_or(0),
+                |node| {
+                    read_world(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
+                },
                 crate::units::unit_calls::game::sight_here,
-            ))
+            )
         }
     }
 
     impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
         fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
-            let target = Target::resolve(self.scene, slot, Some(ty));
+            let sight_change = (change.attribute == LINE_OF_SIGHT_PLUS).then_some(change);
+            let target = Target::resolve(self.scene, slot, Some(ty), sight_change);
             if target.upgrade == 0 {
                 return false;
             }
-            let sight = if change.attribute == LINE_OF_SIGHT_PLUS {
-                let Some(prepared) = target.remove_sight(change) else {
-                    return true;
-                };
-                Some(prepared)
-            } else {
-                None
-            };
+            if sight_change.is_some() && target.sight.is_none() {
+                return true;
+            }
+            let sight = target.sight.map(SightChange::remove);
             let updated = with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
                 if let Some(pending) = &sight {
                     u.fields.mLineOfSight = pending.value;
@@ -285,16 +301,16 @@ mod live {
         }
 
         fn queue_class_change(&mut self, slot: i32, ty: u32, change: AttributeChange) {
-            let target = Target::resolve(self.scene, slot, Some(ty));
-            let unit_type = target.unit_type().unwrap_or(0);
-            let id = target.player_id();
+            let target = Target::resolve(self.scene, slot, Some(ty), None);
+            let unit_type = target.unit_type.unwrap_or(0);
+            let id = target.id;
             crate::scenario::entry::edit_current_scenario(|s, manager| queue_change(s, manager, id, unit_type, change));
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
-            let target = Target::resolve(self.scene, slot, ty);
-            let id = if target.player == 0 { -1 } else { target.player_id() };
-            let args = capture_args(change, id, target.unit_type());
+            let target = Target::resolve(self.scene, slot, ty, None);
+            let id = if target.player == 0 { -1 } else { target.id };
+            let args = capture_args(change, id, target.unit_type);
             crate::scenario::entry::ee_scenario_en_cap_unit_change::<G>(
                 1,
                 &args,

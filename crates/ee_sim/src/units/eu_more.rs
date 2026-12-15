@@ -14,9 +14,10 @@ pub(super) trait UnitRecords {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
 }
 pub(super) trait Lifecycle: UnitRecords {
-    fn rts_reset(&mut self, unit: u64);
+    fn rts_reset(&mut self, unit: u64) {
+        self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
+    }
     fn reset_complex(&mut self, unit: u64);
-    fn initialize(&mut self, unit: u64, linked: bool);
     fn move_to(&mut self, unit: u64, tile: (i32, i32));
     fn free_node(&mut self, unit: u64);
     fn retire(&mut self, id: crate::ids::UnitId);
@@ -121,34 +122,42 @@ fn prepare_complex(record: &mut crate::world::unit::Unit) {
     crate::world::unit_arrays::clear(&mut record.complex);
 }
 
-/// Publish the base object before the first reset. A complex unit becomes
-/// visible as such only after that callback and the base record reset.
-fn construct(
-    h: &mut impl Lifecycle,
+/// Publish the base object and finish the record-only part of both constructors
+/// in order. The complex reset can invoke gameplay code and runs separately.
+fn publish(
+    h: &mut impl UnitRecords,
     mut record: Box<crate::world::Unit>,
     complex: bool,
     pooled: bool,
+    run_constructors: bool,
 ) -> (crate::ids::UnitId, u64) {
-    record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    let (id, unit) = h.records(|w| w.units_mut().insert(record, pooled));
-    h.rts_reset(unit);
-    h.records(|w| {
-        reset_in(w, unit);
-        zero_holders(w, unit);
-        if complex {
-            let record = w.units_mut().get_mut(id).expect("new unit");
-            prepare_complex(record);
-            record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            record.complex.mDisabledReason = 0;
-        }
-    });
-    if complex {
-        h.rts_reset(unit);
-        h.records(|w| reset_in(w, unit));
-        h.reset_complex(unit);
-        h.records(|w| zero_holders(w, unit));
+    if run_constructors {
+        record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    } else if complex {
+        prepare_complex(&mut record);
     }
-    (id, unit)
+    h.records(|w| {
+        let (id, unit) = w.units_mut().insert(record, pooled);
+        if run_constructors {
+            reset_rts(w.units_mut().get_mut(id).expect("new unit"));
+            reset_in(w, unit);
+            w.units_mut().set_holders(id, 0);
+            if complex {
+                let record = w.units_mut().get_mut(id).expect("new unit");
+                prepare_complex(record);
+                record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                record.complex.mDisabledReason = 0;
+                reset_rts(record);
+                reset_in(w, unit);
+            }
+        }
+        (id, unit)
+    })
+}
+
+fn finish_complex(h: &mut impl Lifecycle, unit: u64) {
+    h.reset_complex(unit);
+    h.records(|w| zero_holders(w, unit));
 }
 
 /// Final store removal and unlinking must operate on the same generation.
@@ -186,9 +195,11 @@ fn finish_destruction(h: &mut impl UnitRecords, id: crate::ids::UnitId) {
     }
 }
 pub(super) fn clear(h: &mut impl Lifecycle, unit: u64) {
-    reset(h, unit);
-    h.rts_reset(unit);
-    h.records(|w| UnitEdit::Invalidate.apply_in(w, unit));
+    h.records(|w| {
+        reset_in(w, unit);
+        reset_rts(rec::unit_mut_in(w, unit).expect("live unit"));
+        UnitEdit::Invalidate.apply_in(w, unit);
+    });
 }
 pub(super) fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
     h.free_node(unit);
@@ -228,8 +239,8 @@ pub(super) fn copy_from(h: &mut impl Lifecycle, unit: u64, other: u64) {
     });
 }
 fn init_start(h: &mut impl Lifecycle, unit: u64, class: u64, player: u64, linked: bool) {
-    h.initialize(unit, linked);
     h.records(|w| {
+        initialize_rts(w, unit, linked);
         reset_in(w, unit);
         if let Some(id) = rec::unit_id_in(w, unit) {
             if w.units().holders(id) == Some(0) {
@@ -300,14 +311,13 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
-    #[cfg(test)]
-    if complex {
-        prepare_complex(&mut unit);
-    }
+    // Bare simulation tests allocate the same arena storage without live resets.
+    let (_, handle) = publish(&mut Game, unit, complex, pooled, !cfg!(test));
     #[cfg(not(test))]
-    return construct(&mut Game, unit, complex, pooled).1;
-    #[cfg(test)]
-    rec::with_units_mut(|arena| arena.insert(unit, pooled).1)
+    if complex {
+        finish_complex(&mut Game, handle);
+    }
+    handle
 }
 
 /// Keep the original generation visible through the last FreeNode callback.
@@ -346,14 +356,8 @@ pub mod game {
 
     pub(crate) use super::Game;
     impl Lifecycle for Game {
-        fn rts_reset(&mut self, unit: u64) {
-            self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
-        }
         fn reset_complex(&mut self, unit: u64) {
             crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
-        }
-        fn initialize(&mut self, unit: u64, linked: bool) {
-            self.records(|w| initialize_rts(w, unit, linked));
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
             crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)
@@ -409,7 +413,7 @@ pub mod game {
             crate::astar::cm_world::ee_astar_forest_regrow(forest, x, y, radius, count);
         }
         fn time(&self) -> i32 {
-            crate::units::cu_view::game_time() as i32
+            crate::units::rec::current_tick().game_time
         }
         fn renew(&mut self, forest: u64, next: u32) {
             crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);

@@ -389,7 +389,7 @@ fn message_hook(message: usize, phase: i32) {
     let m = message as u64;
     let kind = go(Op::FxMessageType, m, &[]) as u64;
     let local = go(Op::FxMessageLocal, m, &[]) != 0;
-    super::orders::message(m, kind, local, phase);
+    crate::sim_world::WorldScope::with_current(|scope| super::orders::message(scope.token(), m, kind, local, phase));
 }
 
 #[cfg(test)]

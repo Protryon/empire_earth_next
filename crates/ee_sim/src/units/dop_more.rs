@@ -1,7 +1,8 @@
 //! Complex doppelganger media and the pre-0.201 foundation fix.
 
+use crate::units::dm_dop::SavedImage;
 use crate::units::dop_records::{ModelView, RecordEdit, RecordUpdate};
-use crate::units::obj_fields::{with_doppelganger_mut, EeUnitsComplexDopFields};
+use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 impl EeUnitsComplexDopFields {
@@ -17,13 +18,44 @@ pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl F
     RecordEdit::Model(ModelView::Unloaded).commit(dop);
 }
 
-/// Clear the saved index before repairing references. A failed repair must
-/// never unload an integer index as if it were a live model.
-fn take_saved_model(dop: u64) -> Option<u32> {
-    with_doppelganger_mut(dop, |d| {
-        d.base.mIsComplex.then(|| std::mem::replace(&mut d.complex.mModel, GraphicObjectHandle::NONE).raw() as u32)
-    })
-    .flatten()
+/// Read both serialized links while clearing the saved model index. A failed
+/// repair must never unload an integer index as if it were a live model.
+struct TakeImage;
+impl RecordUpdate for TakeImage {
+    type Output = SavedImage;
+    fn apply(self, world: &mut crate::World, target: u64) -> SavedImage {
+        let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else {
+            return SavedImage::default();
+        };
+        SavedImage {
+            unit: d.base.mUnit.raw() as u32,
+            player: d.base.mPlayer.raw() as i32,
+            model: d
+                .base
+                .mIsComplex
+                .then(|| std::mem::replace(&mut d.complex.mModel, GraphicObjectHandle::NONE).raw() as u32),
+        }
+    }
+}
+
+struct PlaceModel {
+    model: GraphicObjectHandle,
+    last: u32,
+}
+
+impl RecordUpdate for PlaceModel {
+    type Output = Option<(bool, i32, i32)>;
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        let d = world.doppelganger_mut(doppelganger_id(target)?)?;
+        d.complex.mModel = self.model;
+        d.complex.mFrame = d.complex.mFrame.min(self.last);
+        let (x, y) = (d.complex.mTileX, d.complex.mTileY);
+        let unit = d.base.mUnit.raw() as u64;
+        let airport = crate::units::rec::unit_in(world, unit)
+            .and_then(|u| world.class(u.unit.mUnitClass?))
+            .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
+        Some((airport, x, y))
+    }
 }
 
 fn restore_model(
@@ -32,17 +64,13 @@ fn restore_model(
     repair: impl FnOnce() -> bool,
     load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
     frames: impl FnOnce(GraphicObjectHandle) -> u32,
-) -> Option<(u64, i32, i32)> {
+) -> Option<(bool, i32, i32)> {
     if !repair() {
         return None;
     }
     let model = load(index)?;
     let last = frames(model).wrapping_sub(1);
-    with_doppelganger_mut(dop, |d| {
-        d.complex.mModel = model;
-        d.complex.mFrame = d.complex.mFrame.min(last);
-        (d.base.mUnit.raw() as u64, d.complex.mTileX, d.complex.mTileY)
-    })
+    PlaceModel { model, last }.commit(dop)
 }
 
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
@@ -60,14 +88,15 @@ pub(crate) mod game {
 
     pub fn repair_pointers(dop: u64) {
         let mut host = Game::default();
-        let Some(index) = take_saved_model(dop) else {
-            dm_dop::repair_pointers(&mut host, dop);
+        let saved = TakeImage.commit(dop);
+        let Some(index) = saved.model else {
+            dm_dop::repair_pointers(&mut host, dop, saved);
             return;
         };
         let placed = restore_model(
             dop,
             index,
-            || dm_dop::repair_pointers(&mut host, dop) == 0,
+            || dm_dop::repair_pointers(&mut host, dop, saved) == 0,
             |index| {
                 let model = GraphicObjectHandle::from_media_index(index);
                 (!model.is_null() && upgrade_media::object_media(model.raw(), true) == 0).then_some(model)
@@ -77,11 +106,7 @@ pub(crate) mod game {
                 assets.models.frame(assets.graphics.main(model.raw() as u64), 0).count
             },
         );
-        if let Some((seen, x, y)) = placed {
-            let airport = rec::with_unit_class(seen, |_, cls| {
-                cls.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
-            })
-            .unwrap_or(false);
+        if let Some((airport, x, y)) = placed {
             dm_body::tiles(&mut host, dop, i64::from(x), i64::from(y), airport, true);
         } else {
             dm_body::free(&mut host, dop);

@@ -4,14 +4,16 @@ use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
 
-struct StandInClass;
-impl PlayerQuery for StandInClass {
-    type Output = Option<u64>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        first_class(|index| {
+struct StandInUpgrade;
+impl PlayerMutation for StandInUpgrade {
+    type Output = u64;
+    fn apply_in(self, w: &mut crate::World) -> u64 {
+        let class = first_class(|index| {
             let slot = upgrades::SlotAt(index).read(w, 0);
             (index < slot.count).then_some(slot.handle)
-        })
+        });
+        let Some(id) = class.and_then(|h| w.unit_classes().id_of_handle(h)) else { return 0 };
+        crate::units::uc_rest::create_upgrade(w, id)
     }
 }
 use crate::tech::tree_objects as tree;
@@ -20,12 +22,16 @@ use crate::units::{
     upgrade_media,
 };
 
+impl PlayerMutation for ArchiveTree {
+    type Output = Option<crate::ids::TechTreeId>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.resolve(world)
+    }
+}
+
 impl PlayerFile<'_> {
     fn queue(&mut self) -> &mut EeUnitsQueued {
         self.queued.as_deref_mut().expect("player save queue")
-    }
-    fn tree(&self) -> usize {
-        player::with_player(self.player, |pl| tree::tree_raw(pl.objects.mTechnologies)).unwrap_or_default()
     }
     fn upgrade(&self, id: u64, save: bool) -> i32 {
         let file = SaveCtx(self.file.file);
@@ -138,7 +144,7 @@ impl PlayerArchive for PlayerFile<'_> {
         self.save_off_map(index)
     }
     fn begin_upgrades(&mut self, line: u32) {
-        self.dummy = StandInClass.query(self.player).map_or(0, upgrade_media::game::create_upgrade);
+        self.dummy = StandInUpgrade.apply();
         if self.dummy == 0 {
             verify(line);
         }
@@ -162,15 +168,13 @@ impl PlayerArchive for PlayerFile<'_> {
     fn save_upgrade(&mut self, index: u32) -> i32 {
         self.upgrade(upgrades::at(self.player, index as usize), true)
     }
-    fn set_goal_counter(&mut self, value: u32) {
-        goal_obj::ee_units_goal_counter_set(value);
-    }
     fn goal_counter(&mut self) -> u32 {
         goal_obj::ee_units_goal_counter()
     }
-    fn delete_tech(&mut self) {
+    fn reset_tech(&mut self, goal_counter: Option<u32>) {
+        let old = ArchiveTree::BeforeDelete { player: self.player, goal_counter }.apply();
         if let Some(tb) = tree::tree_bodies() {
-            (tb.delete)(self.tree());
+            (tb.delete)(tree::tree_raw(old));
         }
         player::with_player_mut(self.player, |pl| pl.objects.mTechnologies = None);
     }
@@ -180,25 +184,19 @@ impl PlayerArchive for PlayerFile<'_> {
     fn load_tech(&mut self) -> i32 {
         let Some(tb) = tree::tree_bodies() else { return OK };
         let new = (tb.new)();
-        player::with_player_mut(self.player, |pl| {
-            pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(new as u64)
-        });
-        (tb.copy_global)(self.tree());
-        let id = player::with_player(self.player, |pl| pl.rts.mPlayerID as i32).expect("loading player");
-        tree::with_tree_mut(self.tree(), |t| {
-            t.mPlayerIndex = id;
-            t.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_ptr(
-                std::ptr::with_exposed_provenance_mut(self.player as usize),
-            );
-        });
-        (tb.file)(self.tree(), self.file.file, true, self.file.major, self.file.minor) as i32
+        let installed = player::with_player_mut(self.player, |pl| {
+            pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(new as u64);
+            pl.objects.mTechnologies
+        })
+        .flatten();
+        (tb.copy_global)(tree::tree_raw(installed));
+        let loaded = ArchiveTree::AfterCopy { player: self.player }.apply();
+        (tb.file)(tree::tree_raw(loaded), self.file.file, true, self.file.major, self.file.minor) as i32
     }
     fn save_tech(&mut self) -> i32 {
-        if !self.has_tech() {
-            return OK;
-        }
+        let Some(id) = player::with_player(self.player, |p| p.objects.mTechnologies).flatten() else { return OK };
         let Some(tb) = tree::tree_bodies() else { return OK };
-        (tb.file)(self.tree(), self.file.file, false, self.file.major, self.file.minor) as i32
+        (tb.file)(id.to_raw() as usize, self.file.file, false, self.file.major, self.file.minor) as i32
     }
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
         debug_assert!(matches!(*rec, Rec::Player(p) if p == self.player));

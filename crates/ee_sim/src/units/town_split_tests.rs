@@ -53,14 +53,12 @@ impl TownSplitHost for &mut World {
         Vec::new()
     }
     fn debug(&mut self, _: &str) {}
-    fn fields(&self, town: u64) -> EeTownFields {
-        self.fields[&town]
+    fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
+        assert_eq!(owner, 0x100);
+        saved_town(&self.fields[&self.towns[index]], vec![(5, 6)])
     }
     fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
         edit(self.fields.get_mut(&town).unwrap());
-    }
-    fn hull(&self, _: u64) -> Vec<(i32, i32)> {
-        vec![(5, 6)]
     }
     fn create(&mut self, player: u64, id: i32) -> u64 {
         assert_eq!(player, 0x100);
@@ -149,4 +147,21 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
     let mut read = 0;
     assert_eq!(s.read_bytes(&mut [0; 4], &mut read), 0);
     assert_eq!(read, 4);
+}
+
+#[test]
+fn saved_slot_reads_the_matching_fields_and_hull() {
+    use crate::units::{player::PlayerQuery, player_lists::PlayerList};
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let record = world.towns_mut().get_mut(town).unwrap();
+    record.town.mTownID = 31;
+    record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    let handle = world.register_unplaced_player(owner);
+    let row = SavedSlot(1).read(&world, handle);
+    assert_eq!(row.id, 31);
+    assert_eq!(row.hull, [(5, -11)]);
 }

@@ -88,19 +88,37 @@ impl Relocation for Moves {
 #[test]
 fn a_move_within_a_region_keeps_the_region() {
     let mut h = Moves::default();
-    move_to(&mut h, MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }, (11, 10), true);
+    update_move(&mut h, MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }, (11, 10));
     assert_eq!(h.0, ["sight", "leave tile", "relocate", "enter tile", "resort"]);
 }
 #[test]
 fn a_move_into_another_region_updates_the_influence() {
     let mut h = Moves::default();
-    move_to(&mut h, MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }, (8, 0), true);
+    update_move(&mut h, MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }, (8, 0));
     assert_eq!(h.0, ["sight", "leave region", "leave tile", "relocate", "enter tile", "enter region", "resort"]);
-    h.0.clear();
-    move_to(&mut h, MoveOrigin { coords: (3, 4), ..Default::default() }, (3, 4), true);
-    assert!(h.0.is_empty());
-    move_to(&mut h, MoveOrigin::default(), (3, 4), false);
-    assert_eq!(h.0, ["relocate"]);
+}
+
+#[test]
+fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_work() {
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 4;
+    unit.unit.mComplexUnit = Some(key);
+    unit.complex.mCollisionResolutionCount = 7.0;
+    assert!(begin_move(&mut world, handle, (3, 4), true).is_none());
+    assert!(begin_move(&mut world, handle, (5, 6), false).is_none());
+    let unit = world.units().get(key).unwrap();
+    assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
+    assert_eq!(unit.complex.mCollisionResolutionCount, 7.0);
+    assert!(begin_move(&mut world, handle, (OFF_MAP, 6), true).is_some());
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 7.0);
+    let origin = begin_move(&mut world, handle, (8, 9), true).unwrap();
+    assert_eq!(origin.coords, (5, 6));
+    let unit = world.units().get(key).unwrap();
+    assert_eq!((unit.complex.mF24C, unit.complex.mCollisionResolutionCount), (7.0, 0.0));
+    assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
 }
 
 #[test]
@@ -236,11 +254,38 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     u.unit.mComplexUnit = Some(id);
     u.hidden_flags.store(2, std::sync::atomic::Ordering::Relaxed);
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
-    assert_eq!(origin, MoveOrigin { coords: (12, -17), regions: 0, on_tile: false, complex: true });
+    assert_eq!(origin, MoveOrigin { coords: (12, -17), regions: 0, on_tile: false, complex: true, owner: 0 });
     let u = world.units_mut().get_mut(id).unwrap();
     set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));
     assert_eq!((u.rts.mTileX, u.rts.mTileY), (i32::MIN, -10000));
     assert_eq!(u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed), 18);
     assert_eq!(u.unit.mComplexUnit, Some(id));
     assert!(u.rts.mTile.is_none());
+}
+
+#[test]
+fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = crate::world::UnitClass::new();
+    item.fields.mIsObstacle = true;
+    item.fields.mIsProjectile = false;
+    item.fields.mDomains = 0;
+    item.fields.mMaxVelocity = 0.;
+    world.unit_classes_mut().insert(class, item);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    let old = crate::ids::TilePos::new(2, 3);
+    unit.rts.mTile = Some(old);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(class);
+    let (key, handle) = world.units_mut().insert(unit, true);
+    use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
+    use std::sync::atomic::Ordering;
+    world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
+    assert!(begin_move(&mut world, handle, (9, 7), false).is_none());
+    let unit = world.units().get(key).unwrap();
+    assert_eq!((unit.rts.mTileX, unit.rts.mTileY, unit.rts.mTile), (9, 7, Some(old)));
+    assert_eq!(unit.hidden_flags.load(Ordering::Relaxed) & EE_UNITS_HIDDEN_HIDDEN, 0);
+    world.units_mut().remove(key);
+    assert_eq!(write_position(&mut world, handle, (4, 5)), None);
 }

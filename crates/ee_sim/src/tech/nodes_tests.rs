@@ -46,7 +46,6 @@ pub(in crate::tech) struct World {
     fail_read: Option<usize>,
     reads: usize,
     effects: BTreeMap<i32, Vec<[i32; 3]>>,
-    classes: BTreeMap<i32, i32>,
     local: bool,
     pub(in crate::tech) media_effects: Vec<crate::scenario::event::EeScenarioEvEffect>,
     pub(in crate::tech) media_log: Vec<(Media, i32, bool)>,
@@ -69,7 +68,6 @@ impl World {
             fail_read: None,
             reads: 0,
             effects: BTreeMap::new(),
-            classes: BTreeMap::new(),
             local: false,
             media_effects: Vec::new(),
             media_log: Vec::new(),
@@ -186,8 +184,12 @@ impl TechHost for World {
     fn capture_epochs(&mut self, change: EpochChange) {
         self.log.push(format!("epochs {change:?}"))
     }
-    fn begin_epoch_steps(&mut self) {
-        self.log.push("begin epochs".into())
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+        self.log.push("events false".into());
+        self.log.push("begin epochs".into());
+        let slots = self.epochs();
+        run(self, slots);
+        self.log.push("events true".into());
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         self.log.push(format!("epoch step {step} {epoch}"))
@@ -229,9 +231,6 @@ impl TechHost for World {
     fn unload_unit_media(&mut self, class: i32) {
         self.log.push(format!("unload {class}"))
     }
-    fn enable_events(&mut self, enabled: bool) {
-        self.log.push(format!("events {enabled}"))
-    }
     fn is_local(&mut self) -> bool {
         self.local
     }
@@ -243,9 +242,6 @@ impl TechHost for World {
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         data(node).mUnitClass == 77
-    }
-    fn class_type(&mut self, class: i32) -> Option<i32> {
-        self.classes.get(&class).copied()
     }
     fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
@@ -570,25 +566,61 @@ fn the_record_fills_the_node_and_the_epoch() {
 }
 
 #[test]
+fn missing_player_cannot_receive_a_scenario_tree_effect() {
+    use crate::units::player::PlayerQuery;
+    let world = crate::World::new();
+    assert_eq!(PlayerTechnology(1001).read(&world, 0), None);
+    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, 0));
+}
+
+#[test]
 fn the_media_table_files_effects_by_unit_type() {
     let mut w = game();
-    w.classes.insert(5, 50);
-    w.classes.insert(6, 60);
+    use crate::scenario::event::{EeScenarioEvEffect, EeScenarioEvent, EvTable};
+    let mut world = crate::World::new();
+    for (slot, unit_type) in [(5, 50), (6, 60)] {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = unit_type;
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
+    }
+    let epochs = w.epochs.clone();
+    w.with_tree_mut(|t| {
+        t.mStartEpoch = 1;
+        t.epochs_mut().extend(epochs);
+    });
+    let catalog = store::with_mut(|s| std::mem::take(&mut s.epochs));
+    for (id, epoch) in [(1000, 0), (1001, 0), (2000, 1)] {
+        tech_ids::ee_tech_register_node(id, epoch);
+    }
     w.rec(2000).d.mUnitClass = 6;
-    // 1000's event: a model for class 5, a sound for class 5, an upgrade to what 2000 builds; 1001's: a model
-    w.effects.insert(1000, vec![[6, 5, 0], [0x11, 5, 0], [9, 0, 2000], [6, 9, 0]]);
-    w.effects.insert(1001, vec![[6, 5, 0]]);
+    w.rec(1000).d.mResearchedEvent = 1;
+    w.rec(1001).d.mResearchedEvent = 2;
+    // Include a missing class, an invalid effect index and a truncated event.
+    let events = EvTable::from_records(
+        vec![
+            EeScenarioEvent::default(),
+            EeScenarioEvent { effects: vec![0, 1, 2, 3, -1], mNumEffects: 6, mID: 1 },
+            EeScenarioEvent { effects: vec![0], mNumEffects: 1, mID: 2 },
+        ],
+        [[6, 5, 0], [0x11, 5, 0], [9, 0, 2000], [6, 9, 0]]
+            .map(|[kind, class, technology]| EeScenarioEvEffect {
+                mKind: kind,
+                mUnitClass: class,
+                mTechnology: technology,
+                ..Default::default()
+            })
+            .to_vec(),
+    );
+    let effects = |t| store::with(|s, _| class_effects(s, t, world.unit_classes(), &events));
     let mut table = UnitClassTable::new();
-    apply_class_effects(&mut table, class_effects(&mut w));
+    apply_class_effects(&mut table, effects(w.tree));
     assert_eq!(table[&50].techs[0], vec![1000, 1001]);
     assert_eq!(table[&50].techs[3], vec![1000]);
     assert_eq!(table[&60].technology, 1000);
     assert_eq!(table[&50].technology, tree::TECH_NONE);
-    let t = w.t();
-    w.with_tree_mut(|t| t.mStartEpoch = 1);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        later_effects(&table, id, unit_type, 6).is_none_or(|ids| is_latest_effect(w, t.get().start, ids))
+        store::with(|s, _| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
@@ -598,7 +630,8 @@ fn the_media_table_files_effects_by_unit_type() {
     assert!(later_effects(&table, 1000, 50, 0).is_none());
     // Rebuilding appends to existing media lists without clearing unrelated upgrades.
     table.get_mut(&50).unwrap().technology = 999;
-    apply_class_effects(&mut table, class_effects(&mut w));
+    apply_class_effects(&mut table, effects(w.tree));
+    store::with_mut(|s| s.epochs = catalog);
     assert_eq!(table[&50].techs[0], [1000, 1001, 1000, 1001]);
     assert_eq!(table[&50].technology, 999);
 }

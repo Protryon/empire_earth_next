@@ -4,10 +4,6 @@ use std::ffi::c_void;
 
 use super::P;
 
-pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
-    super::records::with_units_mut(|units| units.set_pool_size(chunk_size, max_chunks));
-}
-
 pub fn cu_release_pool() {
     #[cfg(not(test))]
     ee_sim::units::cu_small::game::release_pool();
@@ -25,11 +21,6 @@ pub fn cu_set_scaled_model(complex: P, model: P) {
         complex as u64,
         model as u64,
     );
-}
-
-/// `Fn23CEE2(complex, own, opacity)` (the unit's translucency)
-pub fn ck_translucent(complex: P, opacity: &mut f32, own: bool) -> bool {
-    ee_sim::units::uu_cloak::game::translucent_of(complex as u64, own, opacity)
 }
 
 /// `ee_units_group_len(group)`

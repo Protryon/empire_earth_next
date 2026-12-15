@@ -559,10 +559,6 @@ impl UnitOrders for Mock {
     fn load_goal(&mut self, id: u32) -> u64 {
         self.record(Trace::LoadGoal, id as u64, 0, 0, 0) as u64
     }
-    fn restore_combat_readiness(&mut self, unit: u64) {
-        self.record(Trace::ClearReload, 0, unit, 0, 0);
-        self.record(Trace::FullPower, 0, unit, 0, 0);
-    }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);
     }
@@ -593,16 +589,22 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64 {
+    fn finish_placement(&mut self, source: Creation, player: i64) -> u64 {
         let upgrade = match source {
-            Creation::Unit(kind) => self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64,
+            Creation::Unit { kind, handle } => {
+                if self.has_tile_node(handle) {
+                    self.record(Trace::ClearReload, 0, handle, 0, 0);
+                    self.record(Trace::FullPower, 0, handle, 0, 0);
+                }
+                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64
+            }
             Creation::Building(_) => 0,
         };
         if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
             return 0;
         }
         match source {
-            Creation::Unit(_) => upgrade,
+            Creation::Unit { .. } => upgrade,
             Creation::Building(unit) => self.record(Trace::StatsCreationSound, 0, unit, 0, 0) as u64,
         }
     }
@@ -672,4 +674,54 @@ fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(Unit::new(true)), false);
     assert_eq!(farm_id(&world, handle), NONE);
+}
+
+#[test]
+fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
+    let mut w = crate::World::new();
+    let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceType = 7;
+    w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 7;
+    assert!(accepts_delivery(&w, carrier, site, None));
+    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    let load = |w: &mut crate::World, resource_amount| {
+        w.with_unit_store_ctx(|store, _| {
+            store.insert(crate::units::store::EeUnitRecord {
+                id: 9,
+                object: carrier,
+                resource_amount,
+                ..Default::default()
+            });
+        })
+    };
+    load(&mut w, 0);
+    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    load(&mut w, 1);
+    assert!(accepts_delivery(&w, carrier, site, Some(9)));
+    w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 6;
+    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 1;
+    assert!(accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(!accepts_delivery(&w, 0, site, None));
+    assert!(!accepts_delivery(&w, carrier, 0, None));
+}
+
+#[test]
+fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
+    use crate::ids::{ClassId, SavedUnitId};
+    let mut w = crate::World::new();
+    let class = ClassId::new(4);
+    w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut fresh = Box::new(crate::world::Unit::new(true));
+    fresh.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    fresh.unit.mUnitClass = Some(class);
+    let (key, _) = w.units_mut().insert(fresh, true);
+    w.units_mut().register_saved_id(SavedUnitId::new(42), key);
+    assert!(rally_targetable(&w, 42, old, true));
+    assert!(!rally_targetable(&w, 42, old, false));
+    assert!(!rally_targetable(&w, u32::MAX, old, true));
+    w.units_mut().remove(key);
+    assert!(!rally_targetable(&w, 42, old, true));
 }

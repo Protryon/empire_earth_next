@@ -102,12 +102,6 @@ impl UnitClass {
         std::ptr::from_ref(self) as usize as u64
     }
 
-    /// Handle of `mProjectileClass` (0: none).
-    #[inline]
-    pub fn projectile_class_handle(&self) -> u64 {
-        class_id_to_handle(self.links.mProjectileClass)
-    }
-
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
     #[inline]
     pub fn effect_handle(&self, i: usize) -> u64 {
@@ -221,6 +215,9 @@ impl UnitClass {
 /// Owned table of all unit classes in [`World`](crate::world::World), indexed by [`ClassId`].
 #[derive(Default, Debug)]
 pub struct UnitClassTable {
+    /// Database family multipliers survive class slot allocation and teardown.
+    /// The family loader and database shutdown replace them explicitly.
+    pub(crate) damage: crate::combat::damage_table::DamageTables,
     /// The same registry that retained each non-null slot during construction.
     /// Teardown may hold the world borrow and must not consult a different session.
     effects: Arc<GraphicEffects>,
@@ -245,6 +242,11 @@ impl UnitClassTable {
         let mut table = Self::new();
         table.effects = effects;
         table
+    }
+
+    /// The multiplier for an attack against a unit family, or zero outside the database.
+    pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
+        self.damage.factor(family, ammo)
     }
 
     /// Creates an empty unit-class table.
@@ -421,20 +423,15 @@ impl UnitClassTable {
     }
 }
 
+/// Read the installed classes in slot order. Release the borrow before
+/// creating objects or invoking any simulation callbacks.
+pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
+    crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
+}
+
 /// Transitional reader: number of slots in the active unit-class table (`EEUnitClassCount()`).
 pub fn class_table_len() -> usize {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().len())
-}
-
-/// Transitional reader: handle at `index` in the active unit-class table (`None` if empty or out of bounds).
-pub fn class_handle_at(index: usize) -> Option<u64> {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().handle_at(index))
-}
-
-/// Transitional reader: resolves an `Option<ClassId>` to its class handle (`0` if `None` or absent).
-#[inline]
-pub fn class_id_to_handle(id: Option<ClassId>) -> u64 {
-    id.and_then(|c| class_handle_at(c.index())).unwrap_or(0)
+    with_class_table(UnitClassTable::len)
 }
 
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as

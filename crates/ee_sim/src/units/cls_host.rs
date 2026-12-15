@@ -572,35 +572,8 @@ pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
     }
 }
 
-/// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
-pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
-    rec::with_world_unit(unit, |world, u| air::Approach::read(world, class, u))
-        .unwrap_or_default()
-        .arrived(value, animal)
-}
-
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
 use crate::units::uai_cond;
-
-/// Resolve the unit link, flags and optional condition body in the same
-/// arena read. Evaluation can re-enter the game and must run after the read.
-fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
-    use crate::units::goal_obj::GoalCall;
-    let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
-        if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-            return None;
-        }
-        let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
-        let record = world.goals().get(id);
-        let info = cond::Goal::from_record(id.to_raw(), record);
-        let check = event.map(|event| {
-            (GoalCall::from_record(id.to_raw(), crate::units::rust_goal::GoalAction::Evaluate, record), event)
-        });
-        Some((info, check))
-    })??;
-    let matched = check.is_some_and(|(call, event)| call.invoke((unit, u64::from(event))) != 0);
-    Some((info, matched))
-}
 
 impl CondHost for ClsGame {
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
@@ -613,14 +586,20 @@ impl CondHost for ClsGame {
         .unwrap_or_default()
     }
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<cond::Goal> {
-        condition_goal(unit, state, None).map(|(info, _)| info)
+        let focus = if state { cond::Focus::CurrentGoal } else { cond::Focus::ActiveGoal };
+        self.trigger_state(unit, focus).goal
     }
     fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> cond::GoalAnswer {
-        match condition_goal(unit, false, Some(event)) {
-            Some((info, true)) => cond::GoalAnswer::Matched(info.obj),
-            Some((info, false)) if flags => cond::GoalAnswer::Fallback(Some(info)),
-            _ => cond::GoalAnswer::Fallback(None),
+        let snapshot = self.trigger_state(unit, cond::Focus::Evaluate);
+        // Dispatch only after releasing the world. A callback can replace the
+        // current goal or attacker, but the fallback flags belong to this goal.
+        if let (Some(info), Some(call)) = (snapshot.goal, snapshot.evaluation) {
+            if call.invoke((unit, u64::from(event))) != 0 {
+                return cond::GoalAnswer::Matched(info.obj);
+            }
+            return cond::GoalAnswer::Fallback(flags.then_some(info));
         }
+        cond::GoalAnswer::Inactive { last_attacker: snapshot.last_attacker, cargo: snapshot.cargo }
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         class_fields(class)
@@ -634,7 +613,7 @@ impl CondHost for ClsGame {
     }
     fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
         let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goal_obj::game_time().wrapping_sub(start) >= ms
+        crate::units::goals::game_time_now().wrapping_sub(start) >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
@@ -672,7 +651,7 @@ impl CondHost for ClsGame {
         crate::units::uc_host_fwd::conversion_cost(unit)
     }
     fn can_be_attacked(&mut self, class: u64) -> bool {
-        crate::units::host_fwd::with_class(class, |c| !c.fields.mIsFlare).unwrap_or(false)
+        crate::units::host_fwd::with_class(class, |c, _| !c.fields.mIsFlare).unwrap_or(false)
     }
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32 {
         crate::units::uai_fwd_view::damage_factor(family as i32, ammo)
@@ -714,8 +693,8 @@ impl CondHost for ClsGame {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self, unit)
     }
-    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
-        uai_cond::herd_behavior(self, unit)
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
+        ee_data::db_tables::animals().fields(animal).unwrap_or_default()
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)

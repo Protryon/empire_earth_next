@@ -34,7 +34,7 @@ fn pick_unit(x: f32, y: f32) -> usize {
 /// `editor->GetSelectedUnit(index)` (the registry's unit of the selection's id).
 fn selected_unit(index: i32) -> usize {
     let id = super::editor_form_ffi::selected_unit_id(index as u32);
-    crate::rts::units::ee_rts_unit_resolve(id) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id)
 }
 
 /// Copy the cargo's identity and display name while the host holds the world.
@@ -160,7 +160,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         }
         EE_SCREENS_SEUNX_KEY_DOWN => return Some((EntityHandle(p[1]).value() != 0) as i32),
         EE_SCREENS_SEUNX_CURRENT_PLAYER => {
-            return Some(crate::screens::uit_direct::current_player_id());
+            return Some(crate::screens::hud_views::local_player_id());
         }
         _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
     }

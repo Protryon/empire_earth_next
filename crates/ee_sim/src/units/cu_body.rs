@@ -249,7 +249,8 @@ pub trait UnitActions {
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
-    fn waiting_gatherer(&mut self, unit: u64) -> u64;
+    /// None if no resource was held. Otherwise return the waiting worker, or zero.
+    fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize));
     fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize));
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
@@ -262,7 +263,7 @@ pub trait UnitActions {
     fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32;
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
     fn show_on_minimap(&mut self, unit: u64);
-    fn set_gathering(&mut self, unit: u64, active: bool);
+    fn start_gathering(&mut self, unit: u64);
     fn unload_buttons(&mut self, unit: u64);
     fn load_buttons(&mut self, unit: u64);
     fn part_load_buttons(&mut self, part: u64);
@@ -671,7 +672,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let power = world.civ_tables.power(Self::POWER)?;
+        let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
 
@@ -1290,7 +1291,7 @@ pub mod game {
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::host_fwd::set_unit_transform(unit, *m);
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform(*m);
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {

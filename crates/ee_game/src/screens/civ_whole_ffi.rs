@@ -5,8 +5,7 @@ use core::ffi::c_void;
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
 
-/// The host: its ops in Rust (`civ_host.rs`) over the one-statement C++ shims.
-pub(crate) struct Host;
+pub(crate) use crate::screens::civ_host::Host;
 
 impl CbHost for Host {
     fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
@@ -28,7 +27,7 @@ impl CbHost for Host {
                 0
             }
             Some(FormOp::Delete(form)) => delete_selected_file(form),
-            None => crate::screens::civ_host::op(&mut crate::screens::game_cpp::Ffi, op, p, a, b, c, text, out),
+            None => crate::screens::civ_host::op(&mut crate::screens::game_cpp::Ffi, self, op, p, a, b, c, text, out),
         }
     }
 }
@@ -168,37 +167,37 @@ pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
 
 /// `CivBuilderEditCivilization`.
 pub fn ee_screens_cb_edit_civilization() -> i32 {
-    civ_whole::edit_civilization(&mut Host)
+    civ_whole::edit_civilization(&mut Host::default())
 }
 
 /// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
 pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> i32 {
-    civ_whole::create_civilization(&mut Host, civ, reload)
+    civ_whole::create_civilization(&mut Host::default(), civ, reload)
 }
 
 /// `EEProcessTimerExpired`.
 pub fn ee_screens_cb_timer_expired() -> i32 {
-    civ_whole::process_timer_expired(&mut Host)
+    civ_whole::process_timer_expired(&mut Host::default())
 }
 
 /// `EESetCivBuilderButtonBlinking`.
 pub fn ee_screens_cb_set_blinking(blinking: bool) -> i32 {
-    civ_whole::set_blinking(&mut Host, blinking)
+    civ_whole::set_blinking(&mut Host::default(), blinking)
 }
 
 /// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
 pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool) -> i32 {
-    civ_whole::save_civilization(&mut Host, name, overwrite)
+    civ_whole::save_civilization(&mut Host::default(), name, overwrite)
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
 pub fn ee_screens_cb_edit_current() {
-    civ_whole::edit_current_civilization(&mut Host)
+    civ_whole::edit_current_civilization(&mut Host::default())
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
 pub fn ee_screens_cb_answer(which: i64, form: usize) {
-    civ_whole::answer(&mut Host, which, form)
+    civ_whole::answer(&mut Host::default(), which, form)
 }
 
 /// TEST ONLY (the builder's gate, `EESimCivBuilder.cpp`): the edited civilization: 0 its kind (0 none, 1 an edit,
@@ -207,7 +206,7 @@ pub fn ee_screens_cb_answer(which: i64, form: usize) {
 /// count, 10 id `index`.
 pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
     let Some(e) = civ_whole::editable() else { return 0 };
-    let h = &mut Host;
+    let h = &mut Host::default();
     match what {
         0 => match e.creator {
             None => 1,

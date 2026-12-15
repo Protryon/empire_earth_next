@@ -8,9 +8,10 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{detach, with_goals};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -51,7 +52,8 @@ impl Cast {
 }
 
 /// The empty goal of `EEUGCastCalamity(inArg)` (the load's): no units, tile -10000, technology 100000.
-const EMPTY: Cast = Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
+pub(super) const EMPTY: Cast =
+    Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
 fn get(goal: u64) -> Cast {
     with_goals(|g| match g.kind_state(goal) {
@@ -61,14 +63,7 @@ fn get(goal: u64) -> Cast {
 }
 
 fn put(goal: u64, state: Cast) {
-    let _ = replace(goal, Some(state));
-}
-
-fn replace(goal: u64, state: Option<Cast>) -> Option<Cast> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Calamity))) {
-        Some(GoalKind::Calamity(previous)) => Some(previous),
-        _ => None,
-    }
+    GoalUpdate::Calamity(state).apply(goal);
 }
 
 /// One immutable class read per goal decision. The node's calamity index and the
@@ -144,7 +139,7 @@ pub fn create_empty(goal: u64) {
 
 /// The destructor: the source and the target released.
 pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
-    if let Some(state) = replace(goal, None) {
+    if let Some(GoalKind::Calamity(state)) = detach(goal) {
         release(state, host);
     }
 }
@@ -404,7 +399,10 @@ pub fn save(goal: u64, host: &mut dyn CalamityHost) -> i32 {
 /// `Load`'s part after the base goal's: the two ids (resolved by `repair`), the tile, the technology; the first
 /// failing status (the fields read so far kept).
 pub fn load(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    let mut c = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost) -> i32 {
     let mut id = u32::MAX;
     let mut result = host.read_u32(&mut id);
     if result == 0 {

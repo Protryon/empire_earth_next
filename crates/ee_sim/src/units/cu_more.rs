@@ -13,15 +13,19 @@ use ee_base::math::um::{floor, um_arctan2};
 /// "TQRS", as `EECaptureTag` builds it (the first letter in the low byte)
 pub const TQRS: u32 = u32::from_le_bytes(*b"TQRS");
 
+pub enum TargetPoint {
+    Position([f32; 3]),
+    ModelTop([f32; 3]),
+}
+
 /// Research, model and terrain operations used by complex units.
 pub trait CuMoreHost: CuHost {
     fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32;
     fn location_transform(&mut self, unit: u64) -> GeTransformation;
     fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3];
     fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32;
-    fn top_point_of(&mut self, target: u64) -> Option<[f32; 3]>;
+    fn target_point(&mut self, target: u64) -> TargetPoint;
     fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3];
-    fn target_position(&mut self, target: u64) -> [f32; 3];
     fn face(&mut self, unit: u64, mut transform: GeTransformation, yaw: f32) {
         transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         self.set_unit_transformation(unit, unit, &transform.m);
@@ -140,11 +144,16 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
         face_toward_square(h, unit, x, y, size);
         return;
     }
-    let point = if let Some(top) = h.top_point_of(target) {
-        let scale = h.read_peer(unit, target, FloatField::ComplexScale);
-        h.project_target(target, [top[0] * scale, top[1] * scale, top[2]])
-    } else {
-        h.target_position(target)
+    face_point_target(h, unit, target);
+}
+
+pub(super) fn face_point_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
+    let point = match h.target_point(target) {
+        TargetPoint::ModelTop(top) => {
+            let scale = h.read_peer(unit, target, FloatField::ComplexScale);
+            h.project_target(target, [top[0] * scale, top[1] * scale, top[2]])
+        }
+        TargetPoint::Position(position) => position,
     };
     face_toward(h, unit, point);
 }
@@ -180,13 +189,13 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
 
-    use crate::units::host_fwd::{unit_frame, unit_model, unit_position, unit_transform};
+    use crate::units::host_fwd::{unit_model_state, unit_transform};
     impl CuMoreHost for Game {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
-            let frame = if current_frame { unit_frame(unit) } else { 0 };
-            let anim = crate::units::rec::with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let model = unit_model_state(unit);
+            let frame = if current_frame { model.frame } else { 0 };
             let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(unit_model(unit), anim);
+            let source = assets.graphics.model(model.handle, model.animation);
             let top = assets.models.frame(source, frame).bounds.top_right_back;
             self.location_transform(unit).apply_point(top).z
         }
@@ -201,24 +210,20 @@ pub mod game {
         fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
             crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Active(0), transform, axis)
         }
-        fn top_point_of(&mut self, target: u64) -> Option<[f32; 3]> {
-            if !crate::units::rec::with_unit(target, |u| u.unit.mComplexUnit.is_some()).unwrap_or(false) {
-                return None;
+        fn target_point(&mut self, target: u64) -> TargetPoint {
+            use crate::units::{uu_host::Ops, uu_world_ops::UuOps};
+            if let Some(at) = Ops.read(|r| (!r.has_complex(target)).then(|| r.position(target))) {
+                return TargetPoint::Position(at);
             }
-            let part = crate::world::game_hooks::shared().graphics.part(
-                unit_model(target),
-                0,
-                crate::geom::graphic::Tags::Count,
-            );
-            part.main.is_some().then_some(part.top)
+            match Ops.top_point(target) {
+                Some(top) => TargetPoint::ModelTop(top),
+                None => TargetPoint::Position(Ops.read(|r| r.position(target))),
+            }
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
             let loc = self.location_transform(crate::units::rec::complex_handle(target));
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
-        }
-        fn target_position(&mut self, target: u64) -> [f32; 3] {
-            unit_position(target)
         }
 
         fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {

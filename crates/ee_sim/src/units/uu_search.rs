@@ -8,7 +8,7 @@
 use crate::app::capture_record::Record;
 use crate::combat::search::*;
 use crate::combat::search_ffi::SearchCallbacks;
-use crate::combat::walks::EeCombatFindTargetIn;
+use crate::combat::walks::{EeCombatFindTargetIn, TargetCheck};
 use crate::combat::walks_ffi::TargetCallbacks;
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
@@ -44,30 +44,44 @@ pub struct Candidate {
     pub(super) enemy: bool,
     hp: i32,
     disabled: bool,
+    pub(super) nature: bool,
+    kind_six: bool,
 }
 
-pub(super) fn candidate(w: &crate::World, observer: &crate::world::Unit, t: u64) -> Candidate {
-    let Some(target) = crate::units::rec::unit_in(w, t) else {
+#[derive(Clone, Copy)]
+pub enum TechnologyOwner {
+    Skip,
+    Observer,
+    Target,
+}
+
+pub(super) fn candidate(
+    w: &crate::World,
+    observer: &crate::world::Unit,
+    target: Option<&crate::world::Unit>,
+) -> Candidate {
+    let Some(target) = target else {
         return Candidate::default();
     };
     let player = |unit: &crate::world::Unit| unit.rts.mPlayer.and_then(|id| w.player(id));
+    let them = player(target);
     let enemy = observer.rts.mPlayer != target.rts.mPlayer
-        && player(observer)
-            .zip(player(target))
-            .is_some_and(|(us, them)| us.saved.mEnemies[them.raw_id() as usize] != 0);
+        && player(observer).zip(them).is_some_and(|(us, them)| us.saved.mEnemies[them.raw_id() as usize] != 0);
     Candidate {
         enemy,
+        nature: them.is_some_and(|p| p.raw_id() == 0),
+        kind_six: false,
         hp: target.unit.mHitPoints,
         disabled: target.complex.mIsDisabled && !matches!(target.complex.mDisabledReason, 0x1a | 0x1c),
     }
 }
 
-pub(super) fn neighbor(units: &crate::world::unit::Units, unit: u64, prev: bool) -> u64 {
+pub(super) fn neighbors(units: &crate::world::unit::Units, unit: u64) -> [u64; 2] {
     let links = units
         .get_by_handle(unit)
         .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
         .and_then(|id| units.get(id)?.tile_node);
-    links.map_or(0, |links| if prev { links.prev as u64 } else { links.next as u64 })
+    links.map_or([0, 0], |links| [links.prev as u64, links.next as u64])
 }
 
 pub(super) fn search_stats(
@@ -92,11 +106,10 @@ pub(super) fn search_stats(
 }
 
 pub trait SrHost {
-    fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
-    fn candidate(&mut self, unit: u64, t: u64) -> Candidate;
+    fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn;
+    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
     fn tick_random(&mut self) -> i32;
-    fn location(&mut self, unit: u64) -> [f32; 3];
-    fn neighbor(&mut self, unit: u64, prev: bool) -> u64;
+    fn neighbors(&mut self, unit: u64) -> [u64; 2];
     fn dummy_head(&mut self, unit: u64) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
     fn id(&mut self, unit: u64) -> i32;
@@ -113,12 +126,11 @@ pub trait SrHost {
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool;
     fn ignore(&mut self, unit: u64, t: u64);
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
-    fn kind_six(&mut self, owner: u64, t: u64) -> bool;
     fn retarget(&mut self, unit: u64, goal: u64, t: u64);
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: u64, t: u64) -> f32;
     /// `ee_units_uu_targetable(unit, class, 1)`
-    fn targetable(&mut self, unit: u64, class: u64) -> bool;
+    fn can_target(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_data_ai_targeting_table` (zero when not loaded)
     fn targeting_table(&mut self) -> [i32; 30];
     /// `EESimCaptureRecord::Active()`
@@ -161,8 +173,8 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
 }
 
 impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
-    fn list_next(&mut self, unit: u64, prev: bool) -> u64 {
-        self.h.neighbor(unit, prev)
+    fn list_links(&mut self, unit: u64) -> [u64; 2] {
+        self.h.neighbors(unit)
     }
     fn dummy_head(&mut self, unit: u64) -> bool {
         self.h.dummy_head(unit)
@@ -171,15 +183,14 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         if self.kind != Kind::Regions {
             return false;
         }
-        let c = self.h.candidate(self.unit, t);
+        let c = self.h.candidate(self.unit, t, TechnologyOwner::Skip);
         c.enemy && c.hp > 0 && !c.disabled
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.h.attacked_by(self.unit, t)
     }
     fn can_target_class(&mut self, t: u64) -> bool {
-        let class = self.h.class(t);
-        self.h.targetable(self.unit, class)
+        self.h.can_target(self.unit, t)
     }
     fn foundation(&mut self, t: u64) -> bool {
         let target = self.complex(t);
@@ -222,11 +233,9 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         let target = self.complex(t);
         target != 0 && self.h.pursuing(target, self.unit, false)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.kind != Kind::Regions && !self.h.candidate(self.unit, t).enemy
-    }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.kind != Kind::Regions && self.h.kind_six(t, t)
+    fn list_target(&mut self, t: u64) -> TargetCheck {
+        let c = self.h.candidate(self.unit, t, TechnologyOwner::Target);
+        TargetCheck { enemy: c.enemy, nature: c.nature, kind_six: c.kind_six }
     }
     fn pursues(&mut self, t: u64) -> bool {
         if self.kind == Kind::Regions {
@@ -279,8 +288,8 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
 }
 
 /// The search's inputs from the unit (`EEUUTargetSearch`'s constructor's reads; `EESearchTargetAlongList`'s locals).
-fn input<H: SrHost + ?Sized>(h: &mut H, unit: u64, x: i32, y: i32, scale: f32) -> EeCombatSearchIn {
-    let stats = h.stats(unit);
+fn input<H: SrHost + ?Sized>(h: &mut H, unit: u64, [x, y]: [i32; 2], scale: f32, kind: Kind) -> EeCombatSearchIn {
+    let stats = h.stats(unit, kind == Kind::Regions);
     EeCombatSearchIn { scale, x, y, table: h.targeting_table(), ..stats }
 }
 
@@ -318,14 +327,13 @@ pub fn search_target<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let mut i = input(h, unit, x, y, scale);
+    let mut i = input(h, unit, [x, y], scale, Kind::Regions);
     i.left = area[0];
     i.top = area[1];
     i.right = area[2];
     i.bottom = area[3];
     i.region_size = regions.map_or(0, |r| r.size());
     i.tick_random = h.tick_random();
-    [i.position_x, i.position_y, _] = h.location(unit);
     let mut s = search(h, Kind::Regions, unit);
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -360,7 +368,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let i = input(h, unit, x, y, scale);
+    let i = input(h, unit, [x, y], scale, Kind::AlongList);
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -385,7 +393,7 @@ pub type PursuerWalk<'w> = dyn FnMut(u64, i32, i32, &mut dyn SearchCallbacks) ->
 
 /// `EEGetPursuerOf(unit)`: the nearest unit that attacks or gathers from the unit (its complex unit); CBPU records it.
 pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWalk<'_>) -> u64 {
-    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit);
+    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit, false);
     let mut s = search(h, Kind::Pursuer, unit);
     let pursuer = walk(unit, x, y, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -416,21 +424,16 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn screen(&mut self, unit: u64) -> bool {
         self.h.screen_unit(self.unit, self.screen, unit)
     }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.h.kind_six(self.unit, t)
-    }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        !self.h.candidate(self.unit, t).enemy
-    }
-    fn disabled(&mut self, t: u64) -> bool {
-        self.h.candidate(self.unit, t).disabled
+    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
+        let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
+        let c = self.h.candidate(self.unit, t, technology);
+        TargetCheck { enemy: c.enemy && !c.disabled, nature: c.nature, kind_six: c.kind_six }
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.h.attacked_by(self.unit, t)
     }
     fn can_target_class(&mut self, t: u64) -> bool {
-        let class = self.h.class(t);
-        self.h.targetable(self.unit, class)
+        self.h.can_target(self.unit, t)
     }
     fn foundation(&mut self, t: u64) -> bool {
         self.h.foundation(t)
@@ -515,24 +518,50 @@ pub mod game {
         }
     }
 
-    use crate::units::{
-        cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, tech_cases, uc_is, uck_dispatch, uu_body,
-    };
+    use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
     impl SrHost for Game {
-        fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
-            rec::with_unit_and_class(unit, search_stats).unwrap_or_default()
+        fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn {
+            rec::with_unit_and_class(unit, |world, unit, class| {
+                let mut input = search_stats(world, unit, class);
+                if include_position {
+                    let m = &unit.physical_model.location.m;
+                    input.position_x = m[0][3];
+                    input.position_y = m[1][3];
+                }
+                input
+            })
+            .unwrap_or_default()
         }
-        fn candidate(&mut self, unit: u64, t: u64) -> Candidate {
-            rec::with_world_unit(unit, |w, observer| candidate(w, observer, t)).unwrap_or_default()
+        fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
+            use crate::units::player::PlayerQuery;
+            rec::with_unit_and_class(t, |w, target, class| {
+                let observer = rec::unit_in(w, unit)?;
+                // List searches use the candidate's tree. Retargeting uses the observer's.
+                let owner = match technology {
+                    TechnologyOwner::Skip => None,
+                    TechnologyOwner::Target => Some(target),
+                    TechnologyOwner::Observer => Some(observer),
+                };
+                let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
+                    let player = rec::player_handle_in(w, owner.rts.mPlayer);
+                    player != 0
+                        && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32)
+                            .read(w, player)
+                            .and_then(|node| w.tech().node_data(node))
+                            .is_some_and(|data| data.fields.mKind == 6)
+                });
+                Some(Candidate { kind_six, ..candidate(w, observer, Some(target)) })
+            })
+            .flatten()
+            .unwrap_or_default()
         }
         fn tick_random(&mut self) -> i32 {
             rec::current_tick().random
         }
-        fn location(&mut self, unit: u64) -> [f32; 3] {
-            host_fwd::unit_location(unit)
-        }
-        fn neighbor(&mut self, unit: u64, prev: bool) -> u64 {
-            rec::with_units(|units| neighbor(units, unit, prev))
+        fn neighbors(&mut self, unit: u64) -> [u64; 2] {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|w, handle| neighbors(w.units(), handle))
+                .unwrap_or_default()
         }
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)
@@ -582,9 +611,6 @@ pub mod game {
         fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
             host_fwd::pursuing(t, unit, include_gather)
         }
-        fn kind_six(&mut self, owner: u64, t: u64) -> bool {
-            tech_cases::search_kind_six(owner, t)
-        }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
             uu_body::retarget_attack(&mut uu_body::game::Game::new(()), unit, goal, t)
         }
@@ -592,7 +618,7 @@ pub mod game {
             crate::combat::cg_query::cgq_hit_distance_squared(unit, t, x, y)
         }
         fn attack_factor(&mut self, unit: u64, t: u64) -> f32 {
-            host_fwd::search_attack_factor(unit, t)
+            crate::combat::captured::ee_combat_attack_factor_of(unit, t, None)
         }
         fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool {
             crate::units::uu_line::game::ee_units_lf_line_blocked(
@@ -623,8 +649,13 @@ pub mod game {
                 None => false,
             }
         }
-        fn targetable(&mut self, unit: u64, class: u64) -> bool {
-            crate::units::uu_ffi::ee_units_uu_targetable(unit, class, 1) != 0
+        fn can_target(&mut self, unit: u64, target: u64) -> bool {
+            let input = rec::with_unit_and_class(target, |w, _, class| {
+                Some(crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class?)))
+            })
+            .flatten();
+            // Anti-air exceptions can reacquire the world for damage factors.
+            input.is_some_and(|i| crate::combat::leaves::can_target_class(&i))
         }
         fn targeting_table(&mut self) -> [i32; 30] {
             let mut t = [0i32; 30];

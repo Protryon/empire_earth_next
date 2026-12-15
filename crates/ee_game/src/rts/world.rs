@@ -10,6 +10,7 @@
 use core::ffi::c_void;
 
 use ee_sim::records::EeRtsWorldFields;
+use ee_sim::units::player_body::TreeBinding;
 
 /// `player_clear`'s shim: the player's `Clear` (ee_sim player_kind.rs).
 #[cfg(not(test))]
@@ -18,10 +19,16 @@ fn player_clear(player: usize) {
     ee_sim::units::player_kind::ee_units_player_clear(player as *mut core::ffi::c_void)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct PopulationRoster([u64; PLAYERS - 1]);
+
+#[cfg(test)]
+impl ee_base::shim::ShimArg for PopulationRoster {}
+
 ee_base::cpp_shims! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
-    fn player_is_active(player: usize) -> bool = rust::player_is_active;
+    fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
     fn player_recount(player: usize) = rust::player_recount;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = self::player_clear;
@@ -68,12 +75,10 @@ mod rust {
         super::update_population_limit(&mut ee_base::shim::ShimFfi, world, recount)
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
-    pub fn player_is_active(player: usize) -> bool {
-        let t = crate::gamecpp::records::world_read();
-        ee_sim::world::PlayerView::of(&t, player as u64)
-            .is_some_and(|p| !p.player().rts.mObserverMode || p.player().saved.mGameResult != 0)
+    pub fn active_players(roster: super::PopulationRoster) -> u32 {
+        ee_sim::units::player_units::active_player_count(&roster.0)
     }
-    /// `EEPlayer::RecountPopulation` (`EEPlayerUnits(player, 4)`)
+    /// `EEPlayer::RecountPopulation`
     pub fn player_recount(player: usize) {
         if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
             ee_sim::units::player::with_ref(&refs, |p| p.recount_population());
@@ -104,19 +109,26 @@ fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
     f(c, world).mPlayers[i] as usize
 }
-fn set_player_slot<C: WorldCpp>(c: &mut C, world: usize, i: usize, p: usize) {
+fn set_player_slot<C: WorldCpp>(
+    c: &mut C,
+    world: usize,
+    i: usize,
+    p: usize,
+    binding: TreeBinding,
+) -> Option<ee_sim::ids::TechTreeId> {
     f(c, world).mPlayers[i] = p as *mut _;
     #[cfg(not(test))]
-    if let Some(id) = ee_sim::ids::PlayerId::from_index(i) {
-        let _old = crate::sim_world::with_world_mut(|w| {
-            if p != 0 {
-                w.install_player_from_handle(id, p as u64)
-            } else {
-                w.take_player(id)
-            }
-        });
+    {
+        let slot = ee_sim::ids::PlayerId::from_index(i)?;
+        ee_sim::units::player_body::game::install_player(Some(slot), p as u64, binding)
+    }
+    #[cfg(test)]
+    {
+        let _ = binding;
+        None
     }
 }
+
 fn count<C: WorldCpp>(c: &mut C, world: usize) -> u32 {
     f(c, world).mNumPlayers
 }
@@ -158,13 +170,11 @@ pub fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(
 /// none), then optionally every player's population recounted.
 pub fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bool) {
     let n = count(c, world);
-    let mut active: u32 = 0;
+    let mut roster = PopulationRoster([0; PLAYERS - 1]);
     for i in 1..n as usize {
-        let p = player(c, world, i);
-        if p != 0 && c.player_is_active(p) {
-            active += 1;
-        }
+        roster.0[i - 1] = player(c, world, i) as u64;
     }
+    let active = if roster.0.iter().any(|&p| p != 0) { c.active_players(roster) } else { 0 };
     let r = f(c, world);
     r.mPlayerPopulationLimit = (r.mPopulationLimit as u32).checked_div(active).map_or(0, |v| v as i32);
     if !recount {
@@ -185,7 +195,7 @@ pub fn clear<C: WorldCpp>(c: &mut C, world: usize) {
         if p != 0 {
             c.player_delete(p);
         }
-        set_player_slot(c, world, i, 0);
+        set_player_slot(c, world, i, 0, TreeBinding::Keep);
     }
     delete_map(c, world);
 }
@@ -244,15 +254,25 @@ pub fn unit<C: WorldCpp>(c: &mut C, world: usize, id: u32) -> usize {
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
-pub fn set_player<C: WorldCpp>(c: &mut C, world: usize, index: usize, p: usize) {
+pub fn set_player<C: WorldCpp>(
+    c: &mut C,
+    world: usize,
+    index: usize,
+    p: usize,
+    binding: TreeBinding,
+) -> Option<ee_sim::ids::TechTreeId> {
     let old = player(c, world, index);
     if p == old {
-        return;
+        #[cfg(not(test))]
+        if matches!(binding, TreeBinding::Bind) {
+            return ee_sim::units::player_body::game::install_player(None, p as u64, binding);
+        }
+        return None;
     }
     if old != 0 {
         c.player_delete(old);
     }
-    set_player_slot(c, world, index, p);
+    set_player_slot(c, world, index, p, binding)
 }
 
 /// `RTSWorld::SetNumPlayers`: the count, then the limit re-split with a recount (a virtual).
@@ -312,8 +332,13 @@ pub(crate) mod ffi {
     }
 
     /// `RTSWorld::SetPlayer`.
-    pub fn set_player_direct(world: usize, index: usize, player: usize) {
-        set_player(&mut Ffi, world, index, player)
+    pub fn set_player_direct(
+        world: usize,
+        index: usize,
+        player: usize,
+        binding: TreeBinding,
+    ) -> Option<ee_sim::ids::TechTreeId> {
+        set_player(&mut Ffi, world, index, player, binding)
     }
 
     /// `RTSWorld::SetNumPlayers`.
@@ -350,12 +375,12 @@ mod tests {
     fn the_limit_is_split_among_the_active_players_but_player_0() {
         let mut w = world();
         let mut c = fake(&mut w);
-        c.answer("player_is_active", &[1, 1]);
+        c.answer("active_players", &[2]);
         update_population_limit(&mut c, 1, true);
         assert_eq!(w.mPlayerPopulationLimit, 400);
         let calls = c.calls();
-        assert!(calls.contains("player_is_active(11)") && calls.contains("player_is_active(13)"));
-        assert!(!calls.contains("player_is_active(10)"));
+        assert!(calls.contains("active_players(PopulationRoster([11, 0, 13, 0,"));
+        assert!(!calls.contains("player_recount(10)"));
         assert_eq!(c.count("player_recount"), 2);
         let mut c = fake(&mut w);
         update_population_limit(&mut c, 1, false);
@@ -379,9 +404,9 @@ mod tests {
             c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| n.contains("checksum")).collect();
         assert_eq!(names, ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]);
         let mut c = fake(&mut w);
-        set_player(&mut c, 1, 3, 13);
+        set_player(&mut c, 1, 3, 13, TreeBinding::Bind);
         assert_eq!(c.count("player_delete"), 0);
-        set_player(&mut c, 1, 3, 14);
+        set_player(&mut c, 1, 3, 14, TreeBinding::Bind);
         assert!(c.calls().contains("player_delete(13)"));
         assert_eq!(w.mPlayers[3] as usize, 14);
     }

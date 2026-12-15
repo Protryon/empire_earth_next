@@ -272,14 +272,20 @@ impl MoveHost for Mock {
     fn goal_destination(&mut self, goal: u64, _unit: u64, _from: Ge3DPoint) -> Ge3DPoint {
         self.g(goal).location
     }
-    fn add_path_attempts(&mut self, goal: u64, n: i32) {
-        self.g(goal).path_attempts += n;
-    }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
         self.g(goal).sidestep
     }
-    fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        self.g(goal).sidestep = n;
+    fn sidestep(&mut self, attack: u64, change: Sidestep) {
+        match change {
+            Sidestep::Reset => self.g(attack).sidestep = 0,
+            Sidestep::Blocked => self.g(attack).sidestep = 1,
+            Sidestep::Completed { path } => {
+                let goal = self.g(path);
+                goal.path_attempts = goal.path_attempts.wrapping_add(8);
+                let attack = self.g(attack);
+                attack.sidestep = attack.sidestep.wrapping_add(1);
+            }
+        }
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
@@ -327,12 +333,6 @@ impl MoveHost for Mock {
     }
     fn next_waypoint(&mut self, _unit: u64) {
         self.say("next_waypoint".into());
-    }
-    fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint {
-        self.u(unit).waypoints.first().copied().unwrap_or_default()
-    }
-    fn queue_goals(&mut self, _unit: u64) -> i32 {
-        1
     }
     fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
         let l = self.u(unit).location;
@@ -564,18 +564,26 @@ fn next_waypoint_cut_corners() {
 
 #[test]
 fn has_arrived_cases() {
-    let mut m = Mock::map(10, 10);
-    let c = m.class(|c| c.mInnerCollisionSphere = 0.5);
-    let u = m.add(2.5, 2.5, c);
-    assert!(!base_has_arrived(&mut m, c, u, 0.01));
-    m.u(u).waypoints = vec![Ge3DPoint { x: 2.6, y: 2.6, z: 0.0 }];
-    assert!(base_has_arrived(&mut m, c, u, 0.01));
-    assert!(!base_has_arrived(&mut m, c, u, 0.3));
-    m.u(u).waypoints.push(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
-    assert!(base_has_arrived(&mut m, c, u, 0.3));
-    assert!(!base_has_arrived(&mut m, c, u, 0.6));
-    m.u(u).cx.mCollisionState = 8;
-    assert!(base_has_arrived(&mut m, c, u, 9.0));
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    unit.rts.mTileX = 2;
+    unit.rts.mTileY = 2;
+    assert!(!base_has_arrived(&world, &unit, 0.5, 0.01));
+    unit.waypoints = Some(Box::default());
+    unit.waypoints.as_mut().unwrap().add([2.6, 2.6, 0.0], [2.5, 2.5, 0.0]);
+    assert!(base_has_arrived(&world, &unit, 0.5, 0.01));
+    assert!(!base_has_arrived(&world, &unit, 0.5, 0.3));
+    unit.complex.mGoalState = Some(world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0));
+    assert!(base_has_arrived(&world, &unit, 0.5, 0.3));
+    unit.complex.mGoalState = Some(world.goals_mut().alloc(MV_GOAL_LOCATION as u8, true, 0));
+    assert!(!base_has_arrived(&world, &unit, 0.5, 0.3));
+    unit.complex.mGoalState = None;
+    unit.waypoints.as_mut().unwrap().add([5.0, 5.0, 0.0], [2.6, 2.6, 0.0]);
+    assert!(base_has_arrived(&world, &unit, 0.5, 0.3));
+    assert!(!base_has_arrived(&world, &unit, 0.5, 0.6));
+    assert!(!base_has_arrived(&world, &unit, 0.5, f32::NAN));
+    unit.complex.mCollisionState = 8;
+    assert!(base_has_arrived(&world, &unit, 0.5, 9.0));
 }
 
 #[test]

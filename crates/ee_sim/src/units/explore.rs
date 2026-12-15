@@ -12,9 +12,9 @@
 
 use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
-use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{detach, with_goals};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
@@ -47,27 +47,39 @@ impl Explore {
     }
 }
 
-/// A copy of the goal's state (no lock held across a host call).
-fn get(goal: u64) -> Explore {
+/// Read only what must survive the next callback. A tile or trigger
+/// query does not need to copy the sparse set of rejected destinations.
+fn read<T>(goal: u64, f: impl FnOnce(&Explore) -> T) -> T {
     with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Explore(e)) => e.clone(),
-        _ => Explore::default(),
+        Some(GoalKind::Explore(e)) => f(e),
+        _ => f(&Explore::default()),
     })
 }
 
-fn put(goal: u64, state: Explore) {
-    let _ = replace(goal, Some(state));
+fn get(goal: u64) -> Explore {
+    read(goal, Explore::clone)
 }
 
-fn replace(goal: u64, state: Option<Explore>) -> Option<Explore> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Explore))) {
-        Some(GoalKind::Explore(previous)) => Some(previous),
-        _ => None,
+fn put(goal: u64, state: Explore) {
+    GoalUpdate::Explore { state, reset_attempts: false }.apply(goal);
+}
+
+pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
+    if let Some(GoalKind::Explore(e)) = goals.kind_state_mut(goal) {
+        (e.x, e.y) = (x, y);
+    } else {
+        goals.set_kind_state(goal, GoalKind::Explore(Explore { x, y, ..Default::default() }));
     }
 }
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    /// Publish the new search state and reset path attempts before the next action.
+    fn finish_search(&mut self, goal: u64, state: Explore) {
+        put(goal, state);
+        self.reset_path_attempts(goal);
+    }
+
     /// the unit's player's `IsHuman()`, `mSeesAll`
     fn player_human(&mut self, unit: u64) -> bool;
     fn player_sees_all(&mut self, unit: u64) -> bool;
@@ -113,12 +125,12 @@ pub fn create(goal: u64) {
 }
 
 pub fn destroy(goal: u64) {
-    let _ = replace(goal, None);
+    detach(goal);
 }
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    get(goal).tile()
+    read(goal, Explore::tile)
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -233,8 +245,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
         e.no_nonvisible = owns;
     }
     find_next_tile(&mut e, unit, host);
-    put(goal, e);
-    host.reset_path_attempts(goal);
+    host.finish_search(goal, e);
 }
 
 /// `EvaluateCondition`: no unexplored areas left (never), searching (while the radius is not 0); the others the
@@ -242,21 +253,22 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
 pub fn evaluate(goal: u64, event: i64) -> bool {
     match event {
         TRIGGER_NO_UNEXPLORED_AREAS_LEFT => false,
-        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => get(goal).radius != 0,
+        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => read(goal, |e| e.radius != 0),
         _ => base_condition(event),
     }
 }
 
 /// The checksum (the original adds no base goal's): the bad tiles' count, the tile, the radius, the flags.
 pub fn checksum(goal: u64) -> i64 {
-    let e = get(goal);
-    let sum = (e.bad.size() as u32)
-        .wrapping_add(e.x as u32)
-        .wrapping_add(e.y as u32)
-        .wrapping_add(e.radius)
-        .wrapping_add(u32::from(e.no_unexplored))
-        .wrapping_add(u32::from(e.no_nonvisible));
-    i64::from(sum as i32)
+    read(goal, |e| {
+        let sum = (e.bad.size() as u32)
+            .wrapping_add(e.x as u32)
+            .wrapping_add(e.y as u32)
+            .wrapping_add(e.radius)
+            .wrapping_add(u32::from(e.no_unexplored))
+            .wrapping_add(u32::from(e.no_nonvisible));
+        i64::from(sum as i32)
+    })
 }
 
 /// The out-of-synch dump.
@@ -297,9 +309,11 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let e = get(goal);
-    let mut points = Vec::new();
-    e.bad.points(PointList::All(1), &mut points);
+    let (points, x, y, no_unexplored, no_nonvisible, radius) = read(goal, |e| {
+        let mut points = Vec::new();
+        e.bad.points(PointList::All(1), &mut points);
+        (points, e.x, e.y, e.no_unexplored, e.no_nonvisible, e.radius)
+    });
     let mut result = host.write_u32(points.len() as u32);
     for p in &points {
         if result != 0 {
@@ -308,13 +322,13 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
         result = save_point(p.x, p.y, host);
     }
     if result == 0 {
-        result = save_point(e.x, e.y, host);
+        result = save_point(x, y, host);
         if result == 0 {
-            result = host.write_bool(e.no_unexplored);
+            result = host.write_bool(no_unexplored);
             if result == 0 {
-                result = host.write_bool(e.no_nonvisible);
+                result = host.write_bool(no_nonvisible);
                 if result == 0 {
-                    result = host.write_u32(e.radius);
+                    result = host.write_u32(radius);
                 }
             }
         }
@@ -388,9 +402,7 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
             io.i[1] = i64::from(y);
         }
         GoalAction::ExploreSetTile => {
-            let mut e = get(goal);
-            (e.x, e.y) = (io.i[0] as i32, io.i[1] as i32);
-            put(goal, e);
+            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply(goal);
         }
         _ => {}
     }
@@ -727,6 +739,8 @@ mod tests {
         io.i[..2].copy_from_slice(&[4, 5]);
         body(GoalAction::ExploreSetTile, other, 0, 0, &mut io, &mut w);
         assert_eq!(tile(other), (4, 5));
+        assert_eq!(get(other).bad, get(goal).bad);
+        assert_eq!(checksum(other), 3 + 4 + 5 + 5 + 1);
         // the copy starts afresh
         let copy = body(GoalAction::Clone, goal, 0, 0, &mut io, &mut w) as u64;
         assert_eq!(get(copy), Explore::default());

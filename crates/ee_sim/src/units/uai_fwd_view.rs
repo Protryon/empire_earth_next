@@ -4,7 +4,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
@@ -62,31 +61,16 @@ pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
 
 /// The internal transform and bounding box come from one model frame.
 pub(super) fn sunk_top_z(unit: u64) -> f32 {
-    use crate::units::host_fwd::{unit_frame, unit_pm_model, unit_position, unit_scale, unit_transform};
-
-    let position = unit_position(unit);
-    let model = unit_pm_model(unit);
-    let frame = unit_frame(unit);
+    let (position, model, frame, m, scale) = crate::units::player_units::UnitQuery::Unit(unit)
+        .read(|world, handle| {
+            let u = crate::units::rec::unit_in(world, handle)?;
+            let pm = &u.physical_model;
+            Some((super::uu_cases::unit_position_in(world, u), pm.model, pm.frame, pm.location.m, pm.scale))
+        })
+        .flatten()
+        .unwrap_or(([0.; 3], None, 0, [[0.; 4]; 4], 1.));
     let snapshot = crate::world::game_hooks::shared().models.frame(model, frame);
-    let location = GeTransformation { m: unit_transform(unit) };
     let transform =
-        crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));
+        crate::units::cls_condition::sunk_transform(position, GeTransformation { m }, snapshot.internal, scale);
     snapshot.bounds.transform(&transform).top_right_back.z
-}
-
-/// `herd->GetAnimal()`'s fields copied by value from the animal table.
-pub(super) fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
-    let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
-    ee_data::db_tables::animals().fields(animal).unwrap_or_default()
-}
-
-/// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> bool {
-    use crate::units::goal_obj::GoalCall;
-    let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
-        let goal = u.complex.mGoalState;
-        GoalCall::from_record(goal.map_or(0, crate::ids::GoalId::to_raw), op, goal.and_then(|id| world.goals().get(id)))
-    })
-    .unwrap_or_else(|| GoalCall::from_record(0, op, None));
-    call.invoke((unit, 0)) != 0
 }

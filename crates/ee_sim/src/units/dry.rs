@@ -212,7 +212,7 @@ fn remove_first(units: &mut Vec<u32>, unit: u32) {
 
 /// The unit an id names (`EEUnitHandleResolve`), its id kept (EE_UNIT_ID_NONE when none resolves).
 fn resolved(unit: u32) -> u32 {
-    if unit != EE_UNIT_ID_NONE && !crate::units::ffi::ee_units_resolve(unit).is_null() {
+    if unit != EE_UNIT_ID_NONE && crate::units::ffi::UnitLookup::Live.resolve(unit) != 0 {
         unit
     } else {
         EE_UNIT_ID_NONE
@@ -238,7 +238,7 @@ mod reads {
     use crate::world::UnitView;
 
     pub(super) fn unit<R>(id: u32, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
-        let object = crate::units::ffi::ee_units_resolve(id) as u64;
+        let object = crate::units::ffi::UnitLookup::Live.resolve(id) as u64;
         crate::units::goal_obj::with_world_read(|t| {
             let u = crate::units::rec::unit_view(t, object)?;
             Some(f(&u))
@@ -634,8 +634,12 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CAN_UNLOAD, unit, u32::from(r)]);
         r
     }
-    fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-        self.log(&[SET_TRANSPORT, self.goal_of(goal.as_ptr()).ctor, unit]);
+    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+        let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id))?;
+        if let Some(goal) = goal {
+            self.log(&[SET_TRANSPORT, self.goal_of(goal.as_ptr()).ctor, unit]);
+        }
+        Some(unit)
     }
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
         self.log(&[CAN_UNLOAD_THERE, self.goal_of(goal.as_ptr()).ctor]);
@@ -814,14 +818,11 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
         self.game.unit_seen_by(unit, player)
     }
-    fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-        self.game.unit_ghost_seen(unit)
-    }
     fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
         self.game.unit_attackable(unit, damage_index)
     }
-    fn unit_class_targetable(&mut self, unit: u32) -> bool {
-        self.game.unit_class_targetable(unit)
+    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+        self.game.rally_targetable(unit, seen)
     }
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
         self.game.unit_can_attack_class(unit, target)

@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::audio::{self, Playback};
+use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
@@ -12,6 +13,23 @@ use crate::world::game_hooks;
 
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::uai_fwd_view::class_of;
+
+/// Keep pricing and the owner's optional computer modifier from the same
+/// world. Emit the cost trace outside the borrow, before applying the modifier.
+#[derive(Clone, Copy)]
+struct GoalCost(crate::ids::TechNodeId);
+
+impl RecordQuery for GoalCost {
+    type Value = (crate::tech::pricing::PreparedCost, Option<crate::cp::player::CostScale>);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let cost = crate::tech::pricing::PreparedCost::in_world(world, self.0, 0x20);
+        let scale = rec::unit_in(world, unit)
+            .and_then(|u| world.player_by_handle(rec::player_handle_in(world, u.rts.mPlayer)))
+            .and_then(|p| p.computer.as_deref())
+            .map(|cp| cp.fields.cost_scale());
+        (cost, scale)
+    }
+}
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -37,15 +55,17 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::CalamityPlace => {
-                let class = usize::try_from(io.i[2]).map_or(0, crate::units::host_fwd::class_at);
-                crate::units::uu_ffi::ee_units_uu_step_aside(
-                    0,
-                    class,
-                    rec::unit_player_handle(b),
-                    io.i[0] as i32,
-                    io.i[1] as i32,
-                    1,
-                );
+                let (class, player) = crate::units::player_units::UnitQuery::Unit(b)
+                    .read(|w, unit| {
+                        let class = usize::try_from(io.i[2])
+                            .ok()
+                            .and_then(|index| w.unit_classes().handle_at(index))
+                            .unwrap_or(0);
+                        let owner = w.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer);
+                        (class, rec::player_handle_in(w, owner))
+                    })
+                    .unwrap_or_default();
+                crate::units::uu_ffi::ee_units_uu_step_aside(0, class, player, io.i[0] as i32, io.i[1] as i32, 1);
                 0
             }
             GoalOp::CreateUnitCalamity | GoalOp::CreateLocationCalamity | GoalOp::CreateGlobalCalamity => {
@@ -86,13 +106,10 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::ScaledCost => {
-                let player = rec::unit_player_handle(a);
                 let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
-                let cost = crate::tech::pricing::PreparedCost::for_node(node, 0x20).resource(io.i[0] as i32, 1.0);
-                crate::units::host_fwd::with_player(player, |pl| {
-                    pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
-                })
-                .unwrap_or(cost) as i64
+                let (pricing, computer) = GoalCost(node).live(a);
+                let cost = pricing.resource(io.i[0] as i32, 1.0);
+                i64::from(computer.map_or(cost, |scale| scale.apply(cost)))
             }
             GoalOp::CpActiveGroup => {
                 crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)
@@ -420,8 +437,8 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.i[5] = i64::from(class.unit_class);
                 class.handle as i64
             }
-            GoalOp::FindLoadedGhost => crate::units::host_fwd::find_loaded_ghost(a as u32) as i64,
-            GoalOp::FindLoadedGhostUnit => crate::units::world_save::loaded_ghost(a as u32) as i64,
+            GoalOp::FindLoadedGhost => crate::units::world_save::loaded_ghost(a as u32).complex as i64,
+            GoalOp::FindLoadedGhostUnit => crate::units::world_save::loaded_ghost(a as u32).unit as i64,
             _ => return None,
         })
     }

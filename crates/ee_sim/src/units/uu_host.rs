@@ -12,7 +12,7 @@ use crate::units::rec::{unit_view, with_unit, with_unit_mut};
 use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
+use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
@@ -26,10 +26,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 
 /// `f` of the world map's unit regions (None before there are any).
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    read(|t| {
-        let map = WorldView::global(t)?.map()?;
-        map.unit_regions_ref().map(f)
-    })
+    read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
 }
 
 /// `f` of a read token (the utilities' callers hold the world).
@@ -63,6 +60,11 @@ fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
+pub(super) fn class_for_slot(index: usize) -> Option<EeUnitsUuClass> {
+    let slot = super::rec::ClassRef::at(index)?;
+    super::rec::with_class_ref(slot, |c, _| class_record(&ClassView::from_class(c)))
+}
+
 /// The game's world.
 pub struct Game;
 
@@ -70,7 +72,8 @@ impl UuHost for Game {
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        crate::units::rec::with_published_map(|m| PublishedMap { handle: m.handle(), size: m.size() as i32 })
+        crate::units::rec::MapSource::Published
+            .read(|m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
@@ -85,7 +88,7 @@ impl UuHost for Game {
         tile_read(tile, |t| t.height())
     }
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = tile_read(tile, |t| t.units().map(|u| u.map_or(0, |u| u.handle())).collect());
+        *out = crate::units::rec::TileSource::Handle(tile).unit_handles().unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         crate::units::host_fwd::is_edge_tile(x, y)
@@ -104,7 +107,7 @@ impl UuHost for Game {
         crate::world::game_hooks::with_world(|world| unit_record(world, obj))
     }
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        read(|t| ClassView::by_index(t, unit_type as usize).map(|c| class_record(&c)).unwrap_or_default())
+        class_for_slot(unit_type as usize).unwrap_or_default()
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         class_read(class_obj, |c| class_record(&c))
@@ -422,15 +425,14 @@ impl UuWorld for Game {
     fn clear_ambient(&mut self, unit: u64) {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
-        crate::units::rec::MapSource::Active(0).edit(|map| {
-            if let Some(regions) = map.unit_regions_mut() {
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
+        crate::units::rec::edit_before_live_update(|world| {
+            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-        });
-    }
-    fn loading_saved_game(&mut self) -> bool {
-        crate::units::rec::loading_saved_game()
+            add.then_some(())
+        })
+        .is_some()
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
@@ -554,7 +556,7 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
 /// A spectator still needs a valid tile. Do not borrow the world while projecting.
 pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
     read(|t| {
-        let w = WorldView::global(t)?;
+        let w = t.view()?;
         if let Some(at) = source {
             let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
             let player = w.current_player()?;

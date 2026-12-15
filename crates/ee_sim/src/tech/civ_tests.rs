@@ -6,14 +6,18 @@ use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
 use std::os::raw::c_char;
 
+fn with_tables<R>(f: impl FnOnce(&CivTables) -> R) -> R {
+    f(&catalog())
+}
+
 fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.civ_tables))
+    super::store::with_mut(|store| f(store.civ_mut()))
 }
 
 /// Each worker already has a private test world. Save and restore its tables
 /// so nested fixtures are independent and no world borrow spans a test.
 pub(crate) struct CivFixture {
-    saved: CivTables,
+    saved: std::sync::Arc<CivTables>,
     saved_sets: crate::app::unit_sets::UnitSetTable,
     // The tables must go back to the same thread's world on drop.
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
@@ -22,7 +26,7 @@ pub(crate) struct CivFixture {
 impl CivFixture {
     pub(crate) fn empty() -> Self {
         crate::world::game_hooks::with_world_mut(|world| Self {
-            saved: std::mem::take(&mut world.civ_tables),
+            saved: std::mem::take(&mut world.tech_mut().civ),
             saved_sets: std::mem::take(&mut world.unit_sets),
             _thread: std::marker::PhantomData,
         })
@@ -32,10 +36,31 @@ impl CivFixture {
 impl Drop for CivFixture {
     fn drop(&mut self) {
         crate::world::game_hooks::with_world_mut(|world| {
-            std::mem::swap(&mut world.civ_tables, &mut self.saved);
+            std::mem::swap(&mut world.tech_mut().civ, &mut self.saved);
             std::mem::swap(&mut world.unit_sets, &mut self.saved_sets);
         });
     }
+}
+
+#[test]
+fn builder_catalog_outlives_a_reload_and_keeps_its_original_prices() {
+    let _fixture = CivFixture::empty();
+    with_tables_mut(|tables| {
+        tables.eras.push(5);
+        tables.levels.push(vec![EeTechCivLevel { mBonus: 0.5, mValue: 1. }]);
+    });
+    let old = catalog();
+    assert!(std::sync::Arc::ptr_eq(&old, &catalog()));
+    with_tables_mut(|tables| {
+        tables.eras.clear();
+        tables.levels[0][0].mBonus = 0.75;
+    });
+    let new = catalog();
+    assert!(!std::sync::Arc::ptr_eq(&old, &new));
+    assert_eq!(old.eras, [5]);
+    assert_eq!(old.levels[0][0].mBonus, 0.5);
+    assert!(new.eras.is_empty());
+    assert_eq!(new.levels[0][0].mBonus, 0.75);
 }
 
 #[test]
@@ -295,7 +320,7 @@ fn powers_by_id() {
     });
     with_tables_mut(|t| t.powers[1].mID = 0);
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
-    assert_eq!(ee_tech_civ_power_record(0x27).unwrap().mID, 0);
+    assert_eq!(with_tables(|t| t.powers[1].mID), 0);
     let mut w = World::new();
     apply_power(&mut w, 1, 0x27);
     assert!(w.log.is_empty());
@@ -483,6 +508,35 @@ impl CivHost for World {
         self.log.push(Event::Allow(tech, allow))
     }
 }
+fn apply_upgrade_level(h: &mut World, index: u32, unit_type: i64, value: f32, player: i32) {
+    let changes = find_attribute(&rules(), index as i32).map(|a| a.applies.clone()).unwrap_or_default();
+    let effect = with_tables(|tables| LevelEffect::resolve(tables, changes));
+    apply_level(h, &effect, unit_type, value, player);
+}
+
+fn apply_power(h: &mut World, player: i32, id: i32) {
+    let power = with_tables(|tables| tables.power(id).copied());
+    apply_level(h, &LevelEffect::Power(power), 0, 0., player);
+}
+
+#[test]
+fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
+    let _fixture = CivFixture::empty();
+    load_standard();
+    let mut h = World::new();
+    let level = make_upgrade(0, 38);
+    assert!(apply_upgrade(&mut h, level, 1));
+    let mut expected = World::new();
+    apply_upgrade_level(&mut expected, 38, 2, 0., 1);
+    apply_upgrade_level(&mut expected, 38, 3, 0., 1);
+    assert!(!expected.log.is_empty());
+    assert_eq!(h.log, expected.log);
+    h.log.clear();
+    with_tables_mut(|t| t.powers[0].mID = 0);
+    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(h.log.is_empty());
+}
+
 #[test]
 fn upgrade_targets_survive_set_replacement() {
     let _fixture = CivFixture::empty();

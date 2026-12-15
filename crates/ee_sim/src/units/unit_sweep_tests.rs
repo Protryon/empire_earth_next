@@ -113,7 +113,7 @@ fn completion_runs_after_placement_and_before_grounding() {
             assert_eq!(rec::with_unit(unit, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
         }
     }
-    let t = rec::read_token();
+    let t = crate::world::WorldRead::begin();
     let (id, unit) = rec::with_units_mut(|units| {
         let mut u = Box::new(crate::world::unit::Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -161,13 +161,20 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     let mut owner = crate::world::Player::new();
     owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
     let player = PlayerView::from_player(&owner);
+    assert_eq!(anchor(&world, player), handle);
     let producers = [42, 0, 0, 0, 0];
     let mut failed = 0;
-    let mut classes = (0..5).step_by(2);
+    let mut classes = (0..world.class_count()).step_by(2);
+    let anchor = world.units().get(id).unwrap();
+    assert_eq!(producer_plan(&world, anchor, 42, 2), None);
+    assert_eq!(producer_plan(&world, anchor, 0, 3), None);
     let plan = next_production(&world, player, 100, &producers, &mut classes, &mut failed).unwrap();
     assert_eq!((plan.from, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(super::anchor(&world, player), 0);
+    let replacement = producer_plan(&world, world.units().get(id).unwrap(), 42, 2).unwrap();
+    assert_eq!(replacement.0, plan.class);
     assert_eq!(next_production(&world, player, 100, &producers, &mut classes, &mut failed), None);
     assert_eq!(failed, 1);
 }

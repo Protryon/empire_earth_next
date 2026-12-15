@@ -63,10 +63,10 @@ fn a_unit_s_values_by_id() {
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
     assert_eq!(effect_target(&f, f.soldier_addr).container, None);
-    assert_eq!(flare_tile(f.soldier_addr as u64), Some((1, 1)));
-    assert_eq!(flare_tile(0), None);
+    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((1, 1)));
+    assert_eq!(read_world(|w| flare_tile(w, 0)), None);
     let _container = ArenaContainerGuard::install(&mut f);
-    assert_eq!(flare_tile(f.soldier_addr as u64), Some((0, 0)));
+    assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((0, 0)));
     let u = effect_target(&f, f.soldier_addr);
     assert!(read_world(|world| effect_unit_in(world, &WorldView::fixture(&f.world), 0)).is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
@@ -94,13 +94,13 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let unit = UnitView::of(t, f.soldier_addr as u64).unwrap();
         let complex = unit.complex_unit().unwrap();
         assert!(complex.container_id().is_some());
-        assert_eq!(unit.class().unwrap().category(), 6);
+        assert_eq!(read_world(|world| unit.class_in(world).unwrap().category()), 6);
         assert_eq!(complex.goal().unwrap().0, 11);
     });
-    let transform = unit_transform(f.soldier_addr as u64).unwrap();
+    let transform = read_world(|w| unit_transform(w, f.soldier_addr as u64)).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
     assert_eq!(transform.m[2][3], 30.0);
-    assert!(unit_transform(0).is_none());
+    assert!(read_world(|w| unit_transform(w, 0)).is_none());
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     let map = WorldView::fixture(&f.world).map().unwrap();
     assert!(map.tile(0, 0).is_some());
@@ -124,13 +124,15 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let owner = world.player(1).unwrap();
     assert_eq!(owner.handle(), f.player_addr as u64);
     assert_eq!(owner.id(), 1);
-    let tree = owner.first_unit().unwrap();
-    assert_eq!(tree.handle(), f.tree_addr as u64);
-    assert_eq!(tree.complex_unit_handle(), 0);
-    let soldier = tree.next().unwrap();
-    assert_eq!(soldier.handle(), f.soldier_addr as u64);
-    assert_eq!(soldier.class().unwrap().handle(), f.class_addr as u64);
-    assert_eq!(soldier.id() as i64, SOLDIER);
+    read_world(|w| {
+        let tree = owner.first_unit_in(w).unwrap();
+        assert_eq!(tree.handle(), f.tree_addr as u64);
+        assert_eq!(tree.complex_unit_handle_in(w), 0);
+        let soldier = tree.next_in(w).unwrap();
+        assert_eq!(soldier.handle(), f.soldier_addr as u64);
+        assert_eq!(soldier.class_in(w).unwrap().handle(), f.class_addr as u64);
+        assert_eq!(soldier.id() as i64, SOLDIER);
+    });
     assert_eq!(world.map().unwrap().size(), 2);
 }
 
@@ -163,8 +165,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let owner = WorldView::fixture(&f.world).player(1).unwrap();
     assert_eq!(owner.handle(), player);
     assert_eq!(owner.id(), 1);
-    assert_eq!(owner.first_unit().unwrap().handle(), tree);
     read_world(|w| {
+        assert_eq!(owner.first_unit_in(w).unwrap().handle(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
         assert_eq!(first.next, soldier);
         assert_eq!(first.complex, 0);
@@ -192,13 +194,20 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(read_world(|world| object_unit(world, 0)), None);
     assert!(!read_world(|world| object_unit(world, tree as u64)).unwrap().complex);
     assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);
-    // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
-    let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
-    let none = |_: i32| None;
-    assert_eq!(read_from(None, ScenarioRead::World, &mut unit, &none), Some(0));
-    assert_eq!(read_from(None, ScenarioRead::PlayerHuman(1), &mut unit, &none), Some(0));
-    assert_eq!(read_from(None, ScenarioRead::NumPlayers, &mut unit, &none), None);
-    let mut rd = |op| read_from(world, op, &mut unit, &none);
+    write_world(|w| {
+        let first = w.units().handle_of(f.soldier_id).unwrap() as usize;
+        let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
+        player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+    });
+    // Scenario objects are resolved outside the world borrow and can reenter it.
+    let none = |_: i32| read_world(|_| None);
+    assert_eq!(read_from(None, ScenarioRead::World, &none), Some(0));
+    assert_eq!(read_from(None, ScenarioRead::PlayerHuman(1), &none), Some(0));
+    assert_eq!(read_from(None, ScenarioRead::NumPlayers, &none), None);
+    let rd = |op| read_from(world, op, &none);
+    assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
+    assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
+    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),

@@ -80,9 +80,7 @@ pub trait UcaRust: UcHost {
     fn add_weight(&mut self, unit: u64);
     fn transform(&mut self, unit: u64) -> GeTransformation;
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3];
-    fn gravity(&mut self, class: u64) -> f32;
-    fn launch_speed(&mut self, unit: u64) -> f32;
-    fn stats_scale(&mut self, unit: u64) -> f32;
+    fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3];
     fn area_effect(&mut self, unit: u64) -> f32;
     fn ammunition(&mut self, unit: u64) -> u32;
     fn drop_path(&mut self, unit: u64);
@@ -341,12 +339,10 @@ pub fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     let mut offset = h.bomb_offset(unit);
     let goal = h.goal(unit);
     let attack = goal != 0 && h.goal_kind(goal) == K::kGoalAttackUnit as u8;
-    let gravity = h.gravity(class);
-    let speed = h.launch_speed(unit);
+    let [gravity, speed, scale] = h.bomb_parameters(class, unit);
     if !attack {
         return false;
     }
-    let scale = h.stats_scale(unit);
     for v in &mut offset {
         *v *= scale;
     }
@@ -404,8 +400,7 @@ pub fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
 pub(crate) trait Carrier {
     fn owner(&self, carrier: u64) -> i32;
     fn fighter(&self, player: i32, priority: usize) -> Option<usize>;
-    fn aircraft_class(&self, index: usize) -> u64;
-    fn cargo_count(&self, carrier: u64) -> i32;
+    fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32);
     fn capacity(&self, carrier: u64) -> i32;
     fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64;
     fn embark(&mut self, carrier: u64, aircraft: u64);
@@ -415,15 +410,51 @@ pub(crate) trait Carrier {
 pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, player: i32) {
     let id = if player == -1 { h.owner(unit) } else { player };
     let kind = (0..3).find_map(|priority| h.fighter(id, priority)).unwrap_or(CARRIER_DEFAULT_CLASS);
-    let class = h.aircraft_class(kind);
+    let (class, mut i) = h.aircraft_and_cargo(unit, kind);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = -10000.;
     t.m[1][3] = -10000.;
-    let mut i = h.cargo_count(unit);
     while i < h.capacity(unit) {
         let aircraft = h.create_fighter(unit, class, t, id);
         h.embark(unit, aircraft);
         i = i.wrapping_add(1);
+    }
+}
+
+/// The script, plane and tile lookup belong to the world before transfer.
+/// The callback can change ownership and replace the original plane.
+struct DeparturePlan {
+    tile: [i32; 2],
+    instruction: crate::units::script::AircraftDeparture,
+}
+
+impl DeparturePlan {
+    fn project(
+        position: [f32; 2],
+        instruction: crate::units::script::AircraftDeparture,
+        on_map: impl FnOnce([i32; 2]) -> bool,
+    ) -> Self {
+        let mut direction = GeVector { x: position[0], y: position[1], z: 0. };
+        direction.normalize();
+        let xy = [floor(direction.x * instruction.distance) as i32, floor(direction.y * instruction.distance) as i32];
+        Self { tile: if on_map(xy) { [NO_TILE; 2] } else { xy }, instruction }
+    }
+
+    #[cfg(not(test))]
+    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+        let plane = crate::units::rec::unit_in(world, unit)?;
+        let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
+        let location = &plane.physical_model.location.m;
+        let instruction = crate::units::script::departure(&world.scripts, action)?;
+        Some(Self::project([location[0][3], location[1][3]], instruction, |[x, y]| {
+            let published = crate::world::WorldView::from_world(world).and_then(|v| v.map());
+            // UcHost::tile_at accepts the active terrain when the map has
+            // not yet been published, but rejects a different published map.
+            world
+                .map()
+                .filter(|map| published.is_none_or(|v| v.handle() == map.as_handle()))
+                .is_some_and(|map| map.tile(i64::from(x), i64::from(y)).is_some())
+        }))
     }
 }
 
@@ -433,17 +464,8 @@ fn fly_off_map<H: UcaRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    position: [f32; 2],
-    instruction: crate::units::script::AircraftDeparture,
+    DeparturePlan { tile: [x, y], instruction }: DeparturePlan,
 ) {
-    let mut direction = GeVector { x: position[0], y: position[1], z: 0.0 };
-    direction.normalize();
-    let mut x = floor(direction.x * instruction.distance) as i32;
-    let mut y = floor(direction.y * instruction.distance) as i32;
-    if h.map_tile([x, y]) != 0 {
-        x = NO_TILE;
-        y = NO_TILE;
-    }
     let plane = (instruction.transfer_to_neutral)(unit);
     h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -583,11 +605,14 @@ pub(crate) mod game {
         fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
             crate::units::tech_cases::carrier_fighter(player, priority)
         }
-        fn aircraft_class(&self, index: usize) -> u64 {
-            crate::units::host_fwd::class_at(index)
-        }
-        fn cargo_count(&self, carrier: u64) -> i32 {
-            crate::units::rec::with_unit(carrier, |u| u.complex.mCargo.len() as i32).unwrap_or_default()
+        fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32) {
+            crate::units::player_units::UnitQuery::Unit(carrier)
+                .read(|w, u| {
+                    let class = w.unit_classes().handle_at(index).unwrap_or(0);
+                    let count = w.units().get_by_handle(u).map_or(0, |u| u.complex.mCargo.len() as i32);
+                    (class, count)
+                })
+                .unwrap_or_default()
         }
         fn capacity(&self, carrier: u64) -> i32 {
             crate::units::rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity as i32)
@@ -611,15 +636,9 @@ pub(crate) mod game {
 
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::rec::with_world_unit(unit, |world, plane| {
-            let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
-            let location = &plane.physical_model.location.m;
-            let instruction = crate::units::script::departure(&world.scripts, action)?;
-            Some(([location[0][3], location[1][3]], instruction))
-        })
-        .flatten();
-        if let Some((position, instruction)) = flight {
-            fly_off_map(&mut Game::default(), class, unit, position, instruction);
+        let flight = crate::units::player_units::UnitQuery::Unit(unit).read(DeparturePlan::read).flatten();
+        if let Some(plan) = flight {
+            fly_off_map(&mut Game::default(), class, unit, plan);
         }
     }
 }

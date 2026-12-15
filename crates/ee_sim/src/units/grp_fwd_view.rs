@@ -5,11 +5,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::goal_spec::resolve;
 use crate::units::uai_fwd_view::{action_changed, start_action};
-use crate::units::{
-    goal_spec::resolve,
-    uc_body::{apply_unit_edit, EditTarget, UnitEdit},
-};
 
 /// Resolve a command's unit and its related records before issuing an action.
 /// A missing actor still has a default tile for the town patrol search.
@@ -50,6 +47,22 @@ fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
         read(Order { world, handle })
     })
 }
+
+pub(super) fn can_deliver(unit: u32, site: u32, check_load: bool) -> bool {
+    inspect_order(unit, |order| {
+        crate::units::uh_body::accepts_delivery(
+            order.world,
+            order.handle,
+            order.target(site),
+            check_load.then_some(unit),
+        )
+    })
+}
+
+pub(super) fn rally_targetable(id: u32, seen: bool) -> bool {
+    inspect_order(id, |order| crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen))
+}
+
 /// Resolve the goal and its live route while its owner is still borrowed.
 pub(super) fn unit_goal_patrol_route(id: u32) -> u64 {
     inspect_order(id, |order| {
@@ -171,9 +184,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         inspect_order(id, |order| {
             order.unit().and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw)
         })
-    }
-    fn restore_combat_readiness(&mut self, unit: u64) {
-        apply_unit_edit(EditTarget::ComplexOf(unit), UnitEdit::RestoreCombatReadiness);
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal(goal);

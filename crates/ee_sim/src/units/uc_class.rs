@@ -248,118 +248,142 @@ fn retained_effects(
     })
 }
 
+/// A cache miss retains this row's inputs across script I/O. No World
+/// reference escapes and we retain each effect exactly once per row.
+struct Pending<'a> {
+    row: &'a ClassRow,
+    name: std::borrow::Cow<'a, str>,
+    links: crate::world::unit_class_fields::EeUnitsUnitClassLinks,
+    tree: crate::ids::TechTreeId,
+    animal: Option<i32>,
+    epoch: Option<i32>,
+    complex: bool,
+}
+
+impl Pending<'_> {
+    /// Return the pending row only when it needs an external script.
+    fn publish(mut self, world: &mut crate::World, loaded: Option<Box<crate::units::script::Script>>) -> Option<Self> {
+        self.links.mBehavior =
+            crate::world::unit_fields::behavior_id_from_index(self.row.integer(offset_of!(D, mBehavior)) as usize);
+        let mut has_patrol_action = false;
+        if !self.name.is_empty() {
+            let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
+                return Some(self);
+            };
+            self.links.mAIScript =
+                crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+            has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
+        }
+        let tech = world.tech();
+        let mut input = self.row.fill_input(self.complex, self.animal, self.epoch, |id| {
+            tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
+        });
+        input.has_patrol_action = has_patrol_action;
+        let fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
+        let table = world.unit_classes_mut();
+        let handle = table.alloc_pending();
+        let class = table.by_handle_mut(handle).expect("pending class");
+        self.row.initialize(class);
+        class.fields = fields;
+        class.links = self.links;
+        table.register_pending(handle);
+        None
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::script::{prepare_script, ScriptSource};
     use crate::world::game_hooks::with_world_mut;
     use crate::world::unit_class_fields::{
-        AiScriptHandle, ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
+        ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
         UpgradeDataHandle,
     };
 
-    fn construct(spec: &ClassSpec, model_id: i8, scripts: &mut impl ScriptSource) {
-        let row = &spec.row;
-        let physics = if model_id >= 0 { crate::units::pm::ee_units_pm_model(i32::from(model_id)) as usize } else { 0 };
-        let media = ClassMedia::decode(&row.0);
-        let shared = crate::world::game_hooks::shared();
-        let sound = |id| SoundObjectHandle::from_raw(shared.sounds.handle(id));
-        // These are catalog lookups only. Complete them before borrowing the pending class.
-        let button = ButtonHandle::from_index(media.button);
-        let model = GraphicObjectHandle::from_media_index(media.graphic);
-        let creation = sound(media.creation);
-        let acknowledge = media.acknowledge.map(sound);
-        let selection = media.selection.map(sound);
-        let death = sound(media.death);
-
-        let animal = ee_data::db_tables::find_animal_id(spec.kind);
-        let tree = crate::tech::store::global_tree();
-        let epoch = crate::tech::store::tree_get(tree, row.technology())
-            .map(|node| crate::tech::store::fields(node).mEpoch as i32);
-        let upgrade = ee_data::tables::ee_data_list_get(
-            ee_data::tables::EeDataList::Upgrades,
-            row.integer(offset_of!(D, mUpgradeTableIndex)) as usize,
-        );
-        let effects = retained_effects(media.effects, crate::units::host_fwd::graphic_effect, |h| {
-            crate::world::effects::retain_media(h);
-        });
-        let name = row.script_name();
-        // A cache hit constructs the class immediately. On a miss, release
-        // the world for file callbacks and retry with the linked script.
-        let publish = |loaded| {
-            let behavior =
-                crate::world::unit_fields::behavior_id_from_index(row.integer(offset_of!(D, mBehavior)) as usize);
-            with_world_mut(|world| {
-                let (script, has_patrol_action) = if name.is_empty() {
-                    (AiScriptHandle::NONE, false)
-                } else {
-                    let script = world.scripts.get_or_publish(name.as_bytes(), loaded)?;
-                    (
-                        AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize),
-                        crate::units::unit_class_fields::has_patrol_action(script),
-                    )
-                };
-                let tech = world.tech();
-                let mut input = row.fill_input(model_id >= 0, animal, epoch, |id| {
-                    tech.tree_get(tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
-                });
-                input.has_patrol_action = has_patrol_action;
-                let fields = crate::units::unit_class_fields::fill_from_bytes(&row.0, &input);
-                let table = world.unit_classes_mut();
-                let handle = table.alloc_pending();
-                let class = table.by_handle_mut(handle).expect("pending class");
-                row.initialize(class);
-                class.fields = fields;
-                let links = &mut class.links;
-                links.mButton = button;
-                links.mModel = model;
-                links.mCreationSound = creation;
-                links.mAcknowledgeSounds = acknowledge;
-                links.mSelectionSounds = selection;
-                links.mDeathSound = death;
-
-                links.mPhysicsModel = PhysicsModelHandle::from_raw(physics);
-                links.mImprovements = UpgradeDataHandle::from_ptr(upgrade.cast());
-                links.mAIScript = script;
-                links.mBehavior = behavior;
-                for (i, effect) in effects.into_iter().enumerate() {
-                    *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
-                }
-                table.register_pending(handle);
-                Some(())
-            })
-        };
-        if publish(None).is_none() {
-            let script = prepare_script(name.as_bytes(), scripts);
-            publish(Some(script)).expect("a linked script satisfies a cache miss");
+    impl<'a> Pending<'a> {
+        fn prepare(world: &mut crate::World, spec: &'a ClassSpec, model_id: i8) -> Self {
+            let row = &spec.row;
+            let physics =
+                if model_id >= 0 { crate::units::pm::ee_units_pm_model(i32::from(model_id)) as usize } else { 0 };
+            let media = ClassMedia::decode(&row.0);
+            let animal = ee_data::db_tables::find_animal_id(spec.kind);
+            let tree = world.tech_mut().global_tree();
+            let tech = world.tech();
+            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch as i32);
+            let upgrade = ee_data::tables::ee_data_list_get(
+                ee_data::tables::EeDataList::Upgrades,
+                row.integer(offset_of!(D, mUpgradeTableIndex)) as usize,
+            );
+            let sound = |id| SoundObjectHandle::from_raw(world.shared.sounds.handle(id));
+            let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
+                mButton: ButtonHandle::from_index(media.button),
+                mModel: GraphicObjectHandle::from_media_index(media.graphic),
+                mCreationSound: sound(media.creation),
+                mAcknowledgeSounds: media.acknowledge.map(sound),
+                mSelectionSounds: media.selection.map(sound),
+                mDeathSound: sound(media.death),
+                mPhysicsModel: PhysicsModelHandle::from_raw(physics),
+                mImprovements: UpgradeDataHandle::from_ptr(upgrade.cast()),
+                ..Default::default()
+            };
+            let catalog = &world.shared.graphic_effects;
+            let effects = retained_effects(media.effects, |id| catalog.get(id) as u64, |h| catalog.retain(h));
+            for (i, effect) in effects.into_iter().enumerate() {
+                *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
+            }
+            Self { row, name: row.script_name(), links, tree, animal, epoch, complex: model_id >= 0 }
         }
     }
 
     pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {
-        if let Err(line) = objects {
-            ee_base::error::verify("EEUnitClass.cpp", line, "verify");
-            return;
-        }
-        let count = ee_data::tables::ee_data_objects_count() as usize;
+        // If verification is ignored, keep the previous classes and still
+        // build the global tree's media index, as the startup caller did.
+        let count = match objects {
+            Ok(()) => ee_data::tables::ee_data_objects_count() as usize,
+            Err(line) => {
+                ee_base::error::verify("EEUnitClass.cpp", line, "verify");
+                0
+            }
+        };
         let specs: Vec<_> = (0..count)
             .filter_map(|i| ClassRow::get(ee_data::tables::ee_data_objects_get(i) as u64)?.enabled())
             .collect();
-        with_world_mut(|world| world.unit_classes_mut().assign_slots(slot_count(count, &specs)));
-        for spec in &specs {
-            if let Some(model) = spec.model() {
-                construct(spec, model, scripts)
-            }
-        }
-        with_world_mut(|world| {
-            for spec in &specs {
-                if let Some(handle) = spec.link(world.unit_classes_mut()) {
-                    apply_unit_sets(world, handle);
+        let mut slots = objects.ok().map(|()| slot_count(count, &specs));
+        let mut remaining = specs.iter();
+        let mut resume: Option<(Pending<'_>, Box<crate::units::script::Script>)> = None;
+        loop {
+            let missing = with_world_mut(|world| {
+                if let Some(count) = slots.take() {
+                    world.unit_classes_mut().assign_slots(count);
                 }
-            }
-            // Sort the linked classes by their localized names before releasing the table.
-            world.unit_classes_mut().sort_types_by_resource_name();
-        });
-        ee_data::tables::ee_data_objects_clear();
+                if let Some((pending, script)) = resume.take() {
+                    assert!(pending.publish(world, Some(script)).is_none(), "linked script satisfies a cache miss");
+                }
+                for spec in remaining.by_ref() {
+                    let Some(model) = spec.model() else { continue };
+                    if let Some(pending) = Pending::prepare(world, spec, model).publish(world, None) {
+                        return Some(pending);
+                    }
+                }
+                for spec in &specs {
+                    if let Some(handle) = spec.link(world.unit_classes_mut()) {
+                        apply_unit_sets(world, handle);
+                    }
+                }
+                if objects.is_ok() {
+                    world.unit_classes_mut().sort_types_by_resource_name();
+                }
+                crate::tech::nodes::build_class_info(world);
+                None
+            });
+            let Some(pending) = missing else { break };
+            let script = prepare_script(pending.name.as_bytes(), scripts);
+            resume = Some((pending, script));
+        }
+        if objects.is_ok() {
+            ee_data::tables::ee_data_objects_clear();
+        }
     }
 }
 

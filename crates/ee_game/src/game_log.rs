@@ -247,18 +247,20 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
             l.state.civ[i] = civ;
         }
         let mut c = Counts::default();
-        for u in std::iter::successors(p.first_unit(), |u| u.next()) {
-            let Some(x) = u.complex_unit() else { continue };
+        crate::gamecpp::records::visit_player_units(&p, |world, u| {
+            let Some(x) = u.complex_unit() else { return };
             if u.hit_points() <= 0 {
-                continue;
+                return;
             }
-            let Some(kind) = Kind::of(&u) else { continue };
+            let Some(kind) = Kind::of(&u) else { return };
             let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
             let goal = x.active_goal_handle();
             let goal_kind = x.active_goal().map(|g| g.0);
             let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
-            count(&mut c, kind, x.is_built(), tower, goal_kind, || gather_type(goal as P));
-        }
+            count(&mut c, kind, x.is_built(), tower, goal_kind, || {
+                ee_sim::units::gather::resource_type_in(world, goal)
+            });
+        });
         let s: [i32; 7] = p.player().saved.mResourceCaps;
         let population: i32 = p.player().saved.mPopulationCount;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.take(i);
@@ -298,19 +300,6 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
             by[2]
         ));
     }
-}
-
-/// A gather goal's resource's type (0: none).
-fn gather_type(goal: P) -> u64 {
-    let r = ee_sim::units::goal_obj::gather_units(goal as u64).0 as P;
-    if r == 0 {
-        return 0;
-    }
-    crate::gamecpp::records::at_head_mut::<ee_sim::world::unit_fields::EeUnitsUnitFields>(
-        crate::gamecpp::records::un_fields(r) as usize,
-        0,
-    )
-    .mResourceType as u64
 }
 
 /// `EEGameLogOn`: a game log is open.

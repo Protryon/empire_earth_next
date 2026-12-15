@@ -7,7 +7,6 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::FormationSource;
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -119,6 +118,16 @@ impl go::GroupRecords for crate::World {
         .then_some(handle)
     }
 
+    fn keeps(&self, test: u32, unit: u64) -> bool {
+        use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
+        let id = UnitView::from_world_handle(self, unit).map_or(0, |u| u.id());
+        let record = self.unit_record(id);
+        match test {
+            0 => keeps_non_citizen(record.as_ref()),
+            1 => keeps_ground_attacker(record.as_ref()),
+            _ => keeps_citizen(record.as_ref()),
+        }
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
@@ -148,6 +157,13 @@ impl go::GroupRecords for crate::World {
                 hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
             })
             .unwrap_or_default()
+    }
+    fn world_players(&self) -> Vec<u64> {
+        let Some(view) = WorldView::from_world(self) else { return Vec::new() };
+        let header = view.rts().get();
+        // During reload the published slots can differ from the installed
+        // arena. Keep empty slots, which also have two saved list lengths.
+        (0..header.mNumPlayers as usize).map(|i| header.mPlayers.get(i).map_or(0, |&p| p as usize as u64)).collect()
     }
     fn player_groups(&self, player: u64, list: go::GroupList) -> &[u64] {
         self.player_by_handle(player)
@@ -319,17 +335,6 @@ impl GroupHost for GameGroups {
             })
         })
     }
-    fn keeps(&mut self, test: u32, id: u32) -> bool {
-        use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
-        crate::units::store::with_store(|store| {
-            let unit = store.get(id);
-            match test {
-                0 => keeps_non_citizen(unit),
-                1 => keeps_ground_attacker(unit),
-                _ => keeps_citizen(unit),
-            }
-        })
-    }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
         crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
@@ -339,8 +344,10 @@ impl GroupHost for GameGroups {
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // Resolve the RTS map once. The continent lookup may re-enter the world,
         // so detach the output buffer until the last edge has been visited.
-        let map = crate::units::rec::MapSource::terrain(0);
-        let Some((space, mut runs)) = map.edit(|m| (m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs))) else {
+        use crate::units::rec::MapSource;
+        let Some((handle, space, mut runs)) =
+            MapSource::Published.edit(|m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
+        else {
             return;
         };
         crate::terrain::raise::selection_runs(
@@ -350,20 +357,13 @@ impl GroupHost for GameGroups {
             &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
             &mut runs,
         );
-        map.edit(|m| m.tile_runs = runs);
+        MapSource::Installed(handle).edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         crate::units::player_units::Roster::Player(player).handles(false)
-    }
-    fn world_players(&mut self) -> Vec<u64> {
-        read(|t| {
-            WorldView::global(t).map_or_else(Vec::new, |w| {
-                (0..w.num_players() as usize).map(|i| w.player(i).map_or(0, |p| p.handle())).collect()
-            })
-        })
     }
 }
 
@@ -573,14 +573,6 @@ pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
 /// As [`ee_units_group_reference`].
 pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
     go::contains(g, unit as u64)
-}
-
-/// `SetFormation(formation)`.
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
-pub fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
-    go::set_formation(g, FormationSource::Shared(formation as u64))
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.

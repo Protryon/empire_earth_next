@@ -42,11 +42,14 @@ impl ImageManager for World {
             0
         }
     }
-    fn initialize(&mut self, d: u64, ImageSource { unit, player }: ImageSource) {
+    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
+        let info = self.read(|v| v.source(unit));
+        let d = self.allocate(info.complex != 0 || info.size > 1);
         let image = self.dops.get_mut(&d).unwrap();
         image.player = player;
         image.unit = unit;
         image.size = self.sources[&unit].size;
+        d
     }
     fn load_image(&mut self, image: u64, version: (i64, i64)) {
         self.log.push(Event::Loaded(image, version))

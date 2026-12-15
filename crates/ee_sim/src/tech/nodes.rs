@@ -198,12 +198,10 @@ pub trait TechGame: Sync {
     fn count_epoch(&self, tree: TechTreeId);
     fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32);
     fn unload_unit_media(&self, tree: TechTreeId, class: i32);
-    fn enable_events(&self, enabled: bool);
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
     fn needs_unit_media(&self, node: TechNodeId) -> bool;
-    fn class_type(&self, class: i32) -> Option<i32>;
     fn media(&self, player: usize, kind: Media, id: i32, load: bool);
 }
 
@@ -233,7 +231,8 @@ pub trait TechHost {
     fn walk_step(&mut self, id: i32, action: i32);
     fn walk(&mut self, kind: i32, with_tree: bool, node: Option<TechNodeId>, a: i32, b: i32, result: i32);
     fn capture_epochs(&mut self, change: EpochChange);
-    fn begin_epoch_steps(&mut self);
+    /// Suppress event execution only for the duration of this epoch walk.
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32));
     fn epoch_step(&mut self, step: i32, epoch: i32);
     fn capture_research(&mut self, epoch: i32, local: bool);
     fn effect_count(&mut self, n: TechNodeId) -> i32;
@@ -245,12 +244,10 @@ pub trait TechHost {
     fn count_epoch(&mut self);
     fn set_epoch_stat(&mut self, epoch: i32);
     fn unload_unit_media(&mut self, class: i32);
-    fn enable_events(&mut self, enabled: bool);
     fn is_local(&mut self) -> bool;
     fn show_epoch_name(&mut self, id: i32);
     fn verify_failed(&mut self, line: i32);
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool;
-    fn class_type(&mut self, class: i32) -> Option<i32>;
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
     fn read_long(&mut self, value: &mut i32) -> i32;
     fn read_bool(&mut self, value: &mut bool) -> i32;
@@ -356,7 +353,7 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
 /// The virtual `GetIsAvailable`: an epoch's (available, not obsolete by flag, not researched) or a node's.
 pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    store::with(|s| {
+    store::with(|s, _| {
         let node = view(s, n);
         if tree::is_epoch_id(node.id, count) {
             tree::epoch_is_available(&node)
@@ -369,7 +366,7 @@ pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's flag or its passed obsolete epoch.
 pub fn is_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    store::with(|s| {
+    store::with(|s, _| {
         let node = view(s, n);
         if tree::is_epoch_id(node.id, count) {
             node.obsolete
@@ -382,7 +379,7 @@ pub fn is_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> b
 /// `EETechTreeNode::SetPrerequisite`'s body.
 pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) {
     let count = h.epoch_count();
-    let outcome = store::with(|s| tree::set_prerequisite(&view(s, n), id, count));
+    let outcome = store::with(|s, _| tree::set_prerequisite(&view(s, n), id, count));
     wr(n, |f| f.mPrerequisiteFlags = outcome.flags);
     if !outcome.becomes_available {
         return;
@@ -406,7 +403,7 @@ pub fn node_make_available<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) {
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
 /// the research delay counts down as the event left it.
 pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-    let decision = store::with(|s| tree::research_node(&view(s, n)));
+    let decision = store::with(|s, _| tree::research_node(&view(s, n)));
     if decision.research {
         wr(n, |f| f.mIsResearched = true);
         let d = data(n);
@@ -516,7 +513,7 @@ fn epoch_becomes_available<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId) {
 /// `EETechTreeEpoch::AddSOL`'s body: one more tech toward the epoch; enough make it available.
 pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let count = h.epoch_count();
-    let update = store::with(|s| {
+    let update = store::with(|s, _| {
         let id = s.node_data(e).expect("a loaded epoch's data").fields.mID as i32;
         tree::add_sol(id, &counter(s.fields(e)), &state(s, t, count))
     });
@@ -530,7 +527,7 @@ pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
 /// and its nodes get the epoch prerequisite.
 pub fn epoch_update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let count = h.epoch_count();
-    let update = store::with(|s| {
+    let update = store::with(|s, _| {
         let id = s.node_data(e).expect("a loaded epoch's data").fields.mID as i32;
         tree::update_availability(id, &counter(s.fields(e)), &state(s, t, count))
     });
@@ -600,7 +597,7 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let id = id_of(e);
     for n in h.epoch_nodes(e) {
         let count = h.epoch_count();
-        let (node_id, action) = store::with(|s| {
+        let (node_id, action) = store::with(|s, _| {
             let node = view(s, n);
             let available = s.node_data(n).expect("a loaded tech node's data").fields.mAvailableWithEpoch;
             (node.id, tree::unlock_action(&node, &state(s, t, count), available))
@@ -672,7 +669,7 @@ pub fn epoch_research<H: TechHost + ?Sized>(
         };
     }
     let count = h.epoch_count();
-    let decision = store::with(|s| tree::research_epoch(&view(s, e), &state(s, t, count)));
+    let decision = store::with(|s, _| tree::research_epoch(&view(s, e), &state(s, t, count)));
     if !decision.research {
         return decision.result;
     }
@@ -756,25 +753,29 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Op
 /// nodes, the epoch's name for the local player.
 pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32) {
     h.capture_epochs(EpochChange::ResearchTo(epoch));
-    h.enable_events(false);
-    h.begin_epoch_steps();
-    let local = epoch_in_range(h, epoch) && h.is_local();
-    let slots = h.epochs();
-    for step in tree::research_to_epoch_steps(epoch, slots, local) {
-        let e = h.epoch(step.epoch);
-        h.epoch_step(step.step as i32, step.epoch);
-        match step.step {
-            tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
-            tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
-            tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
-            tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
-            tree::EeTechEpochStepKind::ShowName => {
-                h.show_epoch_name(id_of(e));
+    h.with_epoch_steps(|h, slots| {
+        let (local, slots) = if epoch >= 0 && epoch < slots {
+            // The local-player query calls out to the game. Refresh the epoch
+            // count afterward, as the original walk did.
+            (h.is_local(), h.epochs())
+        } else {
+            (false, slots)
+        };
+        for step in tree::research_to_epoch_steps(epoch, slots, local) {
+            let e = h.epoch(step.epoch);
+            h.epoch_step(step.step as i32, step.epoch);
+            match step.step {
+                tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
+                tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
+                tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
+                tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
+                tree::EeTechEpochStepKind::ShowName => {
+                    h.show_epoch_name(id_of(e));
+                }
             }
         }
-    }
-    h.capture_research(epoch, local);
-    h.enable_events(true);
+        h.capture_research(epoch, local);
+    });
 }
 
 /// `EETechTree::SetEpoch`: forward only, statistics series 0xc, research up to it.
@@ -1416,45 +1417,60 @@ fn apply_class_effects(table: &mut UnitClassTable, effects: Vec<ClassEffect>) {
     }
 }
 
-/// `EETechTree::BuildUnitClassInfo` over gTechTree (the host's tree): for every epoch's nodes and the epoch, each
-/// effect of its researched event filed under its unit class's type (the model and sound kinds), and a kind-9
-/// effect's id under the type of the class its technology builds.
-fn class_effects<H: TechHost + ?Sized>(h: &mut H) -> Vec<ClassEffect> {
+/// `EETechTree::BuildUnitClassInfo`. The epoch list supplies traversal order.
+/// Look up each ID again through the catalog, as in the original tree walk.
+fn class_effects(
+    store: &store::TechStore,
+    tree: TechTreeId,
+    classes: &crate::world::UnitClassTable,
+    events: &crate::scenario::event::EvTable,
+) -> Vec<ClassEffect> {
+    let data = |n| &store.node_data(n).expect("a loaded tech node's data").fields;
+    let class_type = |index| {
+        let id = crate::ids::ClassId::new(u16::try_from(index).ok()?);
+        classes.get(id).map(|class| class.fields.mUnitType as i32)
+    };
     let mut changes = Vec::new();
-    let count = h.epoch_count();
-    for epoch in 0..count {
-        let mut ids = Vec::new();
-        if epoch_in_range(h, epoch) {
-            let e = h.epoch(epoch);
-            ids.extend(h.epoch_nodes(e).into_iter().map(id_of));
-        }
-        ids.push(epoch);
-        for id in ids {
-            let Some(n) = h.node(id) else { continue };
-            if data(n).mResearchedEvent <= 0 {
+    for epoch in 0..store.epochs.count {
+        let nodes = store.tree_fields(tree).epoch(epoch.into()).and_then(|e| store.lists(e));
+        let ids = nodes.into_iter().flat_map(|l| l.nodes.values()).map(|&node| data(node).mID);
+        for id in ids.chain(std::iter::once(epoch)) {
+            let Some(n) = store.tree_get(tree, id) else { continue };
+            let event = data(n).mResearchedEvent;
+            if event <= 0 {
                 continue;
             }
-            let effects = h.effect_count(n);
-            for j in 0..effects {
-                let crate::scenario::event::EeScenarioEvEffect {
-                    mKind: kind,
-                    mUnitClass: unit_class,
-                    mTechnology: technology,
-                    ..
-                } = h.effect(n, j);
-                let unit_type = if unit_class > 0 { h.class_type(unit_class) } else { None };
-                if kind == KIND_UPGRADE {
-                    let built = h.node(technology).map(|t| data(t).mUnitClass as i32);
-                    if let Some(upgraded) = built.and_then(|c| h.class_type(c)) {
-                        changes.push(ClassEffect::Upgrade { unit_type: upgraded, technology: id });
+            let Some(row) = events.event_by_id(event) else { continue };
+            for j in 0..row.mNumEffects as i32 {
+                let Some(effect) = events.event_step(event, Some(j as usize), Some(100000)).1.and_then(|s| s.effect)
+                else {
+                    continue;
+                };
+                if effect.mKind == KIND_UPGRADE {
+                    let built = store.tree_get(tree, effect.mTechnology).map(|t| data(t).mUnitClass as i32);
+                    if let Some(unit_type) = built.and_then(class_type) {
+                        changes.push(ClassEffect::Upgrade { unit_type, technology: id });
                     }
-                } else if let (Some(t), Some(k)) = (unit_type, MEDIA_KINDS.iter().position(|m| *m == kind)) {
-                    changes.push(ClassEffect::Media { unit_type: t, kind: k, technology: id });
+                } else if effect.mUnitClass > 0 {
+                    if let (Some(unit_type), Some(kind)) =
+                        (class_type(effect.mUnitClass), MEDIA_KINDS.iter().position(|m| *m == effect.mKind))
+                    {
+                        changes.push(ClassEffect::Media { unit_type, kind, technology: id });
+                    }
                 }
             }
         }
     }
     changes
+}
+
+/// Run after class links have settled, under the same borrow. No media or
+/// scenario callbacks run while the class index is being populated.
+#[cfg(not(test))]
+pub(crate) fn build_class_info(world: &mut crate::World) {
+    let tree = world.tech_mut().global_tree();
+    let changes = class_effects(world.tech(), tree, world.unit_classes(), &world.tech().events);
+    apply_class_effects(&mut world.tech_class_info, changes);
 }
 
 /// Later effects of the same media kind and unit type, after the first matching event.
@@ -1465,17 +1481,51 @@ fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> 
     Some(&list[at + 1..])
 }
 
-/// A later effect takes precedence if it predates the start epoch and isn't obsoleted in the editor.
-fn is_latest_effect<H: TechHost + ?Sized>(h: &mut H, start: i32, later_ids: &[i32]) -> bool {
-    for later in later_ids {
-        if let Some(n) = h.node(*later) {
-            let f = rd(n);
-            if (f.mEpoch as i32) < start && !f.mScenEditorObsoleted {
-                return false;
+/// This lookup uses only players in the active table. A staged player
+/// is not an eligible recipient of scenario technology effects.
+pub(crate) fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
+    let slot = world.player_id_of_addr(player as usize)?;
+    world.player(slot)?.objects.mTechnologies
+}
+
+pub(crate) struct PlayerTechnology(pub i32);
+impl crate::units::player::PlayerQuery for PlayerTechnology {
+    type Output = Option<TechNodeId>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        world.tech().tree_get(active_tree(world, player)?, self.0)
+    }
+}
+
+pub(crate) struct LatestEffect {
+    pub id: i32,
+    pub unit_type: i32,
+    pub kind: i32,
+}
+
+impl crate::units::player::PlayerQuery for LatestEffect {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(tree) = active_tree(world, player) else { return false };
+        self.in_tree(world.tech(), tree, &world.tech_class_info)
+    }
+}
+
+impl LatestEffect {
+    /// A later effect takes precedence if it predates the start epoch
+    /// and isn't obsoleted in the editor. Unlisted effects always apply.
+    fn in_tree(self, store: &store::TechStore, tree: TechTreeId, table: &UnitClassTable) -> bool {
+        let Some(ids) = later_effects(table, self.id, self.unit_type, self.kind) else { return true };
+        let start = store.tree_fields(tree).mStartEpoch;
+        for &later in ids {
+            if let Some(node) = store.tree_get(tree, later) {
+                let fields = store.fields(node);
+                if (fields.mEpoch as i32) < start && !fields.mScenEditorObsoleted {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
 struct WalkHost<'a> {
@@ -1539,8 +1589,11 @@ impl TechHost for WalkHost<'_> {
     fn capture_epochs(&mut self, change: EpochChange) {
         cap::epochs_record(self, self.t, change)
     }
-    fn begin_epoch_steps(&mut self) {
-        self.epoch_steps.clear()
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+        let (_suppression, slots) =
+            store::with(|store, _| (store.events.suppress(), store.tree_fields(self.t.0).epochs().len() as i32));
+        self.epoch_steps.clear();
+        run(self, slots);
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         if crate::app::capture::ee_app_capture_active() {
@@ -1552,10 +1605,13 @@ impl TechHost for WalkHost<'_> {
         cap::research_to_epoch_record(self, self.t, epoch, local, &steps)
     }
     fn effect_count(&mut self, n: TechNodeId) -> i32 {
-        crate::scenario::event::researched_effect_count(n)
+        store::with(|store, _| store.research_step(n, None, None).0 as i32)
     }
     fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
-        crate::scenario::event::researched_effect(n, index as usize, Some(100000)).unwrap_or_default()
+        store::with(|store, _| {
+            store.research_step(n, Some(index as usize), Some(100000)).1.and_then(|step| step.effect)
+        })
+        .unwrap_or_default()
     }
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) {
         self.game.trigger(self.t.0, event, id, unit)
@@ -1578,9 +1634,6 @@ impl TechHost for WalkHost<'_> {
     fn unload_unit_media(&mut self, class: i32) {
         self.game.unload_unit_media(self.t.0, class)
     }
-    fn enable_events(&mut self, enabled: bool) {
-        self.game.enable_events(enabled)
-    }
     fn is_local(&mut self) -> bool {
         self.game.is_local(self.t.0)
     }
@@ -1592,9 +1645,6 @@ impl TechHost for WalkHost<'_> {
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         self.game.needs_unit_media(node)
-    }
-    fn class_type(&mut self, class: i32) -> Option<i32> {
-        self.game.class_type(class)
     }
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
         self.game.media(player, kind, id, load)
@@ -1772,8 +1822,6 @@ pub enum EeTechTreeOp {
     Checksum = 10,
     /// `ApplySavedState(a, b)`
     ApplySavedState = 13,
-    /// `BuildUnitClassInfo` over this tree (gTechTree)
-    BuildUnitClassInfo = 14,
 }
 
 /// Returns the checksum for a checksum walk, otherwise zero.
@@ -1800,25 +1848,8 @@ pub fn ee_tech_walk_tree(
         EeTechTreeOp::SetPrerequisite => tree_set_prerequisite(h, a, b),
         EeTechTreeOp::Checksum => return tree_checksum(h, t) as i32,
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
-        EeTechTreeOp::BuildUnitClassInfo => {
-            let changes = class_effects(h);
-            crate::world::game_hooks::with_world_mut(|world| apply_class_effects(&mut world.tech_class_info, changes));
-        }
     }
     0
-}
-
-/// `EETechTree::IsLatestEffect` for tree `t`.
-pub fn ee_tech_is_latest_effect(game: &dyn TechGame, t: TechTreeId, id: i32, unit_type: i32, kind: i32) -> bool {
-    // Only retain the matching suffix across host lookups. Read the start epoch
-    // in the same borrow and leave unlisted effects independent of the tree.
-    let Some((start, later)) = crate::world::game_hooks::with_world(|world| {
-        let ids = later_effects(&world.tech_class_info, id, unit_type, kind)?;
-        Some((world.tech().tree_fields(t).mStartEpoch, ids.to_vec()))
-    }) else {
-        return true;
-    };
-    is_latest_effect(&mut WalkHost::new(game, Tree(t)), start, &later)
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):

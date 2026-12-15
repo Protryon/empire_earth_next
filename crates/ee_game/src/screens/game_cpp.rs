@@ -110,15 +110,15 @@ impl ShimArg for EeAreaEffectList {}
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 #[cfg(test)]
-impl fmt::Debug for FormCallHead {
+impl fmt::Debug for FormCallHead<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("form")
     }
 }
 #[cfg(test)]
-impl ShimArg for &FormCallHead {}
+impl ShimArg for &FormCallHead<'_> {}
 #[cfg(test)]
-impl ShimArg for &mut FormCallHead {}
+impl ShimArg for &mut FormCallHead<'_> {}
 
 #[cfg(test)]
 impl fmt::Debug for BoxCallHead {
@@ -132,15 +132,15 @@ impl ShimArg for &BoxCallHead {}
 impl ShimArg for &mut BoxCallHead {}
 
 #[cfg(test)]
-impl fmt::Debug for CursorRead {
+impl fmt::Debug for CursorRead<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("cursor")
     }
 }
 #[cfg(test)]
-impl ShimArg for &CursorRead {}
+impl ShimArg for &CursorRead<'_> {}
 #[cfg(test)]
-impl ShimArg for &mut CursorRead {}
+impl ShimArg for &mut CursorRead<'_> {}
 
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
@@ -712,9 +712,7 @@ shims! {
     fn send_change_formation(kind: i32) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
-    fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
-    fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
-    fn formation_dereference(formation: usize) = es_direct::formation_dereference;
+    fn selected_group_take_formation(formation: usize) = ui15a_direct::selected_group_take_formation;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;
@@ -1146,12 +1144,6 @@ shims! {
     fn mm_bounds_edge(edge: u32) -> f32 = mm_direct::mm_bounds_edge;
     fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
-    fn mm_map_width() -> i32 = uit_direct::mm_map_width;
-    fn mm_map_height() -> i32 = uit_direct::mm_map_height;
-    fn mm_map_size() -> i32 = uit_direct::mm_map_size;
-    fn mm_update_map_to_pixel(row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
-    fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
-    fn mm_set_transformation() = mm_direct::mm_set_transformation;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1945,15 +1937,11 @@ shims! {
     fn civf_text_clear() = str_direct::civf_text_clear;
     // EEAreaEffect.cpp's host (area_effect_host.rs)
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
-    fn aeh_tech_node(player: i32, t: usize) -> usize = civ_direct::aeh_tech_node;
-    fn aeh_node_kind(node: usize) -> i64 = civ_direct::aeh_node_kind;
-    fn aeh_player(index: i32) -> usize = civ_direct::aeh_player;
-    fn aeh_allied(player: usize, other: usize) -> bool = ae_direct::aeh_allied;
-    fn aeh_enemy(player: usize, other: usize) -> bool = civ_direct::aeh_enemy;
+    fn aeh_tech_kind(player: i32, t: usize) -> i64 = civ_direct::aeh_tech_kind;
+    fn aeh_relation(player: i32, other: i32) -> i32 = civ_direct::aeh_relation;
     fn aeh_built(t: usize) -> bool = civ_direct::aeh_built;
     fn aeh_repairable(t: usize) -> bool = ae_direct::aeh_repairable;
-    fn aeh_position_x(t: usize) -> f32 = civ_direct::aeh_position_x;
-    fn aeh_position_y(t: usize) -> f32 = civ_direct::aeh_position_y;
+    fn aeh_position(t: usize, out: &mut [f32; 3]) = civ_direct::aeh_position;
     fn aeh_tile_x(v: i32) = ae_direct::aeh_tile_x;
     fn aeh_tile_y(v: i32) = ae_direct::aeh_tile_y;
     fn aeh_continent() -> i32 = ae_direct::aeh_continent;
@@ -2112,9 +2100,6 @@ shims! {
     fn aem_template_at(manager: usize, index: usize) -> usize = ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = ae_direct::aem_templates_clear;
     fn ael_replace(list: EffectList, kept: EeAreaEffectList) = ae_direct::ael_replace;
-    fn aec_num_players() -> u64 = civ_direct::aec_num_players;
-    fn aec_player(index: u64) -> usize = civ_direct::aec_player;
-    fn aec_first_unit(player: usize) -> usize = civ_direct::aec_first_unit;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;

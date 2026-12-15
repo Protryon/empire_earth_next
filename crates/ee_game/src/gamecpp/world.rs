@@ -118,10 +118,22 @@ fn player(w: P, i: u32) -> P {
 }
 
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
-fn set_player(w: P, index: i32, player: P) {
+fn set_player(w: P, index: i32, player: P, binding: pb::TreeBinding) -> P {
     #[cfg(not(test))]
-    crate::rts::world::ffi::set_player_direct(w, index as usize, player);
-    let _ = (w, index, player);
+    {
+        let tree = crate::rts::world::ffi::set_player_direct(w, index as usize, player, binding);
+        ee_sim::tech::tree_objects::tree_raw(tree)
+    }
+    #[cfg(test)]
+    {
+        let _ = (w, index);
+        match binding {
+            pb::TreeBinding::Keep => 0,
+            pb::TreeBinding::Bind => {
+                ee_sim::tech::tree_objects::tree_raw(pb::game::install_player(None, player as u64, binding))
+            }
+        }
+    }
 }
 
 fn current(w: P) -> i32 {
@@ -188,11 +200,6 @@ mod rts {
         world::set_num_players_direct(w, n);
     }
 
-    /// `RTSPlayer::KillUnit(unit, false)`.
-    pub fn kill_unit(pl: P, u: P) {
-        ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
-    }
-
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn remove_killed(pl: P) {
         ee_sim::units::player_roster::remove_killed_units(pl as u64);
@@ -216,9 +223,6 @@ mod rts {
     pub fn set_num_players(_: P, _: u32) {
         panic!("no host in the tests")
     }
-    pub fn kill_unit(_: P, _: P) {
-        panic!("no host in the tests")
-    }
     pub fn remove_killed(_: P) {
         panic!("no host in the tests")
     }
@@ -227,8 +231,8 @@ mod rts {
     }
 }
 
+use rts::release_pending as rts_release_pending;
 pub(crate) use rts::remove_killed as rts_remove_killed;
-use rts::{kill_unit as rts_kill_unit, release_pending as rts_release_pending};
 
 /// EEWorld::RemovePlayerFromTeams.
 fn remove_from_teams(w: P, id: u32) {
@@ -250,28 +254,6 @@ fn unload_foundations(pl: P) {
     for t in FOUNDATION_MEDIA {
         super::pl_upgrade_media(pl, t as usize, false, 0);
     }
-}
-
-/// A player's units killed and removed (the old player of ReplacePlayer, RemoveAllUnits').
-fn kill_units(pl: P) {
-    let mut u = pobj(pl).mFirstUnit.raw();
-    while u != 0 {
-        // Get the successor before killing this unit unlinks it.
-        let next = super::records::with_units_mut(|units| {
-            let unit = units.get_by_handle(u as u64).expect("live player unit");
-            let next = units.handle_of_opt(unit.rts.mNext) as P;
-            let complex = unit.unit.mComplexUnit;
-            if let Some(cx) = complex.and_then(|id| units.get_mut(id)) {
-                ee_sim::units::u12a_small::clear_collision_state(&mut cx.complex);
-            }
-            next
-        });
-        crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
-        rts_kill_unit(pl, u);
-        u = next;
-    }
-    rts_remove_killed(pl);
-    rts_release_pending(pl);
 }
 
 /// The queued placements' units dereferenced and the queue emptied.
@@ -501,7 +483,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
     ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
-    kill_units(old);
+    ee_sim::units::player_roster::kill_all(old as u64);
     drop_queued();
     for i in 0..num_players(w) {
         if old != player(w, i) {
@@ -531,9 +513,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
         unload_foundations(old);
     }
-    set_player(w, index as i32, new);
-    let tech = crate::tech_tree::objects::player_tree(new);
-    crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
+    let tech = set_player(w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
     pending.queue_until_effect(m as u64, false);
     rts_release_pending(new);
@@ -560,7 +540,7 @@ fn world_remove_all_units(w: P) {
             continue;
         }
         super::app_direct_ops::pl_add_pending_units(pl, false, true);
-        kill_units(pl);
+        ee_sim::units::player_roster::kill_all(pl as u64);
     }
     drop_queued();
     ee_sim::units::placement::reset();
@@ -693,7 +673,7 @@ fn world_add_computers(w: P, _st: P) {
             break;
         }
         ee_sim::units::player_rest::set_all_resources(&mut ee_sim::units::player_rest::game::Game, pl as u64, 999999);
-        set_player(w, i as i32, pl);
+        set_player(w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;
             continue;
@@ -787,7 +767,13 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    crate::sim_world::with_world_mut(|world| world.area_ids = ids);
+    // Keep the pending continent block and its AI session through map
+    // initialization. The trace reset must still precede player creation.
+    let (saved_regions, ai_session) = crate::sim_world::with_world_mut(|world| {
+        world.area_ids = ids;
+        let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
+        (regions, world.ai_session().clone())
+    });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
@@ -812,14 +798,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
     progress(18);
     super::app_direct::continents_clear(map(w));
-    // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
-    // below)
-    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(); // the computer players' per-game statics cleared
+    ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
+    drop(ai_session);
     world_create_players(w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {
@@ -1051,9 +1035,7 @@ fn world_create_players(w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
-        set_player(w, i as i32, pl);
-        let tree = crate::tech_tree::objects::player_tree(pl);
-        crate::tech_tree::load::ee_gamecpp_tech_set_player(tree as *mut std::ffi::c_void, pl as *mut std::ffi::c_void);
+        let tree = set_player(w, i as i32, pl, pb::TreeBinding::Bind);
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
@@ -1200,7 +1182,7 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 /// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
 /// queues kept pointers); an id with no unit at all is skipped.
 fn active_refs(id: u32, delta: i32) {
-    let cx = crate::rts::units::ee_rts_unit_resolve_referenced(id) as P;
+    let cx = ee_sim::units::ffi::UnitLookup::Held.resolve(id);
     if cx == 0 {
         return;
     }

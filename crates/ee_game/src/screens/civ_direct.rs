@@ -8,6 +8,8 @@ use core::ffi::c_void;
 use crate::screens::uit_globals::sound_manager;
 use ee_sim::world::game_hooks::area_records;
 
+use super::hud_views::dispatch;
+use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -15,7 +17,6 @@ use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
-use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
@@ -41,38 +42,20 @@ pub(crate) fn current_form_is_main_game() -> bool {
 // ---- the world's players and units through ee_sim's views (the builder's, the civilization capture's, the area
 // effects' hosts: the simulation or UI thread inside a call from C++, which holds the world)
 
-fn token() -> WorldRead {
-    // SAFETY: these calls come from C++ hosts that hold the world (the module's threads)
-    crate::gamecpp::records::world_read()
-}
-
-/// `gWorld.mPlayers[index]` (0: an empty slot or no world).
+/// The published player at this index, including players staged for loading.
 fn player_handle(index: i64) -> usize {
-    crate::gamecpp::records::PlayerRoster::capture().at(index)
-}
-
-fn current_player(t: &WorldRead) -> Option<PlayerView<'_>> {
-    PlayerView::of(t, current_player_handle() as u64)
+    let Ok(index) = usize::try_from(index) else { return 0 };
+    dispatch(|screen| screen.live.and_then(|w| w.player(index)).map_or(0, |p| p.handle() as usize))
 }
 
 fn current_player_handle() -> usize {
-    crate::gamecpp::map::local_player()
-}
-
-/// The unit `handle`'s view handed to `f` (`default` for 0).
-fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    let t = token();
-    match ee_sim::world::UnitView::of(&t, handle as u64) {
-        Some(u) => f(&u),
-        None => default,
-    }
+    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize))
 }
 
 /// The save reader normalizes each flag to a Rust bool. Copy the requested value
 /// before the player view expires, using the original fallback for an empty slot.
 fn read_current_saved<R: Default>(read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
-    let t = token();
-    current_player(&t).map(|p| read(&p.player().saved)).unwrap_or_default()
+    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map(|p| read(&p.player().saved)).unwrap_or_default())
 }
 
 /// `gWorld.GetCurrentPlayer()`.
@@ -82,12 +65,12 @@ pub(crate) fn cbh_current_player() -> usize {
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
 pub(crate) fn cbh_player_id() -> u8 {
-    crate::gamecpp::records::PlayerRoster::capture().current_index as u8
+    super::hud_views::current_player_index() as u8
 }
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn cbh_num_players() -> u32 {
-    crate::gamecpp::records::PlayerRoster::capture().count
+    dispatch(|screen| screen.live.map_or(0, |w| w.num_players() as u32))
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen`.
@@ -129,12 +112,6 @@ pub(crate) fn aec_player(index: u64) -> usize {
     player_handle(index as i64)
 }
 
-/// `player->mFirstUnit`.
-pub(crate) fn aec_first_unit(player: usize) -> usize {
-    let t = token();
-    PlayerView::of(&t, player as u64).and_then(|p| p.first_unit()).map_or(0, |u| u.handle() as usize)
-}
-
 /// `unit->mNext`.
 pub(crate) fn aec_next_unit(unit: usize) -> usize {
     crate::gamecpp::records::unit_next(unit)
@@ -142,17 +119,26 @@ pub(crate) fn aec_next_unit(unit: usize) -> usize {
 
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
 pub(crate) fn aec_cloakable(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.cloakable())
+    try_with_unit(unit, |u| u.complex.mIsCloakable).unwrap_or(false)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloaked`.
 pub(crate) fn aec_cloaked(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.cloaked())
+    try_with_unit(unit, |u| u.complex.mIsCloaked).unwrap_or(false)
 }
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
 pub(crate) fn civh_first_unit(player: i32) -> usize {
-    aec_first_unit(player_handle(player as i64))
+    dispatch(|screen| {
+        screen
+            .live
+            .and_then(|w| w.player(player as usize))
+            .and_then(|p| {
+                let head = p.player().objects.mFirstUnit.raw();
+                read_unit(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
+            })
+            .unwrap_or_default()
+    })
 }
 
 /// Recompute the player's area effects after changing its civilization.
@@ -184,43 +170,38 @@ pub(crate) fn civh_unit_type(unit: usize) -> u64 {
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
 
-/// `gWorld.mPlayers[index]`.
-pub(crate) fn aeh_player(index: i32) -> usize {
-    player_handle(index as i64)
-}
-
 /// `gWorld.mInCinematic`.
 pub(crate) fn aeh_in_cinematic() -> bool {
-    crate::gamecpp::records::PlayerRoster::capture().cinematic
+    dispatch(|screen| screen.in_cinematic())
 }
 
-/// `player->mEnemies[other->mPlayerID] != 0`.
-pub(crate) fn aeh_enemy(player: usize, other: usize) -> bool {
-    let t = token();
-    // SAFETY: live players
-    let (p, o) = { (PlayerView::of(&t, player as u64), PlayerView::of(&t, other as u64)) };
-    match (p, o) {
-        (Some(p), Some(o)) => p.enemy(o.id() as usize) != 0,
-        _ => false,
-    }
+/// Resolve both published slots together. Allied and enemy flags can be
+/// independent, including while a game is being loaded.
+pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
+    dispatch(|screen| {
+        let player = |i: i32| screen.live.and_then(|w| w.player(i as usize));
+        let (p, q) = (player(a), player(b));
+        let left = p.map_or(0, |p| p.handle());
+        let right = q.map_or(0, |q| q.handle());
+        let relation = ee_sim::world::player_fields::relation(left, right);
+        super::area_effect_host::relation_bits(left == right, relation.allied, relation.enemy)
+    })
 }
 
 /// `t->mIsBuilt`.
 pub(crate) fn aeh_built(t: usize) -> bool {
-    with_unit(t, false, |u| u.is_built())
+    try_with_unit(t, |u| u.complex.mIsBuilt).unwrap_or(false)
 }
 
-/// `t->mPhysicalModel.GetLocation().GetPosition().GetX()`.
-pub(crate) fn aeh_position_x(t: usize) -> f32 {
-    with_unit(t, 0.0, |u| u.location()[0])
+/// Copy both coordinates from the same physical-model position.
+pub(crate) fn aeh_position(t: usize, out: &mut [f32; 3]) {
+    *out = try_with_unit(t, |u| {
+        let m = &u.physical_model.location.m;
+        [m[0][3], m[1][3], m[2][3]]
+    })
+    .unwrap_or_default();
 }
 
-/// `...GetY()`.
-pub(crate) fn aeh_position_y(t: usize) -> f32 {
-    with_unit(t, 0.0, |u| u.location()[1])
-}
-
-/// `(EEComplexUnit*)t->mComplexUnit`.
 pub(crate) fn aeh_carrier(t: usize) -> usize {
     crate::gamecpp::records::complex_of(t)
 }
@@ -232,27 +213,30 @@ pub(crate) fn aeh_unit_type(t: usize) -> u64 {
 
 /// `t->mPlanetID`.
 pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    with_unit(carrier, 0, |u| u.complex_fields().mPlanetID as i32)
+    try_with_unit(carrier, |u| u.complex.mPlanetID as i32).unwrap_or(0)
 }
 
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
-    with_unit(t, 0, |u| u.hit_points() as i32)
+    try_with_unit(t, |u| u.unit.mHitPoints as i32).unwrap_or(0)
 }
 
 /// `t->mStats->mMaxHitPoints`.
 pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    with_unit(t, 0, |u| u.stats().map_or(0, |s| s.max_hit_points() as i32))
+    read_unit(UnitKey::Handle(t), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32))
+        .unwrap_or(0)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mAreaEffectScale))
+    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale))
+        .unwrap_or(0.0)
 }
 
 /// `owner->mStats->mLeadership`.
 pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mLeadership))
+    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership))
+        .unwrap_or(0.0)
 }
 
 /// `owner->mUnitClass->mGarrisonBonus`.
@@ -267,7 +251,7 @@ pub(crate) fn aes_unit_complex(unit: usize) -> usize {
 
 /// `unit->GetUnitID()`.
 pub(crate) fn aes_unit_id(unit: usize) -> u64 {
-    with_unit(unit, 0, |u| u.id() as u64)
+    try_with_unit(unit, |u| u.rts.mUnitID as u64).unwrap_or(0)
 }
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
@@ -345,12 +329,10 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 fn read_options<R>(
     read: impl FnOnce(ee_sim::world::view::Record<'_, ee_sim::app::options_fields::EeAppOptionsFields>) -> R,
 ) -> Option<R> {
-    let t = token();
-    let options = WorldView::global(&t)?.game_options();
-    if options.ptr().is_null() {
-        return None;
-    }
-    Some(read(options))
+    dispatch(|screen| {
+        let options = screen.live?.game_options();
+        (!options.ptr().is_null()).then(|| read(options))
+    })
 }
 
 /// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
@@ -391,8 +373,7 @@ pub(crate) fn civf_scenario_game() -> bool {
 
 /// `gUnitClassTable[kind] != NULL`.
 pub(crate) fn civh_class_listed(kind: i64) -> bool {
-    let t = token();
-    usize::try_from(kind).ok().and_then(|k| ClassView::by_index(&t, k)).is_some()
+    usize::try_from(kind).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |_| ())).is_some()
 }
 
 /// `node->mIsResearched` (false for none).
@@ -458,13 +439,6 @@ pub(crate) fn cbh_sound_play(sound: u32) {
     if m != 0 {
         ee_sound_manager_play(m, sound, 1.0, 0.0, 1.0, false);
     }
-}
-
-/// `node->mData->mKind`.
-pub(crate) fn aeh_node_kind(node: usize) -> i64 {
-    let t = token();
-    // SAFETY: live tech node data under WorldRead
-    NodeView::of(&t, node as u64).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64)
 }
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
@@ -575,9 +549,11 @@ pub(crate) fn civh_node_set_obsolete(node: usize) {
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
-pub(crate) fn aeh_tech_node(player: i32, t: usize) -> usize {
+pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
     let technology = crate::gamecpp::records::try_with_unit_class(t, |c| c.fields.mTechnology as i64).unwrap_or(0);
-    civh_node(player, technology)
+    crate::tech_tree::objects::node_of_handle(civh_node(player, technology))
+        .and_then(|n| ee_sim::tech::tree_objects::with_node_data(n, |data| data.fields.mKind as i64))
+        .unwrap_or_default()
 }
 
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.

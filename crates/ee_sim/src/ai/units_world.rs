@@ -112,7 +112,13 @@ pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-pub(super) fn enemy_near_all(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> i32 {
+pub(in crate::ai) fn enemy_near_all(
+    world: &crate::World,
+    g: &Game<'_>,
+    map: &crate::world::MapView<'_>,
+    x: i32,
+    y: i32,
+) -> i32 {
     let Some((table, size)) = g.world.influence_table() else { return 0 };
     let flags: u32 = map.as_map().fields.mMapCharacteristics;
     let height: i32 = map.as_map().rts.mL195610;
@@ -134,25 +140,21 @@ pub(super) fn enemy_near_all(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i
         return 0;
     };
     let units = units_table.collect(left, top, right, bottom);
-    // Region collection may call into the engine. Once complete, all
-    // unit and owner reads below can share a single world borrow.
-    crate::ai::ai_world(|world| {
-        units
-            .into_iter()
-            .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
-            .filter(|v| {
-                let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_ptr.0);
-                let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-                theirs && attack != 0.0 && v.complex_fields().mTargetSearchTimer <= 60000
-            })
-            .count() as i32
-    })
+    units
+        .into_iter()
+        .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+        .filter(|v| {
+            let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_ptr.0);
+            let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
+            theirs && attack != 0.0 && v.complex_fields().mTargetSearchTimer <= 60000
+        })
+        .count() as i32
 }
 
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event
 /// improves a citizen's gathering (effect kind 2 on the citizen classes 0x20, 0x1e0, attributes 0x1a-0x1d, 0x1f-0x21).
 pub(super) fn citizen_upgrade(world: &crate::World, event_id: i32) -> bool {
-    let table = &world.event_table;
+    let table = &world.tech().events;
     let Some(event) = table.event_by_id(event_id) else { return false };
     event.effects.iter().take(event.mNumEffects as usize).any(|&id| {
         table.effect_by_index(id as u32).is_some_and(|effect| {

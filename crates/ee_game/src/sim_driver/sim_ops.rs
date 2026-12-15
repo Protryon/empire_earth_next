@@ -32,16 +32,13 @@ pub enum EeSimDriverSim {
     NewAttackGround,
     CanHeal,
     // the unit classes
-    ClassCount,
-    ClassAcceleration,
-    ClassCreateUnit,
+    ClassCreateUnit = Self::CanHeal as u32 + 3,
     ClassLaunchProjectile,
     ClassStep,
     ClassWaterImpact,
     ClassGroundImpact,
     // the capture and its sweeps
-    GroupCommandSweep = Self::ClassGroundImpact as u32 + 2,
-    MiniMapSnapshot,
+    MiniMapSnapshot = Self::ClassGroundImpact as u32 + 3,
     DialogShowing,
     ShowDialogMessage,
     // the map's sight (the app sweep)
@@ -149,7 +146,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             sys::ee_units_lf_can_heal(p as u64, a[0] as u64);
             0
         }
-        O::ClassCount => crate::tech_tree::objects::class_count(),
         O::ClassCreateUnit => ee_sim::units::uck_dispatch::game::create_unit(
             p as u64,
             a[3] as u64,
@@ -209,7 +205,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             }
         }
         O::DmWorldFirstUnit => rec::world_units_first() as i64,
-        O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
+        O::DmActiveUnitId => unit_id(ee_sim::units::ffi::UnitLookup::Live.resolve(a[0] as u32)),
         O::DmGoalOos => {
             let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));
             i64::from(r as i32 as u32)
@@ -241,7 +237,6 @@ fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
     use gc::records as rec;
     Some(match op {
         O::ComplexAttack => f64::from(rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mAttack),
-        O::ClassAcceleration => f64::from(rec::uc(p).mAcceleration),
         O::DmCxLocX => f64::from(location(p).m[0][3]),
         O::DmCxLocY => f64::from(location(p).m[1][3]),
         O::DmCxLocZ => f64::from(location(p).m[2][3]),

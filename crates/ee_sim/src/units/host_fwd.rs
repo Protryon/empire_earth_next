@@ -45,7 +45,7 @@ pub(crate) use crate::units::rec::{with_complex_unit, with_unit_and_class};
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
-    with_class(class, |c| c.fields)
+    with_class(class, |c, _| c.fields)
 }
 
 pub(crate) use crate::units::player::with_player;
@@ -161,7 +161,7 @@ pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     if class == 0 {
         return 0;
     }
-    let Some(cat) = with_class(class, |c| c.fields.mCategory as usize) else {
+    let Some(cat) = with_class(class, |c, _| c.fields.mCategory as usize) else {
         return 0;
     };
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & kind != 0
@@ -172,24 +172,9 @@ pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     }
 }
 
-/// `gUnitClassTable[index]` (0 for none).
-pub(crate) fn class_at(index: usize) -> u64 {
-    crate::world::unit_class::class_handle_at(index).unwrap_or(0)
-}
-
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
 pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
-}
-
-/// Set the physical model and mirror its translation before releasing the world.
-pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
-    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Transform(m));
-}
-
-/// `unit->mPhysicalModel.GetModel()`.
-pub(crate) fn unit_pm_model(unit: u64) -> Option<crate::geom::model_handle::ModelHandle> {
-    with_unit(unit, |u| u.physical_model.model).flatten()
 }
 
 /// `unit->mPhysicalModel.GetModel() != NULL`: a GE model or a built model's bounds (the farm's ground).
@@ -211,63 +196,21 @@ pub(super) struct UnitModel {
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
-}
-
-impl UnitModel {
-    fn from_unit(u: &crate::world::Unit, handle: u64) -> Self {
-        Self { handle, animation: u.complex.mAnimation as usize, weapon_tag: u.complex.mWeaponTagPoint as usize }
-    }
-}
-
-/// The clock tests the object itself. Sound and model attachment instead
-/// follow the unit's complex link, which can be another arena entry.
-pub(super) enum ModelLookup {
-    Clock,
-    BeforeProjection,
-    AfterProjection,
-}
-
-impl ModelLookup {
-    pub(super) fn read(self, unit: u64) -> Option<UnitModel> {
-        let (mut model, foundation) = with_world_unit(unit, |w, u| {
-            let foundation = match self {
-                Self::Clock => {
-                    crate::world::view::UnitView::from_world_handle(w, unit)?.is_complex() && u.complex.mIsFoundation
-                }
-                _ => u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsFoundation),
-            };
-            if foundation {
-                let owner = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, |c| c.as_handle());
-                return Some((UnitModel::from_unit(u, 0), Some((owner, class))));
-            }
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-            if matches!(self, Self::Clock) && stats.is_none() {
-                return None;
-            }
-            Some((UnitModel::from_unit(u, stats.map_or(0, |s| s.links.mModel.raw() as u64)), None))
-        })??;
-        if let Some((owner, class)) = foundation {
-            // Player-specific graphic selection may re-enter simulation. Sound
-            // and tag queries consume the post-callback animation, while model
-            // attachment uses the animation that requested the change.
-            let handle =
-                crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), owner, class);
-            if matches!(self, Self::AfterProjection) {
-                model = with_unit(unit, |u| UnitModel::from_unit(u, handle)).unwrap_or_default();
-            }
-            model.handle = handle;
-        }
-        Some(model)
-    }
+    pub frame: u32,
 }
 
 pub(super) fn unit_model_state(unit: u64) -> UnitModel {
-    ModelLookup::AfterProjection.read(unit).unwrap_or_default()
+    with_unit_and_class(unit, |w, u, class| UnitModel {
+        handle: crate::units::uu_body::linked_graphic(w, u, class).raw() as u64,
+        animation: u.complex.mAnimation as usize,
+        weapon_tag: u.complex.mWeaponTagPoint as usize,
+        frame: u.physical_model.frame,
+    })
+    .unwrap_or_default()
 }
 
 pub(crate) fn unit_model(unit: u64) -> u64 {
-    ModelLookup::BeforeProjection.read(unit).map_or(0, |model| model.handle)
+    unit_model_state(unit).handle
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
@@ -277,11 +220,6 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
         [m[0][3], m[1][3], m[2][3]]
     })
     .unwrap_or([0.0; 3])
-}
-
-/// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
-pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, super::uu_cases::unit_position_in).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -369,7 +307,7 @@ fn camouflage_set(missing: usize) -> u64 {
 fn restore_cloak(unit: u64) {
     if has_power(unit, POWER_CAMOUFLAGE)
         && crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
-            let Some(power) = world.civ_tables.power(POWER_CAMOUFLAGE) else { return false };
+            let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
             let index = power.mUnitSet as u32 as usize;
             let cx = &unit.complex;
             crate::tech::area_effect::camouflage_active(
@@ -525,21 +463,6 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     }
 }
 
-/// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
-pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
-    let u = crate::units::world_save::loaded_ghost(id);
-    let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-    let ok = with_unit(u, |unit| {
-        kinds[unit.rts.mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0
-    })
-    .unwrap_or(false);
-    if ok {
-        u
-    } else {
-        0
-    }
-}
-
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
@@ -555,20 +478,25 @@ pub(super) struct PlacementUpgrade {
     creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(
-    player: i64,
-    source: crate::units::uh_body::Creation,
-    center: Option<[f32; 2]>,
-) -> PlacementUpgrade {
+pub(super) enum Placement {
+    Origin(i32, [f32; 2]),
+    Finish(crate::units::uh_body::Creation),
+}
+
+pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
-    crate::world::game_hooks::with_world(|world| {
+    crate::world::game_hooks::with_world_mut(|world| {
+        if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
+            crate::units::uc_body::ready_placed_unit(world, handle);
+        }
         let view = crate::world::WorldView::from_world(world);
-        let local = center.is_none()
+        let local = matches!(phase, Placement::Finish(_))
             && player
                 == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
-        let unit_type = match source {
-            Creation::Unit(kind) => kind,
-            Creation::Building(unit) => {
+        let (unit_type, center) = match phase {
+            Placement::Origin(kind, center) => (kind, Some(center)),
+            Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
+            Placement::Finish(Creation::Building(unit)) => {
                 let creation_sound = if local {
                     crate::units::rec::unit_in(world, unit)
                         .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
@@ -599,8 +527,8 @@ pub(super) fn placement_upgrade(
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn local_creation_sound(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, source, None).creation_sound.expect("live player")
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
+        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
@@ -636,21 +564,6 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
         && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
 }
 
-pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
-    let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
-        let source = w.units().get_by_handle(unit);
-        let target = w.units().get_by_handle(a);
-        let player = |u: &crate::world::Unit| {
-            let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-            w.player_by_handle(h).map_or(0, |p| p.raw_id())
-        };
-        let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
-        let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
-        (ammo, class, source.map_or(0, player), target.map_or(0, player))
-    });
-    crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player)
-}
-
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
     crate::units::uu_note::ee_units_uu_note_event(amount, i32::from(near), 3);
     let player = crate::units::rec::unit_player_handle(container);
@@ -674,7 +587,7 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
                 amount,
                 f64::from(bonus),
                 a_id,
-                crate::units::cu_view::game_time(),
+                i64::from(crate::units::rec::current_tick().game_time),
             );
             crate::ai::trace_line::trace_out(
                 crate::ai::CpHandle::from_ptr(p(player)),
@@ -774,11 +687,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn continent_id(&mut self, x: i64, y: i64) -> u16 {
         cm().continent_id_at(x as i32, y as i32)
     }
-    fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        let gathered =
-            crate::units::rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mGatheredResource))
-                .unwrap_or(0);
-        crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), gathered)
+    fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
+        let resource = super::step::UnitStep::live(unit, |step| step.release_resource())?;
+        Some(if resource == 0 {
+            0
+        } else {
+            crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
+        })
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -849,8 +764,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(unit, Movement::Show);
     }
-    fn set_gathering(&mut self, unit: u64, active: bool) {
-        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, active));
+    fn start_gathering(&mut self, unit: u64) {
+        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, true));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
@@ -862,7 +777,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         unit_class_media(part, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
     }
     fn set_animation_model(&mut self, unit: u64) {
-        let model = ModelLookup::BeforeProjection.read(unit).unwrap_or_default();
+        let model = unit_model_state(unit);
         let m = crate::world::game_hooks::shared().graphics.model(model.handle, model.animation);
         set_unit_pm_model(unit, m);
     }
@@ -883,11 +798,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             .sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
-        let g = crate::units::uu_body::player_class_graphic(
-            &mut crate::units::uu_body::game::host(),
-            crate::units::rec::unit_player_handle(unit),
-            crate::units::rec::unit_class_handle(unit),
-        );
+        let g = with_unit_and_class(unit, |w, u, class| {
+            crate::units::uu_body::foundation_graphic(w, u.rts.mPlayer, class).raw() as u64
+        })
+        .unwrap_or(0);
         set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.main(g));
     }
     fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
@@ -919,7 +833,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         self.edit_unit(unit, UnitEdit::Height(height));
     }
     fn start_fanaticism(&mut self, unit: u64) {
-        let time = crate::units::cu_view::game_time() as u32;
+        let time = crate::units::goals::game_time_now();
         let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32));
         self.edit_unit(unit, UnitEdit::Cloaked(until));
     }
@@ -1079,8 +993,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         );
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
-        let b1c = crate::units::goal_obj::goal_b1c(goal);
-        invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(b1c))) as u64
+        crate::units::goal_obj::clone_unit_order(goal)
     }
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
         invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0

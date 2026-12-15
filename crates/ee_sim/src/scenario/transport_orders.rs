@@ -148,11 +148,11 @@ fn unload_destination(
 mod live {
     use super::*;
     use crate::scenario::{
-        entry::{unit_by_id, ScenarioGame},
+        entry::ScenarioGame,
         group_orders::{plan_group, GroupOrders},
         host::EeScenarioHost,
         unit_effects::{complex_unit, UnitEffects},
-        world_views::{effect_unit, read_complex, read_unit, read_world, unit_id_in},
+        world_views::{effect_unit, read_complex, read_saved_unit, read_unit, ScenarioUnit::PlayerBucket},
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
     use crate::units::{goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction};
@@ -161,10 +161,12 @@ mod live {
         goal_calls::ee_units_goal_new_location(true, x, y, 0., forced, false, 0., false, 0)
     }
 
-    fn transport_handles(target: u32) -> (u64, u64) {
-        let handle = unit_by_id(target.into());
-        read_world(|world| {
-            let Some(unit) = unit_id_in(world, handle).and_then(|id| world.units().get(id)) else { return (0, 0) };
+    fn prepare_transport(target: u32, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
+        read_saved_unit(target as i32, |world, handle| {
+            if let Some(group) = world.groups().get_raw(group) {
+                load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
+            }
+            let Some(unit) = world.units().get_by_handle(handle) else { return (0, 0) };
             let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
                 crate::units::kinds::EE_UNIT_CLASS_KINDS
                     .get(c.fields.mCategory as usize)
@@ -200,7 +202,7 @@ mod live {
             read_unit(handle, |u| u.rts.mUnitID).unwrap_or(u32::MAX)
         }
         fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
-            let current = read_complex(unit_by_id(target.into()), |world, _, u| {
+            let current = read_complex(PlayerBucket(target), |world, _, u| {
                 let key = u.complex.mGoalState?;
                 Some((world.goals().get(key)?.kind, key))
             })
@@ -243,15 +245,8 @@ mod live {
         }
         fn filter_loadable(&mut self, target: u32) {
             self.clear_load();
-            let count = self.group_count();
             let state = self.ctx.run_state_mut().expect("effect run");
-            for i in 0..count {
-                let handle = group_obj::unit_at(state.mGroup, i as usize);
-                if handle != unit_by_id(target.into()) {
-                    state.lists().load.push(handle);
-                }
-            }
-            let (class, transport) = transport_handles(target);
+            let (class, transport) = prepare_transport(target, state.mGroup as u64, &mut state.lists().load);
             // Already rejected units from earlier groups stay in this run.
             let lists = state.lists();
             let mut load = std::mem::take(&mut lists.load);
@@ -288,7 +283,7 @@ mod live {
                 },
                 |queue, delay| {
                     let cx = complex_unit(unit);
-                    let now = goal_obj::game_time();
+                    let now = crate::units::goals::game_time_now();
                     goals::with_queue(cx, queue, |q| q.add_time(delay, now));
                 },
             );

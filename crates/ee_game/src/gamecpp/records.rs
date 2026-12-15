@@ -44,14 +44,6 @@ pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
     unsafe { &*ptr }
 }
 
-/// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
-pub(crate) fn world_read() -> ee_sim::world::WorldRead {
-    // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
-    {
-        ee_sim::world::WorldRead::begin()
-    }
-}
-
 /// A calamity's plain members (`EeCalamityFields`, its first base).
 pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
@@ -194,29 +186,28 @@ pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
-/// A short-lived snapshot of the published game slots, including players
+/// A short-lived snapshot of the published map and game slots, including players
 /// being staged before installation into the simulation arena. Consume it
-/// before calls which can load or replace players.
+/// before calls which can replace either the map or any player.
 #[derive(Default)]
-pub(crate) struct PlayerRoster {
+pub(crate) struct PublishedWorld {
+    pub map: P,
     slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
-    pub cinematic: bool,
 }
 
-impl PlayerRoster {
+impl PublishedWorld {
+    #[inline]
     pub fn capture() -> Self {
-        let token = world_read();
-        let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
-        let rts = view.rts().get();
-        let fields = view.fields().get();
-        Self {
-            slots: rts.mPlayers.map(|p| p as P),
-            count: rts.mNumPlayers,
-            current_index: fields.mCurrentPlayer,
-            cinematic: fields.mInCinematic,
-        }
+        crate::sim_world::WorldScope::with_current(|scope| {
+            let Some(view) = scope.view() else { return Self::default() };
+            Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer)
+        })
+    }
+
+    fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
+        Self { map: rts.mMap as P, slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -230,24 +221,31 @@ impl PlayerRoster {
 
 #[test]
 fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
-    let mut players = PlayerRoster { count: 2, current_index: 16, ..Default::default() };
-    players.slots[16] = 42;
-    assert_eq!(players.current(), 42);
-    assert_eq!(players.at(17), 0);
-    assert_eq!(players.at(i64::MAX), 0);
-    players.current_index = -1;
-    assert_eq!(players.current(), 0);
+    let mut rts = ee_sim::records::EeRtsWorldFields {
+        mMap: core::ptr::with_exposed_provenance_mut(1234),
+        mNumPlayers: 2,
+        ..Default::default()
+    };
+    rts.mPlayers[16] = core::ptr::with_exposed_provenance_mut(42);
+    let first = PublishedWorld::from_fields(&rts, 16);
+    rts.mMap = core::ptr::null_mut();
+    rts.mPlayers[16] = core::ptr::null_mut();
+    let second = PublishedWorld::from_fields(&rts, -1);
+    assert_eq!((first.map, first.count, first.current()), (1234, 2, 42));
+    assert_eq!(first.at(17), 0);
+    assert_eq!(first.at(i64::MAX), 0);
+    assert_eq!((second.map, second.at(16), second.current()), (0, 0, 0));
 }
 
 use ee_sim::units::rec::{with_class_ref, ClassRef};
 
 pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    with_class_ref(ClassRef::at(k)?, |class| read(ee_sim::world::ClassView::from_class(class)))
+    with_class_ref(ClassRef::at(k)?, |class, _| read(ee_sim::world::ClassView::from_class(class)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    with_class_ref(handle as u64, read)
+    with_class_ref(handle as u64, |c, _| read(c))
 }
 
 #[test]
@@ -270,16 +268,6 @@ pub fn uc_at(k: usize) -> P {
 /// An `EEUnitClass`'s record.
 pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
-}
-
-/// Raw pointer to a `UnitClass` from its handle (null for 0).
-pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
-    at_head(uc, 0)
-}
-
-/// Raw pointer to a `UnitClassUpgrade` from its handle (null for 0).
-pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
-    at_head(up, 0)
 }
 
 /// A player's `RTSPlayer` record.
@@ -335,17 +323,25 @@ pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R 
     try_with_unit(u, f).expect("live unit")
 }
 
-/// Runs `f` with mutable access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
-pub fn with_units_mut<R>(f: impl FnOnce(&mut ee_sim::world::unit::Units) -> R) -> R {
-    crate::sim_world::with_world_mut(|w| f(w.units_mut()))
+/// Resolve the source and its related records before borrowing the edit
+/// target mutably. Neither closure may call back into the game.
+#[track_caller]
+pub(crate) fn edit_unit<T, R>(
+    source: P,
+    prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
+    apply: impl FnOnce(&mut Unit, T) -> R,
+) -> Option<R> {
+    crate::sim_world::with_world_mut(|world| {
+        let id = world.units().id_of_handle(source as u64)?;
+        let (target, value) = prepare(world, id)?;
+        let target = world.units_mut().get_mut(target)?;
+        Some(apply(target, value))
+    })
 }
 
-/// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
-pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
-    with_units_mut(|units| {
-        let id = unit_id_in(units, u as u64).expect("live unit");
-        f(units.get_mut(id).expect("live unit"))
-    })
+/// Edit a live unit without following any links.
+pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
+    edit_unit(u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier and its [`ee_sim::ids::UnitId`].
@@ -434,6 +430,21 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
     })
 }
 
+/// Walk a player's current chain under one arena borrow. Project owned
+/// facts here and invoke game callbacks only once the scan returns.
+pub(crate) fn visit_player_units(
+    player: &ee_sim::world::PlayerView<'_>,
+    mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
+) {
+    let head = player.player().objects.mFirstUnit.raw();
+    read_unit(UnitKey::Handle(head), |world, _| {
+        for unit in player.units_in(world) {
+            visit(world, unit);
+        }
+        Some(())
+    });
+}
+
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
 pub fn unit_player(u: P) -> P {
     read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
@@ -464,11 +475,6 @@ pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
         let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
         Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
     })
-}
-
-/// Resolves an `Option<ClassId>` to its class handle (`0` when `None` or absent) without locking `World`.
-pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
-    cid.and_then(|c| ee_sim::world::unit_class::class_handle_at(c.index())).unwrap_or(0) as P
 }
 
 /// Read the class while its unit and class table are borrowed together.

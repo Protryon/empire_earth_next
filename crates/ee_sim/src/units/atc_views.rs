@@ -229,7 +229,7 @@ mod tests {
         let (id, handle) =
             rec::with_units_mut(|units| units.insert(Box::new(crate::world::unit::Unit::new(true)), false));
         let airport = handle as usize as Unit;
-        let holders = || rec::with_units(|units| units.holders(id));
+        let holders = || rec::with_world_unit(rec::UnitKey::Id(id), |world, id, _| world.units().holders(id)).flatten();
         let p = alloc_atc(EeUnitsAtc::default());
         host_add_airport(p, airport);
         assert_eq!(holders(), Some(2));

@@ -2,10 +2,10 @@
 
 #![cfg(not(test))]
 
+use crate::units::rec::write_complex;
 use std::ffi::c_void;
 
-use crate::formations::units::place_at;
-use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect, Slot};
+use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
 
@@ -69,9 +69,8 @@ impl AgHost for AgGame {
         let id = GameGroups.player_id(player) as u32;
         crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
     }
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
-        let slots = place_at(center, g, yaw);
-        slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
+    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> ag::Arrangement {
+        go::arrange(g, center, yaw)
     }
     fn new_group(&mut self, g: u64) -> u64 {
         let player = go::player_of(g);
@@ -81,8 +80,7 @@ impl AgHost for AgGame {
         go::add(&mut GameGroups, g as go::G, u)
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
-        let formation = go::formation_of(g);
-        go::set_formation(ng as go::G, crate::formations::units::FormationSource::Shared(formation))
+        go::set_formation(ng, crate::formations::units::FormationSource::FromGroup(g))
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
@@ -145,10 +143,10 @@ impl AgHost for AgGame {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
-        with_complex_fields(u, |c| c.mIsSpecialAttack = v);
+        write_complex(u, |c| c.mIsSpecialAttack = v);
     }
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        with_complex_fields(u, |c| {
+        write_complex(u, |c| {
             if let Some(s) = slot {
                 c.mFormationSlot = s;
             }
@@ -207,9 +205,6 @@ impl AgHost for AgGame {
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
         crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
-    }
-    fn position(&mut self, u: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of(u)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
@@ -438,16 +433,10 @@ const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 /// complex unit's (`mComplexUnit`), its class's and its stats'.
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
-use crate::units::unit_fields::EeUnitsComplexUnitFields;
 
 /// An active group's record (`EeUnitsActiveGroupFields`), for one access.
 fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
     go::with_fields_mut(g, f)
-}
-
-/// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
-fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::units::rec::with_unit_mut(u, |unit| f(&mut unit.complex));
 }
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
@@ -516,20 +505,25 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
-#[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     GameGroups.inspect(|world, _| {
         let Some(target) = world.unit_classes().by_handle(class) else { return false };
         let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-        let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
-        stats.upgrade().fields.mAttack > 0.0
-            && !target.fields.mIsFlare
-            && crate::combat::damage_table::damage_factor_in(
-                world,
-                target.fields.mFamily as i32,
-                uclass.unit_class().fields.mAmmoType,
-            ) > 0.0
+        can_attack_class_in(world, u, target)
     })
+}
+
+/// Shared attack test for the simulation and the cursor, with the attack and
+/// target classes resolved under the caller's existing world borrow.
+pub fn can_attack_class_in(
+    world: &crate::World,
+    u: crate::world::UnitView<'_>,
+    target: &crate::world::UnitClass,
+) -> bool {
+    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
+    stats.upgrade().fields.mAttack > 0.0
+        && !target.fields.mIsFlare
+        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
 }
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then

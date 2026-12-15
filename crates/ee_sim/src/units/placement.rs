@@ -261,13 +261,6 @@ fn place_after(units: &Units, mut at: usize, x: i32) -> usize {
     at
 }
 
-/// Called at the start of the physics flush, outside any world borrow.
-pub fn check_unit_list(where_: &CStr) {
-    if check_on() {
-        crate::units::rec::with_units(|units| check_list(units, where_));
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Change {
     Unlink,
@@ -401,8 +394,20 @@ pub fn queue(unit: u64, creator: u64) {
 
 #[cfg(not(test))]
 pub fn flush() {
+    flush_with(|_| {});
+}
+
+/// Run the optional chain check at the start of the physics flush, before
+/// any queued placement can modify that chain.
+#[cfg(not(test))]
+pub fn flush_physics() {
+    flush_with(|units| check_list(units, c"EEPhysics::FlushWorld (start)"));
+}
+
+#[cfg(not(test))]
+fn flush_with(check: impl FnOnce(&Units)) {
     let lists = crate::app::active::Lists::world();
-    for (unit, creator) in lists.placements() {
+    for (unit, creator) in lists.placements(check) {
         place_entry(unit, creator);
     }
     for (unit, _) in lists.take_placements() {
@@ -462,7 +467,7 @@ mod tests {
         assert_eq!(w.units().holders(next), Some(start + 1));
         let snapshot = {
             let cell = std::cell::RefCell::new(&mut w);
-            crate::app::active::Lists::InWorld(&cell).placements()
+            crate::app::active::Lists::InWorld(&cell).placements(|units| assert!(units.get_by_handle(a).is_some()))
         };
         assert_eq!(snapshot, [(a, 0), (b, a)]);
         for (unit, creator) in snapshot {

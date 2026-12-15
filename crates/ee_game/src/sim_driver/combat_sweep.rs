@@ -218,19 +218,25 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
 }
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
-pub fn ee_sim_driver_combat_sweep(input: &EeSimDriverCombatSweep, world: WorldView<'_>) {
+pub fn ee_sim_driver_combat_sweep(
+    input: &EeSimDriverCombatSweep,
+    token: &ee_sim::world::WorldRead,
+    world: WorldView<'_>,
+) {
     let h = Host(input);
     let mut other: Option<u64> = None;
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };
-        let all: Vec<UnitView> = player
-            .units()
-            .filter(|u| u.hit_points() > 0 && u.stats().is_some())
-            .filter_map(|u| u.complex_unit())
-            .collect();
-        let first = all.len().saturating_sub(64);
-        for k in first..all.len().saturating_sub(1) {
-            pair(&h, all[k], all[k + 1], other);
+        // Preserve list order and release the arena before invoking combat callbacks.
+        let mut ids = Vec::new();
+        crate::gamecpp::records::visit_player_units(&player, |_, unit| {
+            if unit.hit_points() > 0 && unit.stats().is_some() {
+                ids.extend(unit.complex_unit().and_then(|u| u.unit_id()));
+            }
+        });
+        let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of_id(token, id)).collect();
+        for adjacent in all.windows(2) {
+            pair(&h, adjacent[0], adjacent[1], other);
         }
         if let Some(last) = all.last() {
             other = Some(last.handle());

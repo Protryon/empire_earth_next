@@ -94,9 +94,49 @@ impl<T: super::host::Host> UnitEffects for T {
     }
 }
 
+/// A gate lock affects its root, second part and fourth part. These part
+/// names follow GetSecondPart/GetFourthPart, counting back from the last
+/// linked part. No game callbacks occur while walking the links.
+fn set_part_locks(units: &mut crate::world::unit::Units, gate: crate::ids::UnitId, locked: bool) {
+    let mut last = gate;
+    while let Some(next) = units.get(last).and_then(|u| u.complex.mNextPart).filter(|&id| units.get(id).is_some()) {
+        last = next;
+    }
+    let previous = |id| units.get(id).and_then(|u| u.complex.mPreviousPart);
+    let fourth = previous(last).and_then(previous);
+    let second = fourth.and_then(previous);
+    for id in [Some(gate), second, fourth].into_iter().flatten() {
+        if let Some(u) = units.get_mut(id) {
+            if u.complex.mIsLocked != locked {
+                u.complex.mIsLocked = locked;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
+    use crate::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let ids: [_; 6] = std::array::from_fn(|_| units.insert(Box::new(Unit::new(true)), false).0);
+    for pair in ids.windows(2) {
+        units.get_mut(pair[0]).unwrap().complex.mNextPart = Some(pair[1]);
+        units.get_mut(pair[1]).unwrap().complex.mPreviousPart = Some(pair[0]);
+    }
+    units.remove(ids[5]).unwrap();
+    let replacement = units.insert(Box::new(Unit::new(true)), false).0;
+    set_part_locks(&mut units, ids[0], true);
+    let live = [ids[0], ids[1], ids[2], ids[3], ids[4], replacement];
+    assert_eq!(live.map(|id| units.get(id).unwrap().complex.mIsLocked), [true, true, true, false, false, false]);
+    set_part_locks(&mut units, ids[0], false);
+    assert!(live.into_iter().all(|id| !units.get(id).unwrap().complex.mIsLocked));
+}
+
 #[cfg(not(test))]
 pub(crate) fn complex_unit(id: u32) -> u64 {
-    crate::units::rec::complex_handle(crate::world::game_hooks::world_unit(id))
+    super::world_views::read_complex(super::world_views::ScenarioUnit::PlayerBucket(id), |_, handle, _| handle)
+        .unwrap_or_default()
 }
 
 #[cfg(not(test))]
@@ -105,7 +145,7 @@ mod live {
     use crate::scenario::{
         entry::ScenarioGame,
         host::EeScenarioHost,
-        world_views::{mutate_complex, read_complex},
+        world_views::{mutate_complex, read_complex, ScenarioUnit::PlayerBucket},
     };
     use crate::units::{cu_body::game::Game, cu_misc};
     use crate::world::game_hooks::world_unit;
@@ -120,7 +160,7 @@ mod live {
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
         let owner =
-            || read_complex(world_unit(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default();
+            || read_complex(PlayerBucket(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default();
         let group = group_obj::new(&mut group_host::GameGroups, crate::world::group::GroupKind::Active, owner(), 0);
         host.ctx.run_state_mut().expect("effect run").mGroup = group;
         group_obj::add_member(&mut group_host::GameGroups, group, complex_unit(id), true);
@@ -154,20 +194,20 @@ mod live {
         fn unit_action(&mut self, id: u32, action: i32) {
             crate::units::cu_body::start_action(&mut Game::default(), complex_unit(id), action.into());
             // Starting an action may change the unit or class. Re-resolve both before notification.
-            let (unit, class) = read_complex(world_unit(id), |world, handle, u| {
+            let (unit, class) = read_complex(PlayerBucket(id), |world, handle, u| {
                 (handle, u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, crate::world::UnitClass::as_handle))
             })
             .unwrap_or_default();
             crate::units::uck_kinds::game::action_changed(class, unit);
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
-            mutate_complex(world_unit(id), |unit| unit.complex.mIsDeletable = value);
+            mutate_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);
         }
         fn set_disabled(&mut self, id: u32, value: bool) {
             cu_misc::set_disabled(&mut Game::default(), complex_unit(id), value, 0);
         }
         fn set_commandable(&mut self, id: u32, value: bool) {
-            mutate_complex(world_unit(id), |unit| unit.complex.mIsCommandable = value);
+            mutate_complex(PlayerBucket(id), |unit| unit.complex.mIsCommandable = value);
         }
         fn apply_unit_goal(&mut self, id: u32) {
             crate::units::goals::ee_units_unit_set_goal(
@@ -195,11 +235,11 @@ mod live {
             }
         }
         fn needs_turn(&mut self, id: u32, yaw: f32) -> bool {
-            super::needs_turn(world_views::unit_transform(world_unit(id)), yaw)
+            super::needs_turn(world_views::read_saved_unit(id as i32, world_views::unit_transform), yaw)
         }
         fn turn_now(&mut self, id: u32, yaw: f32) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            if let Some(transform) = world_views::unit_transform(world_unit(id)) {
+            if let Some(transform) = world_views::read_saved_unit(id as i32, world_views::unit_transform) {
                 state.mFace = transform;
             }
             state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
@@ -210,7 +250,7 @@ mod live {
         }
         fn turn_goal(&mut self, id: u32, yaw: f32) {
             self.clear_goals(id, 0);
-            if let Some(loc) = rec::with_unit(complex_unit(id), |u| u.physical_model.location) {
+            if let Some(loc) = read_complex(PlayerBucket(id), |_, _, u| u.physical_model.location) {
                 self.ctx.run_state_mut().expect("effect run").mUnitGoal =
                     crate::units::goal_calls::ee_units_goal_new_location(
                         true,
@@ -259,20 +299,11 @@ mod live {
             plan_group(state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
         fn set_lock(&mut self, id: u32, locked: bool) {
-            if read_complex(world_unit(id), |_, _, u| u.complex.mIsLocked).unwrap_or(false) != locked {
-                mutate_complex(world_unit(id), |u| u.complex.mIsLocked = locked);
-            }
-            use crate::units::uc_rest::game::{fourth_part, second_part};
-            for find in [second_part, fourth_part] {
-                let part = find(complex_unit(id));
-                if part != 0 && read_unit(part, |u| u.complex.mIsLocked).unwrap_or(false) != locked {
-                    write_world(|w| {
-                        if let Some(u) = world_views::unit_id_in(w, part).and_then(|uid| w.units_mut().get_mut(uid)) {
-                            u.complex.mIsLocked = locked;
-                        }
-                    });
+            write_world(|world| {
+                if let Some((_, gate)) = PlayerBucket(id).complex_in(world) {
+                    super::set_part_locks(world.units_mut(), gate, locked);
                 }
-            }
+            });
         }
         fn patrol_town(&mut self, id: u32) {
             let town = crate::units::cu_world::find_nearest_town(&mut Game::default(), complex_unit(id));
@@ -309,16 +340,13 @@ mod live {
                 return;
             }
             let behavior = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index);
-            if !rec::with_unit(complex_unit(id), |u| {
-                crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<std::ffi::c_void>()
-                    == behavior.cast_const()
-            })
-            .unwrap_or(false)
-            {
-                mutate_complex(world_unit(id), |u| {
-                    u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(index)
-                });
-            }
+            mutate_complex(PlayerBucket(id), |u| {
+                if crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<std::ffi::c_void>()
+                    != behavior.cast_const()
+                {
+                    u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(index);
+                }
+            });
         }
         fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange) {
             let AttributeChange { attribute, percent, amount, mode } = change;

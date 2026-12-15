@@ -444,8 +444,13 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 /// The farm's draw opacity (Fn23CEE2).
 pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
-    let cx = unit_complex(head(eff(ask)).unit as P);
-    crate::gamecpp::sim_calls::ck_translucent(cx, &mut o, false);
+    let key = super::records::UnitKey::Handle(head(eff(ask)).unit as P);
+    let appearance = super::records::read_unit(key, |world, unit| {
+        let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
+        Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
+    })
+    .unwrap_or_default();
+    appearance.apply(false, &mut o, || crate::sim_world::shared().camera.free());
     o
 }
 
@@ -692,17 +697,23 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    let (cid, held) = with_unit(cx, |u| (u.unit.mUnitClass, u.complex.mContainer.is_some()));
-    let cls = crate::gamecpp::records::class_handle(cid);
-    let class = class_fields(cls);
-    EeGfxGoalUnit {
-        category: class.mCategory as u32,
-        unit_type: class.mUnitType as u32,
-        air_traffic_type: class.mAirTrafficType as i32,
-        on_tile: super::records::unit_tile(cx) != 0,
-        held,
-        queue_count: crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as u32,
-    }
+    super::records::read_unit(super::records::UnitKey::Handle(cx), |world, unit| {
+        let class = &world.class(unit.unit.mUnitClass?)?.fields;
+        let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+        Some(EeGfxGoalUnit {
+            category: class.mCategory as u32,
+            unit_type: class.mUnitType as u32,
+            air_traffic_type: class.mAirTrafficType as i32,
+            on_tile,
+            held: unit.complex.mContainer.is_some(),
+            queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                unit.goal_queues().len() as u32
+            } else {
+                0
+            },
+        })
+    })
+    .expect("a live goal marker unit and class")
 }
 
 pub fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32) -> u32 {
