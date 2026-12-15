@@ -12,7 +12,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
@@ -21,7 +21,6 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
-use ee_sim::terrain::ground::SlopeAxis;
 
 use super::db_media;
 use super::{fwrite_bytes, P};
@@ -322,19 +321,6 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     *super::records::ref_mut(x) = tx;
     *super::records::ref_mut(y) = ty;
     super::map::map_tile(m, tx as i64, ty as i64) as *mut c_void
-}
-
-fn slope(m: P, t: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = ee_sim::terrain::ground::slope(super::rast::terrain_of(m), t, axis);
-    ee_sim::terrain::ground::capture_slope(axis, t, result);
-    result
-}
-
-/// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
-pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
-    // SAFETY: the caller's transformation
-    let t = super::records::at_head_mut(t as usize, 0);
-    slope(map as P, t, SlopeAxis::Pitch)
 }
 
 /// Prepare the same published map used for visibility, then remove players

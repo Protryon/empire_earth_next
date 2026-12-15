@@ -669,7 +669,7 @@ impl Driver {
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
-                self.game.capture_storms();
+                self.game.capture_storms(&shared.recording);
             }
         }
         let due = time >= lock(&self.run).next_sample_ms;
