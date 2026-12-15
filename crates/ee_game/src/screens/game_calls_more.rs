@@ -198,7 +198,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             if c.comms_multiplayer() {
                 c.send_to_server(request);
             } else {
-                c.message_execute(request);
+                c.civ_request_execute(request);
                 c.message_dereference(request);
             }
             0
