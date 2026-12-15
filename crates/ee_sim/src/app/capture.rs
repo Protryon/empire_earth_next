@@ -405,4 +405,40 @@ mod tests {
         a.clear();
         assert!(std::sync::Arc::ptr_eq(&original, &a.shared.recording));
     }
+
+    #[test]
+    fn effect_sweep_filters_are_local_to_the_recording_and_end_after_the_sweep() {
+        let tags = [*b"EFSW", *b"EFST", *b"EFMU"].map(u32::from_le_bytes);
+        let other = u32::from_le_bytes(*b"NMDC");
+        let disabled = Recording { stream: OnceLock::from(None), ..Default::default() };
+        disabled.only(&tags);
+        disabled.exclusive(true);
+        disabled.commit(tags[0], b"ignored");
+        disabled.exclusive(false);
+        disabled.only(&[]);
+        assert!(!disabled.active());
+        assert!(!disabled.keeps(tags[0]));
+
+        let bytes = recorded(|owner| {
+            owner.only(&tags);
+            owner.exclusive(true);
+            std::thread::scope(|scope| {
+                scope.spawn(|| owner.commit(tags[0], b"other thread"));
+            });
+            owner.commit(other, b"unrelated");
+            for tag in tags {
+                owner.commit(tag, b"effect");
+            }
+            owner.exclusive(false);
+            owner.only(&[]);
+            owner.commit(other, b"resumed");
+            std::thread::scope(|scope| {
+                scope.spawn(|| owner.commit(tags[0], b"other thread resumed"));
+            });
+        });
+        let mut expected = tags.map(|tag| record_bytes(tag, b"effect")).concat();
+        expected.extend(record_bytes(other, b"resumed"));
+        expected.extend(record_bytes(tags[0], b"other thread resumed"));
+        assert_eq!(bytes, expected);
+    }
 }

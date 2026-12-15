@@ -344,7 +344,9 @@ pub fn ee_game_log_tick(log: &GameLog, time: u32, world: &WorldView<'_>) {
     }
 }
 
-/// Safe whole-line game log writer (its newline included).
+/// The AI catalog can initialize lazily from pre-game menus, configuration
+/// or the simulation. Its diagnostics (including saved AI fallback) still
+/// lack an explicit log owner. Tick, order and chat writers use their own sessions.
 pub fn log_line_bytes(text: &[u8]) {
     crate::sim_world::shared().log.line(text);
 }
