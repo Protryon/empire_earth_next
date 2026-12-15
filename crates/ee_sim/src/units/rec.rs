@@ -321,14 +321,6 @@ pub(crate) fn loading_saved_game() -> bool {
     WorldView::global(&t).is_some_and(|w| w.loading_saved_game())
 }
 
-/// Runs `f` mutably on `gWorld`'s `EeWorldFields` record on the simulation thread.
-pub(crate) fn with_world_fields_mut<R>(f: impl FnOnce(&mut crate::records::EeWorldFields) -> R) -> Option<R> {
-    let t = read_token();
-    let ptr = WorldView::global(&t)?.fields().ptr().cast_mut();
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    Some(f(unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }))
-}
-
 /// Tick data used by unit updates, searches and captures. Copy the clock values
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
