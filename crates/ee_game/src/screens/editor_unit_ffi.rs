@@ -198,7 +198,7 @@ fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::e
             ee_screens_sew_wall(payload, x0, y0, x1, y1, player, tech);
         }
         SewCall::Gate(_, x, y, player, tech, direction) => {
-            ee_screens_sew_gate(payload, x, y, player, tech, direction);
+            ee_screens_sew_gate(payload, x, y, player, tech, direction, session);
         }
         SewCall::Moving(_) => return ee_screens_sew_moving(payload) as i32,
         SewCall::Cancel(_) => {
@@ -208,10 +208,10 @@ fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::e
             ee_screens_sew_pick_up(payload, id, session);
         }
         SewCall::PutDown(_) => {
-            ee_screens_sew_put_down(payload);
+            ee_screens_sew_put_down(payload, session);
         }
         SewCall::PlaceUnit(_, player) => {
-            ee_screens_sew_place_unit(payload, player);
+            ee_screens_sew_place_unit(payload, player, session);
         }
     }
     0
