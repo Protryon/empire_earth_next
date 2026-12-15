@@ -49,22 +49,79 @@ fn long(value: i64) -> i32 {
     value as i32
 }
 
-/// The class of node `node`'s unit class index, when the index is positive and the class exists (0 else), and
-/// whether it is a hero: `uc > 0 && gUnitClassTable[uc] != NULL && gUnitClassTable[uc]->mAIKind == kAIKindHero`.
-fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    let index = h.node_unit_class(unit, node);
-    if long(index) <= 0 {
-        return false;
+#[derive(Clone, Copy)]
+struct HeroClass(i32);
+impl crate::units::cu_records::RecordQuery for HeroClass {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, _unit: u64) -> bool {
+        u16::try_from(self.0)
+            .ok()
+            .and_then(|id| world.class(crate::ids::ClassId::new(id)))
+            .is_some_and(|class| i64::from(class.fields.mAIKind) == AI_KIND_HERO)
     }
-    let class = h.read_record(unit, Query::LookupClass(index as i32)) as u64;
-    class != 0 && h.read_record(unit, Query::SelectedClass(class, ClassField::AiKind)) == AI_KIND_HERO
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> bool {
+        let class = Query::LookupClass(self.0).recorded(peer, &mut read) as u64;
+        class != 0 && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == AI_KIND_HERO
+    }
 }
 
-/// `... && mNumHeroesInProduction > 0` then `mNumHeroesInProduction--`
-fn release_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let heroes = long(h.read_record(unit, Query::HeroesInProduction));
-    if heroes > 0 {
-        h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_sub(1)));
+fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
+    let index = long(h.node_unit_class(unit, node));
+    index > 0 && h.read_record(unit, HeroClass(index))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeroSlot {
+    Reserve,
+    Release,
+}
+
+impl HeroSlot {
+    fn next(self, heroes: i32) -> Option<i32> {
+        match self {
+            Self::Reserve => Some(heroes.wrapping_add(1)),
+            Self::Release => (heroes > 0).then_some(heroes.wrapping_sub(1)),
+        }
+    }
+    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
+        let index = long(h.node_unit_class(unit, node));
+        if index <= 0 {
+            return;
+        }
+        #[cfg(not(test))]
+        super::step::UnitStep::live(unit, |step| self.apply_in(step, HeroClass(index)));
+        #[cfg(test)]
+        {
+            if !h.read_record(unit, HeroClass(index)) {
+                return;
+            }
+            if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction)) <= 0 {
+                return;
+            }
+            if let Some(next) = self.next(long(h.read_record(unit, Query::HeroesInProduction))) {
+                h.write_record(unit, Change::HeroesInProduction(next));
+            }
+        }
+    }
+    fn apply_in(self, step: super::step::UnitStep<'_>, class: HeroClass) {
+        use super::cu_records::RecordQuery;
+        if !class.resolve(step.world, step.handle) {
+            return;
+        }
+        let Some(player) = step.key.and_then(|id| step.world.units().get(id)?.rts.mPlayer) else {
+            return;
+        };
+        let Some(owner) = step.world.player_mut(player) else {
+            return;
+        };
+        if let Some(next) = self.next(owner.fields.mNumHeroesInProduction) {
+            owner.fields.mNumHeroesInProduction = next;
+        }
     }
 }
 
@@ -75,9 +132,7 @@ fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
         h.set_node_allowed(unit, node, true);
         return true;
     }
-    if makes_hero(h, unit, node) && long(h.read_record(unit, Query::HeroesInProduction)) > 0 {
-        release_hero(h, unit);
-    }
+    HeroSlot::Release.apply(h, unit, node);
     false
 }
 
@@ -140,19 +195,113 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `if (uc > 0 && hero && heroes > 0) heroes--` (the queue's cancel and removal)
 pub(crate) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) {
-    if makes_hero(h, unit, node) && long(h.read_record(unit, Query::HeroesInProduction)) > 0 {
-        release_hero(h, unit);
+    HeroSlot::Release.apply(h, unit, node);
+}
+
+impl super::step::UnitStep<'_> {
+    fn production_orders(&mut self) -> Option<&mut Vec<crate::world::unit_fields::EeUnitsProductionEntry>> {
+        Some(&mut self.world.units_mut().get_mut(self.key?)?.complex.mBuildQueue)
+    }
+
+    /// The refund can replace the queue. Remove just this entry before
+    /// returning to the host and resolve the next one after the callback.
+    fn take_order(mut self) -> Option<(i64, i64)> {
+        let queue = self.production_orders()?;
+        if queue.is_empty() {
+            return None;
+        }
+        let order = queue.remove(0);
+        Some((i64::from(order.mTechnology), i64::from(order.mFlag)))
+    }
+
+    /// Drain the unchanged prefix and its first match. The host must
+    /// refund that one match before inspecting the remaining queue.
+    fn remove_until(mut self, technology: i32, keep_next: bool, kept: &mut Vec<(i64, i64)>) -> Option<i64> {
+        let queue = self.production_orders()?;
+        let count = if keep_next {
+            queue
+                .iter()
+                .position(|entry| super::uu_reads::is_same_research(entry.mTechnology, technology))
+                .unwrap_or(queue.len())
+        } else {
+            queue.len()
+        };
+        kept.extend(queue.drain(..count).map(|entry| (i64::from(entry.mTechnology), i64::from(entry.mFlag))));
+        if queue.is_empty() {
+            return None;
+        }
+        Some(i64::from(queue.remove(0).mTechnology))
+    }
+
+    fn restore_orders(mut self, kept: Vec<(i64, i64)>) {
+        let Some(queue) = self.production_orders() else { return };
+        queue.clear();
+        queue.extend(kept.into_iter().map(|(id, flag)| super::cu_records::production_entry(id, flag)));
+    }
+
+    fn replace_orders(mut self, technology: i32, new: i32) {
+        let Some(queue) = self.production_orders() else { return };
+        for i in (0..queue.len()).rev() {
+            if queue[i].mTechnology == technology {
+                if i64::from(new) == TECH_NONE {
+                    queue.remove(i);
+                } else {
+                    queue[i].mTechnology = new;
+                }
+            }
+        }
+    }
+}
+
+fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<i64> {
+    #[cfg(not(test))]
+    {
+        super::step::UnitStep::live(unit, |step| step.take_order().map(|entry| entry.0))
+    }
+    #[cfg(test)]
+    {
+        if _h.read_record(unit, Query::QueueSize) == 0 {
+            return None;
+        }
+        let tech = _h.read_record(unit, Query::Technology(0));
+        _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+        Some(tech)
+    }
+}
+
+/// Find one entry to refund, leaving later entries in place for callbacks.
+fn refund_match<H: CuHost + ?Sized>(
+    _h: &mut H,
+    unit: u64,
+    technology: i32,
+    keep_next: bool,
+    kept: &mut Vec<(i64, i64)>,
+) -> Option<i64> {
+    #[cfg(not(test))]
+    {
+        super::step::UnitStep::live(unit, |step| step.remove_until(technology, keep_next, kept))
+    }
+    #[cfg(test)]
+    {
+        while _h.read_record(unit, Query::QueueSize) != 0 {
+            let entry = (_h.read_record(unit, Query::Technology(0)), _h.read_record(unit, Query::FrontFlag));
+            _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+            if keep_next && super::uu_reads::is_same_research(entry.0 as i32, technology) {
+                return Some(entry.0);
+            }
+            kept.push(entry);
+        }
+        None
     }
 }
 
 /// `CancelQueuedProduction()`: the build queue emptied from the front, each entry allowed again and refunded.
 pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if h.read_record(unit, Query::QueueSize) as u64 == 0 {
+    #[cfg(test)]
+    if h.read_record(unit, Query::QueueSize) == 0 {
         return;
     }
-    while h.read_record(unit, Query::QueueSize) as u64 > 0 {
-        let technology = h.read_record(unit, Query::Technology(0));
-        h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+    while let Some(technology) = cancel_front(h, unit) {
         let node = h.research_node(unit, technology);
         h.set_node_allowed(unit, node, true);
         release_queued_hero(h, unit, node);
@@ -182,24 +331,26 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     let remove_all = remove_all as u8 != 0;
     let mut kept: Vec<(i64, i64)> = Vec::new();
     let mut retained = false;
-    let mut keep_next = true;
-    if h.read_record(unit, Query::QueueSize) as u64 > 0 {
-        while h.read_record(unit, Query::QueueSize) as u64 > 0 {
-            let entry = (h.read_record(unit, Query::Technology(0)), h.read_record(unit, Query::FrontFlag));
-            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-            if !crate::units::uu_reads::is_same_research(entry.0 as i32, technology as i32) || !keep_next {
-                kept.push(entry);
-            } else {
-                let node = h.research_node(unit, entry.0);
-                h.set_node_allowed(unit, node, true);
-                keep_next = remove_all;
-                retained = true;
-                release_queued_hero(h, unit, node);
-                let node = h.research_node(unit, entry.0);
-                h.refund_technology(unit, node, 1.0);
-            }
+    #[cfg(test)]
+    let had_queue = h.read_record(unit, Query::QueueSize) != 0;
+    #[cfg(not(test))]
+    let had_queue = true;
+    if had_queue {
+        while let Some(order) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
+            let node = h.research_node(unit, order);
+            h.set_node_allowed(unit, node, true);
+            retained = true;
+            release_queued_hero(h, unit, node);
+            let node = h.research_node(unit, order);
+            h.refund_technology(unit, node, 1.0);
         }
+    }
+    if retained || !kept.is_empty() {
+        #[cfg(not(test))]
+        super::step::UnitStep::live(unit, |step| step.restore_orders(kept));
+        #[cfg(test)]
         h.write_record(unit, Change::Field(Field::ClearQueue));
+        #[cfg(test)]
         for (technology, flag) in kept {
             h.write_record(
                 unit,
@@ -228,26 +379,30 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
             h.write_record(unit, Change::Field(Field::ProductionTime(0)));
         } else {
             let node = h.research_node(unit, i64::from(new));
-            if node != 0 && makes_hero(h, unit, node) {
-                let heroes = long(h.read_record(unit, Query::HeroesInProduction));
-                h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_add(1)));
+            if node != 0 {
+                HeroSlot::Reserve.apply(h, unit, node);
             }
         }
     }
-    let size = h.read_record(unit, Query::QueueSize);
-    if size as u64 == 0 {
-        return;
-    }
-    let mut i = size - 1;
-    while i >= 0 {
-        if long(h.read_record(unit, Query::Technology(i as usize))) == technology {
-            if i64::from(new) != TECH_NONE {
-                h.write_record(unit, Change::Field(Field::QueueTechnology(i as usize, new)));
-            } else {
-                h.write_record(unit, Change::Field(Field::RemoveProduction(i as usize)));
-            }
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |step| step.replace_orders(technology, new));
+    #[cfg(test)]
+    {
+        let size = h.read_record(unit, Query::QueueSize);
+        if size as u64 == 0 {
+            return;
         }
-        i -= 1;
+        let mut i = size - 1;
+        while i >= 0 {
+            if long(h.read_record(unit, Query::Technology(i as usize))) == technology {
+                if i64::from(new) != TECH_NONE {
+                    h.write_record(unit, Change::Field(Field::QueueTechnology(i as usize, new)));
+                } else {
+                    h.write_record(unit, Change::Field(Field::RemoveProduction(i as usize)));
+                }
+            }
+            i -= 1;
+        }
     }
 }
 
@@ -270,10 +425,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
     let notice =
         h.production_edit(unit, if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) });
-    if makes_hero(h, unit, node) {
-        let heroes = long(h.read_record(unit, Query::HeroesInProduction));
-        h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_add(1)));
-    }
+    HeroSlot::Reserve.apply(h, unit, node);
     h.pay(unit, node);
     let index = long(h.node_unit_class(unit, node));
     let no_class = index < 0 || h.read_record(unit, Query::LookupClass(i64::from(index) as i32)) == 0;
@@ -286,15 +438,9 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
-    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let room = long(h.read_record(unit, Query::CargoRoom));
-    if !((room >= cost || ignore_room) && long(h.read_peer(unit, cargo, Query::HitPoints)) > 0) {
+    if !(Admission::Load { cargo, ignore_room }).apply(h, unit) {
         return 7;
     }
-    h.write_records(
-        unit,
-        [Change::Field(Field::CargoRoom(room.wrapping_sub(cost))), Change::Link(Link::AppendCargo, cargo)],
-    );
     h.reference_other(unit, cargo);
     if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
         h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
@@ -319,15 +465,9 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
 /// (reason 7), dies and counts as a dead unit.
 pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let value = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < cost {
+    if !Admission::Garrison(cargo).apply(h, unit) {
         return false;
     }
-    h.write_record(unit, Change::Field(Field::GarrisonCount(count.wrapping_add(cost))));
-    let population = long(h.read_record(unit, Query::GarrisonPopulation));
-    h.write_record(unit, Change::Field(Field::GarrisonPopulation(population.wrapping_add(value))));
     h.take_off_map(unit, cargo);
     let info = h.off_map_info(unit, cargo);
     if info != 0 {
@@ -343,18 +483,108 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
 
 /// `AddGarrison(amount, population)`: the weight added (never below 0) and the population set, if it fits.
 pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, population: i64) -> bool {
-    let amount = long(amount);
-    let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < amount {
-        return false;
+    Admission::Adjust { amount: long(amount), population: long(population) }.apply(h, unit)
+}
+
+/// The capacity decision and its stores are atomic with respect to host
+/// callbacks. Unit references, map removal and death handling follow it.
+enum Admission {
+    Load { cargo: u64, ignore_room: bool },
+    Garrison(u64),
+    Adjust { amount: i32, population: i32 },
+}
+
+impl Admission {
+    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::live(unit, |mut step| self.update(&mut step))
+        }
+        #[cfg(test)]
+        {
+            self.update(&mut (_h, unit))
+        }
     }
-    let count = count.wrapping_add(amount);
-    h.write_record(unit, Change::Field(Field::GarrisonCount(count)));
-    if count < 0 {
-        h.write_record(unit, Change::Field(Field::GarrisonCount(0)));
+    fn update(self, r: &mut impl AdmissionRecords) -> bool {
+        enum Population {
+            Increase(i32),
+            Set(i32),
+        }
+        let (amount, mode) = match self {
+            Self::Load { cargo, ignore_room } => {
+                let cost = r.cargo(cargo, Query::Class(ClassField::Weight));
+                let room = r.read(Query::CargoRoom);
+                if (room < cost && !ignore_room) || r.cargo(cargo, Query::HitPoints) <= 0 {
+                    return false;
+                }
+                r.store(Change::Field(Field::CargoRoom(room.wrapping_sub(cost))));
+                r.store(Change::Link(Link::AppendCargo, cargo));
+                return true;
+            }
+            Self::Garrison(cargo) => {
+                let (cost, value) = r.garrison_weight(cargo);
+                (cost, Population::Increase(value))
+            }
+            Self::Adjust { amount, population } => (amount, Population::Set(population)),
+        };
+        let count = r.read(Query::GarrisonCount);
+        let capacity = r.read(Query::Class(ClassField::GarrisonCapacity));
+        if capacity.wrapping_sub(count) < amount {
+            return false;
+        }
+        let count = count.wrapping_add(amount);
+        r.store(Change::Field(Field::GarrisonCount(count)));
+        let population = match mode {
+            Population::Increase(weight) => r.read(Query::GarrisonPopulation).wrapping_add(weight),
+            Population::Set(population) => {
+                if count < 0 {
+                    r.store(Change::Field(Field::GarrisonCount(0)));
+                }
+                population
+            }
+        };
+        r.store(Change::Field(Field::GarrisonPopulation(population)));
+        true
     }
-    h.write_record(unit, Change::Field(Field::GarrisonPopulation(population as i32)));
-    true
+}
+
+trait AdmissionRecords {
+    fn read(&mut self, query: Query) -> i32;
+    fn cargo(&mut self, unit: u64, query: Query) -> i32;
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32);
+    fn store(&mut self, change: Change);
+}
+impl AdmissionRecords for super::step::UnitStep<'_> {
+    fn read(&mut self, query: Query) -> i32 {
+        long(query.get(self.world, self.handle))
+    }
+    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+        long(query.get(self.world, unit))
+    }
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+        let weight = self.cargo(cargo, Query::Class(ClassField::Weight));
+        (weight, weight)
+    }
+    fn store(&mut self, change: Change) {
+        self.change(change);
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
+    fn read(&mut self, query: Query) -> i32 {
+        long(self.0.read_record(self.1, query))
+    }
+    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+        long(self.0.read_peer(self.1, unit, query))
+    }
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+        let weight = Query::Class(ClassField::Weight);
+        (self.cargo(cargo, weight), self.cargo(cargo, weight))
+    }
+    fn store(&mut self, change: Change) {
+        self.0.write_record(self.1, change);
+    }
 }
 
 /// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
