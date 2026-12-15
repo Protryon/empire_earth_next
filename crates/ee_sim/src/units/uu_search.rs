@@ -133,7 +133,7 @@ pub trait SrHost {
     /// `ee_data_ai_targeting_table` (zero when not loaded)
     fn targeting_table(&mut self) -> [i32; 30];
     /// `EESimCaptureRecord::Active()`
-    fn capture(&mut self) -> bool;
+    fn begin_record(&self, tag: u32) -> Option<Record>;
     /// a record's `Commit()`
     fn commit(&mut self, record: &Record);
     fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool;
@@ -156,7 +156,7 @@ struct Search<'h, H: SrHost + ?Sized> {
     kind: Kind,
     unit: u64,
     tile: [i32; 2],
-    capture: bool,
+    record: Option<Record>,
     trace: Vec<i32>,
 }
 
@@ -273,7 +273,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     /// the capture's trace: the candidate's id (a pursuer's complex unit's), its outcome (a pursuer's distance), the
     /// score
     fn trace(&mut self, unit: u64, code: i32, score: i32) {
-        if !self.capture {
+        if self.record.is_none() {
             return;
         }
         let of = if self.kind == Kind::Pursuer { self.h.complex(unit) } else { unit };
@@ -292,8 +292,12 @@ fn input<H: SrHost + ?Sized>(h: &mut H, stats: EeCombatSearchIn, [x, y]: [i32; 2
 }
 
 fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H> {
-    let capture = h.capture();
-    Search { h, kind, unit, tile: [0, 0], capture, trace: Vec::new() }
+    let record = h.begin_record(match kind {
+        Kind::Regions => TAG_CBST,
+        Kind::AlongList => TAG_CBSL,
+        Kind::Pursuer => TAG_CBPU,
+    });
+    Search { h, kind, unit, tile: [0, 0], record, trace: Vec::new() }
 }
 
 /// a unit's id in the CB** records (-1: none)
@@ -335,8 +339,7 @@ pub fn search_target<H: SrHost + ?Sized>(
     let mut s = search(h, Kind::Regions, unit);
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
-    if s.capture {
-        let mut r = Record::new(TAG_CBST);
+    if let Some(mut r) = s.record {
         r.i32(capture_id(h, unit));
         r.i32(x);
         r.i32(y);
@@ -371,8 +374,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
-    if s.capture {
-        let mut r = Record::new(TAG_CBSL);
+    if let Some(mut r) = s.record {
         r.i32(capture_id(h, unit));
         r.i32(x);
         r.i32(y);
@@ -396,10 +398,9 @@ pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWa
     let mut s = search(h, Kind::Pursuer, unit);
     let pursuer = walk(unit, x, y, &mut s);
     let trace = std::mem::take(&mut s.trace);
-    let capture = s.capture;
+    let record = s.record;
     let result = if pursuer != 0 { h.complex(pursuer) } else { 0 };
-    if capture {
-        let mut r = Record::new(TAG_CBPU);
+    if let Some(mut r) = record {
         r.i32(capture_id(h, unit));
         r.i32(x);
         r.i32(y);
@@ -480,8 +481,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     if let Some(n) = choice {
         h.retarget(unit, goal, units[n]);
     }
-    if h.capture() {
-        let mut r = Record::new(TAG_CBFT);
+    if let Some(mut r) = h.begin_record(TAG_CBFT) {
         r.i32(capture_id(h, unit));
         r.i32(tile.0);
         r.i32(tile.1);
@@ -507,20 +507,40 @@ pub mod game {
     use crate::combat::search_ffi::SearchWorld;
     use crate::combat::walks_ffi::TargetWorld;
 
-    struct Game {
-        screen: Option<TargetScreen>,
+    use crate::app::capture::Recording;
+    use std::sync::Arc;
+
+    /// Keep the map and recorder from the same session while scoring runs outside the world read.
+    pub(crate) struct SearchSource {
+        publication: crate::world::WorldRead,
+        recording: Arc<Recording>,
     }
 
-    impl Game {
-        fn new() -> Self {
-            Self { screen: None }
+    impl SearchSource {
+        pub(crate) fn read(world: &crate::World) -> Self {
+            Self {
+                publication: crate::world::view::WorldPublication::from_world(world).read(),
+                recording: world.shared.recording.clone(),
+            }
         }
+    }
+
+    #[derive(Default)]
+    struct Game {
+        recording: Option<Arc<Recording>>,
+        screen: Option<TargetScreen>,
     }
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
     impl SrHost for Game {
         fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
-            rec::with_unit_and_class(unit, search_stats).unwrap_or_default()
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    self.recording = Some(world.shared.recording.clone());
+                    let Some(source) = rec::unit_in(world, handle) else { return EeCombatSearchIn::default() };
+                    search_stats(world, source, source.unit.mUnitClass.and_then(|id| world.class(id)))
+                })
+                .unwrap_or_default()
         }
         fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
             use crate::units::player::PlayerQuery;
@@ -630,13 +650,10 @@ pub mod game {
                     crate::combat::cg_query::cgq_near_old_screen(candidate, target, range)
                 }
                 Some(TargetScreen::Melee { unit, range }) => {
-                    let (hp, owner) = crate::combat::world_views::read_world(|w| {
-                        (
-                            crate::units::rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints),
-                            w.shared.recording.clone(),
-                        )
-                    });
-                    crate::combat::screen::ee_units_melee_screen(&owner, unit, candidate, hp, range)
+                    // The walk only runs when this session supplied a map.
+                    let Some(owner) = &self.recording else { return false };
+                    let hp = rec::with_unit(candidate, |u| u.unit.mHitPoints).unwrap_or(0);
+                    crate::combat::screen::ee_units_melee_screen(owner, unit, candidate, hp, range)
                 }
                 None => false,
             }
@@ -654,8 +671,9 @@ pub mod game {
             ee_data::tables::ee_data_ai_targeting_table(&mut t);
             t
         }
-        fn capture(&mut self) -> bool {
-            crate::app::capture_record::active()
+        fn begin_record(&self, tag: u32) -> Option<Record> {
+            let owner = self.recording.as_ref()?;
+            owner.active().then(|| Record::for_recording(tag, owner.clone()))
         }
         fn commit(&mut self, record: &Record) {
             record.commit();
@@ -664,11 +682,11 @@ pub mod game {
 
     pub fn ee_units_sr_search_target(unit: u64, area: [i32; 4], [x, y]: [i32; 2], scale: f32) -> u64 {
         // Snapshot stats and the current tick before any scoring callbacks.
-        // Only the publication token survives the world read. A search without
+        // The publication and recorder survive the world read. A search without
         // published regions still contributes its empty capture.
-        let (token, stats) = crate::units::uu_cases::read_records(|view| {
+        let (source, stats) = crate::units::uu_cases::read_records(|view| {
             let world = view.0;
-            let token = crate::world::view::WorldPublication::from_world(world).read();
+            let source = SearchSource::read(world);
             let mut stats = rec::unit_in(world, unit)
                 .map(|source| {
                     let mut stats = search_stats(world, source, source.unit.mUnitClass.and_then(|id| world.class(id)));
@@ -678,11 +696,12 @@ pub mod game {
                     stats
                 })
                 .unwrap_or_default();
-            stats.tick_random = token.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
-            (token, stats)
+            stats.tick_random = source.publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
+            (source, stats)
         });
-        let regions = rec::published_map(&token).and_then(|m| m.unit_regions_ref());
-        search_target(&mut Game::new(), unit, area, [x, y], regions, stats, scale, &mut |i, table, calls| {
+        let regions = rec::published_map(&source.publication).and_then(|m| m.unit_regions_ref());
+        let mut game = Game { screen: None, recording: Some(source.recording) };
+        search_target(&mut game, unit, area, [x, y], regions, stats, scale, &mut |i, table, calls| {
             let Some(table) = table else { return EeCombatSearchOut::default() };
             crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
         })
@@ -690,14 +709,14 @@ pub mod game {
 
     /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
     pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64 {
-        search_along_list(&mut Game::new(), unit, x, y, scale, &mut |i, _r, calls| {
+        search_along_list(&mut Game::default(), unit, x, y, scale, &mut |i, _r, calls| {
             crate::combat::search::search_along_list(i, unit, &mut SearchWorld { unit_regions: None, calls })
         })
     }
 
     /// `EEGetPursuerOf`
     pub fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
-        pursuer_of(&mut Game::new(), unit, &mut |u, x, y, calls| {
+        pursuer_of(&mut Game::default(), unit, &mut |u, x, y, calls| {
             crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: None, calls })
         })
     }
@@ -706,7 +725,7 @@ pub mod game {
     /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_new_target_screened(
-        publication: Option<&crate::world::WorldRead>,
+        source: Option<SearchSource>,
         screen: &TargetScreen,
         goal: u64,
         unit: u64,
@@ -717,7 +736,8 @@ pub mod game {
         ignore_argument: i32,
     ) -> u8 {
         let tile = (x, y);
-        let mut game = Game { screen: Some(*screen) };
+        let publication = source.as_ref().map(|s| &s.publication);
+        let mut game = Game { screen: Some(*screen), recording: source.as_ref().map(|s| s.recording.clone()) };
         u8::from(find_new_target(
             &mut game,
             0,
