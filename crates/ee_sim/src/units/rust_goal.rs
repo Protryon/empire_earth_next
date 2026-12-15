@@ -1285,7 +1285,7 @@ impl ExploreHost for OpHost<'_> {
         // come from the active map, which can differ during editor loads.
         let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
         let (span, edge) =
-            crate::units::rec::MapSource::Active(0).read(|m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
+            crate::units::rec::MapSource::Active(0).read(|_, m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
         [width, height, span, edge]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {

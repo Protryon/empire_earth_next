@@ -748,7 +748,9 @@ pub(super) fn end_sweep(arg: i32) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
-        ee_render::gfx::effect_sweep::ee_gfx_effects_sweep();
+        crate::sim_world::WorldScope::with_current(|scope| {
+            ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(scope.token())
+        });
         combat_flush();
         cap::ee_app_capture_close();
         return;

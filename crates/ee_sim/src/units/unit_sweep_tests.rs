@@ -82,6 +82,12 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     assert_eq!(produced_unit(&world, p, handle, 10), Some((tail, true)));
     assert_eq!(produced_unit(&world, p, handle, 11), Some((head, false)));
     assert_eq!(produced_unit(&world, p, handle, 12), None);
+    let mut classes = 5..9;
+    let mut failed = 0;
+    let request = Production { class: handle, index: 3, domains: 1, from: head, before: 10 };
+    let next = next_production(&world, p, head, &[0; 5], &mut classes, Some(request), &mut failed);
+    assert!(matches!(next, Some(ProductionStep::Order { unit, attack: true, .. }) if unit == tail));
+    assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class
     world.units_mut().remove(second);
     assert_eq!(produced_unit(&world, p, handle, 10), Some((head, false)));
 }
@@ -168,13 +174,19 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     let anchor = world.units().get(id).unwrap();
     assert_eq!(producer_plan(&world, anchor, 42, 2), None);
     assert_eq!(producer_plan(&world, anchor, 0, 3), None);
-    let plan = next_production(&world, player, 100, &producers, &mut classes, &mut failed).unwrap();
+    let Some(ProductionStep::Produce(plan)) =
+        next_production(&world, player, 100, &producers, &mut classes, None, &mut failed)
+    else {
+        panic!("expected the first producer request")
+    };
     assert_eq!((plan.from, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert_eq!(super::anchor(&world, player), 0);
     let replacement = producer_plan(&world, world.units().get(id).unwrap(), 42, 2).unwrap();
     assert_eq!(replacement.0, plan.class);
-    assert_eq!(next_production(&world, player, 100, &producers, &mut classes, &mut failed), None);
-    assert_eq!(failed, 1);
+    // The first producer reported success without adding a unit. The same
+    // scan must count that miss and the second class's now-dead producer.
+    assert_eq!(next_production(&world, player, 100, &producers, &mut classes, Some(plan), &mut failed), None);
+    assert_eq!(failed, 2);
 }

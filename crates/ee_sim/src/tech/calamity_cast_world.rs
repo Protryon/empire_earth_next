@@ -157,7 +157,7 @@ impl CalamityHost for Cast {
             Op::CasterHitPoints => out.value = self.hit_points,
             Op::CasterPower => out.value = self.power,
             Op::TileExists | Op::TileVisible | Op::TerrainType | Op::TileBlocked => {
-                map.read(|m| {
+                map.read(|_, m| {
                     if let Some(tile) = m.tile(x.into(), y.into()) {
                         out.ok = match c.op {
                             Op::TileVisible => self.sees_all || tile.visibility(self.player_id) > 0,
@@ -185,9 +185,9 @@ impl CalamityHost for Cast {
             Op::ValidLocation => out.ok = self.location(x, y),
             Op::ValidTarget => out.ok = self.valid_target(),
             Op::TargetView => out.flags = self.flags,
-            Op::AreaOnMap => out.ok = map.read(|m| area_on_map(m, x, y, c.value as u32)).unwrap_or(false),
-            Op::ValidTile => out.ok = map.read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false),
-            Op::SpaceMap => out.ok = map.read(|m| m.terrain.is_space_map()).unwrap_or(false),
+            Op::AreaOnMap => out.ok = map.read(|_, m| area_on_map(m, x, y, c.value as u32)).unwrap_or(false),
+            Op::ValidTile => out.ok = map.read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false),
+            Op::SpaceMap => out.ok = map.read(|_, m| m.terrain.is_space_map()).unwrap_or(false),
             Op::CasterContinent => {
                 out.value = crate::astar::world_view::registered().unit_region_id(self.caster, PATH_NON_SPACE).into()
             }
@@ -209,11 +209,12 @@ impl CalamityHost for Cast {
             }
             Op::TileSize => out.value = self.tile_size,
             Op::EdgeTile => {
-                out.ok = map.read(|m| crate::terrain::ground::is_edge_tile(&m.rts, c.index, c.index2)).unwrap_or(false)
+                out.ok =
+                    map.read(|_, m| crate::terrain::ground::is_edge_tile(&m.rts, c.index, c.index2)).unwrap_or(false)
             }
             #[cfg(not(test))]
             Op::TileUnblocked => {
-                let tile = map.read(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())).unwrap_or(0);
+                let tile = map.read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())).unwrap_or(0);
                 out.ok =
                     crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(self.player, self.class.unit_class, tile) != 0;
             }

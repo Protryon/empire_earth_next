@@ -285,6 +285,12 @@ fn producer_in(world: &crate::World, id: u32) -> u64 {
         .map_or(0, |u| u.handle())
 }
 
+#[derive(Debug, PartialEq)]
+enum ProductionStep {
+    Produce(Production),
+    Order { request: Production, unit: u64, attack: bool },
+}
+
 /// Scan in table order until the first request that needs a host call. The
 /// next scan starts after this request and observes any changes it made.
 fn next_production(
@@ -293,9 +299,18 @@ fn next_production(
     anchor: u64,
     producers: &[u32; 5],
     classes: &mut impl Iterator<Item = usize>,
+    pending: Option<Production>,
     failed: &mut i64,
-) -> Option<Production> {
+) -> Option<ProductionStep> {
     use crate::units::cls_dispatch;
+    // The host reported success. Only a matching new unit needs an order.
+    // Otherwise the same post-callback state can supply the next request.
+    if let Some(request) = pending {
+        if let Some((unit, attack)) = produced_unit(world, player, request.class, request.before) {
+            return Some(ProductionStep::Order { request, unit, attack });
+        }
+        *failed += 1;
+    }
     for index in classes {
         let Some(class) = world.unit_classes().at(index) else { continue };
         let f = &class.fields;
@@ -318,7 +333,13 @@ fn next_production(
             continue;
         }
         let before = player.units_in(world).map(|u| u.id()).max().unwrap_or(0);
-        return Some(Production { class: class.as_handle(), index, domains: f.mDomains, from, before });
+        return Some(ProductionStep::Produce(Production {
+            class: class.as_handle(),
+            index,
+            domains: f.mDomains,
+            from,
+            before,
+        }));
     }
     None
 }
@@ -401,31 +422,31 @@ impl UnitSweep {
             // No callback precedes the first candidate scan. Subsequent scans
             // still resolve each class and producer afresh after every order.
             let mut scan = None;
-            while let Some((Production { class: handle, index: c, domains, from, before }, [carrier, dock, space])) =
-                crate::world::game_hooks::with_world(|w| {
-                    let (candidates, targets) = scan.get_or_insert_with(|| {
-                        let end = *class_count.get_or_insert_with(|| w.class_count());
-                        let candidates = (((p + call as usize) & 1)..end).step_by(2);
-                        let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
-                        (candidates, targets)
-                    });
-                    next_production(w, player, anchors[p], &producers[p], candidates, &mut failed)
-                        .map(|production| (production, *targets))
-                })
-            {
-                if !produce(h, from, handle) {
-                    failed += 1;
-                    continue;
+            let mut pending = None;
+            while let Some((step, [carrier, dock, space])) = crate::world::game_hooks::with_world(|w| {
+                let (candidates, targets) = scan.get_or_insert_with(|| {
+                    let end = *class_count.get_or_insert_with(|| w.class_count());
+                    let candidates = (((p + call as usize) & 1)..end).step_by(2);
+                    let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
+                    (candidates, targets)
+                });
+                next_production(w, player, anchors[p], &producers[p], candidates, pending.take(), &mut failed)
+                    .map(|production| (production, *targets))
+            }) {
+                match step {
+                    ProductionStep::Produce(request) => {
+                        if produce(h, request.from, request.class) {
+                            pending = Some(request);
+                        } else {
+                            failed += 1;
+                        }
+                    }
+                    ProductionStep::Order { request, unit, attack } => {
+                        made += 1;
+                        let target = target_of(request.domains, request.index, space, carrier, dock, town);
+                        h.order(unit, target, attack);
+                    }
                 }
-                let Some((new, attack)) =
-                    crate::world::game_hooks::with_world(|w| produced_unit(w, player, handle, before))
-                else {
-                    failed += 1;
-                    continue;
-                };
-                made += 1;
-                let target = target_of(domains, c, space, carrier, dock, town);
-                h.order(new, target, attack);
             }
         }
         (made, failed)

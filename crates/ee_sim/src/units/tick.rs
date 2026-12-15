@@ -107,7 +107,7 @@ pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
 /// registration of a later unit, so only the current step may use this address.
 fn step_target(world: &World, index: usize) -> (u32, usize) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let address = if id == u32::MAX { 0 } else { world.unit_ids.resolve(id, false) };
+    let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     (id, address)
 }
 

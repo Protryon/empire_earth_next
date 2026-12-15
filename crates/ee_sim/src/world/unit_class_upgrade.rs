@@ -82,6 +82,14 @@ impl UnitClassUpgrade {
         self.links.mUnitClass
     }
 
+    /// Resolve related classes from the table that owns this upgrade's ids.
+    /// A stand-in from an older save may have no base class.
+    pub fn linked_classes<'w>(&self, classes: &'w UnitClassTable) -> (Option<&'w UnitClass>, Option<&'w UnitClass>) {
+        let base = self.class_id().and_then(|id| classes.get(id));
+        let projectile = base.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
+        (base, projectile)
+    }
+
     /// Handle of `mButton` (`EEButtonObject*`, 0: none).
     #[inline]
     pub fn button_handle(&self) -> u64 {
@@ -124,19 +132,6 @@ pub fn with_upgrade_mut<R>(handle: u64, f: impl FnOnce(&mut UnitClassUpgrade, &U
         return None;
     }
     crate::world::game_hooks::with_world_mut(|w| w.upgrade_and_class_table_mut(handle).map(|(u, table)| f(u, table)))
-}
-
-/// Read the base and projectile classes under the same world borrow as the mutable
-/// upgrade. A dummy upgrade used when loading an old save may have no base class.
-pub fn with_upgrade_and_classes_mut<R>(
-    handle: u64,
-    f: impl FnOnce(&mut UnitClassUpgrade, (Option<&UnitClass>, Option<&UnitClass>)) -> R,
-) -> Option<R> {
-    with_upgrade_mut(handle, |upgrade, classes| {
-        let class = upgrade.class_id().and_then(|id| classes.get(id));
-        let projectile = class.and_then(|c| c.links.mProjectileClass).and_then(|id| classes.get(id));
-        f(upgrade, (class, projectile))
-    })
 }
 
 #[cfg(test)]

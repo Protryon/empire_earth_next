@@ -500,7 +500,7 @@ impl TileLists {
 
     pub fn capture(map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
         super::rec::MapSource::Installed(map)
-            .read(|map| {
+            .read(|_, map| {
                 Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
                     map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
                 })
@@ -525,7 +525,7 @@ impl TileLists {
 /// The published map can be different from the most recently installed one.
 pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
     super::rec::MapSource::Installed(map)
-        .read(|map| {
+        .read(|_, map| {
             let size = map.size() as i32;
             let mut runs = Vec::new();
             for i in 0..size * size {

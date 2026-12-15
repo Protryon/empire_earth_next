@@ -15,6 +15,13 @@ pub(crate) struct CargoLaunch {
     cargo: u64,
 }
 
+#[derive(Default)]
+pub(crate) struct Footprint {
+    pub origin: [i32; 2],
+    pub size: i32,
+    pub single_tile: u64,
+}
+
 pub(crate) trait ShotHost: UcHost {
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
     fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
@@ -29,7 +36,7 @@ pub(crate) trait ShotHost: UcHost {
     fn unload(&mut self, unit: u64, cargo: u64);
     fn launch_cargo(&mut self, launch: CargoLaunch);
     fn tile(&mut self, unit: u64) -> u64;
-    fn footprint(&mut self, unit: u64) -> ([i32; 2], i32);
+    fn footprint(&mut self, unit: u64) -> Footprint;
 }
 
 const ACTION_ADVANCE: u32 = 10003;
@@ -218,9 +225,9 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
         part = previous;
     }
     while part != 0 && !result {
-        let ([tx, ty], size) = s.h.footprint(part);
+        let Footprint { origin: [tx, ty], size, single_tile } = s.h.footprint(part);
         if size == 1 {
-            result = tile == s.h.tile(part);
+            result = tile == single_tile;
         } else {
             let mut x = tx as u32;
             let end_x = x.wrapping_add(size as u32);
@@ -287,11 +294,16 @@ mod game {
             launch_shot(&mut Game::default(), class, unit, target, at, cargo);
         }
         fn tile(&mut self, unit: u64) -> u64 {
-            rec::unit_tile_handle(unit)
+            rec::TileSource::Unit(unit).handle()
         }
-        fn footprint(&mut self, unit: u64) -> ([i32; 2], i32) {
-            rec::with_unit_and_class(unit, |_, u, c| {
-                ([u.rts.mTileX, u.rts.mTileY], c.map_or(0, |c| c.fields.mTileSize as i32))
+        fn footprint(&mut self, unit: u64) -> Footprint {
+            rec::with_unit_and_class(unit, |world, u, c| {
+                let size = c.map_or(0, |c| c.fields.mTileSize as i32);
+                Footprint {
+                    origin: [u.rts.mTileX, u.rts.mTileY],
+                    size,
+                    single_tile: if size == 1 { rec::tile_handle_in(world, u.rts.mTile) } else { 0 },
+                }
             })
             .unwrap_or_default()
         }

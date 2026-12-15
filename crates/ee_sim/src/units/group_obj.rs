@@ -235,6 +235,8 @@ pub trait PathLayout {
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    /// Compute accepted positions while the source units still belong to this selection.
+    fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
     /// Resolve a player-local world ID, preserving the high player byte.
@@ -251,14 +253,11 @@ pub trait GroupRecords {
     }
     fn snapshot(&self, unit: u64) -> GroupUnit;
     fn keeps(&self, test: u32, unit: u64) -> bool;
-    fn class_count(&self) -> u64;
-    fn player_upgrades(&self, player: u64) -> &[u64];
     /// Published player handles in save order, including zero for an empty slot.
     fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
     fn current_selection(&self) -> Option<(u64, u64)>;
-    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64);
     fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
             let group = groups.get_raw(handle).expect("live group handle");
@@ -276,6 +275,46 @@ pub trait GroupRecords {
     }
 }
 
+/// The previous reference is released first, outside the membership edit,
+/// since releasing it can run callbacks and destroy the old group.
+#[derive(Clone, Copy)]
+pub enum Membership {
+    Join(u64),
+    Remove(u64),
+    Clear,
+}
+
+impl Membership {
+    pub(super) fn link(self) -> u64 {
+        match self {
+            Self::Join(group) => group,
+            Self::Remove(_) | Self::Clear => 0,
+        }
+    }
+    pub(super) fn update_group(self, groups: &mut Groups, id: u32) {
+        match self {
+            Self::Join(group) => {
+                let gr = groups.get_raw_mut(group).expect("live group handle");
+                gr.references = gr.references.wrapping_add(1);
+            }
+            Self::Remove(group) => {
+                groups.get_raw_mut(group).expect("live group handle").destinations.remove(&id);
+            }
+            Self::Clear => {}
+        }
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn change_membership(self, change: Membership) -> u32 {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
+        }
+        change.update_group(self.world.groups_mut(), self.id);
+        self.id
+    }
+}
+
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     type Records: GroupRecords;
@@ -285,8 +324,8 @@ pub trait GroupHost {
     }
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// the unit's `mActiveGroup` pointer, stored (no reference counted)
-    fn set_active_group_member(&mut self, unit: u64, group: u64);
+    /// Store the unit's link and update the group in the same arena. Return the unit's RTS id.
+    fn change_membership(&mut self, unit: u64, change: Membership) -> u32;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -336,10 +375,8 @@ pub trait GroupHost {
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// `ee_units_fill_members` and its capture (TEST ONLY)
-    fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
-    /// `gWorld.mMap->ClearU1955DC()`
-    fn clear_area_outlines(&mut self);
+    /// Clear the active map once, consuming the prior draw before clearing.
+    fn clear_area_outlines_if_shown(&mut self);
     /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
     /// `gAEManager.mTemplates[template]->mRadius`
@@ -695,7 +732,7 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
                 if old != 0 {
                     dereference(h, old as G);
                 }
-                h.set_active_group_member(unit, 0);
+                h.change_membership(unit, Membership::Clear);
             }
             base_clear(h, g);
             h.compute_values(g as u64);
@@ -771,11 +808,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if old != 0 {
                 dereference(h, old as G);
             }
-            h.set_active_group_member(unit, 0);
-            let id = h.unit(unit).id;
-            with_group(g, |gr| {
-                gr.destinations.remove(&id);
-            });
+            let id = h.change_membership(unit, Membership::Remove(raw_of(g)));
             h.compute_values(g as u64);
             let empty_path = with_group(g, |gr| {
                 if gr.requests.is_empty() {
@@ -850,7 +883,7 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
             FormationMember {
                 unit,
                 location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
-                position: super::unit_geom::position_in(world, &view),
+                position: super::unit_geom::position(&view),
                 max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
                 inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
             }
@@ -1604,8 +1637,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     }) else {
         return;
     };
-    let found = building.map(|(kind, scale, template)| (kind, scale * h.area_effect_radius(template)));
-    if let Some((unit_type, radius)) = found {
+    if let Some((unit_type, scale, template)) = building {
+        let radius = scale * h.area_effect_radius(template);
         let mut areas = Vec::new();
         let mut continents = Vec::new();
         for other in h.player_units(player) {
@@ -1635,12 +1668,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
             });
         }
         h.area_outlines(&areas, &continents);
-    }
-    // Publish after drawing, or clear the flag before a clearing callback can re-enter.
-    let shown = found.is_some();
-    let was_shown = with_groups_mut(|w| std::mem::replace(&mut w.groups_mut().areas_shown, shown));
-    if was_shown && !shown {
-        h.clear_area_outlines();
+    } else {
+        h.clear_area_outlines_if_shown();
     }
 }
 
@@ -1677,8 +1706,7 @@ pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     if old != 0 {
         dereference(h, old as G);
     }
-    h.set_active_group_member(unit, group as u64);
-    reference(group);
+    h.change_membership(unit, Membership::Join(raw_of(group)));
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
@@ -1761,14 +1789,13 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     if sort == 0 {
         sort_units(h, selection);
     }
-    let (player, ids) = h.inspect(|world, records| {
+    let taken = h.inspect(|world, records| {
         let groups = world.groups();
         let group = groups.get_raw(raw_of(selection)).expect("live group handle");
         let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
-        (group.player, ids)
+        records.fill_members(group.player, &ids, slot)
     });
-    let taken = h.fill_members(player, &ids, slot);
-    for k in taken {
+    for k in taken.finish() {
         let unit = unit_at(selection, k as usize);
         let old = h.unit(unit).active_group;
         if old != 0 {
@@ -2483,4 +2510,40 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     assert_eq!(layout.members[1].location[0], 6.25);
     assert_eq!(layout.members[2].max_velocity, 0.75);
     assert_eq!(layout.members[2].inner_sphere, 0.125);
+}
+
+#[test]
+fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().rts.mUnitID = 420;
+    let key = world.groups_mut().alloc(Group { references: 1, ..Group::default() });
+    let raw = key.to_raw();
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
+    let group = world.groups_mut().get_raw_mut(raw).unwrap();
+    assert_eq!(group.references, 2);
+    group.destinations.insert(420, [1.; 3]);
+    group.destinations.insert(421, [2.; 3]);
+    // Releasing the old reference precedes the membership change.
+    group.references -= 1;
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
+    let group = world.groups().get_raw(raw).unwrap();
+    assert_eq!(group.references, 1);
+    assert!(!group.destinations.contains_key(&420));
+    assert!(group.destinations.contains_key(&421));
+}
+
+#[test]
+fn flight_rescale_rounds_up_and_keeps_nonpositive_results_unchanged() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (time, old, new, expected) in [(3, 4, 9, 7), (1, 4, 0, 1), (0, 10, 20, 0), (-1, 10, 20, -1)] {
+        world.units_mut().get_mut(id).unwrap().complex.mFlightTime = time;
+        UnitStep::new(&mut world, handle, false).rescale_flight_time(old, new);
+        assert_eq!(world.units().get(id).unwrap().complex.mFlightTime, expected);
+    }
 }

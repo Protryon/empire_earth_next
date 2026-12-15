@@ -463,6 +463,9 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
         world.units_mut().get_mut(key).unwrap().add_contact_head(handle);
     }
     world.units_mut().get_mut(id).unwrap().add_contact_head(0);
+    // It is allocated but not linked in a player ID bucket. A stale
+    // saved contact must leave both sides intact for the normal drain.
+    assert!(UnitStep::new(&mut world, handle, false).detach_loaded_contacts(42).is_none());
     let batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
     assert_eq!((batch.first, batch.reciprocal), (first, true));
     assert_eq!(batch.pending.as_slice(), &[next]);
@@ -512,4 +515,27 @@ fn build_target_drain_preserves_production_unless_reset_and_skips_retired_links(
     assert!(!w.units().get(id).unwrap().complex.mHasShiftQueuedBuild);
     assert_eq!(UnitStep::new(&mut w, b, false).build_queue(BuildQueueStep::ResetProduction), None);
     assert!(w.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn borrowed_growth_caps_a_small_sphere_but_preserves_nan_and_missing_spheres() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let key = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mInnerCollisionSphere = 0.25;
+    world.unit_classes_mut().insert(key, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCollisionRadius = 3.;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    UnitStep::new(&mut world, handle, false).grow(0.1);
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionRadius, 3.);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
+    UnitStep::new(&mut world, handle, false).grow(0.1);
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionRadius, 0.05);
+    UnitStep::new(&mut world, handle, false).grow(f32::NAN);
+    assert!(world.units().get(id).unwrap().complex.mCollisionRadius.is_nan());
+    UnitStep::new(&mut world, handle, false).grow(1.25);
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mGrowth, cx.mCollisionRadius), (1.25, 0.25));
 }

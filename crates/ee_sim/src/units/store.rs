@@ -886,7 +886,7 @@ impl crate::World {
 
     /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
     /// traversal of the live chain, including units absent from this store.
-    pub(super) fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
+    pub fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
         let sum = if flags & 3 == 0 {
             0
         } else {
@@ -1179,8 +1179,13 @@ mod tests {
             .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64));
         let second = live().fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64));
         assert_eq!(sums, (first, second));
+        // With no unit callbacks the group checksum can use this same borrow.
+        assert_eq!(world.checksum_inputs(0x240), (0, 0));
+        assert_eq!(world.checksum_inputs(0x268), (0, 0));
         let (id, head) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().chain_first = Some(id);
+        assert_eq!(world.checksum_inputs(0x240), (0, 0));
+        assert_eq!(world.checksum_inputs(0x268), (0, head as usize));
         for flags in 0..64 {
             let mut expected = 0u32;
             if flags & 1 != 0 {

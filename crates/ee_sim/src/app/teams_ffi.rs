@@ -15,6 +15,8 @@ pub fn count_in(world: &crate::World) -> usize {
 pub struct TeamSnapshot {
     pub teams: Arc<Teams>,
     pub area_ids: crate::units::player_areas::AreaIds,
+    /// Eligible teams in match order. Empty for membership-only reads.
+    pub standings: Vec<Standing>,
 }
 
 impl TeamSnapshot {
@@ -26,8 +28,14 @@ impl TeamSnapshot {
     }
 }
 
-pub fn snapshot() -> TeamSnapshot {
-    with_world(|world| TeamSnapshot { teams: Arc::clone(&world.teams), area_ids: world.area_ids })
+/// Capture all countdown inputs under the same borrow as the team list.
+/// Zero disables the wonder rule and skips all player and unit lookups.
+pub fn snapshot_with_wonders(needed: u32) -> TeamSnapshot {
+    with_world(|world| TeamSnapshot {
+        teams: Arc::clone(&world.teams),
+        area_ids: world.area_ids,
+        standings: standings_in(world, needed as usize),
+    })
 }
 
 /// Player slots for this team, empty when absent.
@@ -38,7 +46,8 @@ pub fn players_in(world: &crate::World, team: usize) -> &[u32] {
 /// Current team membership and the first `needed` timestamps per player.
 /// The winning entry is selected afterwards, without retaining unit handles.
 pub struct Standing {
-    pub players: Vec<u32>,
+    /// Index in the matching TeamSnapshot, even when previous teams are ineligible.
+    pub team_index: usize,
     pub wonders: Vec<(u32, u32)>,
 }
 
@@ -50,13 +59,12 @@ fn wonders(world: &crate::World, slot: u32) -> &[u64] {
     lists.map_or(&[][..], |l| l[PlayerList::Wonders].as_slice())
 }
 
-fn standings_in(world: &crate::World, team: Option<usize>, needed: usize) -> Vec<Standing> {
-    let teams = match team {
-        Some(index) => world.teams.get(index..=index).unwrap_or_default(),
-        None => world.teams.as_slice(),
-    };
+fn standings_in(world: &crate::World, needed: usize) -> Vec<Standing> {
     let mut standings = Vec::new();
-    for players in teams {
+    if needed == 0 {
+        return standings;
+    }
+    for (team_index, players) in world.teams.iter().enumerate() {
         let mut entries = Vec::new();
         for &id in players {
             for &handle in wonders(world, id).iter().take(needed) {
@@ -66,19 +74,10 @@ fn standings_in(world: &crate::World, team: Option<usize>, needed: usize) -> Vec
             }
         }
         if entries.len() >= needed {
-            standings.push(Standing { players: players.clone(), wonders: entries });
+            standings.push(Standing { team_index, wonders: entries });
         }
     }
     standings
-}
-
-/// Read all eligible teams in match order, or just the HUD's requested team.
-/// Game callbacks and countdown checks run after releasing the world.
-pub fn standings(team: Option<usize>, needed: u32) -> Vec<Standing> {
-    if needed == 0 {
-        return Vec::new();
-    }
-    with_world(|world| standings_in(world, team, needed as usize))
 }
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
@@ -248,16 +247,16 @@ mod tests {
     fn the_store_answers_count_players_and_membership() {
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
-        assert_eq!(snapshot().teams.len(), 2);
-        assert_eq!(snapshot().sole_team(), None);
-        assert!(standings(None, 0).is_empty());
+        assert_eq!(snapshot_with_wonders(0).teams.len(), 2);
+        assert_eq!(snapshot_with_wonders(0).sole_team(), None);
+        assert!(snapshot_with_wonders(0).standings.is_empty());
         with_world(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
-        let saved = snapshot();
+        let saved = snapshot_with_wonders(0);
         change(TeamChange::Clear);
-        assert!(snapshot().teams.is_empty());
+        assert!(snapshot_with_wonders(0).teams.is_empty());
         assert_eq!(*saved.teams, vec![vec![1, 3], vec![2]]);
         change(TeamChange::Append(vec![vec![]]));
-        assert_eq!(snapshot().sole_team(), Some([].as_slice()));
+        assert_eq!(snapshot_with_wonders(0).sole_team(), Some([].as_slice()));
         change(TeamChange::Clear);
     }
 
@@ -276,14 +275,19 @@ mod tests {
         }
         set_team_in(&mut world, 1, &[1]);
         set_team_in(&mut world, 2, &[2]);
-        let teams = standings_in(&world, None, 1);
+        let teams = standings_in(&world, 1);
         assert_eq!(teams.len(), 2);
-        assert_eq!(teams[0].players, [3, 2]);
+        assert_eq!(world.teams[teams[0].team_index], [3, 2]);
         assert_eq!(teams[0].wonders, [(u32::MAX, 3), (0, 2)]);
-        assert_eq!(teams[1].players, [2]);
-        assert_eq!(standings_in(&world, Some(2), 1)[0].wonders, [(0, 2)]);
-        assert!(standings_in(&world, Some(2), 2).is_empty());
-        assert!(standings_in(&world, Some(4), 1).is_empty());
+        assert_eq!(teams[1].team_index, 2);
+        assert_eq!(world.teams[teams[1].team_index], [2]);
+        assert_eq!(teams[1].wonders, [(0, 2)]);
+        let two = standings_in(&world, 2);
+        assert_eq!(two.len(), 1);
+        assert_eq!(two[0].team_index, 0);
+        assert_eq!(two[0].wonders, [(u32::MAX, 3), (0, 3), (0, 2)]);
+        assert!(standings_in(&world, 0).is_empty());
+        assert!(standings_in(&world, 4).is_empty());
     }
 
     #[test]

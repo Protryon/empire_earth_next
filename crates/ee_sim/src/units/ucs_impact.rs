@@ -37,8 +37,8 @@ impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
         let s = &mut *self.0;
         let target = s.h.attack_target(s.unit);
         let building = i32::from(s.h.building(target));
-        let (tile, size) = s.h.footprint(target);
-        let unit_tile = s.h.footprint(s.unit).0;
+        let super::ucs_shots::Footprint { origin: tile, size, .. } = s.h.footprint(target);
+        let unit_tile = s.h.footprint(s.unit).origin;
         EeCombatImpactTarget { building, tile, size, unit_tile }
     }
     fn goal_location(&mut self) -> [f32; 3] {

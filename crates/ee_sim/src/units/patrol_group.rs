@@ -4,7 +4,7 @@
 //! function's body is here, over [`PatrolGroupHost`]: the group's fields, the points' units, the map's tiles, the
 //! path point's creation and death, the player's selection and the saved game's typed calls.
 //!
-//! The id counter (`0x531d8c`) is Rust's: [`next_id`], [`reset_ids`], the saved game's raise.
+//! The id counter (`0x531d8c`) is Rust's: `PatrolGroups::take_id`, `PatrolGroups::reset_ids`, the saved game's raise.
 //!
 //! Points are handles (the units' addresses). Between `Load` and `RepairPointers` a point is the saved id in the
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
@@ -86,11 +86,6 @@ pub trait PatrolGroupHost {
 
 /// `kErrorOK`
 const OK: i32 = 0;
-
-/// `ResetIDs` (0x160cdc): ids restart at 0.
-pub fn reset_ids() {
-    with_patrol_groups_mut(|_| (), |pg, ()| pg.next_id = 0);
-}
 
 #[cfg(test)]
 fn current_id() -> u32 {
@@ -506,6 +501,12 @@ impl PatrolGroups {
     /// Clears all patrol groups.
     pub fn clear(&mut self) {
         self.arena.clear();
+        self.reset_ids();
+    }
+
+    /// `ResetIDs` (0x160cdc): restart the counter without retiring any
+    /// groups still held by the outgoing world.
+    pub(super) fn reset_ids(&mut self) {
         self.next_id = 0;
     }
 }
@@ -768,7 +769,7 @@ impl PatrolGroupHost for Ffi {
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
         crate::units::rec::MapSource::Active(0)
-            .read(|m| {
+            .read(|_, m| {
                 m.tile(x as i32 as i64, y as i32 as i64)
                     .map_or((0.0, false), |tile| (tile.height(), probe != 0 && tile.has_unit(probe)))
             })

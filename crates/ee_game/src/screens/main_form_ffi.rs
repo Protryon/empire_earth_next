@@ -16,6 +16,12 @@ impl Host<'_, '_> {
     }
 }
 
+impl main_form::StatusHost for Host<'_, '_> {
+    fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
+        crate::civilization::wonder_countdowns()
+    }
+}
+
 impl FormHost for Host<'_, '_> {
     fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
         if a == main_form::EE_SCREENS_MF_FIELD_CLOCK_MODE {

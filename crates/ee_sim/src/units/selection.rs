@@ -240,15 +240,42 @@ pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64)
     h.play_sound(player, unit, Sound::Acknowledgement);
 }
 
+/// Preserve the initial class count but re-read the player slots after every
+/// media callback. A reloaded upgrade can replace a later slot.
+#[derive(Default)]
+pub struct UpgradeCursor {
+    next: usize,
+    end: Option<usize>,
+}
+impl UpgradeCursor {
+    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+        let end = *self.end.get_or_insert(count);
+        while self.next < end {
+            let index = self.next;
+            self.next += 1;
+            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+                return Some(handle);
+            }
+        }
+        None
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct UpgradeValues {
+    pub flight: i32,
+    pub hit_points: i32,
+    pub kind: i32,
+    pub unit_type: i64,
+}
+
 /// The player calls of `RefreshUpgrades` beyond the selection's.
 pub trait UpgradesHost: SelectionHost {
     /// the upgrade's `Init()`
-    fn init_upgrade(&mut self, upgrade: u64);
-    /// a complex unit's `mFlightTime`
-    fn flight_time(&mut self, complex: u64) -> i32;
+    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<(UpgradeValues, UpgradeValues)>;
     /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn set_flight_time(&mut self, complex: u64, value: i32);
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32);
     fn make_area_effects(&mut self, complex: u64);
 }
 
@@ -258,28 +285,30 @@ fn rescale(value: i32, old: i32, new: i32) -> i32 {
     crate::units::load::um_ceil(scaled) as f32 as i32
 }
 
+pub(super) fn scaled_flight(value: i32, old: i32, new: i32) -> Option<i32> {
+    let result = rescale(value, old, new);
+    (result > 0).then_some(result)
+}
+
+impl super::step::UnitStep<'_> {
+    /// Re-resolve after the hit-point callback. A depleted aircraft stays depleted.
+    pub(super) fn rescale_flight_time(self, old: i32, new: i32) {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        let time = &mut unit.complex.mFlightTime;
+        if let Some(value) = scaled_flight(*time, old, new) {
+            *time = value;
+        }
+    }
+}
+
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
 /// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
-    // The table length is fixed on entry. Re-resolve all subsequent upgrade links
-    // after each initialization and its unit callbacks.
-    let mut next = 0;
-    let mut limit = None;
-    while let Some((upgrade, (old_flight, old_hit_points, old_kind, _))) = h.inspect(|_, records| {
-        let count = *limit.get_or_insert_with(|| records.class_count());
-        let upgrades = records.player_upgrades(player);
-        while next < count {
-            let upgrade = upgrades.get(next as i32 as usize).copied().unwrap_or(0);
-            next += 1;
-            if upgrade != 0 {
-                return Some((upgrade, records.upgrade_values(upgrade)));
-            }
-        }
-        None
-    }) {
-        h.init_upgrade(upgrade);
-        let (flight, hit_points, kind, unit_type) = h.inspect(|_, records| records.upgrade_values(upgrade));
+    let mut cursor = UpgradeCursor::default();
+    while let Some((before, after)) = h.refresh_next(player, &mut cursor) {
+        let UpgradeValues { flight: old_flight, hit_points: old_hit_points, kind: old_kind, .. } = before;
+        let UpgradeValues { flight, hit_points, kind, unit_type } = after;
         if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
             continue;
         }
@@ -304,10 +333,7 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
                 continue;
             }
             if old_flight != flight {
-                let v = rescale(h.flight_time(complex), old_flight, flight);
-                if v > 0 {
-                    h.set_flight_time(complex, v);
-                }
+                h.rescale_flight_time(complex, old_flight, flight);
             }
             if old_kind != kind {
                 h.make_area_effects(complex);

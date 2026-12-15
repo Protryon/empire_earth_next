@@ -84,15 +84,10 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
     request::with_request(path, |q| f(q)).expect("live path request")
 }
 
-fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_unit(unit, f)
-}
-
-fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::units::rec::with_unit_mut(unit, f);
-}
-
 impl go::GroupRecords for crate::World {
+    fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.read(self, ids)
+    }
     type Layout<'a> = crate::formations::units::PathFormation<'a>;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
         crate::formations::units::PathFormation::new(self, formation, units)
@@ -141,14 +136,6 @@ impl go::GroupRecords for crate::World {
         go::next_validation_in(self, pending, start)
     }
 
-    fn class_count(&self) -> u64 {
-        u64::from(self.unit_classes().len() as u32)
-    }
-
-    fn player_upgrades(&self, player: u64) -> &[u64] {
-        self.player_by_handle(player).map_or(&[], |p| p.objects.upgrades.as_slice())
-    }
-
     fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
         self.player_by_handle(player)
             .map(|pl| go::PlayerGroupSlots {
@@ -175,14 +162,6 @@ impl go::GroupRecords for crate::World {
         let p = WorldView::from_world(self)?.current_player()?;
         Some((p.handle(), p.selected_group_handle()))
     }
-
-    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64) {
-        let Some(upgrade) = self.upgrade(upgrade) else { return (0, 0, 0, 0) };
-        let f = &upgrade.fields;
-        let unit_type =
-            upgrade.class_id().and_then(|id| self.class(id)).map_or(0, |c| c.fields.mUnitType as u32 as i32 as i64);
-        (f.mFlightTime, f.mMaxHitPoints, f.mAreaEffectTemplates[0], unit_type)
-    }
 }
 
 impl GroupHost for GameGroups {
@@ -196,8 +175,8 @@ impl GroupHost for GameGroups {
     fn dereference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::release_unit_ref(unit);
     }
-    fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
+    fn change_membership(&mut self, unit: u64, change: go::Membership) -> u32 {
+        super::step::UnitStep::live(unit, |step| step.change_membership(change))
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -335,19 +314,18 @@ impl GroupHost for GameGroups {
             })
         })
     }
-    fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
-    }
-    fn clear_area_outlines(&mut self) {
-        crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
+    fn clear_area_outlines_if_shown(&mut self) {
+        crate::units::rec::MapWrite::ClearOutlines.edit(|m| m.tile_runs.clear());
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // Resolve the RTS map once. The continent lookup may re-enter the world,
         // so detach the output buffer until the last edge has been visited.
-        use crate::units::rec::MapSource;
+        use crate::units::rec::{MapSource, MapWrite};
         let Some((handle, space, mut runs)) =
             MapSource::Published.edit(|m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
         else {
+            // The selection still needs a matching clear even if no map was published.
+            MapWrite::ShowOutlines(None).edit(|_| ());
             return;
         };
         crate::terrain::raise::selection_runs(
@@ -357,7 +335,7 @@ impl GroupHost for GameGroups {
             &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
             &mut runs,
         );
-        MapSource::Installed(handle).edit(|m| m.tile_runs = runs);
+        MapWrite::ShowOutlines(Some(handle)).edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         crate::world::game_hooks::area_records().template_radius(template as u32)
@@ -380,8 +358,13 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        let tile = crate::units::rec::unit_tile_handle(unit);
-        let id = self.player_id(player);
+        let (tile, id) = self.inspect(|world, _| {
+            let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
+            (
+                crate::units::rec::tile_handle_in(world, position),
+                world.player_by_handle(player).map_or(0, |p| p.raw_id()),
+            )
+        });
         crate::units::dm_body::has_doppelganger_of(
             &mut crate::units::dm_body::game::Game::default(),
             tile,
@@ -427,22 +410,23 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        crate::units::ffi::Selection::Pick(player).collect(ids)
+        self.inspect(|world, _| crate::units::ffi::Selection::Pick(player).read(world, ids)).finish()
     }
 }
 
 impl crate::units::selection::UpgradesHost for GameGroups {
-    fn init_upgrade(&mut self, upgrade: u64) {
-        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), upgrade);
-    }
-    fn flight_time(&mut self, complex: u64) -> i32 {
-        read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
+    fn refresh_next(
+        &mut self,
+        player: u64,
+        cursor: &mut super::selection::UpgradeCursor,
+    ) -> Option<(super::selection::UpgradeValues, super::selection::UpgradeValues)> {
+        crate::units::uc_rest::refresh_upgrade(&mut crate::units::uc_body::game::Game::default(), player, cursor)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
-    fn set_flight_time(&mut self, complex: u64, value: i32) {
-        edit_unit(complex, |u| u.complex.mFlightTime = value);
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
+        super::step::UnitStep::live(complex, |step| step.rescale_flight_time(old, new));
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);

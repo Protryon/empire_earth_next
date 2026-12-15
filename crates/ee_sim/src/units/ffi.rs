@@ -47,7 +47,7 @@ impl UnitIds {
         }
     }
 
-    pub(crate) fn resolve(&self, id: u32, referenced: bool) -> usize {
+    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> usize {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
         }
@@ -57,7 +57,7 @@ impl UnitIds {
             }
         }
         let live = self.live.get(&id).copied().unwrap_or(0);
-        if live != 0 || !referenced {
+        if live != 0 || matches!(lookup, UnitLookup::Live) {
             return live;
         }
         self.dying.iter().rev().find(|&&(key, _)| key == id).map_or(0, |&(_, unit)| unit)
@@ -77,23 +77,21 @@ pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.
 pub fn ee_units_world_clearing(on: bool) {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_ids.clearing = on);
+    crate::world::game_hooks::with_world_mut(|w| {
+        if !on {
+            // All outgoing unit callbacks, including the active queues' final
+            // releases, have finished. Publish both changes together.
+            w.patrol_groups_mut().reset_ids();
+        }
+        w.unit_ids.clearing = on;
+    });
 }
 
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
 /// The registry may retain a deferred address, so validate membership in the same arena.
 pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
-    if id == crate::units::host::EE_UNIT_ID_NONE {
-        return None;
-    }
-    let handle = world.unit_ids.resolve(id, false);
+    let handle = world.unit_ids.resolve(id, UnitLookup::Live);
     world.units().get_by_handle(handle as u64)
-}
-
-/// Read an RTS id and its related records without releasing the World
-/// between resolving the registry entry and following the link.
-pub(super) fn with_resolved_id<R>(id: u32, referenced: bool, read: impl FnOnce(&crate::World, usize) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| read(w, w.unit_ids.resolve(id, referenced)))
 }
 
 /// Live lookups ignore invalidated units. A holder of a reference may keep
@@ -110,16 +108,8 @@ impl UnitLookup {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
         }
-        with_resolved_id(id, matches!(self, Self::Held), |_, handle| handle)
+        crate::world::game_hooks::with_world(|world| world.unit_ids.resolve(id, self))
     }
-}
-
-/// Read both parts before any per-unit checksum can call back into the game.
-pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
-    if flags & (3 | 8 | 0x20) == 0 {
-        return (0, 0);
-    }
-    crate::world::game_hooks::with_world(|world| world.checksum_inputs(flags))
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
@@ -128,45 +118,94 @@ pub(super) enum Selection {
     Fill { player: Option<u64>, slot: i64 },
 }
 
-impl Selection {
-    /// Read the selection and its optional capture metadata together. Dry fills
-    /// do not record, while live empty selections still emit case 100.
-    pub(super) fn collect(self, ids: &[u32]) -> Vec<u32> {
-        use crate::units::pick_sweep::{fill_record, pick_record, player_index, FILL_TAG, PICK_TAG};
-        let mut result = Vec::with_capacity(ids.len());
-        let capture_player = match self {
-            Self::Pick(player) => Some(player),
-            Self::Fill { player, .. } => player,
-        };
-        if ids.is_empty() && capture_player.is_none() {
-            return result;
+/// A filter only needs a reference to the current refreshed row. Keep
+/// that row local so selecting units never writes to the shared store.
+struct SelectionRows<'a> {
+    world: &'a crate::World,
+    current: Option<crate::units::store::EeUnitRecord>,
+}
+
+impl crate::units::store::UnitView for SelectionRows<'_> {
+    fn unit(&mut self, id: u32) -> Option<&crate::units::store::EeUnitRecord> {
+        self.current = self.world.unit_record(id);
+        self.current.as_ref()
+    }
+}
+
+/// A pick or fill can emit a capture once the group releases its World borrow.
+#[must_use]
+pub struct SelectedMembers {
+    members: Vec<u32>,
+    capture: Option<SelectionCapture>,
+}
+
+struct SelectionCapture {
+    owner: std::sync::Arc<crate::app::capture::Recording>,
+    tag: u32,
+    bytes: Vec<u8>,
+}
+
+impl SelectedMembers {
+    pub fn unrecorded(members: Vec<u32>) -> Self {
+        Self { members, capture: None }
+    }
+
+    pub(super) fn finish(self) -> Vec<u32> {
+        if let Some(SelectionCapture { owner, tag, bytes }) = self.capture {
+            owner.commit(tag, &bytes);
         }
-        let capture = crate::world::game_hooks::with_world_mut(|world| {
-            if !ids.is_empty() {
-                world.with_unit_store_ctx(|store, _| match self {
-                    Self::Pick(player) => crate::units::select::select_pick(store, player, ids, &mut result),
-                    Self::Fill { slot, .. } => crate::units::group::fill_members(store, ids, slot, &mut result),
-                });
+        self.members
+    }
+}
+
+impl Selection {
+    /// Resolve the live rows and recording owner together. Even an empty
+    /// live selection records case 100, while dry fills never record.
+    pub(super) fn read(self, world: &crate::World, ids: &[u32]) -> SelectedMembers {
+        use crate::units::pick_sweep::{fill_record, pick_record, player_index, FILL_TAG, PICK_TAG};
+        let mut rows = SelectionRows { world, current: None };
+        let mut result = SelectedMembers::unrecorded(Vec::with_capacity(ids.len()));
+        let player = match self {
+            Self::Pick(player) => {
+                crate::units::select::select_pick(&mut rows, player, ids, &mut result.members);
+                Some(player)
             }
-            let player = capture_player?;
-            if !world.recording.active() {
-                return None;
+            Self::Fill { player, slot } => {
+                crate::units::group::fill_members(&mut rows, ids, slot, &mut result.members);
+                player
             }
+        };
+        if let Some(player) = player.filter(|_| world.recording.active()) {
             let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
-            Some((world.recording.clone(), index))
-        });
-        if let Some((owner, index)) = capture {
-            match self {
-                Self::Pick(_) => owner.commit(PICK_TAG, &pick_record(100, index, ids, &result)),
-                Self::Fill { slot, .. } => owner.commit(FILL_TAG, &fill_record(100, index, slot, ids, &result)),
-            }
+            let (tag, bytes) = match self {
+                Self::Pick(_) => (PICK_TAG, pick_record(100, index, ids, &result.members)),
+                Self::Fill { slot, .. } => (FILL_TAG, fill_record(100, index, slot, ids, &result.members)),
+            };
+            result.capture = Some(SelectionCapture { owner: world.recording.clone(), tag, bytes });
         }
         result
+    }
+
+    #[cfg(test)]
+    fn collect(self, ids: &[u32]) -> Vec<u32> {
+        crate::world::game_hooks::with_world(|world| self.read(world, ids)).finish()
     }
 }
 
 pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
-    Selection::Fill { player: None, slot }.collect(ids)
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let selection = Selection::Fill { player: None, slot };
+    #[cfg(test)]
+    {
+        selection.collect(ids)
+    }
+    #[cfg(not(test))]
+    {
+        use crate::units::{group_host::GameGroups, group_obj::GroupHost};
+        GameGroups.inspect(|world, _| selection.read(world, ids)).finish()
+    }
 }
 
 /// `EEMExplore::Execute`'s body (`group::explore`) for the sender `player` (an `EEPlayer*`) and its selection
@@ -447,10 +486,10 @@ mod tests {
         a.unit_ids.register(1, 123);
         b.unit_ids.register(1, 456);
         assert!(a.unit_ids.unregister(1, 123));
-        assert_eq!(a.unit_ids.resolve(1, true), 123);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 123);
         a.clear();
-        assert_eq!(a.unit_ids.resolve(1, true), 0);
-        assert_eq!(b.unit_ids.resolve(1, false), 456);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 0);
+        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), 456);
     }
 
     #[test]
@@ -603,6 +642,28 @@ mod tests {
         assert!(live_record(rec.id).is_none());
         with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec)));
         assert_eq!(clear_player(0xfc00), 1);
+    }
+
+    #[test]
+    fn a_dry_fill_retains_the_read_generation_and_never_records() {
+        let mut world = crate::World::new();
+        let mut rec = EeUnitRecord {
+            id: 27,
+            player: 1,
+            object: 3,
+            valid: 1,
+            hit_points: 5,
+            domains: crate::units::group::EE_MOVEMENT_LAND,
+            ..Default::default()
+        };
+        world.with_unit_store_ctx(|s, _| s.insert(rec));
+        let read = |world: &crate::World| Selection::Fill { player: None, slot: 2 }.read(world, &[9, 27, 27]);
+        let first = read(&world);
+        assert!(first.capture.is_none());
+        rec.hit_points = 0;
+        world.with_unit_store_ctx(|s, _| s.insert(rec));
+        assert!(read(&world).finish().is_empty());
+        assert_eq!(first.finish(), [1, 2]);
     }
 
     #[test]
