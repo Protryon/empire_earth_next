@@ -195,8 +195,8 @@ pub(crate) fn mf_chat_top(rec: &FormCallHead, value: i64) {
 pub(crate) fn mf_hide_messages(rec: &FormCallHead) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
 }
-pub(crate) fn mf_update_cursor(_rec: &FormCallHead) {
-    crate::screens::cursor_ffi::ee_screens_update_cursor_kind()
+pub(crate) fn mf_update_cursor(rec: &FormCallHead) {
+    crate::screens::cursor_ffi::ee_screens_update_cursor_kind(&rec.token)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
@@ -696,7 +696,7 @@ pub(crate) fn with_form_args<R>(
 ) -> R {
     let mut o = super::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
-    f(&mut FormCallHead { o, text: Default::default() })
+    f(&mut FormCallHead { o, ..Default::default() })
 }
 
 pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
@@ -935,11 +935,6 @@ pub(crate) fn pt_researched(unit: usize) -> i64 {
 }
 pub(crate) fn pt_progress(unit: usize) -> f32 {
     super::hud_views::portrait_queue(unit).1
-}
-
-pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
-    let class = tt::nd(tt::live(node)).mUnitClass as u32;
-    r::player_upgrade(r::unit_player(unit), class)
 }
 
 // ---- the map's tiles

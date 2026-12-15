@@ -1465,17 +1465,51 @@ fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> 
     Some(&list[at + 1..])
 }
 
-/// A later effect takes precedence if it predates the start epoch and isn't obsoleted in the editor.
-fn is_latest_effect<H: TechHost + ?Sized>(h: &mut H, start: i32, later_ids: &[i32]) -> bool {
-    for later in later_ids {
-        if let Some(n) = h.node(*later) {
-            let f = rd(n);
-            if (f.mEpoch as i32) < start && !f.mScenEditorObsoleted {
-                return false;
+/// This lookup uses only players in the active table. A staged player
+/// is not an eligible recipient of scenario technology effects.
+pub(crate) fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
+    let slot = world.player_id_of_addr(player as usize)?;
+    world.player(slot)?.objects.mTechnologies
+}
+
+pub(crate) struct PlayerTechnology(pub i32);
+impl crate::units::player::PlayerQuery for PlayerTechnology {
+    type Output = Option<TechNodeId>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        world.tech().tree_get(active_tree(world, player)?, self.0)
+    }
+}
+
+pub(crate) struct LatestEffect {
+    pub id: i32,
+    pub unit_type: i32,
+    pub kind: i32,
+}
+
+impl crate::units::player::PlayerQuery for LatestEffect {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(tree) = active_tree(world, player) else { return false };
+        self.in_tree(world.tech(), tree, &world.tech_class_info)
+    }
+}
+
+impl LatestEffect {
+    /// A later effect takes precedence if it predates the start epoch
+    /// and isn't obsoleted in the editor. Unlisted effects always apply.
+    fn in_tree(self, store: &store::TechStore, tree: TechTreeId, table: &UnitClassTable) -> bool {
+        let Some(ids) = later_effects(table, self.id, self.unit_type, self.kind) else { return true };
+        let start = store.tree_fields(tree).mStartEpoch;
+        for &later in ids {
+            if let Some(node) = store.tree_get(tree, later) {
+                let fields = store.fields(node);
+                if (fields.mEpoch as i32) < start && !fields.mScenEditorObsoleted {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
 struct WalkHost<'a> {
@@ -1806,19 +1840,6 @@ pub fn ee_tech_walk_tree(
         }
     }
     0
-}
-
-/// `EETechTree::IsLatestEffect` for tree `t`.
-pub fn ee_tech_is_latest_effect(game: &dyn TechGame, t: TechTreeId, id: i32, unit_type: i32, kind: i32) -> bool {
-    // Only retain the matching suffix across host lookups. Read the start epoch
-    // in the same borrow and leave unlisted effects independent of the tree.
-    let Some((start, later)) = crate::world::game_hooks::with_world(|world| {
-        let ids = later_effects(&world.tech_class_info, id, unit_type, kind)?;
-        Some((world.tech().tree_fields(t).mStartEpoch, ids.to_vec()))
-    }) else {
-        return true;
-    };
-    is_latest_effect(&mut WalkHost::new(game, Tree(t)), start, &later)
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):

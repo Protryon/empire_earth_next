@@ -174,13 +174,8 @@ pub(crate) fn tick<C: Cpp + ?Sized>(
     let mut r = Record::default();
     r.f32(elapsed);
     let mut units = 0u32;
-    let players = c.aec_num_players();
-    for p in 1..players {
-        let player = c.aec_player(p);
-        if player == 0 {
-            continue;
-        }
-        let mut unit = c.aec_first_unit(player);
+    for p in 1..c.cbh_num_players() {
+        let mut unit = c.civh_first_unit(p as i32);
         while unit != 0 {
             let u = c.aes_unit_complex(unit);
             if u != 0 && (c.aes_own_count(u) != 0 || c.aes_affecting_count(u) != 0) {
@@ -248,13 +243,13 @@ mod tests {
     fn an_empty_world_records_its_counts_and_the_save() {
         let mut fake = Fake::default();
         let done = AtomicBool::new(true);
-        fake.answer("aec_active", &[1]).answer("aec_num_players", &[2]).answer("aec_player", &[0]);
+        fake.answer("aec_active", &[1]).answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
         fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
         tick(&mut fake, 2000.0, &done, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
         assert_eq!(
             fake.calls(),
-            "aec_active()\naec_num_players()\naec_player(1)\naem_manager()\naem_effects_count(9)\n\
+            "aec_active()\ncbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)\n\
              cbh_num_players()\naem_manager()\naem_effects_count(9)"
         );
         let mut want = 2000.0f32.to_le_bytes().to_vec();

@@ -4,10 +4,6 @@ use std::ffi::c_void;
 
 use super::P;
 
-pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
-    super::records::with_units_mut(|units| units.set_pool_size(chunk_size, max_chunks));
-}
-
 pub fn cu_release_pool() {
     #[cfg(not(test))]
     ee_sim::units::cu_small::game::release_pool();

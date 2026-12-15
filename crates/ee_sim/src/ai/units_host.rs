@@ -100,7 +100,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 
 /// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
-pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
+pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
     f.reset();
     let g = u.goal_handle();
     let call = |op: GoalAction| {
@@ -135,8 +135,10 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
             _ => 0,
         };
     }
-    let (unbuilt, target_id, home_base_id, moving_class) = crate::ai::ai_world(|w| {
+    let (unbuilt, target_id, home_base_id, moving_class) = state.read(|w, st| {
         let units = w.units();
+        f.held = own_id.is_some_and(|id| st.held.contains(&id));
+        f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
         let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
         let unbuilt = check_stalled
             && target_u
@@ -388,12 +390,26 @@ pub(super) fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     tiles_out(t, shore)
 }
 
+/// The tile walk and candidate checks share a single view of the units.
+/// Both the input and output capture records are written outside the borrow.
+fn wall_units<R>(
+    tiles: &[[i32; 2]],
+    note: crate::units::uu_note::Note,
+    mut choose: impl FnMut(&crate::World, UnitView<'_>, ClassView<'_>) -> Option<R>,
+) -> Option<R> {
+    let (units, found) = crate::ai::ai_world(|world| {
+        let published = WorldView::from_world(world).and_then(|v| v.map()).map_or(0, |map| map.handle());
+        crate::ai::wall_scan::scan(world, published, tiles, |u, c| choose(world, u, c))
+    });
+    note.i(i64::from(units.len() as i32)).us(&units);
+    found
+}
+
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
 /// wall pieces on the line excepted.
-pub(super) fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
-    let line: Vec<[i32; 2]> = t.xy.iter().map(|&(x, y)| [x, y]).collect();
+pub(super) fn wall_blocked(me: CpHandle, line: &[[i32; 2]]) -> bool {
     let mut all: Vec<[i32; 2]> = Vec::new();
-    for p in &line {
+    for p in line {
         all.push(*p);
         for radius in 1..=2 {
             all.extend(crate::units::uu_ffi::square_ring_tiles(p[0], p[1], radius));
@@ -402,54 +418,36 @@ pub(super) fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     // U2DPoint's order: lower y first, then larger x
     all.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
     all.dedup();
-    let mut units = Vec::new();
-    crate::units::uu_ffi::units_on(&all, &mut units);
-    crate::ai::ai_world(|world| {
-        for handle in units {
-            let Some(v) = UnitView::from_world_handle(world, handle) else { continue };
-            let Some(class) = v.class_in(world) else { continue };
-            if !class.land_building() {
-                continue;
-            }
-            let (x, y) = v.tile_xy();
-            let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me as u64)
-                && class.wall()
-                && class.category() != k::CATEGORY_GATE
-                && line.contains(&[x as i32, y as i32]);
-            if !own_wall {
-                return true;
-            }
+    let n = crate::units::uu_note::Note::begin(42);
+    n.t(&all).us(&[]);
+    wall_units(&all, n, |world, v, class| {
+        if !class.land_building() {
+            return None;
         }
-        false
+        let (x, y) = v.tile_xy();
+        let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0)
+            && class.wall()
+            && class.category() != k::CATEGORY_GATE
+            && line.contains(&[x as i32, y as i32]);
+        (!own_wall).then_some(())
     })
+    .is_some()
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
 pub(super) fn gate_side(player: CpHandle, x: i32, y: i32) -> i64 {
-    let me = player.as_ptr();
     let n = crate::units::uu_note::Note::begin(41);
     n.i(x as i64).i(y as i64);
-    let mut units = Vec::new();
-    let count = crate::units::uu::units_on(&mut crate::units::uu_host::Game, &[[x as i32, y as i32]], &mut units);
-    n.i(count.into()).us(&units);
-    // the note closes here, as EEGetUnitsOnTile returned: the gate fits' own notes are outermost
-    drop(n);
-    // GetHitPoints() and the rest are the unit's own (a wall piece answers for its whole wall)
-    // Resolve each candidate against one world snapshot. The fit checks
-    // below call the engine and must run after this borrow ends.
-    let Some(((wall_x, wall_y), wall_type)) = crate::ai::ai_world(|world| {
-        units.into_iter().find_map(|handle| {
-            let u = UnitView::from_world_handle(world, handle)?;
-            let class = u.class_in(world)?;
-            (class.wall()
-                && u.hit_points() > 0
-                && u.player_in(world)?.handle() == me as u64
-                && u.complex_unit_in(world)?.is_built())
-            .then(|| (u.tile_xy(), class.unit_type() as u32))
-        })
+    let Some(((wall_x, wall_y), wall_type)) = wall_units(&[[x, y]], n, |world, u, class| {
+        (class.wall()
+            && u.hit_points() > 0
+            && u.player_in(world)?.handle() == player.0
+            && u.complex_unit_in(world)?.is_built())
+        .then(|| (u.tile_xy(), class.unit_type() as u32))
     }) else {
         return 0;
     };
+    // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
     for side in 1..=4 {
         if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
             wall_x as i32,

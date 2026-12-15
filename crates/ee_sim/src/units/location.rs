@@ -61,16 +61,48 @@ pub fn get(goal: u64) -> EeUnitsLocationGoal {
 }
 
 pub(super) fn with_argument(goal: u64) -> (bool, EeUnitsLocationGoal) {
+    read_order(goal, OrderKind::Location)
+}
+
+/// Movement can follow a heal order inherited from the location goal. Such
+/// orders store their target point as raw float bits and have no yaw.
+pub(super) fn movement(goal: u64) -> EeUnitsLocationGoal {
+    if goal == 0 {
+        return EeUnitsLocationGoal::default();
+    }
+    read_order(goal, OrderKind::Movement).1
+}
+
+pub(super) fn movement_of(record: &crate::world::Goal) -> Option<EeUnitsLocationGoal> {
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION, GoalKind::Location(l)) => Some(*l),
+        (crate::combat::goal_heal::GOAL_HEAL_UNIT, GoalKind::Heal(h)) => {
+            Some(EeUnitsLocationGoal { location: h.location.map(f32::from_bits), ..Default::default() })
+        }
+        (GOAL_LOCATION | crate::combat::goal_heal::GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
+        _ => None,
+    }
+}
+
+enum OrderKind {
+    Location,
+    Movement,
+}
+
+fn read_order(goal: u64, order: OrderKind) -> (bool, EeUnitsLocationGoal) {
     with_goals(|goals| {
         if let Some(record) = goals.get_raw(goal) {
-            let location = match &record.state {
-                GoalKind::Location(l) => *l,
-                _ => EeUnitsLocationGoal::default(),
+            let location = match order {
+                OrderKind::Location => match &record.state {
+                    GoalKind::Location(l) => *l,
+                    _ => EeUnitsLocationGoal::default(),
+                },
+                OrderKind::Movement => movement_of(record).unwrap_or_default(),
             };
             return (record.b1c, location);
         }
         #[cfg(test)]
-        if let Some(GoalKind::Location(l)) = goals.kind_state(goal) {
+        if let (OrderKind::Location, Some(GoalKind::Location(l))) = (order, goals.kind_state(goal)) {
             return (false, *l);
         }
         Default::default()
@@ -84,6 +116,7 @@ pub(super) enum PathEdit {
     Movement(bool),
     GroupState(u8),
     Point([f32; 3]),
+    MovementPoint([f32; 3]),
     Location(EeUnitsLocationGoal),
 }
 
@@ -92,11 +125,11 @@ impl PathEdit {
         with_goals_mut(|goals| self.apply_in(goals, goal));
     }
 
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
         let Some(record) = goals.get_raw_mut(goal) else {
             // Synthetic handles in unit tests keep their kind state outside the arena.
             #[cfg(test)]
-            if !matches!(self, Self::Formation { .. }) {
+            if !matches!(self, Self::Formation { .. } | Self::MovementPoint(_)) {
                 let mut l = match goals.kind_state(goal) {
                     Some(GoalKind::Location(l)) => *l,
                     _ => EeUnitsLocationGoal::default(),
@@ -106,6 +139,24 @@ impl PathEdit {
             }
             return;
         };
+        if let Self::MovementPoint(point) = self {
+            match record.kind {
+                crate::combat::goal_heal::GOAL_HEAL_UNIT => {
+                    let location = point.map(f32::to_bits);
+                    if let GoalKind::Heal(h) = &mut record.state {
+                        h.location = location;
+                    } else {
+                        record.state = GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
+                            location,
+                            ..Default::default()
+                        });
+                    }
+                    return;
+                }
+                GOAL_LOCATION => {}
+                _ => return,
+            }
+        }
         if let Self::Formation { behind } = self {
             if !behind {
                 record.b1d = true;
@@ -128,7 +179,7 @@ impl PathEdit {
             Self::Formation { .. } => record.group_path_state = 0,
             Self::GroupState(state) => record.group_path_state = state,
             Self::Movement(group) => record.group_movement = group,
-            Self::Point(point) => record.location = point,
+            Self::Point(point) | Self::MovementPoint(point) => record.location = point,
             Self::Location(location) => *record = location,
         }
     }
@@ -139,7 +190,7 @@ pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
 }
 
 fn remove(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    crate::units::goal_obj::detach(goal);
 }
 
 /// The location goal's host calls beyond the common ones.

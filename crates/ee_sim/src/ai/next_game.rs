@@ -58,28 +58,30 @@ struct LiveNext(crate::cp::objects::CpNextStateHandle);
 
 impl LiveNext {
     fn ensure(me: CpHandle) -> Self {
-        crate::cp::objects::with_objects(me.0, |o| {
-            if o.mNextState.is_null() {
-                o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
-            }
-            Self(o.mNextState)
-        })
+        crate::cp::objects::with_objects(me.0, Self::ensure_in)
+    }
+
+    fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> Self {
+        if objects.mNextState.is_null() {
+            objects.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
+        }
+        Self(objects.mNextState)
     }
 
     fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
         (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
     }
 
+    fn active_in(player: &crate::world::Player) -> Option<Self> {
+        let objects = &player.computer().expect("computer player").objects;
+        (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
+    }
+
     fn active(me: CpHandle) -> Option<Self> {
         if me.is_null() {
             return None;
         }
-        crate::cp::Owner::Player(me.0)
-            .read(|_, player| {
-                let objects = &player.computer().expect("computer player").objects;
-                (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
-            })
-            .expect("registered computer player")
+        crate::cp::Owner::Player(me.0).read(|_, player| Self::active_in(player)).expect("registered computer player")
     }
 
     fn apply<R>(self, f: impl FnOnce(&mut NextState) -> R) -> R {
@@ -455,14 +457,15 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
 pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
-    let s = crate::ai::ai_world_mut(|world| reason.detach(me, world));
+    use crate::units::player_native::PlayerMutation;
+    let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
+    let (s, released) = crate::ai::units_state::DetachInterpreter(&retire).apply();
     if !s.is_null() {
-        // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
+        // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+        drop(retire.apply());
     }
-    if reason == Retirement::Reset {
-        crate::ai::ai_world_mut(|world| me.remove_units(world));
-    }
+    drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
@@ -2348,11 +2351,10 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle) -> Option<MicroDeadline> {
+fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHost) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
-    let mut lua = with_next_mut(cp, |s| s.lua.take())?;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
     with_next_mut(cp, |s| s.lua = Some(lua));
@@ -2398,8 +2400,16 @@ pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
     with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
-pub(super) fn enemy_near(g: &Game<'_>, x: i32, y: i32) -> bool {
-    with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0)
+pub(super) fn enemy_near(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> bool {
+    // The all-visible branch only reads region values, unit fields and
+    // diplomacy. The ordinary threat lookup can enter the game again.
+    let visible = crate::cp::Owner::Player(g.me_ptr.0)
+        .read(|world, player| {
+            let sees_all = LiveNext::active_in(player)?.apply(|s| s.capabilities.is_some_and(|c| c.sees_all));
+            sees_all.then(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, map, x, y) > 0)
+        })
+        .flatten();
+    visible.unwrap_or_else(|| with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0))
 }
 
 // the reflexes (EECPReflexes.cpp before)

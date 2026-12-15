@@ -4,7 +4,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
@@ -78,15 +77,4 @@ pub(super) fn sunk_top_z(unit: u64) -> f32 {
 pub(super) fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
     let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
     ee_data::db_tables::animals().fields(animal).unwrap_or_default()
-}
-
-/// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> bool {
-    use crate::units::goal_obj::GoalCall;
-    let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
-        let goal = u.complex.mGoalState;
-        GoalCall::from_record(goal.map_or(0, crate::ids::GoalId::to_raw), op, goal.and_then(|id| world.goals().get(id)))
-    })
-    .unwrap_or_else(|| GoalCall::from_record(0, op, None));
-    call.invoke((unit, 0)) != 0
 }

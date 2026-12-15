@@ -434,7 +434,7 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
     use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
-    use crate::world::unit_class_upgrade::{new_upgrade, remove_upgrade};
+    use crate::world::unit_class_upgrade::remove_upgrade;
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -443,8 +443,22 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
-    let upgrade = new_upgrade(handles[0]);
+    base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
+    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![None, Some(base)]);
+    let (upgrade, initial) = crate::world::game_hooks::with_world_mut(|w| {
+        assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
+        let handle = create_upgrade(w, ClassId::new(1));
+        let u = w.upgrade(handle).unwrap();
+        assert_eq!(u.class_id(), Some(ClassId::new(1)));
+        assert_eq!(u.button_handle(), 19);
+        assert_eq!(u.model_handle(), 20);
+        assert_eq!(u.links.mAcknowledgeSounds.map(|s| s.raw()), [21, 22]);
+        assert_eq!(u.links.mCreationSound.raw(), 23);
+        assert_eq!(u.links.mDeathSound.raw(), 24);
+        assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
+        assert_eq!((u.fields.mMediaCount, u.fields.mButtonLoadCount), (0, 0));
+        (handle, u.fields)
+    });
     let mut h = Mock::default();
     crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, _| u.total_cost = 79).unwrap();
     upgrade_init(&mut h, upgrade);
@@ -454,6 +468,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     );
     let u = remove_upgrade(upgrade).unwrap();
     assert_eq!(u.total_cost, 0);
+    assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
     assert!(u.fields.mIsInitialized);
 }

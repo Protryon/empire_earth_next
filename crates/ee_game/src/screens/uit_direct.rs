@@ -4,6 +4,8 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::gamecpp::records::{self, read_unit, UnitKey};
+
 type Cpp = *mut core::ffi::c_void;
 
 /// `form->GetMouseLocation()` for the other direct modules.
@@ -28,7 +30,10 @@ use super::main_form_fields::{with_fields, with_objects};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.hit_points() > 0 && u.has_tile_node())
+    read_unit(UnitKey::Handle(unit), |w, u| {
+        Some(u.unit.mHitPoints > 0 && u.rts.mTileNode.is_some() && w.units().get(u.unit.mComplexUnit?).is_some())
+    })
+    .unwrap_or(false)
 }
 
 pub(crate) fn um_set_in_editor(manager: usize) {
@@ -120,141 +125,107 @@ pub(crate) fn ug_timer_running() -> bool {
     crate::gamecpp::records::g_physics_rts().timer_running()
 }
 
-// ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the
-// ee_sim views of their Rust records; a NULL object answers 0)
+// Resolve technology IDs in the node store. Unit reads use the arena key directly.
+use crate::tech_tree::objects as tt;
+use ee_sim::world::ClassView;
 
-use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead};
-
-pub(crate) fn token() -> WorldRead {
-    // SAFETY: the UI thread's calls run where the C++ shims read the same objects
-    crate::gamecpp::records::world_read()
-}
-
-/// The unit `unit`'s view handed to `f` (`default` for 0).
-pub(crate) fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    let t = token();
-    match ee_sim::world::UnitView::of(&t, unit as u64) {
-        Some(u) => f(&u),
-        None => default,
-    }
-}
-
-/// The unit's complex unit's view (`unit->mComplexUnit`) handed to `f`.
-fn with_complex<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    let t = token();
-    match ee_sim::world::UnitView::of(&t, unit as u64).and_then(|u| u.complex_unit()) {
-        Some(c) => f(&c),
-        None => default,
-    }
-}
-
-/// The class upgrade `up`'s view handed to `f`.
-fn with_stats<R>(up: usize, default: R, f: impl FnOnce(&StatsView<'_>) -> R) -> R {
-    let t = token();
-    // SAFETY: a live class upgrade or NULL
-    match StatsView::of(&t, up as u64) {
-        Some(s) => f(&s),
-        None => default,
-    }
-}
-
-/// The tech node `node`'s view handed to `f`.
-fn with_node<R>(node: usize, default: R, f: impl FnOnce(&NodeView<'_>) -> R) -> R {
-    let t = token();
-    match NodeView::of(&t, node as u64) {
-        Some(n) => f(&n),
-        None => default,
-    }
-}
-
-/// The tech node's data (`node->mData`) member `$f`.
 macro_rules! node_data {
     ($node:expr, $default:expr, $f:ident) => {
-        // SAFETY: live tech node data under WorldRead
-        with_node($node, $default, |n| n.data().map_or($default, |d| d.$f))
+        tt::node_of_handle($node)
+            .and_then(|id| ee_sim::tech::tree_objects::with_node_data(id, |data| data.fields.$f))
+            .unwrap_or($default)
     };
 }
 
-/// The call record's picked unit (`R(rec)->mPicked`).
-fn call_picked(rec: &FormCallHead) -> usize {
-    crate::gamecpp::records::unit_handle_opt(rec.o.mPicked)
-}
-
-/// The status box call's unit (`SBC(call).mUnit`).
-fn box_unit(call: &BoxCallHead) -> usize {
-    status_box_unit(call) as usize
-}
-
 pub(crate) fn mg_unit_complex(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.complex_unit_handle() as usize)
+    records::complex_of(unit)
 }
 pub(crate) fn mg_unit_alive(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.hit_points() != 0)
+    records::try_with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
 }
 pub(crate) fn sh_unit_has_complex(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.complex_unit_handle() != 0)
+    records::complex_of(unit) != 0
 }
 pub(crate) fn mg_unit_id(unit: usize) -> u32 {
-    with_unit(unit, 0, |u| u.id())
+    records::try_with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
 }
 pub(crate) fn mg_unit_class_type(unit: usize) -> u32 {
-    with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_type() as u32))
+    records::try_with_unit_class(unit, |c| c.fields.mUnitType as u32).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: usize, index: u32) -> u64 {
-    with_unit(unit, 0, |u| {
-        u.class().map_or(0, |c| c.unit_class().fields.mCommands.get(index as usize).map_or(0, |&v| v as u64))
-    })
+    records::try_with_unit_class(unit, |c| c.fields.mCommands.get(index as usize).copied())
+        .flatten()
+        .map_or(0, |v| v as u64)
 }
 pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
-    with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_class().fields.mNameStringID as i64))
+    records::try_with_unit_class(unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead) -> bool {
-    with_unit(call_picked(rec), false, |u| u.class().is_some_and(|c| c.wall()))
+    rec.o
+        .mPicked
+        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall)))
+        .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead) -> i64 {
-    with_unit(call_picked(rec), 0, |u| u.tile_xy().0)
+    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64))).unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead) -> i64 {
-    with_unit(call_picked(rec), 0, |u| u.tile_xy().1)
+    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: usize) -> bool {
-    with_unit(complex, false, |u| u.is_built())
+    records::try_with_unit(complex, |u| u.complex.mIsBuilt).unwrap_or(false)
 }
 pub(crate) fn mg_complex_commandable(complex: usize) -> bool {
-    with_unit(complex, false, |u| u.commandable())
+    records::try_with_unit(complex, |u| u.complex.mIsCommandable).unwrap_or(false)
 }
 /// `(long)mPower`.
 pub(crate) fn sbt_unit_power(unit: usize) -> i64 {
-    with_unit(unit, 0, |u| u.power())
+    records::try_with_unit(unit, |u| u.complex.mPower as i64).unwrap_or(0)
 }
 pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
-    with_complex(box_unit(call), false, |c| c.complex_fields().mIsLocked)
+    call.o
+        .mUnit
+        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked)))
+        .unwrap_or(false)
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
-    with_unit(box_unit(call), 0, |u| {
-        u.stats().and_then(|s| s.class()).map_or(0, |c| {
-            let armor = c.unit_class().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).map_or(0, |v| v as i64)
-        })
+    let Some(id) = call.o.mUnit else { return 0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        let class = world.class(stats.class_id()?)?;
+        class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
     })
+    .unwrap_or(0)
 }
-/// `mStats->mArmor[index]` of the status box call's unit (0 past the six).
+/// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
-    with_unit(box_unit(call), 0.0, |u| {
-        u.stats().map_or(0.0, |s| {
-            let armor = s.upgrade().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).unwrap_or(0.0)
-        })
+    let Some(id) = call.o.mUnit else { return 0.0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
+    })
+    .unwrap_or(0.)
+}
+/// The portrait queries the technology and its owner's upgrade in one world snapshot.
+/// A zero build scale is distinct from missing data or a non-production technology.
+pub(crate) fn portrait_build_scale(unit: usize, node: usize) -> Option<f32> {
+    let node = tt::node_of_handle(node)?;
+    super::hud_views::unit_owner(UnitKey::Handle(unit), |w, _, owner| {
+        let data = &w.tech().node_data(node)?.fields;
+        if !data.mMakesUnit {
+            return None;
+        }
+        let upgrade = *owner.player().objects.upgrades.get(data.mUnitClass as u32 as usize)?;
+        Some(w.upgrade(upgrade)?.fields.mBuildTimeScale)
     })
 }
-pub(crate) fn pt_upgrade_build_scale(up: usize) -> f32 {
-    with_stats(up, 0.0, |s| s.upgrade().fields.mBuildTimeScale)
-}
+
 /// The complex unit's `mStats->mButton`.
 pub(crate) fn unit_stats_button(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.stats().map_or(0, |s| s.button_handle() as usize))
+    read_unit(UnitKey::Handle(unit), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize))
+        .unwrap_or(0)
 }
 
 pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
@@ -281,21 +252,17 @@ pub(crate) fn sbt_node_name_id(node: usize) -> i64 {
     node_data!(node, 0, mNameID) as i64
 }
 pub(crate) fn mg_node_object(node: usize) -> usize {
-    with_node(node, 0, |n| n.fields().mButton.raw())
+    tt::node_of_handle(node).map_or(0, |id| tt::nf(id).mButton.raw())
 }
 pub(crate) fn mg_node_allowed(node: usize) -> bool {
-    with_node(node, false, |n| n.fields().mIsAllowed)
+    tt::node_of_handle(node).is_some_and(|id| tt::nf(id).mIsAllowed)
 }
 
 pub(crate) fn mg_player_observer(player: usize) -> bool {
-    let t = token();
-    // SAFETY: a live player or NULL
-    { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.observer())
+    ee_sim::units::player::with_player(player as u64, |p| p.rts.mObserverMode).unwrap_or(false)
 }
 pub(crate) fn mg_player_jit_on(player: usize) -> bool {
-    let t = token();
-    // SAFETY: as above
-    { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.player().fields.mJITManufacturing)
+    ee_sim::units::player::with_player(player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
 }
 
 pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
@@ -340,7 +307,8 @@ pub(crate) fn cur_flags(ctx: &CursorRead) -> i32 {
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    with_complex(target, false, |c| c.complex_fields().mIsDisabled)
+    read_unit(UnitKey::Handle(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled))
+        .unwrap_or(false)
 }
 
 pub(crate) fn ghost_can_place(ghost: u32) -> bool {
@@ -410,12 +378,12 @@ pub(crate) fn map_dimensions() -> super::mini_map::EeScreensMiniMapUpdate {
 
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.player().map_or(0, |p| p.handle() as usize))
+    records::unit_player(unit)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    with_unit(target, false, |u| u.has_tile_node())
+    records::try_with_unit(target, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
 pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
@@ -482,7 +450,7 @@ pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
     else {
         return false;
     };
-    with_unit(first, false, |u| u.id() == caster as u32)
+    records::try_with_unit(first, |u| u.rts.mUnitID == caster as u32).unwrap_or(false)
 }
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
 pub(crate) fn cu_camera_zoom() -> f32 {
@@ -496,15 +464,11 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 /// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
 fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    let t = token();
-    match usize::try_from(index).ok().and_then(|i| ClassView::by_index(&t, i)) {
-        Some(c) => f(&c),
-        None => default,
-    }
+    usize::try_from(index).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |c| f(&c))).unwrap_or(default)
 }
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    with_unit(unit, None, |u| u.class().map(|c| f(&c))).unwrap_or(default)
+    records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
 }
 
 pub(crate) fn uh_class_exists(index: i32) -> bool {
@@ -542,13 +506,20 @@ pub(crate) fn mg_complex_airport(complex: usize) -> bool {
 }
 /// The status box call's unit is a gate.
 pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
-    with_unit_class(box_unit(call), false, |c| c.category() == EEUnitCategory::kUnitCategoryGate as u64)
+    call.o
+        .mUnit
+        .and_then(|id| {
+            read_unit(UnitKey::Id(id), |w, u| {
+                Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32)
+            })
+        })
+        .unwrap_or(false)
 }
 pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
-    let t = token();
-    // SAFETY: the shim's contract: a live unit class or NULL
-    { ClassView::of(&t, class as u64) }
-        .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalBuilding as u64)
+    ee_sim::units::rec::with_class_ref(class as u64, |c, _| {
+        c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32
+    })
+    .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
@@ -676,7 +647,7 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    let class = with_unit(target, 0, |u| u.class().map_or(0, |c| c.handle()));
+    let class = records::unit_class(target) as u64;
     ee_sim::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
 }
 

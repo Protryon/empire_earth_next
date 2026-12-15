@@ -235,7 +235,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
         // ---- the units
         EE_SCREENS_SEFMX_RESOLVE => {
-            SEFX_UNIT.store(crate::rts::units::ee_rts_unit_resolve(i[0] as u32) as usize, Ordering::Relaxed)
+            SEFX_UNIT.store(ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32), Ordering::Relaxed)
         }
         EE_SCREENS_SEFMX_RESOLVED => return Some(out(i, SEFX_UNIT.load(Ordering::Relaxed))),
         EE_SCREENS_SEFMX_UNIT_ID => {

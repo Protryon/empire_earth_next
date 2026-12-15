@@ -28,6 +28,8 @@ struct Fake {
     copies: Vec<(Option<StatsHandle>, Option<StatsHandle>)>,
     queued: Vec<(u64, u64, i32)>,
     replaced: Vec<(u64, i32, u64)>,
+    restored: Vec<(u64, usize)>,
+    carried: Option<u64>,
     /// unit handle -> (hit points, complex, next)
     units: BTreeMap<u64, (u64, bool, u64)>,
     unit_reads: Vec<u64>,
@@ -100,7 +102,9 @@ impl EventEffects for Fake {
             view: EeTechUnitView {
                 unit_type: 7,
                 hit_points: hp as i32,
-                flags: EE_TECH_UNIT_ON_TILE | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
+                flags: EE_TECH_UNIT_ON_TILE
+                    | if Some(unit) == self.carried { EE_TECH_UNIT_CARRIED } else { 0 }
+                    | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
                 flight_time: 0,
             },
         }
@@ -129,15 +133,26 @@ impl EventEffects for Fake {
     fn node_kind(&mut self, _node: TechNodeId) -> i32 {
         0
     }
-    fn prepare_conversion(&mut self, _source: ClassTarget, _to: u32, _mode: effects::EeTechConversion) -> u64 {
-        CLASS
+    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
+        if walk.start.take().is_some() {
+            walk.class = CLASS;
+        }
+        if let Some(unit) = walk.restore.take() {
+            self.restored.push((unit, self.unit_reads.len()));
+        }
+        walk.units.next().map(|u| (u, self.unit_state(u)))
     }
     fn research(&mut self, _node: TechNodeId) -> i32 {
         0
     }
     fn tree_media(&mut self, _player: u64, _media: i32) {}
-    fn latest(&mut self, _target: ClassTarget, _id: i32, _kind: i32) -> bool {
-        false
+    fn media_target(
+        &mut self,
+        _player: u64,
+        _effect: &EeScenarioEvEffect,
+        _id: i32,
+    ) -> Option<(EventClass, StatsHandle)> {
+        None
     }
     fn make_area_effects(&mut self, _unit: u64) {}
     fn sight(&mut self, unit: u64, on: bool) {
@@ -195,7 +210,6 @@ impl EventEffects for Fake {
         self.replaced.push((request.unit, request.player as i32, request.class));
         self.replacement
     }
-    fn restore_behavior(&mut self, _unit: u64) {}
     fn set_range(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
     fn set_velocity(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
     fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
@@ -506,6 +520,28 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     assert_eq!(h.walks, vec![[7, 0, 3, 4, 5]]);
 }
 
+#[test]
+fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end() {
+    let mut h = Fake::new();
+    h.effects = vec![EeScenarioEvEffect { mNewUnitClass: 5, ..effect(19, 0) }];
+    h.events = vec![vec![0]];
+    h.enabled = true;
+    h.capture = true;
+    h.replacement = 0x99;
+    h.carried = Some(0x12);
+    h.of_type = vec![0x10, 0x11, 0x12, 0x13];
+    for id in [0x10, 0x12, 0x13] {
+        h.units.insert(id, (50, true, 0));
+    }
+    assert_eq!(trigger(&mut h, 0, 1, 0x413, 0, 0), 0);
+    assert_eq!(h.unit_reads, h.of_type);
+    assert_eq!(h.replaced, [(0x10, 1, CLASS), (0x13, 1, CLASS)]);
+    // A dead unit skips the write. A carried unit keeps the previous replacement.
+    assert_eq!(h.restored, [(0x99, 1), (0x99, 3), (0x99, 4)]);
+    assert_eq!(h.steps, [(0x10, true, 0), (0x11, false, 0), (0x12, false, 1), (0x13, true, 1)]);
+    assert_eq!(h.walks, [[7, 0, 3, 8, 5]]);
+}
+
 #[derive(Default)]
 struct File {
     opened: bool,
@@ -624,4 +660,31 @@ fn event_suppression_is_local_to_the_world() {
     assert!(!second.event_table.suppressed);
     first.event_table.set_events_enabled(true);
     assert!(!first.event_table.suppressed);
+}
+
+#[test]
+fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
+    use crate::units::player::PlayerQuery;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mUnitType = 2;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![0, 0, upgrade];
+    world.set_player(slot, player);
+    let handle = world.player_handle(slot);
+    let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
+    let target = || MediaTarget { effect: &effect, id: 1000 };
+    assert!(target().read(&world, handle).is_none());
+    let tree = world.tech_mut().new_tree();
+    world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    let (event_class, stats) = target().read(&world, handle).unwrap();
+    assert_eq!(event_class.handle, class_handle);
+    assert_eq!(Some(stats), StatsHandle::from_u64(upgrade));
+    world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
+    assert!(target().read(&world, handle).is_none());
 }

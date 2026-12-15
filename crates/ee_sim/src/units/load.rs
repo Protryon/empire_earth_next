@@ -134,14 +134,7 @@ fn get_or(goal: u64, kind: u8) -> Load {
 }
 
 fn put(goal: u64, state: Load) {
-    let _ = replace(goal, Some(state));
-}
-
-fn replace(goal: u64, state: Option<Load>) -> Option<Load> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Load))) {
-        Some(GoalKind::Load(previous)) => Some(previous),
-        _ => None,
-    }
+    edit_manifest(goal, Some(state.kind), |l| *l = state);
 }
 
 /// What a container's class answers (`mUnitClass`'s fields).
@@ -480,7 +473,7 @@ fn clone(goal: u64, arg: bool, host: &mut dyn LoadHost) -> u64 {
 
 /// The destructor: the container released, then every unit.
 pub fn destroy(goal: u64, host: &mut dyn LoadHost) {
-    if let Some(state) = replace(goal, None) {
+    if let Some(GoalKind::Load(state)) = crate::units::goal_obj::detach(goal) {
         release(state, host);
     }
 }

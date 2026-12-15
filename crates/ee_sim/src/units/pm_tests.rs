@@ -430,8 +430,13 @@ impl PmHost for World {
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn land_ripple(&mut self, _p: Ge3DPoint) {}
-    fn home_base(&mut self, obj: u64) -> u64 {
-        self.u(obj).home
+    fn home_base(&mut self, obj: u64) -> HomeBase {
+        let carrier = self.u(obj).home;
+        if carrier == 0 {
+            return HomeBase::default();
+        }
+        let unit = self.u(carrier);
+        HomeBase { carrier, location: unit.location, velocity: unit.cx.mVelocity }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         self.u(carrier).tags.as_ref().map_or(-1, |t| t.len() as i32)
@@ -439,7 +444,8 @@ impl PmHost for World {
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
         self.u(carrier).tags.as_ref().unwrap()[index as usize]
     }
-    fn route_dock_waypoint(&mut self, obj: u64) {
+    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
+        self.set_orientation(obj, orientation);
         self.routed.push(obj);
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
@@ -997,4 +1003,27 @@ fn collapse_publishes_each_transform_but_only_the_head_schedules_the_gate_parts(
     }
     world.units_mut().remove(middle);
     assert_eq!(UnitStep::new(&mut world, gate, false).collapse(&transform, true), None);
+}
+
+#[test]
+fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.complex.mVelocity = 2.125;
+    carrier.physical_model.location.m[0][3] = 5.;
+    let (id, handle) = world.units_mut().insert(carrier, true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.complex.mHomeBase = Some(id);
+    let class = crate::ids::ClassId::new(4);
+    plane.unit.mUnitClass = Some(class);
+    let receiver = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (pid, object) = world.units_mut().insert(plane, true);
+    let base = HomeBase::read(&world, object);
+    assert_eq!((base.carrier, base.location.x(), base.velocity), (handle, 5., 2.125));
+    world.units_mut().remove(id);
+    assert_eq!(HomeBase::read(&world, object).carrier, 0);
+    let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
+    assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
+    assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
 }

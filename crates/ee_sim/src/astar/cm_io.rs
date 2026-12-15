@@ -61,8 +61,17 @@ pub fn set_forest_next_renewal(h: u64, time: u32) {
 }
 
 /// The empty-set result is the input point, also used for a retired town.
-pub(crate) fn closest_town_tile(town: u64, point: EePoint) -> EePoint {
-    crate::astar::objects::with_area(town, |_, tiles| tiles.set.closest_point(point)).unwrap_or(point)
+pub(crate) fn closest_town_tile(
+    world: &crate::World,
+    town: u64,
+    point: EePoint,
+    continent: Option<u16>,
+) -> Option<EePoint> {
+    let record = world.towns().get(town);
+    if continent.is_some_and(|c| record.map_or(0, |r| r.town.mContinent) != c) {
+        return None;
+    }
+    Some(record.map_or(point, |r| r.area.tiles.set.closest_point(point)))
 }
 
 /// The area `h`'s tile count (`GetNumTiles`).
@@ -1471,7 +1480,8 @@ mod tests {
         let town = objects::new_town_storage(0);
         let herd = objects::new_herd(9);
         let query = EePoint { x: 2, y: 1 };
-        assert_eq!(closest_town_tile(town, query), query);
+        let closest = || crate::world::game_hooks::with_world(|w| closest_town_tile(w, town, query, None).unwrap());
+        assert_eq!(closest(), query);
         objects::with_area(town, |area, tiles| {
             area.set_hull(&[
                 EeHullPoint::new(0, 0),
@@ -1489,13 +1499,13 @@ mod tests {
         assert!(cm_host::contains(town, 1, 1));
         assert!(!cm_host::contains(town, 2, 1)); // inside the hull, absent from the set
         assert!(!cm_host::contains(town, 8, 8)); // present in the set, outside the hull
-        assert_eq!(closest_town_tile(town, query), EePoint { x: 3, y: 1 });
+        assert_eq!(closest(), EePoint { x: 3, y: 1 });
 
         objects::delete_town_storage(town);
         objects::delete_herd_storage(herd);
         assert!(!cm_host::contains(town, 1, 1));
         assert_eq!(cm_io::area_tile_count(herd), 0);
-        assert_eq!(closest_town_tile(town, query), query);
+        assert_eq!(closest(), query);
     }
 
     fn set() -> EeSparseArray {

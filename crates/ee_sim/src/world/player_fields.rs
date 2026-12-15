@@ -56,22 +56,34 @@ pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
 }
 pub use crate::units::player_objects::{objects_of, EePlayerHead};
 
-/// `EEPlayer::IsAlliedWith`: players `p` and `q` are the same, or neither is at war with the other.
-pub fn allied_with(p: u64, q: u64) -> bool {
-    if p == q {
-        return true;
+/// The directed enemy flag and bilateral alliance are separate. A player
+/// may see shared terrain only when both players have enabled it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Relation {
+    pub allied: bool,
+    pub enemy: bool,
+    pub shared_sight: bool,
+}
+
+struct Toward(u64);
+impl crate::units::player::PlayerQuery for Toward {
+    type Output = Relation;
+    fn read(self, w: &crate::World, player: u64) -> Relation {
+        let Some((a, b)) = w.player_by_handle(player).zip(w.player_by_handle(self.0)) else {
+            return Relation { allied: player == self.0, ..Relation::default() };
+        };
+        let allied = a.is_allied_with(b);
+        Relation {
+            allied,
+            enemy: a.saved.mEnemies.get(b.rts.mPlayerID as usize).is_some_and(|&value| value != 0),
+            shared_sight: allied && a.saved.mSharedLOS && b.saved.mSharedLOS,
+        }
     }
-    // Loading rebuilds shared sight before the saved players occupy their slots.
-    // During a reload the previous game can still own those same player IDs.
-    crate::world::game_hooks::with_world(|w| {
-        let Some(p1) = w.player_by_handle(p) else {
-            return false;
-        };
-        let Some(p2) = w.player_by_handle(q) else {
-            return false;
-        };
-        p1.is_allied_with(p2)
-    })
+}
+
+pub fn relation(player: u64, other: u64) -> Relation {
+    use crate::units::player::PlayerQuery;
+    Toward(other).query(player)
 }
 
 /// `RTSPlayer`'s plain members, in the class's order.
@@ -224,7 +236,7 @@ pub struct EeUnitsPlayerWonders {
 
 #[cfg(test)]
 mod tests {
-    use super::allied_with;
+    use super::relation;
     use crate::ids::PlayerId;
     use crate::world::game_hooks::with_world_mut;
     use crate::world::player::Player;
@@ -240,7 +252,7 @@ mod tests {
             b.rts.mPlayerID = 2;
             (w.register_unplaced_player(a), w.register_unplaced_player(b))
         });
-        assert!(allied_with(a, b));
+        assert!(relation(a, b).allied);
         with_world_mut(|w| {
             let mut old = Box::new(Player::new());
             old.rts.mPlayerID = 1;
@@ -249,14 +261,25 @@ mod tests {
             w.stage_player(one, a as usize);
             w.stage_player(two, b as usize);
         });
-        assert!(allied_with(b, a));
+        assert!(relation(b, a).allied);
         with_world_mut(|w| {
             w.install_player_from_handle(one, a);
             w.install_player_from_handle(two, b);
         });
-        assert!(allied_with(a, b));
+        assert!(relation(a, b).allied);
         with_world_mut(|w| w.player_mut(two).unwrap().saved.mEnemies[1] = 1);
-        assert!(!allied_with(a, b));
+        assert!(!relation(a, b).allied);
+        assert!(!relation(a, b).enemy);
+        assert!(relation(b, a).enemy);
+        assert!(relation(0, 0).allied);
+        with_world_mut(|w| {
+            w.player_mut(two).unwrap().saved.mEnemies[1] = 0;
+            w.player_mut(two).unwrap().saved.mSharedLOS = true;
+            w.player_mut(one).unwrap().saved.mSharedLOS = false;
+        });
+        assert!(!relation(a, b).shared_sight);
+        with_world_mut(|w| w.player_mut(one).unwrap().saved.mSharedLOS = true);
+        assert!(relation(a, b).shared_sight);
         with_world_mut(|w| w.clear());
     }
 }

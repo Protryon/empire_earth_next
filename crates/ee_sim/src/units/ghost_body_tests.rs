@@ -61,9 +61,6 @@ impl GhostHost for Mock {
         self.records.push((class, o));
         self.records.len() as u64
     }
-    fn add(&mut self, g: u64) {
-        self.ghosts.push(g);
-    }
     fn class(&self, index: i64) -> Class {
         Class {
             handle: index as u64,
@@ -106,8 +103,12 @@ impl GhostHost for Mock {
             ..Default::default()
         }
     }
-    fn edit(&mut self, g: u64, edit: impl FnOnce(&mut GhostObj)) {
-        edit(&mut self.records[g as usize - 1].1);
+    fn edit(&mut self, target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
+        let target = target.into();
+        edit(&mut self.records[target.handle() as usize - 1].1);
+        if let GhostEdit::Publish(g) = target {
+            self.ghosts.push(g);
+        }
     }
     fn terrain(&self, x: i64, y: i64) -> Option<i32> {
         (x >= 0 && y >= 0).then(|| *self.terrain.get(&[x, y]).unwrap_or(&0))

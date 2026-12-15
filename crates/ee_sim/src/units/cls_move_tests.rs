@@ -272,14 +272,20 @@ impl MoveHost for Mock {
     fn goal_destination(&mut self, goal: u64, _unit: u64, _from: Ge3DPoint) -> Ge3DPoint {
         self.g(goal).location
     }
-    fn add_path_attempts(&mut self, goal: u64, n: i32) {
-        self.g(goal).path_attempts += n;
-    }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
         self.g(goal).sidestep
     }
-    fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        self.g(goal).sidestep = n;
+    fn sidestep(&mut self, attack: u64, change: Sidestep) {
+        match change {
+            Sidestep::Reset => self.g(attack).sidestep = 0,
+            Sidestep::Blocked => self.g(attack).sidestep = 1,
+            Sidestep::Completed { path } => {
+                let goal = self.g(path);
+                goal.path_attempts = goal.path_attempts.wrapping_add(8);
+                let attack = self.g(attack);
+                attack.sidestep = attack.sidestep.wrapping_add(1);
+            }
+        }
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target

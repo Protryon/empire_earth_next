@@ -176,18 +176,25 @@ mod live {
         }
 
         fn remove(&self) {
-            let data = store::data_fields(self.node()).expect("live node data");
-            if data.mMakesUnit {
-                if let Some(class) =
-                    usize::try_from(data.mUnitClass).ok().and_then(crate::world::unit_class::class_handle_at)
-                {
-                    crate::units::uu_body::replace_queued_technology(
-                        &mut crate::units::uu_body::game::host(),
-                        self.scene.player(self.player as usize).unwrap_or_default(),
-                        class,
-                        100000,
-                    );
+            let player = self.scene.player(self.player as usize).unwrap_or_default();
+            let technology = self.technology();
+            let class = crate::scenario::world_views::read_world(|world| {
+                let owner = crate::world::PlayerView::from_world_handle(world, player).expect("a scenario player");
+                let tree = owner.player().objects.mTechnologies.expect("the player's technology tree");
+                let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
+                let data = &world.tech().node_data(node).expect("live node data").fields;
+                if !data.mMakesUnit {
+                    return None;
                 }
+                world.unit_classes().handle_at(usize::try_from(data.mUnitClass).ok()?)
+            });
+            if let Some(class) = class {
+                crate::units::uu_body::replace_queued_technology(
+                    &mut crate::units::uu_body::game::host(),
+                    player,
+                    class,
+                    100000,
+                );
             }
             trees::walk_tree(self.tree(), EeTechTreeOp::MakeObsolete, self.technology(), 0, 0);
         }

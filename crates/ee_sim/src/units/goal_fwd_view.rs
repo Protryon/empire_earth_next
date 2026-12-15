@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::audio::{self, Playback};
+use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
@@ -12,6 +13,23 @@ use crate::world::game_hooks;
 
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::uai_fwd_view::class_of;
+
+/// Keep pricing and the owner's optional computer modifier from the same
+/// world. Emit the cost trace outside the borrow, before applying the modifier.
+#[derive(Clone, Copy)]
+struct GoalCost(crate::ids::TechNodeId);
+
+impl RecordQuery for GoalCost {
+    type Value = (crate::tech::pricing::PreparedCost, Option<crate::cp::player::CostScale>);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let cost = crate::tech::pricing::PreparedCost::in_world(world, self.0, 0x20);
+        let scale = rec::unit_in(world, unit)
+            .and_then(|u| world.player_by_handle(rec::player_handle_in(world, u.rts.mPlayer)))
+            .and_then(|p| p.computer.as_deref())
+            .map(|cp| cp.fields.cost_scale());
+        (cost, scale)
+    }
+}
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -88,13 +106,10 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::ScaledCost => {
-                let player = rec::unit_player_handle(a);
                 let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
-                let cost = crate::tech::pricing::PreparedCost::for_node(node, 0x20).resource(io.i[0] as i32, 1.0);
-                crate::units::host_fwd::with_player(player, |pl| {
-                    pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
-                })
-                .unwrap_or(cost) as i64
+                let (pricing, computer) = GoalCost(node).live(a);
+                let cost = pricing.resource(io.i[0] as i32, 1.0);
+                i64::from(computer.map_or(cost, |scale| scale.apply(cost)))
             }
             GoalOp::CpActiveGroup => {
                 crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)

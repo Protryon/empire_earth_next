@@ -95,6 +95,41 @@ fn placement_action(category: u32, flight_time: i64, home_base: impl FnOnce() ->
     }
 }
 
+/// Read the original complex transform, placement class and destination terrain together.
+/// Terrain tilt and the subsequent unit callbacks run after this borrow ends.
+fn begin_placement(
+    world: &crate::World,
+    handle: u64,
+    s: &mut super::run_state::EeScenarioRunState,
+    off_map: bool,
+) -> (bool, bool) {
+    use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
+    let unit = crate::world::UnitView::from_world_handle(world, handle);
+    let class = unit.and_then(|u| u.class_in(world)).map(|k| &k.unit_class().fields);
+    let complex = unit.and_then(|u| u.complex_unit_in(world));
+    if let Some(cx) = complex {
+        s.mTransformation.m = cx.transform_in(world);
+    }
+    if off_map {
+        let p = complex.map(|c| c.complex_fields().mU0DC).unwrap_or_default();
+        s.mTransformation.m[0][3] = p.x;
+        s.mTransformation.m[1][3] = p.y;
+    } else {
+        let point = s.mPlace;
+        let terrain = if point.x == -10000.0 {
+            None
+        } else {
+            world
+                .map()
+                .and_then(|map| map.tile(i64::from(point.x as i32), i64::from(point.y as i32)))
+                .map(crate::world::Tile::height)
+        };
+        let air = class.is_some_and(|k| k.mDomains & kMovementAir as u8 != 0);
+        set_tile_position(&mut s.mTransformation, point, terrain, air, || class.map_or(0., |k| k.mCruiseAltitude));
+    }
+    class.map_or((false, false), |k| (k.mPitchesWithTerrain, k.mRollsWithTerrain))
+}
+
 #[cfg(not(test))]
 pub(super) use live::create_unit;
 
@@ -123,26 +158,32 @@ mod live {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
         }
         fn take_off_map(&mut self, id: u32) {
-            let handle = world_unit(id);
-            let building = views::with_read(|t| {
-                crate::world::UnitView::of(t, handle)
-                    .and_then(|u| u.complex_unit()?.class())
-                    .is_some_and(|k| k.land_building())
-            });
             let s = self.ctx.run_state_mut().expect("effect run");
-            if let Some(t) = views::unit_transform(handle) {
-                s.mTransformation = t;
-            }
-            let m = &s.mTransformation.m;
-            views::mutate_complex(handle, |unit| {
-                if building {
-                    unit.complex.mLastMapPosition = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
+            let building = views::write_world(|world| {
+                let handle = units::uu_cases::world_unit_in(world, id);
+                let Some((_, cid)) =
+                    views::unit_id_in(world, handle).and_then(|uid| views::complex_of_id_in(world, uid))
+                else {
+                    return false;
+                };
+                let building = world
+                    .units()
+                    .get(cid)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .is_some_and(|k| k.fields.mIsLandBuildingClass);
+                if let Some(unit) = world.units_mut().get_mut(cid) {
+                    s.mTransformation = unit.physical_model.location;
+                    let m = &s.mTransformation.m;
+                    if building {
+                        unit.complex.mLastMapPosition = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
+                    }
+                    let pos = &mut unit.complex.mU0DC;
+                    if pos.x != m[0][3] || pos.y != m[1][3] {
+                        pos.x = m[0][3];
+                        pos.y = m[1][3];
+                    }
                 }
-                let pos = &mut unit.complex.mU0DC;
-                if pos.x != m[0][3] || pos.y != m[1][3] {
-                    pos.x = m[0][3];
-                    pos.y = m[1][3];
-                }
+                building
             });
             depart(
                 building,
@@ -246,43 +287,22 @@ mod live {
 
     fn place(id: u32, s: &mut EeScenarioRunState, off_map: bool) {
         use crate::terrain::ground::{terrain_tilt, SlopeAxis};
-        let handle = world_unit(id);
-        if let Some(t) = views::unit_transform(handle) {
-            s.mTransformation = t;
-        }
-        if off_map {
-            let p = views::read_complex(handle, |_, _, u| u.complex.mU0DC).unwrap_or_default();
-            s.mTransformation.m[0][3] = p.x;
-            s.mTransformation.m[1][3] = p.y;
-        } else {
-            let point = s.mPlace;
-            let terrain = if point.x == -10000.0 {
-                None
-            } else {
-                views::read_tile(point.x as i32, point.y as i32, crate::world::Tile::height)
-            };
-            set_tile_position(&mut s.mTransformation, point, terrain, terrain.is_some() && is_air(handle), || {
-                views::cruise_altitude(handle).unwrap_or_default()
-            });
-        }
+        let (handle, (pitch, roll)) =
+            views::read_saved_unit(id as i32, |world, handle| (handle, begin_placement(world, handle, s, off_map)));
         if s.mTransformation.m[0][3] == -10000.0 {
             return;
         }
         s.reset_ground();
-        let (pitch, roll) =
-            rec::with_unit_class(handle, |_, k| (k.fields.mPitchesWithTerrain, k.fields.mRollsWithTerrain))
-                .unwrap_or_default();
         if pitch {
             s.mPitch = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Pitch);
         }
         if roll {
             s.mRoll = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Roll);
         }
-        if let Some(t) = views::unit_transform(handle) {
+        let (cx, unit_id, container) = views::read_complex(handle, |world, cx, u| {
+            let t = &u.physical_model.location;
             let yaw = um_arctan2(t.m[1][0], t.m[0][0]);
             s.mTransformation.set_orientation(RotationOrder::Ypr, yaw, s.mPitch, s.mRoll);
-        }
-        let (cx, unit_id, container) = views::read_complex(handle, |world, cx, u| {
             (cx, u.rts.mUnitID, u.complex.mContainer.map(|owner| world.units().handle_of(owner).unwrap_or(0)))
         })
         .unwrap_or((0, 0, Some(0)));
@@ -291,9 +311,12 @@ mod live {
         } else {
             units::u12a_small::game::ee_units_cu_set_transformation(cx, &s.mTransformation.m, true);
         }
-        let handle = world_unit(id);
-        let size = views::with_read(|t| crate::world::UnitView::of(t, handle)?.class().map(|k| k.tile_size() as i32))
-            .unwrap_or_default();
+        let (handle, size) = views::read_saved_unit(id as i32, |world, handle| {
+            let size = crate::world::UnitView::from_world_handle(world, handle)
+                .and_then(|u| u.class_in(world))
+                .map_or(0, |k| k.tile_size() as i32);
+            (handle, size)
+        });
         if size > 1 {
             let offset = size as f32 * 0.5;
             s.mTransformation.m[0][3] += offset;
@@ -301,19 +324,21 @@ mod live {
             views::mutate_complex(handle, |u| u.physical_model.location = s.mTransformation);
         }
         airport(id, true);
-        let handle = world_unit(id);
-        let action = views::with_read(|t| {
-            let unit = crate::world::UnitView::of(t, handle)?;
-            let category = unit.class()?.category() as u32;
-            let complex = unit.complex_unit()?;
-            Some(placement_action(category, complex.complex_fields().mFlightTime as i64, || {
-                complex.home_base_handle() != 0
-            }))
+        let (cx, action) = views::read_saved_unit(id as i32, |world, handle| {
+            let unit = crate::world::UnitView::from_world_handle(world, handle)?;
+            let complex = unit.complex_unit_in(world)?;
+            let action = unit.class_in(world).map_or(5000, |k| {
+                placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
+                    world.units().handle_of_opt(complex.home_base_id()) != 0
+                })
+            });
+            Some((complex.handle(), action))
         })
-        .unwrap_or(5000);
-        units::cu_body::start_action(&mut units::cu_body::game::Game::default(), rec::complex_handle(handle), action);
-        let (cx, class) = views::read_complex(world_unit(id), |w, cx, u| {
-            (cx, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
+        .unwrap_or((0, 5000));
+        units::cu_body::start_action(&mut units::cu_body::game::Game::default(), cx, action);
+        let (cx, class) = views::read_saved_unit(id as i32, |world, handle| {
+            let complex = crate::world::UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
+            Some((complex.handle(), complex.class_in(world).map_or(0, |k| k.handle())))
         })
         .unwrap_or_default();
         units::uck_kinds::game::action_changed(class, cx);
@@ -360,16 +385,16 @@ mod live {
     }
 
     fn initialize_aircraft(unit: u64, s: &mut EeScenarioRunState) {
-        let size = views::write_world(|w| {
+        let (size, transform) = views::write_world(|w| {
             let size = crate::world::WorldView::from_world(w).and_then(|v| v.map()).map_or(0., |map| map.size() as f32);
             let Some(uid) = views::unit_id_in(w, unit) else {
-                return size;
+                return (size, None);
             };
             let Some((_, cid)) = views::complex_of_id_in(w, uid) else {
-                return size;
+                return (size, None);
             };
             let Some(u) = w.units().get(uid) else {
-                return size;
+                return (size, None);
             };
             let fuel = u.unit.mStats.and_then(|h| w.upgrade(h.raw() as u64)).map(|stats| stats.fields.mFlightTime);
             let ammo = u.unit.mUnitClass.and_then(|id| w.class(id)).map(|k| k.fields.mAmmunition as u32);
@@ -381,10 +406,10 @@ mod live {
                     complex.complex.mAmmunition = value;
                 }
             }
-            size
+            (size, views::unit_transform(w, unit))
         });
         let heading = heading_to_center(size, s.mCreateLocation);
-        if let Some(t) = views::unit_transform(unit) {
+        if let Some(t) = transform {
             s.mCreateTransform = t;
         }
         s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
@@ -421,20 +446,22 @@ mod live {
         use crate::world::unit_arrays::VecMember;
         let run = host.ctx.run_mut().expect("effect run");
         let object = ScenarioElementId::from_raw(run.ctx.object as u64);
-        let class = match copy_from {
+        let class = views::read_world(|world| match copy_from {
             Some(index) => {
                 let id = object
-                    .and_then(|oid| store::with_object(oid, |o| o.mUnits.as_slice()[index as usize]))
+                    .and_then(|oid| {
+                        world.scenario().element(oid)?.as_object().map(|o| o.mUnits.as_slice()[index as usize])
+                    })
                     .unwrap_or_default();
-                rec::unit_class_handle(world_unit(id))
-            }
-            None => views::with_read(|t| {
-                usize::try_from(unit_type)
-                    .ok()
-                    .and_then(|i| crate::world::ClassView::by_index(t, i))
+                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                crate::world::UnitView::from_world_handle(world, handle)
+                    .and_then(|u| u.class_in(world))
                     .map_or(0, |k| k.handle())
-            }),
-        };
+            }
+            None => {
+                usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)).unwrap_or(0)
+            }
+        });
         let point = &mut run.state.mCreateLocation;
         if !entry::ee_scenario_en_find_placement::<G>(
             host.scene,
@@ -521,6 +548,39 @@ mod tests {
     fn a_created_aircraft_faces_the_map_centre() {
         let heading = heading_to_center(100., Ge2DPoint { x: 50., y: 10. });
         assert_eq!(heading.to_bits(), um_arctan2(-0., 1.).to_bits());
+    }
+
+    #[test]
+    fn placement_borrows_the_class_transform_and_map_without_reentering_the_world() {
+        use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
+        let f = crate::world::view_tests::fixture();
+        super::super::world_views::write_world(|world| {
+            let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
+            class.fields.mDomains = kMovementAir as u8;
+            class.fields.mCruiseAltitude = 9.5;
+            class.fields.mPitchesWithTerrain = true;
+            class.fields.mRollsWithTerrain = false;
+            let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
+            unit.physical_model.location.m[2][3] = 0.25;
+            unit.complex.mU0DC.x = 5.0;
+            unit.complex.mU0DC.y = 4.0;
+
+            let handle = f.soldier_addr as u64;
+            let mut state = crate::scenario::run_state::EeScenarioRunState::default();
+            state.mPlace.x = 1.;
+            state.mPlace.y = 1.;
+            let position = |s: &crate::scenario::run_state::EeScenarioRunState| {
+                let m = &s.mTransformation.m;
+                [m[0][3], m[1][3], m[2][3]]
+            };
+            assert_eq!(begin_placement(world, handle, &mut state, false), (true, false));
+            assert_eq!(position(&state), [1.5, 1.5, 9.5]);
+            state.mPlace.y = 0.;
+            begin_placement(world, handle, &mut state, false);
+            assert_eq!(position(&state), [1.5, 0.5, 0.25]);
+            begin_placement(world, handle, &mut state, true);
+            assert_eq!(position(&state), [5., 4., 0.25]);
+        });
     }
 
     #[test]

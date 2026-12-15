@@ -365,8 +365,7 @@ pub mod game {
 
     impl GateHost for GameG {
         fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan {
-            let player = crate::tech::tree_objects::world_player(index.into()) as u64;
-            GatePlan { player, class: tech_cases::gate_class(player, technology) }
+            tech_cases::gate_plan(index, technology)
         }
         fn wall_type(&mut self, unit: u64) -> Option<u32> {
             with_unit(unit, |u| {

@@ -333,6 +333,15 @@ impl ScenarioStore {
         self.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(id);
     }
 
+    /// Detach an owned list, then destroy each record in list order, including
+    /// any nested trigger entries. Pending references are cleared separately.
+    pub(super) fn delete_list(&mut self, manager: ScenarioManagerId, kind: ScenarioElementKind) {
+        let Some(owner) = self.manager_mut(manager) else { return };
+        for id in std::mem::take(owner.lists.list_mut(kind)) {
+            self.remove_element(id);
+        }
+    }
+
     /// Removes and destroys element `id` (and for a trigger, removes its condition/effect entries).
     pub fn remove_element(&mut self, id: ScenarioElementId) {
         let Some(mut elem) = self.elements.remove(id) else {
@@ -726,6 +735,35 @@ mod tests {
         });
         assert!(!ok);
         assert!(!with(ScenarioStore::loading_scenario));
+    }
+
+    #[test]
+    fn deleting_list_releases_trigger_entries_and_keeps_unrelated_records() {
+        use ScenarioElementKind::{Conditions, Triggers};
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let first = store.new_element(Triggers);
+        let second = store.new_element(Triggers);
+        let other = store.new_element(Conditions);
+        let cond = store.new_cond_entry();
+        let effect = store.new_eff_entry();
+        let trigger = store.element_mut(first).unwrap().as_trigger_mut().unwrap();
+        trigger.mConditions.items.push(cond);
+        trigger.mEffects.items.push(effect);
+        let lists = &mut store.manager_mut(manager).unwrap().lists;
+        lists.list_mut(Triggers).extend([first, second]);
+        lists.list_mut(Conditions).push(other);
+        store.delete_list(manager, Triggers);
+        assert!(store.manager(manager).unwrap().lists.list(Triggers).is_empty());
+        assert!(store.element(first).is_none() && store.element(second).is_none());
+        assert!(store.cond_entry(cond).is_none() && store.eff_entry(effect).is_none());
+        let replacement = store.new_element(Triggers);
+        store.manager_mut(manager).unwrap().lists.list_mut(Triggers).push(second);
+        store.delete_list(manager, Triggers);
+        assert!(store.element(replacement).is_some());
+        assert!(store.element(other).is_some());
+        store.remove_element(replacement);
+        store.remove_manager(manager);
     }
 
     #[test]

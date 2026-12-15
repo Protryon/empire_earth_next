@@ -87,7 +87,10 @@ impl UnloadState for GlobalUnload {
         Self::with(|w| UnloadState::put(w, goal, state));
     }
     fn take(&mut self, goal: u64) -> Option<Unload> {
-        Self::with(|w| UnloadState::take(w, goal))
+        match crate::units::goal_obj::detach(goal) {
+            Some(GoalKind::Unload(u)) => Some(u),
+            _ => None,
+        }
     }
 }
 
@@ -164,6 +167,10 @@ fn create_empty(state: &mut impl UnloadState, goal: u64) {
 /// The destructor: the transport released.
 fn destroy(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost) {
     let Some(u) = state.take(goal) else { return };
+    release(u, host);
+}
+
+pub(super) fn release(u: Unload, host: &mut dyn UnloadHost) {
     if let Held::Object(t) = u.transport {
         host.dereference(t, false);
     }

@@ -53,7 +53,52 @@ impl<'a> Notification<'a> {
     }
 }
 
+/// Use the published seats to decide hostility. The damage timer belongs to
+/// the player even if the hit has no victim unit or script state.
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for Notification<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut World) {
+        let view = crate::world::WorldView::from_world(world);
+        let Some((me, mut event)) = self.resolve(world, view.map_or(0, |v| v.num_players())) else { return };
+        let now = view.map_or(0, |v| v.game_time() as i32);
+        let gaia = match &mut event {
+            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } | Event::Swaps(_) => Some(0),
+            Event::Unit(_, notice) => view.map(|header| {
+                if let Notice::Damage { attacker_player, amount, lost } = notice {
+                    if *attacker_player > 0
+                        && (*attacker_player as u64) < header.num_players()
+                        && PlayerView::from_world_handle(world, me.0).is_some_and(|owner| {
+                            header
+                                .player(*attacker_player as usize)
+                                .is_some_and(|p| p.handle() != owner.handle() && owner.enemy(p.id() as usize) != 0)
+                        })
+                    {
+                        *lost = *amount;
+                    }
+                }
+                header.player(0).map_or(0, |p| p.handle())
+            }),
+        };
+        event.deliver(world, me, gaia, now);
+    }
+}
+
 impl Event<'_> {
+    fn deliver(self, world: &mut World, me: CpHandle, gaia: Option<u64>, now: i32) {
+        if let Self::Unit(handle, Notice::Damage { .. }) = &self {
+            let cp =
+                world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player");
+            cp.fields.mLastDamagedTime = now;
+            if *handle == 0 {
+                return;
+            }
+        }
+        if let Some(gaia) = gaia {
+            self.record(world, me, gaia, now);
+        }
+    }
+
     pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: u64, now: i32) {
         match self {
             Self::Swaps(swaps) => {
@@ -208,6 +253,20 @@ mod tests {
             state.events.iter().map(|e| (e.unit, e.other, e.time)).collect::<Vec<_>>(),
             [(41, 42, 2), (42, 43, 2)]
         );
+    }
+
+    #[test]
+    fn damage_always_stamps_the_player_even_when_there_is_no_unit_to_notify() {
+        let mut world = World::new();
+        let cp = CpHandle(world.register_unplaced_player(Box::new(Player::new_computer())));
+        let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
+        hit(0).deliver(&mut world, cp, None, -8);
+        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, -8);
+        assert!(cp.units_in(&world).is_none());
+        cp.ensure_units(&mut world);
+        hit(0).deliver(&mut world, cp, Some(0), 42);
+        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, 42);
+        assert!(cp.units_in(&world).unwrap().events.is_empty());
     }
 
     #[test]

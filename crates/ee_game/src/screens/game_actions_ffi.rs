@@ -348,7 +348,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         // the class table's size; the world's unit i0; a unit referenced, released (the game's shared cases)
-        _ if key == EE_SCREENS_GA_OP_CLASS_COUNT => ClassView::count(token) as i64,
+        _ if key == EE_SCREENS_GA_OP_CLASS_COUNT => ee_sim::world::unit_class::class_table_len() as i64,
         _ if key == EE_SCREENS_GA_OP_WORLD_UNIT => {
             crate::gamecpp::gameops_direct::world_unit(0, &[i[0] as u32 as i64], &[])
         }
@@ -554,8 +554,8 @@ pub fn ee_screens_ga_set_location(r: &mut EeScreensGaFields, x: i32, y: i32) {
 
 /// Resolve the selection by id at dispatch. An expired unit is a no-op.
 pub(crate) fn set_camera_unit(r: &mut EeScreensGaFields, id: u32) {
-    let unit = crate::rts::units::ee_rts_unit_resolve(id);
-    dispatch(|h| Ga::new(r, h).set_unit(unit as usize))
+    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
+    dispatch(|h| Ga::new(r, h).set_unit(unit))
 }
 
 /// The edge scroll's `Update`.
@@ -694,7 +694,7 @@ fn direct_case(
             }
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => {
-                crate::rts::units::ee_rts_unit_resolve(i[2] as u32) as usize as i64
+                ee_sim::units::ffi::UnitLookup::Live.resolve(i[2] as u32) as i64
             }
             (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
                 let cls = crate::gamecpp::records::unit_class(p) as u64;
