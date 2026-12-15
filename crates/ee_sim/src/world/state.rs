@@ -36,6 +36,8 @@ pub struct World {
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
     pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
+    /// Whether the current selection message may update the local UI and play sounds.
+    pub executing_local_selection: bool,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -203,6 +205,7 @@ impl Default for World {
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
+            executing_local_selection: false,
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),

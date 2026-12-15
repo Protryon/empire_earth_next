@@ -393,7 +393,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         let sound = crate::world::game_hooks::with_world_mut(|w| {
             let selection = cue == crate::units::selection::Sound::Selection;
             let world = WorldView::from_world(w);
-            if selection && !world.as_ref()?.fields().get().mExecutingLocalSelection {
+            if selection && (world.is_none() || !w.executing_local_selection) {
                 return None;
             }
             let local = world.map(|view| view.current_player().map_or(0, |p| p.handle()));

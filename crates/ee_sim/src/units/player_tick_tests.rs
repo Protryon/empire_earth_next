@@ -36,17 +36,14 @@ impl Mock {
 }
 
 impl PlayerTickHost for Mock {
-    fn heal_timer(&self) -> f32 {
-        self.heal_timer
+    fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
+        self.heals.then_some((self.heal_timer - ticks as f32, self.epoch as i32))
     }
     fn set_heal_timer(&mut self, value: f32) {
         self.heal_timer = value;
     }
     fn instant_build(&self) -> bool {
         self.instant
-    }
-    fn heals_units(&self) -> bool {
-        self.heals
     }
     fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
         match after {
@@ -127,15 +124,11 @@ impl PlayerTickHost for Mock {
     fn tick_ms(&self) -> i32 {
         self.tick_ms as i32
     }
-    fn heal_amount(&self) -> i32 {
-        heal_amount(10, self.epoch as i32, 3, 0.5)
+    fn heal_amount(&self, epoch: i32) -> i32 {
+        heal_amount(10, epoch, 3, 0.5)
     }
-    fn next_unit(&self, previous: u64) -> Option<(u64, bool)> {
-        self.units.get(previous as usize).map(|u| (previous + 1, u.2))
-    }
-    fn hit_points(&self, unit: u64) -> (i32, i32) {
-        let u = self.units[unit as usize - 1];
-        (u.0, u.1)
+    fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)> {
+        self.units.iter().enumerate().skip(previous as usize).find(|(_, u)| u.2).map(|(i, u)| (i as u64 + 1, u.0, u.1))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.units[unit as usize - 1].0 = value;
@@ -271,4 +264,19 @@ fn reset_sets_the_records_fields_in_two_parts() {
     assert_eq!((r.mResourceTrade, r.mNumVitalBuildings), ([4; 5], 2));
     reset_trade_and_buildings(&mut r);
     assert_eq!((r.mResourceTrade, r.mInsuranceRefunds, r.mNumVitalBuildings), ([0; 5], [0; 5], 0));
+}
+
+#[test]
+fn healing_starts_only_after_installing_the_player() {
+    use super::super::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.fields.mHealsUnits = true;
+    p.saved.mHealTimer = 50.0;
+    let handle = world.register_unplaced_player(p);
+    assert_eq!(HealClock(50).read(&world, handle), None);
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), handle);
+    assert_eq!(HealClock(30).read(&world, handle), Some((20.0, 0)));
+    assert_eq!(HealClock(50).read(&world, handle), Some((0.0, 0)));
+    assert_eq!(NextHealed(0).read(&world, handle), None);
 }
