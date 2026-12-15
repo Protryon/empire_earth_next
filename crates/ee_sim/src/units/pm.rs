@@ -172,6 +172,39 @@ pub struct CollisionMotion {
     pub goal_kind: u8,
 }
 
+/// A push can stop the mover at its final waypoint. Resolve the contact
+/// relationship and path together with the mover, after gate callbacks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PushInputs {
+    pub motion: CollisionMotion,
+    pub final_waypoint: Option<Ge3DPoint>,
+    pub friendly: bool,
+}
+
+impl PushInputs {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: Option<&crate::world::UnitClass>,
+        other: u64,
+    ) -> Self {
+        let mine = unit.rts.mPlayer;
+        let theirs = crate::units::rec::unit_in(world, other).and_then(|u| u.rts.mPlayer);
+        let friendly = mine == theirs
+            || mine
+                .and_then(|id| world.player(id))
+                .zip(theirs.and_then(|id| world.player(id)))
+                .is_some_and(|(me, them)| me.saved.mEnemies.get(them.raw_id() as usize) == Some(&0));
+        let final_waypoint = unit
+            .waypoints
+            .as_deref()
+            .filter(|p| p.len() == 1)
+            .and_then(|p| p.path_start())
+            .map(|([x, y, z], _)| Ge3DPoint::new(x, y, z));
+        Self { motion: CollisionMotion::from_unit(world, unit, class), final_waypoint, friendly }
+    }
+}
+
 /// Velocity and acceleration limits along a linear or angular axis.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rates {
@@ -407,8 +440,7 @@ pub trait PmHost {
     fn action_changed(&mut self, obj: u64);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool;
-    /// the same player, or not the unit's player's enemy
-    fn friendly(&mut self, obj: u64, other: u64) -> bool;
+    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
     fn trample(&mut self, obj: u64, other: u64);
     fn collision_motion(&mut self, obj: u64) -> CollisionMotion {
@@ -1601,7 +1633,7 @@ pub(crate) fn push(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit) -> bool {
 }
 
 fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMotion) -> bool {
-    let own = c.h.collision_motion(u.obj);
+    let PushInputs { motion: own, final_waypoint, friendly } = c.h.push_inputs(u.obj, o.obj);
     let radius = own.radius;
     let other_radius = other.radius;
     let location = own.location;
@@ -1624,8 +1656,7 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
     let push = (reach_squared - distance_squared) * (radius / other_radius);
     let move_x = if dx < 0.0 { push * share } else { -(push * share) };
     let move_y = if dy < 0.0 { (1.0 - share) * push } else { -((1.0 - share) * push) };
-    if c.h.waypoint_count(u.obj) == 1 {
-        let next = c.h.path_start(u.obj);
+    if let Some(next) = final_waypoint {
         let other_2d = Ge2DPoint { x: other_location.x(), y: other_location.y() };
         let next_2d = Ge2DPoint { x: next.x, y: next.y };
         let half = other_radius * 0.5;
@@ -1639,7 +1670,7 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
     if !(other_radius > radius) && other.max_velocity > 0.0 {
         if other_radius == radius
             && own.melee
-            && c.h.friendly(u.obj, o.obj)
+            && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
             && c.h.goal_kind(o.obj) == GOAL_ATTACK_UNIT
@@ -1695,7 +1726,7 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         || c.h.class(o.obj).tile_size != 1
         || !(other_radius < radius)
         || !(distance_squared > c.t.trample_min)
-        || c.h.friendly(u.obj, o.obj)
+        || friendly
     {
         return false;
     }

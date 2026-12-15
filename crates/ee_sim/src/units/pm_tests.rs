@@ -329,8 +329,12 @@ impl PmHost for World {
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
-    fn friendly(&mut self, obj: u64, other: u64) -> bool {
-        self.u(obj).player == self.u(other).player
+    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
+        PushInputs {
+            motion: self.collision_motion(obj),
+            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.path_start(obj)),
+            friendly: self.u(obj).player == self.u(other).player,
+        }
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
@@ -845,6 +849,34 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
     assert_eq!((a.location.x(), a.radius, a.velocity, a.max_velocity), (5., 0.75, 1.5, 3.));
     assert!(a.melee && !b.melee);
     assert_eq!((b.velocity, b.state), (0., 2));
+}
+
+#[test]
+fn push_inputs_track_the_last_waypoint_and_directional_relations() {
+    let mut world = crate::World::new();
+    let mine = crate::ids::PlayerId::new(1).unwrap();
+    let theirs = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.saved.mEnemies[2] = 1;
+    world.set_player(mine, player);
+    let mut other = Box::new(crate::world::Player::new());
+    other.rts.mPlayerID = 2;
+    world.set_player(theirs, other);
+    let mut unit = crate::world::Unit::new(true);
+    unit.rts.mPlayer = Some(mine);
+    unit.waypoints = Some(Box::default());
+    unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
+    let mut other = Box::new(crate::world::Unit::new(true));
+    other.rts.mPlayer = Some(theirs);
+    let (_, peer) = world.units_mut().insert(other, true);
+    let a = PushInputs::read(&world, &unit, None, peer);
+    assert!(!a.friendly);
+    assert_eq!(a.final_waypoint.unwrap().x, 3.);
+    world.player_mut(mine).unwrap().saved.mEnemies[2] = 0;
+    unit.waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
+    let b = PushInputs::read(&world, &unit, None, peer);
+    assert!(b.friendly && b.final_waypoint.is_none());
 }
 
 #[test]
