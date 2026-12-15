@@ -132,6 +132,7 @@ impl TechGame for Game {
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
         crate::sim_world::WorldScope::with_current(|scope| {
             ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
+                scope.owner.expect("live event world"),
                 scope.view(),
                 tree,
                 event,

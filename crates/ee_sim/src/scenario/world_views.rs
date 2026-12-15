@@ -77,18 +77,6 @@ fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
     Some(WorldView::from_world(world)?.player(usize::try_from(index).ok()?)?.handle())
 }
 
-/// Mutates plain fields of a complex unit under a single [`crate::World`] write lock.
-#[cfg(not(test))]
-pub(super) fn mutate_complex(source: impl Into<ScenarioUnit>, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    write_world(|w| {
-        if let Some((_, cid)) = source.into().complex_in(w) {
-            if let Some(u) = w.units_mut().get_mut(cid) {
-                f(u);
-            }
-        }
-    });
-}
-
 /// Write a view's `Record` in place on the simulation thread, returning the written value.
 #[cfg(not(test))]
 pub(super) fn put_rec<T, V: Copy>(record: crate::world::view::Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V {

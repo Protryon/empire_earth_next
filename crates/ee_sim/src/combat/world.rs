@@ -1226,14 +1226,17 @@ impl WorldHost for EeCombatWorldHost<'_> {
 
     #[cfg(not(test))]
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::world_views::read_unit(target, |u| (u.rts.mTileX, u.rts.mTileY))
-            .is_some_and(|tile| crate::astar::cm_unit::can_get_to_unit_safe(unit, tile))
+        use crate::astar::cm_unit::{can_get_to_unit_safe, Destination};
+        can_get_to_unit_safe(unit, Destination::Unit(target))
     }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
         use crate::astar::cm::EeAStarCmTable;
-        let Some(r) = crate::astar::world_view::cm() else { return 0 };
-        let Some((x, y)) = crate::combat::world_views::read_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
+        let Some((r, x, y)) = crate::astar::world_view::with_manager(|world, manager| {
+            let r = manager.record()?;
+            let unit = world.units().get_by_handle(unit)?;
+            Some((r, unit.rts.mTileX, unit.rts.mTileY))
+        }) else {
             return 0;
         };
         if x as u32 >= r.width || y as u32 >= r.height {

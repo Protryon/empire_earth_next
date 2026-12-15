@@ -1405,7 +1405,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         crate::units::uu_direct::player_units_of_type(unit_type, index)
     }
     fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
-        crate::scenario::world_views::read_world(|w| {
+        self.scene.owner().inspect(|w| {
             w.unit_classes()
                 .iter()
                 .filter(|(_, class)| crate::app::unit_sets::contains_in(w, set as usize, class.fields.mUnitType))
@@ -1414,16 +1414,14 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         })
     }
     fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
-        crate::tech::store::with(|store, _| store.events.event_step(event, Some(index), None))
+        self.scene.owner().inspect(|world| world.tech().events.event_step(event, Some(index), None))
     }
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::scenario::world_views::read_world(|w| {
-            w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default()
-        })
+        self.scene.owner().inspect(|w| w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default())
     }
     type Records = crate::World;
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
-        crate::scenario::world_views::write_world(edit)
+        self.scene.owner().update(edit)
     }
 }
 
@@ -1431,23 +1429,24 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
 /// effect's result.
 #[cfg(not(test))]
 pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+    arena: &dyn crate::world::game_hooks::GameWorld,
     view: Option<crate::world::WorldView<'_>>,
     tree: crate::ids::TechTreeId,
     event: i32,
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first, owner, recording) = crate::tech::store::with(|store, world| {
+    let (actor, first, owner, recording) = arena.inspect(|world| {
         (
             EventActor::from_tree(world, tree, unit),
-            store.events.event_step(event, Some(0), None),
+            world.tech().events.event_step(event, Some(0), None),
             world.shared.clone(),
             world.shared.recording.clone(),
         )
     });
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext {
-            owner: None,
+            owner: Some(arena),
             view,
             random: Some(&owner.random),
             recording: Some(&owner.recording),

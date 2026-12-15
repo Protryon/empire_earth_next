@@ -221,11 +221,27 @@ mod game {
         }
     }
 
-    /// Safe internal entry for `CanGetTo(unit, x, y)` with its CNTQ record.
-    pub(crate) fn can_get_to_unit_safe(unit: u64, (x, y): (i32, i32)) -> bool {
-        let (input, q) = read_world(|world| {
-            (ReachInput::read(world, unit).expect("a live unit"), Query::in_world(world, Kind::CanGetTo))
-        });
+    pub(crate) enum Destination {
+        Tile(i32, i32),
+        Unit(u64),
+    }
+
+    /// Resolve both ends of a combat path from the same unit generation.
+    /// A vanished target does not emit a CNTQ record. Release the arena
+    /// before asking for region and footprint information.
+    pub(crate) fn can_get_to_unit_safe(unit: u64, destination: Destination) -> bool {
+        let Some((input, (x, y), q)) = read_world(|world| {
+            let tile = match destination {
+                Destination::Tile(x, y) => (x, y),
+                Destination::Unit(target) => {
+                    let target = world.units().get_by_handle(target)?;
+                    (target.rts.mTileX, target.rts.mTileY)
+                }
+            };
+            Some((ReachInput::read(world, unit).expect("a live unit"), tile, Query::in_world(world, Kind::CanGetTo)))
+        }) else {
+            return false;
+        };
         q.i(i64::from(input.id));
         q.i(x as i64);
         q.i(y as i64);
@@ -243,7 +259,7 @@ mod game {
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
     pub fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
-        can_get_to_unit_safe(unit, (x, y))
+        can_get_to_unit_safe(unit, Destination::Tile(x, y))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the
@@ -325,7 +341,7 @@ pub use game::*;
 /// `EEAIContinentManager::CanGetTo(unit, x, y)`.
 #[cfg(not(test))]
 pub fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
-    can_get_to_unit_safe(unit, (x, y))
+    can_get_to_unit_safe(unit, Destination::Tile(x, y))
 }
 
 #[cfg(test)]
