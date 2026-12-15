@@ -257,21 +257,19 @@ pub fn save_file(file: usize) -> i32 {
     save(&mut crate::units::town_split::game::writer(file))
 }
 
-/// `EELoadTowns` from the saved game's `FSFile` (`file`): on success the towns are pending (true when they are;
-/// the caller drops them at the loaded game's first tick: [`clear_pending`]), and the read result.
+/// Decode first, without a live arena borrow. The caller chooses the load destination.
 #[cfg(not(test))]
-pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
-    let (r, towns) = load(&mut crate::units::town_split::game::host(file, 0), areas);
-    let pending = towns.is_some();
-    if pending {
-        crate::world::game_hooks::with_world_mut(|w| w.pending_towns = towns.map(std::sync::Arc::new));
-    }
-    (r, pending)
+pub fn load_file(file: usize, areas: bool) -> (i32, Option<PendingTowns>) {
+    load(&mut crate::units::town_split::game::host(file, 0), areas)
 }
 
-/// The loaded game's own towns from here on (the pending towns dropped).
-pub fn clear_pending(world: &mut crate::World) {
-    world.pending_towns = None;
+impl PendingTowns {
+    /// Keep the save available during player repair and clear it on this
+    /// world's first tick. An interrupted load discards the queued cleanup.
+    pub fn install(self, world: &mut crate::World) {
+        world.pending_towns = Some(std::sync::Arc::new(self));
+        world.shared.fixups.after_load_world(Box::new(|world| world.pending_towns = None));
+    }
 }
 
 struct RepairSource {

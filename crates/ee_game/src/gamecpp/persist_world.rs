@@ -25,7 +25,9 @@ use ee_sim::cp::player_game::{apply_loaded_zones, experiment_timers, resource_st
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::world_save::*;
-use ee_sim::world::game_hooks::{LoadPhase, LoadQueue, SharedWorld};
+#[cfg(test)]
+use ee_sim::world::game_hooks::SharedWorld;
+use ee_sim::world::game_hooks::{LoadPhase, LoadQueue};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
@@ -53,7 +55,7 @@ pub struct EePWorldHelperFields {
 /// The host's context: the file and its version (null at the first tick's restore).
 #[derive(Default)]
 struct PwCtx<'a> {
-    fixups: Option<&'a LoadQueue>,
+    destination: Option<super::persistent::LoadDestination<'a>>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: P,
     major: u32,
@@ -61,12 +63,12 @@ struct PwCtx<'a> {
 }
 
 impl<'a> PwCtx<'a> {
-    fn loading(file: P, major: u32, minor: u32, destination: &'a SharedWorld) -> Self {
-        Self { file, major, minor, areas: Some(destination.areas.clone()), fixups: Some(&destination.fixups) }
+    fn loading(file: P, major: u32, minor: u32, destination: super::persistent::LoadDestination<'a>) -> Self {
+        Self { file, major, minor, areas: Some(destination.session.areas.clone()), destination: Some(destination) }
     }
 
     fn fixups(&self) -> &LoadQueue {
-        self.fixups.expect("only a load may defer world restoration")
+        &self.destination.expect("only a load may defer world restoration").session.fixups
     }
 }
 
@@ -158,12 +160,12 @@ pub(super) fn ee_gamecpp_pwh_from_world(
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
-pub fn ee_gamecpp_pwh_load(
+pub(super) fn ee_gamecpp_pwh_load(
     helper: *mut c_void,
     major: u32,
     minor: u32,
     file: *mut c_void,
-    destination: &SharedWorld,
+    destination: super::persistent::LoadDestination<'_>,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
@@ -258,7 +260,7 @@ pub fn ee_gamecpp_pwh_save(
         if areas.is_none() {
             return super::persistent::PF_FAILED as i32;
         }
-        let mut ctx = PwCtx { file: file.0, major, minor, areas, fixups: None };
+        let mut ctx = PwCtx { file: file.0, major, minor, areas, destination: None };
         save_live(&mut ctx);
     }
     chat_log_io(file, true);
@@ -445,8 +447,9 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         #[cfg(not(test))]
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
-            if pending {
-                ctx.fixups().after_load_world(Box::new(ee_sim::units::town_save::clear_pending));
+            if let Some(towns) = pending {
+                let destination = ctx.destination.expect("towns require a load destination");
+                destination.owner.update(std::panic::Location::caller(), |world| towns.install(world));
             }
             r as i64
         }
@@ -822,10 +825,15 @@ mod tests {
 
     #[test]
     fn schedule_restore_belongs_to_the_session_receiving_the_world_chunk() {
-        let destination = SharedWorld::default();
+        let destination = std::sync::Arc::new(SharedWorld::default());
         let other = SharedWorld::default();
         {
-            let mut ctx = PwCtx::loading(0, 0, 283, &destination);
+            let mut ctx = PwCtx::loading(
+                0,
+                0,
+                283,
+                super::super::persistent::LoadDestination { owner: crate::sim_world::cell(), session: &destination },
+            );
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }

@@ -360,13 +360,20 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
     }
 }
 
+/// A load keeps its original arena and its callback-safe resources together.
+#[derive(Clone, Copy)]
+pub(super) struct LoadDestination<'a> {
+    pub owner: &'a crate::sim_world::WorldCell,
+    pub session: &'a Arc<SharedWorld>,
+}
+
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
 fn persistent_io(
     p: *mut c_void,
     major: u32,
     minor: u32,
     file: *mut c_void,
-    destination: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    destination: Option<LoadDestination<'_>>,
 ) -> i32 {
     let save = destination.is_none();
     use super::fx_world::{ee_gamecpp_fw_load, ee_gamecpp_fw_save};
@@ -404,7 +411,7 @@ fn persistent_io(
         PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file as P)),
         PS_TAG_CALAMITIES if save => pch_save(major, minor, Pf(file as P)),
         PS_TAG_CALAMITIES => pch_load(
-            &destination.expect("load destination").environment.calamities,
+            &destination.expect("load destination").session.environment.calamities,
             p as P,
             major,
             minor,
@@ -541,22 +548,22 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
     })
 }
 
-pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, session: &Arc<SharedWorld>) -> i32 {
-    load_registered_chunk(&TYPES, chunk, out, session)
+pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, destination: LoadDestination<'_>) -> i32 {
+    load_registered_chunk(&TYPES, chunk, out, destination)
 }
 
 fn load_registered_chunk(
     types: &ee_base::fs::persistent_list::PersistentList<LoadItem>,
     chunk: &mut ee_base::fs::EeFsChunk,
     out: &mut P,
-    session: &Arc<SharedWorld>,
+    destination: LoadDestination<'_>,
 ) -> i32 {
     *out = 0;
     chunk.load_persistent(types, &mut None, |item, major, minor, payload| {
-        let handle = item.create(session);
+        let handle = item.create(destination.session);
         let status = {
             let mut file = ChunkFile::new(payload);
-            persistent_io(handle as *mut c_void, major, minor, file.as_ptr(), Some(session))
+            persistent_io(handle as *mut c_void, major, minor, file.as_ptr(), Some(destination))
         };
         // The state loader takes ownership only on success. Until then the
         // chunk still owns the staged manager and its session references.
@@ -587,7 +594,15 @@ mod tests {
         assert_eq!(payload.write(&0_u32.to_le_bytes()), (0, 4));
         assert_eq!(payload.set_position(0, 0), 0);
         let mut out = 1;
-        assert_eq!(load_registered_chunk(&types, &mut chunk, &mut out, session), ee_base::fs::status::END_OF_FILE);
+        assert_eq!(
+            load_registered_chunk(
+                &types,
+                &mut chunk,
+                &mut out,
+                LoadDestination { owner: crate::sim_world::cell(), session }
+            ),
+            ee_base::fs::status::END_OF_FILE
+        );
         assert_eq!(out, 0);
         assert_eq!(Arc::strong_count(&session.environment), before);
         assert_eq!(chunk.payload().unwrap().position(), 4);
@@ -603,7 +618,15 @@ mod tests {
         assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), (0, 4));
         assert_eq!(payload.set_position(0, 0), 0);
         let mut out = 0;
-        assert_eq!(load_registered_chunk(&types, &mut chunk, &mut out, &ee_sim::World::new().shared), 0);
+        assert_eq!(
+            load_registered_chunk(
+                &types,
+                &mut chunk,
+                &mut out,
+                LoadDestination { owner: crate::sim_world::cell(), session: &ee_sim::World::new().shared }
+            ),
+            0
+        );
         assert_ne!(out, 0);
         assert_eq!(seed_value(out), 0x1234_5678);
         delete_handle(out);

@@ -792,12 +792,12 @@ fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
-fn read_persistent(file: P, out: &mut P, session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> i64 {
+fn read_persistent(file: P, out: &mut P, destination: super::persistent::LoadDestination<'_>) -> i64 {
     let mut chunk = Chunk::new();
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out, session));
+        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out, destination));
     }
     r
 }
@@ -814,13 +814,14 @@ fn restore_persistents(owner: &crate::sim_world::WorldCell, st: P, tags: &[i32],
         let _ = owner;
         ee_sim::world::game_hooks::test_shared()
     };
+    let destination = super::persistent::LoadDestination { owner, session: &session };
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;
     while i < n && r == PF_OK {
         crate::screens::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
         let mut item: P = 0;
-        r = read_persistent(file, &mut item, &session);
+        r = read_persistent(file, &mut item, destination);
         if r != PF_OK {
             i += 1;
             continue;
