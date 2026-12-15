@@ -686,11 +686,24 @@ fn set_diplomatic_stance(m: P) {
     wstr::add_chat_player_line(pl, &wstr::bytes(text.0));
 }
 
+/// Seed the game that received the record, including the local interface
+/// when it still belongs to this session. Zero is a valid protocol seed.
+fn apply_start_seed(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    ui: Option<&crate::screens::ui_objects::EeScreensUserInterfaceFields>,
+    seed: u32,
+) {
+    shared.random.set_seed(seed);
+    if let Some(ui) = ui.filter(|ui| std::ptr::eq(ui.session.as_ref(), shared)) {
+        ui.set_seed(seed);
+    }
+}
+
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
 /// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
 /// record (tools/harness/game_session.py SEED_SYMBOL).
 #[inline(never)]
-pub fn msg_start_loading(m: P) {
+pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
@@ -698,8 +711,7 @@ pub fn msg_start_loading(m: P) {
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
-    crate::physics::set_random_seed(super::globals::get!(gPhysics), get_i32(m, 2) as i32 as u32);
-    super::world::set_ui_seed(get_i32(m, 2) as i32);
+    apply_start_seed(shared, crate::screens::ui_objects::ui().as_deref(), get_i32(m, 2) as u32);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
@@ -738,7 +750,7 @@ fn improve_unit(m: P) {
 }
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
-pub fn msg_body(index: GameMessage, m: P) {
+pub fn msg_body(index: GameMessage, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
@@ -753,7 +765,7 @@ pub fn msg_body(index: GameMessage, m: P) {
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(m),
         GameMessage::StartLoading => {
             // Start loading (the legacy harness's seed pin breaks at its entry)
-            msg_start_loading(m);
+            msg_start_loading(m, shared);
         }
         GameMessage::ChangeFormation => change_formation(m),
     }
@@ -1537,6 +1549,21 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loading_seeds_only_the_receiving_game_and_its_interface() {
+        let physics = crate::physics::EePhysicsObject::default();
+        let ui = crate::screens::ui_objects::construct(None, 5, Default::default(), physics.shared.clone());
+        let other = crate::physics::EePhysicsObject::default();
+        apply_start_seed(&physics.shared, Some(&ui), 0);
+        assert_eq!((physics.shared.random.seed(), ui.seed()), (0, 0));
+        apply_start_seed(&other.shared, Some(&ui), u32::MAX);
+        assert_eq!(other.shared.random.seed(), u32::MAX);
+        assert_eq!((physics.shared.random.seed(), ui.seed()), (0, 0));
+        apply_start_seed(&physics.shared, None, 17);
+        assert_eq!(physics.shared.random.seed(), 17);
+        assert_eq!(other.shared.random.seed(), u32::MAX);
+    }
 
     #[test]
     fn the_tribute_names_and_sounds_are_the_tables() {
