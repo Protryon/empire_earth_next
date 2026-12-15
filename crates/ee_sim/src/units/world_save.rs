@@ -95,7 +95,7 @@ pub trait WorldHost: SaveIo {
     /// Complex ghosts precede simple ghosts. Return their count with the list.
     fn ghosts(&self) -> (Vec<u64>, usize);
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
-    fn dereference(&mut self, unit: u64);
+    fn after_load_ghosts(&mut self);
     fn player_count(&self) -> u32;
     fn player_units(&self, player: u32) -> Vec<u64>;
     fn player_unit(&self, player: u32, id: u32) -> u64;
@@ -134,8 +134,6 @@ pub enum Pending {
     TileOrder(Vec<(u32, Vec<u32>)>),
     /// each region's index and its units' ids
     RegionOrder(Vec<(u32, Vec<u32>)>),
-    /// the ghosts' made units dereferenced, their records dropped
-    Ghosts,
     /// each player's unit ids in order
     PlayerUnitOrder(Vec<Vec<u32>>),
 }
@@ -306,7 +304,7 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
     }
     if result == OK {
         crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records = records);
-        h.after_load(Pending::Ghosts);
+        h.after_load_ghosts();
     }
     result
 }
@@ -784,14 +782,15 @@ fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids:
     h.set_player_buckets(player, &heads);
 }
 
-/// The ghosts made from the records are dereferenced (the loaded units' references keep them from here on) and the
-/// records dropped.
-fn restore_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
-    let made = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.world_save_ghosts.made));
-    for unit in made {
-        h.dereference(unit as u64);
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records.clear());
+/// Transfer temporary references to the first-tick owner. Releasing each unit
+/// can re-enter the simulation, so the records must stay available until then.
+pub fn take_ghost_references(world: &mut crate::World) -> Vec<usize> {
+    std::mem::take(&mut world.world_save_ghosts.made)
+}
+
+/// Only discard the records after all previous references have been released.
+pub fn clear_ghost_records(world: &mut crate::World) {
+    world.world_save_ghosts.records.clear();
 }
 
 /// One part put back at the first tick.
@@ -802,7 +801,6 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
         Pending::AiSchedule(next, time) => restore_ai_schedule(h, *next, *time),
         Pending::TileOrder(tiles) => restore_tile_order(h, tiles),
         Pending::RegionOrder(regions) => restore_region_order(h, regions),
-        Pending::Ghosts => restore_ghosts(h),
         Pending::PlayerUnitOrder(orders) => {
             for (p, ids) in orders.iter().enumerate() {
                 restore_player_unit_order(h, p as u32, ids);

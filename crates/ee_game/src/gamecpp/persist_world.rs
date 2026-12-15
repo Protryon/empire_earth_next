@@ -592,8 +592,8 @@ impl WorldHost for PwCtx {
         }
         ghost
     }
-    fn dereference(&mut self, unit: u64) {
-        super::unit_dereference(unit as P);
+    fn after_load_ghosts(&mut self) {
+        crate::physics::after_load_ghosts();
     }
     fn player_count(&self) -> u32 {
         num_players()
