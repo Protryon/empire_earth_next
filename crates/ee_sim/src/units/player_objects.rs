@@ -311,7 +311,6 @@ mod tests {
     #[test]
     fn clearing_statistics_resets_the_owned_store_with_no_legacy_pointer() {
         let mut player = crate::world::Player::new();
-        player.statistics.mStats = crate::units::player_stats::PlayerStatsHandle::NONE;
         player.statistics.mName = crate::wide_text::WideText::from_bytes(b"player");
         player.statistics.mEndTime = 12;
         player.stats_store.set(3, 17, 5, 0);

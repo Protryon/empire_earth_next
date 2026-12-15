@@ -57,24 +57,17 @@ impl Default for Series {
 
 use crate::wide_text::WideText;
 
-crate::units::player_objects::define_player_handle! {
-    /// `Send`-safe opaque handle to [`EeUnitsPlayerStats`].
-    PlayerStatsHandle => EeUnitsPlayerStats;
-}
-
-/// `EEPlayerStatistics`'s members: the 31 series (Rust's), the end time and the name (saved).
+/// End time and name metadata. The series are owned directly by `Player::stats_store`.
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
-    pub mStats: PlayerStatsHandle,
     pub mEndTime: u32,
     pub mName: WideText,
 }
 
 impl Default for EeUnitsPlayerStatistics {
-    /// no series, a null name handle (the test fakes' state; the constructor makes them)
     fn default() -> Self {
-        EeUnitsPlayerStatistics { mStats: PlayerStatsHandle::NONE, mEndTime: 0, mName: WideText::null() }
+        EeUnitsPlayerStatistics { mEndTime: 0, mName: WideText::null() }
     }
 }
 

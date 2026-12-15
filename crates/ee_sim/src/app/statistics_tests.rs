@@ -164,3 +164,33 @@ fn the_epochs_score_by_time() {
     assert_eq!(trunc_long_f64(f64::NAN), i32::MIN);
     assert_eq!(trunc_long_f64(-2.5), -2);
 }
+
+#[test]
+fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
+    let mut w = world();
+    w.players.truncate(3);
+    let mut draws = Vec::new();
+    let mut scoring = Scoring {
+        slots: vec![ScoreData::default(); 3],
+        time: 57,
+        flags: 0,
+        random: |lo: f32, hi: f32| {
+            draws.push((lo, hi));
+            lo + (hi - lo) * 0.5
+        },
+    };
+    scoring.set(1, 7, 1000);
+    scoring.set_cap(1, 2, 300);
+    scoring.set(2, 7, 100);
+    scoring.time = 108;
+    record_statistics(&mut scoring, &w);
+    assert_eq!(scoring.max(2, 7), 1000);
+    assert_eq!(scoring.cap(2, 2), 340);
+    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 1000)));
+    scoring.flags = crate::units::player_stats::EE_UNITS_STATS_LOADING;
+    scoring.set(2, 7, 2500);
+    assert_eq!(scoring.last(2, 7), 1000);
+    assert_eq!(draws.len(), 22);
+    assert_eq!(draws[0], (0.5, 1.5));
+    assert_eq!(draws[1], (0.03, 0.06));
+}
