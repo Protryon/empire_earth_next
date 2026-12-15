@@ -144,9 +144,13 @@ impl Shot {
         crate::units::eu_body::game::set_hit_points(self.unit, 0);
     }
     pub(super) fn flammable(&self) -> bool {
-        let set = crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
-            .map_or(0, |c| c.unit_set as usize);
         read_world(|w| {
+            let set = w
+                .shared
+                .environment
+                .calamities
+                .class(crate::tech::calamity_class::ClassKey::Index(0x17))
+                .map_or(0, |c| c.unit_set as usize);
             let cx = UnitView::from_world_handle(w, self.unit)?.complex_unit_in(w)?;
             let goal = cx.goal_id()?;
             if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
