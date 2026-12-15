@@ -51,8 +51,11 @@ impl CarrierHost for ClsGame {
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
         crate::units::cls_move::MoveHost::edit_cx(self, unit, &mut |cx| cx.mOrientation = o);
     }
-    fn command_type(&mut self, unit: u64) -> i32 {
-        crate::units::cls_air::ConditionHost::command_type(self, unit)
+    fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32) {
+        crate::units::unit_queries::UnitQueries { unit, class }.inspect_link(|world, _| {
+            let cruise = world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mCruiseAltitude);
+            (cruise, crate::units::cls_air::flight_command(world, unit))
+        })
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         // the location with the position p, then `SetTransformation(it, true)` (u12a_small.rs)
