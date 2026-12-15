@@ -19,7 +19,7 @@ use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
 
-use super::world_views::{capture_goal_kind, capture_player, capture_unit};
+use super::world_views::{capture_player, capture_unit};
 
 use super::lists::ScenarioElementKind;
 
@@ -53,7 +53,6 @@ pub type EeScenarioCapVersion = i64;
 pub enum CaptureText {
     ConditionChat(u64),
     LastChat(u64),
-    UnitName(u64),
     MediaSection(u64, i64),
 }
 
@@ -122,8 +121,6 @@ pub trait CaptureWorld {
     fn clock(&mut self) -> CaptureClock;
     /// A UTF-8 / ANSI text read.
     fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>>;
-    /// A complex unit's 4x4 location transform in row-major order.
-    fn location(&mut self, complex: u64) -> [f32; 16];
     /// A unit class upgrade's plain fields.
     fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields;
 }
@@ -543,17 +540,16 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     r.i32(state.x);
     r.i32(state.y);
     r.u32(b(state.tile));
-    let name = r.text(CaptureText::UnitName(u));
-    r.u64(name);
+    r.u64(fnv(FNV_BASIS, &state.name));
     r.u32(b(state.complex.is_some()));
     let Some(c) = state.complex else { return };
     r.u32(c.command);
-    r.i32(capture_goal_kind(c.goal));
+    r.i32(c.goal_kind);
     r.u32(c.queues.len() as u32);
     for q in c.queues {
         r.u32(q.len() as u32);
         for goal in q {
-            r.i32(capture_goal_kind(goal));
+            r.i32(goal);
         }
     }
     r.u32(c.flags);
@@ -563,7 +559,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     r.i32(c.flight as i32);
     r.i32(c.ammunition as i32);
     r.u32(c.cargo);
-    for v in r.w.location(c.handle) {
+    for v in c.location.into_iter().flatten() {
         r.f32(v);
     }
 }

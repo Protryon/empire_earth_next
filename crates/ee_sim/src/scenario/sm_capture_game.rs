@@ -193,22 +193,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
                 .and_then(|mid| store::with_manager(mid, |m| m.data.mLastChatText.bytes_vec())),
             CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p)
                 .and_then(|mid| store::with_manager_mut(mid, |m| m.media_strings.section(a as usize).bytes_vec())),
-            CaptureText::UnitName(p) => Some(crate::scenario::world_views::read_world(|world| {
-                let unit = world.units().id_of_handle(p).and_then(|id| world.units().get(id));
-                let stats = crate::ids::StatsHandle::opt_u64(unit.and_then(|u| u.unit.mStats));
-                world.upgrade(stats).map(|u| u.name().bytes_vec()).unwrap_or_default()
-            })),
         }
-    }
-    fn location(&mut self, complex: u64) -> [f32; 16] {
-        crate::scenario::world_views::read_unit(complex, |u| {
-            let m = u.physical_model.location.m;
-            [
-                m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2],
-                m[2][3], m[3][0], m[3][1], m[3][2], m[3][3],
-            ]
-        })
-        .unwrap_or([0.0; 16])
     }
     fn upgrade_fields(
         &mut self,

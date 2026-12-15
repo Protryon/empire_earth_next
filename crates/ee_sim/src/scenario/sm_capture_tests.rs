@@ -112,9 +112,6 @@ impl CaptureWorld for Table {
         self.reads.push(query);
         self.texts.get(&query).cloned()
     }
-    fn location(&mut self, _complex: u64) -> [f32; 16] {
-        [0.0; 16]
-    }
     fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields {
         assert_eq!(upgrade.raw_u64(), 88);
         EeUnitsUnitClassUpgradeFields { mAttack: -0.5, mMaxHitPoints: 42, mCameraFocus: 1.25, ..Default::default() }
