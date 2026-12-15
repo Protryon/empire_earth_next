@@ -214,17 +214,7 @@ pub(crate) fn unload_database(tree: ee_sim::ids::TechTreeId) {
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
 pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
     let tree = ob::live_tree(tree);
-    store::with(|s, _| {
-        let mut ids = Vec::new();
-        for (i, &node) in s.tree_fields(tree).epochs().iter().enumerate() {
-            if all || i as i64 == epoch as i64 {
-                if let Some(lists) = s.lists(node) {
-                    ids.extend(lists.nodes.keys().copied());
-                }
-            }
-        }
-        ids
-    })
+    store::with(|s, _| s.node_keys(tree, (!all).then_some(epoch)).collect())
 }
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class

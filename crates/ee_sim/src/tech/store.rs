@@ -123,6 +123,17 @@ impl TechStore {
     pub fn tree_fields_mut(&mut self, id: TechTreeId) -> &mut EeTechTreeFields {
         self.trees.get_mut(id).expect("live tech tree")
     }
+    /// GetNodeIDs enumerates the lookup keys in epoch order, never the epoch nodes.
+    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = i32> + '_ {
+        self.tree_fields(tree)
+            .epochs()
+            .iter()
+            .enumerate()
+            .filter(move |(i, _)| epoch.is_none_or(|index| usize::try_from(index) == Ok(*i)))
+            .filter_map(move |(_, &node)| self.lists(node))
+            .flat_map(|lists| lists.nodes.keys().copied())
+    }
+
     /// Resolve a technology using this store's epoch catalogue.
     pub fn tree_get(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
         self.tree_get_in_epoch(tree, id, self.epochs.epoch_of(id))

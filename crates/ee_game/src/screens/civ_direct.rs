@@ -368,11 +368,6 @@ pub(crate) fn civf_scenario_game() -> bool {
     read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
 }
 
-/// `gUnitClassTable[kind] != NULL`.
-pub(crate) fn civh_class_listed(kind: i64) -> bool {
-    usize::try_from(kind).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |_| ())).is_some()
-}
-
 /// `node->mIsResearched` (false for none).
 pub(crate) fn civh_node_researched(node: usize) -> bool {
     crate::tech_tree::objects::node_of_handle(node).is_some_and(|n| crate::tech_tree::objects::nf(n).mIsResearched)
@@ -388,15 +383,6 @@ pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
     ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
-}
-
-/// The loaded media count reported by the capture.
-pub(crate) fn civc_media_count(player: usize) -> u64 {
-    if player == 0 {
-        0
-    } else {
-        player_lists::player_op(player as u64, player_lists::PlayerList::Media, player_lists::ListOp::Len)
-    }
 }
 
 // ---- the communications, the sound manager, a unit set's types and a node's kind
@@ -471,38 +457,8 @@ pub(crate) fn cbh_civ_max(c: usize) -> i32 {
     civ(c, |v| v.mMaxPoints as i32 as i32)
 }
 
-/// `civ->mAvailablePoints` (the civilization capture's).
-pub(crate) fn civc_civ_available(c: usize) -> u32 {
-    civ(c, |v| v.mAvailablePoints as u32)
-}
-
-/// `civ->mMaxPoints`.
-pub(crate) fn civc_civ_max(c: usize) -> u32 {
-    civ(c, |v| v.mMaxPoints as u32)
-}
-
-/// `civ->mNoPointsAdded`.
-pub(crate) fn civc_civ_no_points(c: usize) -> bool {
-    civ(c, |v| v.mNoPointsAdded)
-}
-
-/// `civ->mUnchanged`.
-pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
-    civ(c, |v| v.mUnchanged)
-}
-
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
-
-/// `player->mUnitClassUpgrades[kind]` (unchecked, as the C++'s `operator[]`).
-fn class_upgrade(player: usize, kind: i64) -> usize {
-    ee_sim::units::player_upgrades::at(player as u64, kind as i32 as usize) as usize
-}
-
-/// `player->mUnitClassUpgrades[kind]` (the civilization capture's).
-pub(crate) fn civc_class_upgrade(player: usize, kind: i64) -> usize {
-    class_upgrade(player, kind)
-}
 
 /// `gWorld.mPlayers[player]->GetTechTree()`.
 fn player_tree(player: i32) -> usize {
@@ -588,58 +544,17 @@ pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
 }
 
-/// Player keys are resolved on demand, including during the civilization capture.
+/// Player keys are resolved on demand.
 pub(crate) fn cbh_player_civ(player: usize) -> usize {
     player
 }
 
-pub(crate) fn civc_civ(player: usize) -> usize {
-    cbh_player_civ(player)
-}
-
-/// Keep the list borrow scoped to the civilization that owns its backing store.
-fn civ_list(c: &EeGameCivFields, which: usize) -> &[u32] {
-    if which == 0 {
-        c.mPurchasedUpgrades.as_slice()
-    } else {
-        c.mDeferredUpgrades.as_slice()
-    }
-}
-
-fn civ_list_len(c: usize, which: usize) -> usize {
-    civ(c, |v| civ_list(v, which).len())
-}
-
-fn civ_list_at(c: usize, which: usize, i: usize) -> u32 {
-    civ(c, |v| civ_list(v, which)[i])
-}
-
 /// `civ->GetPurchasedUpgrades().size()`.
 pub(crate) fn cbh_civ_purchased_count(c: usize) -> u32 {
-    civ_list_len(c, 0) as u32
+    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32)
 }
 
 /// `civ->GetPurchasedUpgrades()[i]`.
 pub(crate) fn cbh_civ_purchased(c: usize, i: u32) -> u32 {
-    civ_list_at(c, 0, i as usize)
-}
-
-/// `civ->mPurchasedUpgrades.size()`.
-pub(crate) fn civc_civ_purchased_count(c: usize) -> usize {
-    civ_list_len(c, 0)
-}
-
-/// `civ->mPurchasedUpgrades[i]`.
-pub(crate) fn civc_civ_purchased_at(c: usize, i: usize) -> u32 {
-    civ_list_at(c, 0, i)
-}
-
-/// `civ->mDeferredUpgrades.size()`.
-pub(crate) fn civc_civ_deferred_count(c: usize) -> usize {
-    civ_list_len(c, 1)
-}
-
-/// `civ->mDeferredUpgrades[i]`.
-pub(crate) fn civc_civ_deferred_at(c: usize, i: usize) -> u32 {
-    civ_list_at(c, 1, i)
+    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize])
 }
