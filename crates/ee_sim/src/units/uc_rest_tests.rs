@@ -166,7 +166,7 @@ impl UcRestRust for Mock {
     ) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_, _| ()).is_some());
+        assert!(crate::world::game_hooks::with_world(|w| w.is_live_upgrade(upgrade)));
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 

@@ -14,7 +14,6 @@ use crate::astar::world_view::{read_world, write_world};
 
 use crate::app::capture_record::Record;
 use crate::astar::pm::*;
-use crate::world::WorldRead;
 
 /// "PMRQ"
 const TAG: u32 = 0x5152_4d50;
@@ -54,11 +53,6 @@ pub(crate) struct Scope {
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
-}
-
-fn token() -> WorldRead {
-    // SAFETY: the manager's calls run on the thread that holds the world
-    crate::astar::world_view::token()
 }
 
 fn with_top(f: impl FnOnce(&mut Record)) {
@@ -117,15 +111,15 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
         rec.f32(p.y);
         rec.f32(p.z);
     }
-    let t = token();
-    let Some(u) = crate::astar::world_view::unit_view(&t, unit) else { return };
-    let c = u.complex_fields();
-    rec.u32(u32::from(c.mIsPathDone));
-    rec.i32(c.mNumPathRequests);
-    rec.u32(u.bounded_path_tiles().len() as u32);
-    let (goals, (x, y)) = host.capture_facts(unit);
-    rec.u32(goals);
-    rec.i32(u.goal().map_or(-1, |(kind, _)| i32::from(kind)));
+    let Some(facts) = read_world(|w| super::pm_apply::capture_facts_in(w, unit)) else {
+        return;
+    };
+    rec.u32(u32::from(facts.done));
+    rec.i32(facts.requests);
+    rec.u32(facts.bounded);
+    rec.u32(facts.queued);
+    rec.i32(facts.kind);
+    let (x, y) = facts.xy;
     rec.f32(x);
     rec.f32(y);
 }
