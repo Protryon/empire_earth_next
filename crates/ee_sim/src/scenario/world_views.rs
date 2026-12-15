@@ -417,8 +417,26 @@ pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
     c.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + c.sight())
 }
 
-pub(super) fn unit_range(world: &crate::World, handle: u64) -> f32 {
-    UnitView::from_world_handle(world, handle).and_then(|u| u.stats()).map_or(0., |s| s.range())
+pub(super) fn placement_source(
+    world: &crate::World,
+    view: WorldView<'_>,
+    id: u32,
+    mode: u32,
+) -> super::placement::PlacementSource {
+    use super::placement::PlacementSource;
+    let handle = crate::units::uu_cases::world_unit_in_view(world, view, id);
+    let Some(unit) = UnitView::from_world_handle(world, handle) else { return PlacementSource::Reuse };
+    if unit.hit_points() as i32 <= 0 {
+        return PlacementSource::Reuse;
+    }
+    let (x, y) = unit.tile_xy();
+    let (x, y) = (x as i32, y as i32);
+    match mode {
+        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
+        1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
+        2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
+        _ => PlacementSource::Clear,
+    }
 }
 
 /// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
@@ -470,11 +488,6 @@ pub(super) fn read_from(
         ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
         ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),
         ScenarioRead::ObjectSelectedByCheck(a) => return Some(object(a).map_or(0, |o| o.mSelectedByCheck as i64)),
-        ScenarioRead::ClassTileSize(a) => {
-            return Some(usize::try_from(a).map_or(0, |index| {
-                read_world(|world| world.unit_classes().at(index).map_or(0, |k| i64::from(k.fields.mTileSize)))
-            }))
-        }
         ScenarioRead::MapTileExists(a, b) => {
             return fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
@@ -488,18 +501,16 @@ pub(super) fn read_from(
             ScenarioRead::UnitClassType(_) => u.class_in(world)?.unit_type() as i64,
             ScenarioRead::UnitPlayer(_) => u.player_in(world)?.id() as i64,
             ScenarioRead::UnitCommand(_) => u.complex_unit_in(world)?.command_type() as i64,
-            ScenarioRead::UnitTileSize(_) => u.class_in(world)?.tile_size(),
             _ => return None,
         })
     };
     match op {
-        ScenarioRead::UnitClassType(a)
-        | ScenarioRead::UnitPlayer(a)
-        | ScenarioRead::UnitCommand(a)
-        | ScenarioRead::UnitTileSize(a) => Some(read_world(|world| {
-            let handle = crate::units::uu_cases::world_unit_in_view(world, w, a as u32);
-            of_unit(world, handle).unwrap_or(0)
-        })),
+        ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) | ScenarioRead::UnitCommand(a) => {
+            Some(read_world(|world| {
+                let handle = crate::units::uu_cases::world_unit_in_view(world, w, a as u32);
+                of_unit(world, handle).unwrap_or(0)
+            }))
+        }
         _ => None,
     }
 }
