@@ -9,6 +9,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use super::next_scan::Scan;
+use super::units_bind::{BindingWorld, Game};
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 
@@ -129,10 +130,6 @@ fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 fn with_next_mut<R>(me: CpHandle, f: impl FnOnce(&mut NextState) -> R) -> R {
     // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
     f(unsafe { crate::world::unit_arrays::mut_at(state_of(me) as usize) })
-}
-
-fn with_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>) -> R) -> Option<R> {
-    world_read(|t| G::new(t, me).map(|g| f(&g)))
 }
 
 fn with_state_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
@@ -316,35 +313,46 @@ fn shoot_range(u: Option<&UnitView<'_>>) -> i32 {
     }
 }
 
+// Strategy updates also own a session reference. Lua calls use the same
+// validated player and world views without carrying an Arc across Lua.
 struct G<'t> {
     session: Arc<Session>,
-    t: &'t WorldRead,
-    world: WorldView<'t>,
-    me: PlayerView<'t>,
-    me_ptr: CpHandle,
+    game: Game<'t>,
 }
 
-impl<'t> G<'t> {
-    fn new(t: &'t WorldRead, me_ptr: CpHandle) -> Option<G<'t>> {
-        let world = WorldView::global(t)?;
-        let me = crate::ai::player_view(t, me_ptr)?;
-        Some(G { session: me.player().ai_session().clone(), t, world, me, me_ptr })
+impl<'t> std::ops::Deref for G<'t> {
+    type Target = Game<'t>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.game
     }
-    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        UnitView::of(self.t, handle)
-    }
+}
+
+impl<'t> Game<'t> {
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(crate::world::game_hooks::world_unit(id as u32))
     }
+    fn mining_limit(&self) -> i32 {
+        let m: i32 = self.me.player().fields.mMiningLimit;
+        if m > 0 {
+            m
+        } else {
+            1
+        }
+    }
+}
+
+impl<'t> G<'t> {
+    fn new(t: &'t WorldRead, me_ptr: CpHandle) -> Option<Self> {
+        let game = BindingWorld::new(t, me_ptr).game()?;
+        Some(Self { session: game.me.player().ai_session().clone(), game })
+    }
+
     fn id(&self) -> u32 {
         self.me.id() as u32
     }
     fn is_me(&self, p: &PlayerView<'_>) -> bool {
         p.handle() == self.me.handle()
-    }
-    /// `EEPlayer::IsAlly`
-    fn is_ally(&self, other: &PlayerView<'_>) -> bool {
-        self.is_me(other) || self.me.enemy(other.id() as usize) == 0
     }
     /// `EETile::IsSeenBy`
     fn seen(&self, tile: &crate::world::TileView<'_>) -> bool {
@@ -377,14 +385,6 @@ impl<'t> G<'t> {
     }
     fn tree(&self) -> Option<TechTreeView<'t>> {
         self.me.tech_tree()
-    }
-    fn mining_limit(&self) -> i32 {
-        let m: i32 = self.me.player().fields.mMiningLimit;
-        if m > 0 {
-            m
-        } else {
-            1
-        }
     }
     /// The active goal's (`GetLoadGoal`) kind and its target (`which`: 0 the gathered resource, 1 the attacked unit,
     /// 2 the built one) when the kind is `kind`
@@ -465,7 +465,7 @@ pub(crate) fn next_event_add(me: CpHandle, ev_kind: i32, unit_type: i32, count: 
 // ---------------------------------------------------------------------------------------------------------------
 // The gather safety (EECPNextView.cpp's)
 
-fn tower_look<'a>(g: &'a G<'_>) -> impl FnMut(i32) -> (i32, Option<i32>) + 'a {
+fn tower_look<'a>(g: &'a Game<'_>) -> impl FnMut(i32) -> (i32, Option<i32>) + 'a {
     move |id| {
         let u = g.by_id(id);
         let range = shoot_range(u.as_ref());
@@ -475,7 +475,7 @@ fn tower_look<'a>(g: &'a G<'_>) -> impl FnMut(i32) -> (i32, Option<i32>) + 'a {
 }
 
 /// `EECPNextSiteThreat`
-fn site_threat(g: &G<'_>, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
+fn site_threat(g: &Game<'_>, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
     let mut unit = s.threat_near(x, y, now_only);
     let mut kind = if unit != 0 { BLOCKED_ENEMY_NEAR } else { BLOCKED_NONE };
     if unit == 0 && !now_only {
@@ -566,7 +566,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
 }
 
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
-fn assigned(g: &G<'_>, resource: u64) -> i32 {
+pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
     let mut n = 0;
     visit_living(g.t, &g.me, |world, u, c| {
         if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
@@ -583,7 +583,7 @@ fn assigned(g: &G<'_>, resource: u64) -> i32 {
 }
 
 /// `EECPNextHasRoom`
-fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
+pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
     let users = crate::units::host_fwd::resource_users(resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
@@ -2110,7 +2110,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
         let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
         if can_gather {
-            reflex::flee_raids(me);
+            reflex::flee_raids(&g);
         }
         let saved = scope(session, "next");
         let view = with_next_mut(me, |s| {
@@ -2370,14 +2370,8 @@ pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
     with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
-/// `EECPNextAssigned`.
-pub(super) fn next_assigned(me: CpHandle, unit: u64) -> i32 {
-    with_g(me, |g| assigned(g, unit)).unwrap_or(0)
-}
-
-/// `EECPNextHasRoom`.
-pub(super) fn next_has_room(me: CpHandle, unit: u64) -> bool {
-    with_g(me, |g| g.unit(unit).is_some_and(|u| has_room(g, &u))).unwrap_or(false)
+pub(super) fn enemy_near(g: &Game<'_>, x: i32, y: i32) -> bool {
+    with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0)
 }
 
 // the reflexes (EECPReflexes.cpp before)
