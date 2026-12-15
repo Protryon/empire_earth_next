@@ -453,8 +453,8 @@ pub mod game {
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
             // Freeze all IDs before an order can change membership.
-            *out = GameGroups.inspect(|groups, world| {
-                let Some(group) = groups.get_raw(grp(group) as u64) else { return Vec::new() };
+            *out = GameGroups.inspect(|world, _| {
+                let Some(group) = world.groups().get_raw(grp(group) as u64) else { return Vec::new() };
                 group
                     .units
                     .iter()

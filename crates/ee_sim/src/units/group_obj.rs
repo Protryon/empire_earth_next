@@ -17,7 +17,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::formations::units::FormationSource;
+use crate::formations::units::{self as formations, FormationChange, FormationSource};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::save_prim::SaveIo;
@@ -67,8 +67,9 @@ fn raw_of(g: G) -> u64 {
     g as usize as u64
 }
 
-fn with_groups_mut<R>(f: impl FnOnce(&mut Groups) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.groups_mut()))
+/// The arena and its group-owned formations are always changed in the same transaction.
+fn with_groups_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
 }
 
 fn with_group_ref<R>(g: G, f: impl FnOnce(&Group) -> R) -> R {
@@ -86,7 +87,7 @@ pub(super) fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
 
 fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
     let id = crate::ids::GroupId::from_raw(g)?;
-    with_groups_mut(|groups| groups.get_mut(id).map(f))
+    with_groups_mut(|w| w.groups_mut().get_mut(id).map(f))
 }
 
 /// Returns the owning player handle of group `g` in `w` (0 if none/stale).
@@ -107,11 +108,6 @@ pub fn player_of(g: u64) -> u64 {
 /// Returns the formation handle of group `g` (0 if none/stale).
 pub fn formation_of(g: u64) -> u64 {
     try_group(g, |gr| gr.formation).unwrap_or(0)
-}
-
-#[cfg(test)]
-pub(super) fn set_mock_formation(group: u64, formation: u64) {
-    try_group_mut(group, |gr| gr.formation = formation).expect("live test group");
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
@@ -259,7 +255,7 @@ pub trait GroupRecords {
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     type Records: GroupRecords;
-    fn inspect<R>(&self, read: impl FnOnce(&Groups, &Self::Records) -> R) -> R;
+    fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
@@ -271,17 +267,9 @@ pub trait GroupHost {
     fn world_unit(&mut self, id: i64) -> u64;
     /// whether `unit` is an `EEComplexUnit` (`EEUnitCast`, `dynamic_cast`)
     fn is_complex(&mut self, unit: u64) -> bool;
-    /// Create the replacement before releasing the old handle. Invalid kinds leave it intact.
-    /// Without a target group the caller owns the initial reference.
-    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64;
-    fn formation_dereference(&mut self, formation: u64);
-    fn formation_kind(&mut self, formation: u64) -> i64;
-    fn formation_center(&mut self, formation: u64) -> [f32; 3];
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]);
     /// `Place(units, slots)`: the slots' positions in order
     fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]>;
-    fn formation_state(&mut self, formation: u64) -> FormationState;
-    fn set_formation_state(&mut self, formation: u64, state: &FormationState);
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -381,8 +369,7 @@ pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) ->
         group.fields.mMovesTogether = false;
         group.fields.mIsSpecialAttack = false;
     }
-    group.formation = h.acquire_formation(None, FormationSource::New(0));
-    let g = alloc_group(group);
+    let g = alloc_group(group, true);
     if kind == GroupKind::Active {
         h.compute_values(g as u64);
     }
@@ -428,10 +415,7 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
         h.path_cancel(r.path);
         release_request(h, r);
     }
-    if formation != 0 {
-        h.formation_dereference(formation);
-    }
-    free_detached(g);
+    release_group(g, formation);
 }
 
 /// `delete` a path request: its path released.
@@ -647,7 +631,8 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
 
 /// `UpdateKindFlags()`.
 pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
-    let flags = h.inspect(|groups, records| {
+    let flags = h.inspect(|world, records| {
+        let groups = world.groups();
         let group = groups.get_raw(raw_of(g)).expect("live group handle");
         group.units.iter().fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
     });
@@ -768,14 +753,15 @@ pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
 }
 
 /// `SetFormation(formation)`: the reference moves.
-pub fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
-    h.acquire_formation(Some(raw_of(g)), FormationSource::Shared(formation));
+pub fn set_formation(g: G, source: FormationSource) {
+    formations::replace_formation(FormationChange::Group { group: raw_of(g), source });
 }
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
 /// others'; untouched when none is on the map.
 pub fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
-    h.inspect(|groups, records| {
+    h.inspect(|world, records| {
+        let groups = world.groups();
         let Some(group) = groups.get_raw(raw_of(g)) else { return };
         let mut first = false;
         for &handle in &group.units {
@@ -814,7 +800,8 @@ pub fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
 pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u64 {
-    h.inspect(|groups, records| {
+    h.inspect(|world, records| {
+        let groups = world.groups();
         let group = groups.get_raw(raw_of(g))?;
         group.units.iter().copied().find(|&u| records.snapshot(u).category == category)
     })
@@ -823,7 +810,8 @@ pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u6
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
 pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
-    h.inspect(|groups, records| {
+    h.inspect(|world, records| {
+        let groups = world.groups();
         let group = groups.get_raw(raw_of(g)).expect("live group handle");
         if group.kind_flags as u32 & flags == 0 {
             return 0;
@@ -834,7 +822,8 @@ pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
 
 /// `CountUnitsOfKind(category)`.
 pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
-    h.inspect(|groups, records| {
+    h.inspect(|world, records| {
+        let groups = world.groups();
         groups
             .get_raw(raw_of(g))
             .map_or(0, |group| group.units.iter().filter(|&&u| records.snapshot(u).category == category).count() as i32)
@@ -864,7 +853,7 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     let count = len(other);
     clear(h, g);
     let formation = with_group(other, |gr| gr.formation);
-    set_formation(h, g, formation);
+    set_formation(g, FormationSource::Shared(formation));
     with_group(g, |gr| gr.units.reserve(count));
     for i in 0..count {
         let unit = unit_at(other, i);
@@ -893,8 +882,12 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
         units.push(unit);
         paths.push(Vec::new());
     }
-    let formation = with_group(g, |gr| gr.formation);
-    let original = if formation != 0 { h.formation_center(formation) } else { [0.0; 3] };
+    let (formation, original) = h.inspect(|world, _| {
+        let formation = world.groups().get_raw(raw_of(g)).expect("live group handle").formation;
+        let original =
+            if formation != 0 { formations::formation_fields_in(world, formation).mCenter } else { [0.0; 3] };
+        (formation, original)
+    });
     let tiles = if r.path != 0 { h.path_tiles(r.path) } else { Vec::new() };
     if r.path != 0 && tiles.len() > 1 {
         if !units.is_empty() {
@@ -1091,11 +1084,11 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
-pub fn load<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
+pub fn load<F: SaveIo + ?Sized>(g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        h.acquire_formation(Some(raw_of(g)), FormationSource::New(kind as i32));
+        set_formation(g, FormationSource::New(kind as i32));
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1117,12 +1110,21 @@ pub fn load<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> 
     result
 }
 
+fn saved_formation_kind(world: &World, formation: u64) -> u32 {
+    if formation == 0 {
+        KEEP_FORMATION
+    } else {
+        formations::formation_fields_in(world, formation).mType as u32
+    }
+}
+
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
 pub fn save<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
-    let formation = with_group(g, |gr| gr.formation);
-    let kind = if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION };
-    let units = units(g);
+    let (kind, units) = h.inspect(|world, _| {
+        let group = world.groups().get_raw(raw_of(g)).expect("live group handle");
+        (saved_formation_kind(world, group.formation), group.units.clone())
+    });
     let mut result = file.write_ulong(kind);
     if result != OK {
         return result;
@@ -1255,7 +1257,8 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
 
 fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
     while !pending.is_empty() {
-        let Some((offset, mut action)) = h.inspect(|groups, records| records.next_validation(groups, pending, 0))
+        let Some((offset, mut action)) =
+            h.inspect(|world, records| records.next_validation(world.groups(), pending, 0))
         else {
             break;
         };
@@ -1270,7 +1273,8 @@ fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
                     button = button.or(refresh);
                     // Removal can re-enter and shift a new unit into this slot.
                     // Complete the saved-group refresh before touching another group.
-                    let Some((_, next)) = h.inspect(|groups, records| records.next_validation(groups, &[group], index))
+                    let Some((_, next)) =
+                        h.inspect(|world, records| records.next_validation(world.groups(), &[group], index))
                     else {
                         break;
                     };
@@ -1361,7 +1365,8 @@ pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: boo
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
 pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
-    let Some(mut keyed) = h.inspect(|groups, records| {
+    let Some(mut keyed) = h.inspect(|world, records| {
+        let groups = world.groups();
         let group = groups.get_raw(raw_of(g)).expect("live group handle");
         group.needs_sort.then(|| group.units.iter().map(|&u| (u, records.snapshot(u))).collect::<Vec<_>>())
     }) else {
@@ -1423,7 +1428,8 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    let Some((player, building)) = h.inspect(|groups, records| {
+    let Some((player, building)) = h.inspect(|world, records| {
+        let groups = world.groups();
         let (player, selected) = records.current_selection()?;
         if g as u64 != selected {
             return None;
@@ -1476,7 +1482,7 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     }
     // Publish after drawing, or clear the flag before a clearing callback can re-enter.
     let shown = found.is_some();
-    let was_shown = with_groups_mut(|groups| std::mem::replace(&mut groups.areas_shown, shown));
+    let was_shown = with_groups_mut(|w| std::mem::replace(&mut w.groups_mut().areas_shown, shown));
     if was_shown && !shown {
         h.clear_area_outlines();
     }
@@ -1595,11 +1601,12 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         gr.goal = 0;
     });
     let formation = with_group(selection, |gr| gr.formation);
-    set_formation(h, g, formation);
+    set_formation(g, FormationSource::Shared(formation));
     if sort == 0 {
         sort_units(h, selection);
     }
-    let (player, ids) = h.inspect(|groups, records| {
+    let (player, ids) = h.inspect(|world, records| {
+        let groups = world.groups();
         let group = groups.get_raw(raw_of(selection)).expect("live group handle");
         let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
         (group.player, ids)
@@ -1616,7 +1623,8 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     }
     h.compute_values(g as u64);
     if sort == 1 {
-        let mut keyed: Vec<(u64, GroupUnit)> = h.inspect(|groups, records| {
+        let mut keyed: Vec<(u64, GroupUnit)> = h.inspect(|world, records| {
+            let groups = world.groups();
             groups
                 .get_raw(raw_of(g))
                 .expect("live group handle")
@@ -1795,10 +1803,20 @@ pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: 
         file.write_long(info.id as i32);
         file.write_bool(info.active_group == g as u64);
     }
-    let formation = with_group(g, |gr| gr.formation);
-    file.write_ulong(if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION });
+    let (formation, kind) = h.inspect(|world, _| {
+        let formation = world.groups().get_raw(raw_of(g)).expect("live group handle").formation;
+        (formation, saved_formation_kind(world, formation))
+    });
+    file.write_ulong(kind);
     if formation != 0 {
-        let s = h.formation_state(formation);
+        let s = h.inspect(|world, _| {
+            let f = formations::formation_fields_in(world, formation);
+            let mut orientation = [0.0; 16];
+            for (k, v) in f.mOrientation.iter().flatten().enumerate() {
+                orientation[k] = *v;
+            }
+            FormationState { orientation, center: f.mCenter, heading: f.mHeading, b5c: f.mB5C }
+        });
         for &v in &s.orientation {
             file.write_float(v);
         }
@@ -2015,19 +2033,20 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    let formation = if s.formation_kind != KEEP_FORMATION {
-        h.acquire_formation(None, FormationSource::New(s.formation_kind as i32))
-    } else {
-        0
-    };
-    if formation != 0 {
-        h.set_formation_state(formation, &s.formation);
-    }
-    let old = with_group(g, |gr| gr.formation);
-    if old != 0 {
-        h.formation_dereference(old);
-    }
-    with_group(g, |gr| {
+    with_groups_mut(|world| {
+        let formation = formations::formation_new_in(world, s.formation_kind as i32);
+        if formation != 0 {
+            let f = formations::formation_fields_mut_in(world, formation);
+            for (k, v) in f.mOrientation.iter_mut().flatten().enumerate() {
+                *v = s.formation.orientation[k];
+            }
+            f.mCenter = s.formation.center;
+            f.mHeading = s.formation.heading;
+            f.mB5C = s.formation.b5c;
+        }
+        let old = world.groups().get_raw(raw_of(g)).expect("live group handle").formation;
+        formations::formation_dereference_in(world, old);
+        let gr = world.groups_mut().get_raw_mut(raw_of(g)).unwrap();
         gr.formation = formation;
         gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
         gr.kind_flags = s.kind_flags as i32;
@@ -2260,18 +2279,30 @@ impl EeUnitsPlayerGroups {
     }
 }
 
-fn alloc_group(group: Group) -> G {
-    with_groups_mut(|groups| groups.alloc(group).to_raw()) as usize as G
+fn alloc_group(mut group: Group, create_formation: bool) -> G {
+    with_groups_mut(|world| {
+        if create_formation {
+            group.formation = formations::formation_new_in(world, 0);
+        }
+        world.groups_mut().alloc(group).to_raw()
+    }) as usize as G
+}
+
+fn release_group(group: G, formation: u64) {
+    with_groups_mut(|world| {
+        formations::formation_dereference_in(world, formation);
+        world.groups_mut().remove_raw(raw_of(group));
+    });
 }
 
 /// A plain group for GroupView tests. It owns no references.
 pub fn detached(units: &[u64]) -> G {
-    alloc_group(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() })
+    alloc_group(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() }, false)
 }
 
 /// Release the arena slot once all group-owned references have been dropped.
 pub fn free_detached(g: G) {
-    with_groups_mut(|groups| groups.remove_raw(raw_of(g)));
+    release_group(g, 0);
 }
 
 #[test]
