@@ -5,7 +5,8 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::world::view::{ClassView, MapView, TileView, UnitView, WorldRead};
+use crate::units::rec;
+use crate::world::view::{MapView, TileView, WorldRead};
 
 /// `f` over a read token.
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
@@ -42,37 +43,38 @@ pub fn tile_state(tile: usize) -> (i32, f32, Option<usize>) {
     })
 }
 
-/// `EEUnitClassCount()`.
-pub fn class_count() -> u32 {
-    read(|t| ClassView::count(t) as u32)
+/// The generator uses the table size, including empty slots. Keep script
+/// names separate so no class or name handle survives a game callback.
+pub(super) fn class_names(w: &crate::World, names: &mut Vec<(Vec<u8>, i32, u32)>) -> u32 {
+    let table = w.unit_classes();
+    for i in 0..table.len() {
+        let Some(class) = table.at(i).filter(|c| c.fields.mIsEnabled) else { continue };
+        let Some(name) = super::rmv::script_name(class.name_ustring().text_bytes()) else { continue };
+        names.push((name, i as i32, (class.fields.mTileSize as i32).max(1) as u32));
+    }
+    table.len() as u32
 }
 
-/// `gUnitClassTable[index]` (0: none).
-pub fn class(index: i64) -> usize {
-    read(|t| if index < 0 { None } else { ClassView::by_index(t, index as usize) }.map_or(0, |k| k.handle() as usize))
-}
-
-/// A class's members the random map reads.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RmapClassReads {
-    pub enabled: bool,
-    /// `mTileSize` (`GetTileSize()` is the member)
-    pub tile_size: i32,
-    pub is_wall: bool,
-    pub ai_kind: i32,
+#[derive(Clone, Copy)]
+pub(super) struct Class {
+    pub handle: usize,
+    pub placement: super::game::EeRmapGameClass,
     pub terrain_types: [bool; 17],
 }
 
-/// The class `class`'s members.
-pub fn class_of(class: usize) -> RmapClassReads {
-    read(|t| {
-        ClassView::of(t, class as u64).map_or(RmapClassReads::default(), |k| RmapClassReads {
-            enabled: k.fields().get().mIsEnabled,
-            tile_size: k.tile_size() as i32,
-            is_wall: k.wall(),
-            ai_kind: k.ai_kind() as i32,
-            terrain_types: k.fields().get().mTerrainTypes,
-        })
+/// Resolve a live slot and copy the placement facts before any host call.
+pub(super) fn class(index: u32) -> Option<Class> {
+    rec::with_class_ref(rec::ClassRef::at(index as usize)?, |c| {
+        let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory as u32);
+        Class {
+            handle: c.as_handle() as usize,
+            placement: super::game::EeRmapGameClass {
+                tile_size: c.fields.mTileSize as i32,
+                is_wall: c.fields.mIsWall as u8,
+                is_land_citizen: u8::from(kinds & crate::units::kinds::EE_CLASS_KIND_LAND_CITIZEN != 0),
+            },
+            terrain_types: c.fields.mTerrainTypes,
+        }
     })
 }
 
@@ -82,25 +84,21 @@ pub struct RmapUnitReads {
     /// `mComplexUnit` (0: none)
     pub complex: usize,
     pub player: usize,
-    pub class: usize,
+    pub ai_kind: i32,
     pub resource_type: i32,
     pub resource_amount: i64,
 }
 
 /// The unit `unit`'s members.
 pub fn unit(unit: usize) -> RmapUnitReads {
-    read(|t| {
-        UnitView::of(t, unit as u64).map_or(RmapUnitReads::default(), |u| {
-            let complex = u.complex_unit();
-            RmapUnitReads {
-                complex: complex.map_or(0, |c| c.handle() as usize),
-                player: u.player().map_or(0, |p| p.handle() as usize),
-                class: u.class().map_or(0, |k| k.handle() as usize),
-                resource_type: u.resource_type() as i32,
-                resource_amount: u.resource_amount(),
-            }
-        })
+    rec::with_world_unit(unit as u64, |world, u| RmapUnitReads {
+        complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
+        player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
+        ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
+        resource_type: u.unit.mResourceType as i32,
+        resource_amount: u.unit.mResourceAmount as i64,
     })
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -120,12 +118,29 @@ mod tests {
         assert_eq!(tile_state(t0), (1, 0.0, Some(f.tree_addr)));
         assert_eq!(tile_state(tile(map, 1, 1)), (3, 1.0, None));
         let k = f.class_addr;
-        let c = class_of(k);
-        assert_eq!((c.is_wall, c.tile_size, c.enabled), (true, 0, false));
+        let c = class(0).unwrap();
+        assert_eq!((c.handle, c.placement.is_wall, c.placement.tile_size), (k, 1, 0));
         let soldier = unit(f.soldier_addr);
-        assert_eq!((soldier.complex, soldier.class, soldier.player), (f.soldier_addr, k, f.player_addr));
+        assert_eq!((soldier.complex, soldier.player), (f.soldier_addr, f.player_addr));
         let tree = unit(f.tree_addr);
         assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
-        assert_eq!((class_count(), class(0)), (1, k));
+        let mut names = Vec::new();
+        assert_eq!(crate::world::game_hooks::with_world(|w| class_names(w, &mut names)), 1);
+        assert!(names.is_empty()); // disabled class
+        assert!(class(1).is_none());
+        assert!(class(u32::MAX).is_none());
+    }
+
+    #[test]
+    fn script_names_keep_sparse_indices_and_clamp_small_tiles() {
+        let mut w = crate::World::new();
+        let mut unit_class = crate::world::UnitClass::new();
+        unit_class.fields.mIsEnabled = true;
+        unit_class.fields.mTileSize = 0;
+        unit_class.set_name_bytes(b"Animal Herd");
+        w.unit_classes_mut().insert(crate::ids::ClassId::new(4), unit_class);
+        let mut names = Vec::new();
+        assert_eq!(class_names(&w, &mut names), 5);
+        assert_eq!(names, [(b"AnimalHerd".to_vec(), 4, 1)]);
     }
 }
