@@ -27,12 +27,12 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
         })
     };
     Some(match op {
-        EE_SCREENS_SETRX_CONDITION_NOT => {
-            ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).is_some_and(|c| c.mIsNot) as i32
-        }
-        EE_SCREENS_SETRX_EFFECT_DELAY => {
-            ScenarioEffEntryId::from_raw(p[0] as u64).and_then(store::eff_entry).map_or(0, |e| e.mDelay as i32)
-        }
+        EE_SCREENS_SETRX_CONDITION_NOT => ScenarioCondEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .is_some_and(|c| c.mIsNot) as i32,
+        EE_SCREENS_SETRX_EFFECT_DELAY => ScenarioEffEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .map_or(0, |e| e.mDelay as i32),
         ON => trigger().mIsOn as i32,
         DURATION => trigger().mConditionDuration as i32,
         LOOPING => trigger().mIsLooping as i32,
@@ -217,18 +217,18 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             })
             .unwrap_or_default(),
         ),
-        EE_SCREENS_SETRX_CONDITION_VALUE => {
-            ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).map_or(0, |c| c.mValue as i32)
-        }
-        EE_SCREENS_SETRX_CONDITION_OPERATOR => {
-            ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).map_or(0, |c| c.mOperator as i32)
-        }
-        EE_SCREENS_SETRX_EFFECT_INDEX => {
-            ScenarioEffEntryId::from_raw(p[0] as u64).and_then(store::eff_entry).map_or(0, |e| e.mEffectIndex as i32)
-        }
-        EE_SCREENS_SETRX_EFFECT_OPERATOR => {
-            ScenarioEffEntryId::from_raw(p[0] as u64).and_then(store::eff_entry).map_or(0, |e| e.mOperator as i32)
-        }
+        EE_SCREENS_SETRX_CONDITION_VALUE => ScenarioCondEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .map_or(0, |c| c.mValue as i32),
+        EE_SCREENS_SETRX_CONDITION_OPERATOR => ScenarioCondEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.condition_entry(id).copied()))
+            .map_or(0, |c| c.mOperator as i32),
+        EE_SCREENS_SETRX_EFFECT_INDEX => ScenarioEffEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .map_or(0, |e| e.mEffectIndex as i32),
+        EE_SCREENS_SETRX_EFFECT_OPERATOR => ScenarioEffEntryId::from_raw(p[0] as u64)
+            .and_then(|id| store::current_lists(|lists| lists.effect_entry(id).copied()))
+            .map_or(0, |e| e.mOperator as i32),
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
