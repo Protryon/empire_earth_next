@@ -294,7 +294,11 @@ impl<'a> Lists<'a> {
             which
                 .ids(lists, order)
                 .iter()
-                .map(|&id| registry.as_ref().map_or(0, |roster| roster.ids.resolve(id, false) as u64))
+                .map(|&id| {
+                    registry
+                        .as_ref()
+                        .map_or(0, |roster| roster.ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+                })
                 .collect()
         })
     }
