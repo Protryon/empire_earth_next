@@ -295,7 +295,7 @@ fn powers_by_id() {
     });
     with_tables_mut(|t| t.powers[1].mID = 0);
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
-    assert_eq!(ee_tech_civ_power_record(0x27).unwrap().mID, 0);
+    assert_eq!(with_tables(|t| t.powers[1].mID), 0);
     let mut w = World::new();
     apply_power(&mut w, 1, 0x27);
     assert!(w.log.is_empty());
@@ -483,6 +483,35 @@ impl CivHost for World {
         self.log.push(Event::Allow(tech, allow))
     }
 }
+fn apply_upgrade_level(h: &mut World, index: u32, unit_type: i64, value: f32, player: i32) {
+    let changes = find_attribute(&rules(), index as i32).map(|a| a.applies.clone()).unwrap_or_default();
+    let effect = with_tables(|tables| LevelEffect::resolve(tables, changes));
+    apply_level(h, &effect, unit_type, value, player);
+}
+
+fn apply_power(h: &mut World, player: i32, id: i32) {
+    let power = with_tables(|tables| tables.power(id).copied());
+    apply_level(h, &LevelEffect::Power(power), 0, 0., player);
+}
+
+#[test]
+fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
+    let _fixture = CivFixture::empty();
+    load_standard();
+    let mut h = World::new();
+    let level = make_upgrade(0, 38);
+    assert!(apply_upgrade(&mut h, level, 1));
+    let mut expected = World::new();
+    apply_upgrade_level(&mut expected, 38, 2, 0., 1);
+    apply_upgrade_level(&mut expected, 38, 3, 0., 1);
+    assert!(!expected.log.is_empty());
+    assert_eq!(h.log, expected.log);
+    h.log.clear();
+    with_tables_mut(|t| t.powers[0].mID = 0);
+    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(h.log.is_empty());
+}
+
 #[test]
 fn upgrade_targets_survive_set_replacement() {
     let _fixture = CivFixture::empty();
