@@ -819,11 +819,7 @@ shims! {
     fn chat_log_clear() = uit_direct::chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
-    fn chat_entry_new() -> usize = crate::screens::chat_log_ffi::ee_screens_chat_entry_blank;
-    fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = tk_direct::chat_entry_text_from_dialog;
-    fn chat_entry_set_type(entry: usize, kind: u32) = crate::screens::chat_log_ffi::ee_screens_chat_entry_set_kind;
-    fn chat_log_add(entry: usize) = crate::screens::chat_log_ffi::ee_screens_chat_entry_add;
-    fn chat_entry_delete(entry: usize) = crate::screens::chat_log_ffi::ee_screens_chat_entry_delete;
+    fn chat_log_dialog(dialog: usize) = crate::screens::chat_log_ffi::log_dialog;
     fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
     fn client_disconnect() = ui14a_direct::client_disconnect;
@@ -1983,10 +1979,6 @@ shims! {
     fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
     fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
-    fn uim_chat_show(main: usize, entry: usize) = ui15a_direct::uim_chat_show;
-    fn uim_chat_type(entry: usize) -> i64 = crate::screens::chat_log_ffi::ee_screens_chat_entry_kind;
-    fn uim_chat_log(entry: usize) = crate::screens::chat_log_ffi::ee_screens_chat_entry_log;
-    fn uim_delete_chat(entry: usize) = crate::screens::chat_log_ffi::ee_screens_chat_entry_free;
     fn uim_show_information(main: usize, info: usize) = ui15a_direct::uim_show_information;
     fn uim_delete_dialog(dialog: usize) = tk_direct::uim_delete_dialog;
     fn uim_icon_bar_posted_clear(ui: usize) = uit_direct::uim_icon_bar_posted_clear;
