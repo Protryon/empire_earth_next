@@ -4,6 +4,7 @@
 //! `CreateUnitEffect` .. `DestroyEffect` calls through it, as the C++ does through `EEEffectManager`'s methods
 //! (ee/EEEffectManager.h builds the same arguments).
 
+use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
@@ -60,7 +61,7 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
-fn place_decal(token: &ee_sim::world::WorldRead, request: &EffectRequest) {
+fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
     use crate::gfx::{effect_obj, effect_placement};
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     if !visibility.battlefield || request.graphic_effect == 0 {
@@ -110,7 +111,7 @@ impl RenderEffects {
         Some(f(unsafe { &mut *(*e).record }))
     }
 
-    pub fn create(token: &ee_sim::world::WorldRead, request: &EffectRequest) -> EffectCreated {
+    pub fn create(token: EffectScope<'_>, request: &EffectRequest) -> EffectCreated {
         let Some(args) = args_of(request) else {
             place_decal(token, request);
             return EffectCreated::default();

@@ -212,23 +212,25 @@ impl PmHost for World {
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
         self.u(obj).orientation = o;
     }
-    fn max_velocity(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.max_velocity
-    }
-    fn acceleration(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.acceleration
-    }
-    fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        1.0 / self.u(obj).stats.acceleration
-    }
-    fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.angular_acceleration
-    }
-    fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.max_angular_velocity
-    }
-    fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        1.0 / self.u(obj).stats.angular_acceleration
+    fn motion(&mut self, obj: u64) -> MotionSample {
+        let u = self.u(obj);
+        MotionSample {
+            speed: u.cx.mVelocity,
+            linear: Rates {
+                max: u.stats.max_velocity,
+                accel: u.stats.acceleration,
+                inverse_accel: 1. / u.stats.acceleration,
+            },
+            angular: Rates {
+                max: u.stats.max_angular_velocity,
+                accel: u.stats.angular_acceleration,
+                inverse_accel: 1. / u.stats.angular_acceleration,
+            },
+            pitches: u.class.pitches_with_terrain != 0,
+            rolls: u.class.rolls_with_terrain != 0,
+            max_roll: u.class.max_roll,
+            slope_penalty: u.class.slope_penalty,
+        }
     }
     fn waypoint_count(&mut self, obj: u64) -> i32 {
         self.u(obj).waypoints.len() as i32
@@ -552,6 +554,17 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     class.fields.mFacingOffset = 0.5;
     unit.waypoints = Some(Box::default());
     unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
+    let motion = MotionSample::read(&world, &unit, Some(&class));
+    assert_eq!((motion.speed, motion.angular.max, motion.linear.accel), (2., 1.5, 1.25));
+    let group = world.groups_mut().alloc(Default::default());
+    unit.complex.mActiveGroup = Some(group);
+    let fields = &mut world.groups_mut().get_mut(group).unwrap().fields;
+    fields.mMovesTogether = true;
+    fields.mAcceleration = 3.;
+    fields.mInverseAcceleration = 0.33;
+    let grouped = MotionSample::read(&world, &unit, Some(&class));
+    assert_eq!((grouped.linear.accel, grouped.linear.inverse_accel), (3., 0.33));
+    world.groups_mut().remove(group);
     let first = speed_input_in(&world, &unit, Some(&class), false);
     assert_eq!((first.speed, first.accel, first.slope_penalty), (2., 1.25, 0.25));
     assert_eq!((first.waypoints, first.path_length), (1, 0.));

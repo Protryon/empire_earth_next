@@ -10,7 +10,6 @@ use std::sync::{Mutex, OnceLock};
 use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::ustring::startup_path;
-use ee_sim::app::unit_sets::ee_unit_sets_contains;
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
@@ -24,12 +23,7 @@ fn player_handle(index: i64) -> u64 {
 /// type, else 0.
 pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
     let v = crate::tech_tree::host::world_variant();
-    for i in 0..10 {
-        if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as i32 as u32) {
-            return v.mFactors[i];
-        }
-    }
-    0.0
+    ee_sim::app::unit_sets::variant_factor(kind as u32, &v.mSets, &v.mFactors)
 }
 
 /// `unit->SightOnHere()`.

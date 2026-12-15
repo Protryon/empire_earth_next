@@ -138,7 +138,15 @@ impl TechGame for Game {
     }
     #[cfg(not(test))]
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
-        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(tree, event, id, unit);
+        crate::sim_world::WorldScope::with_current(|scope| {
+            ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
+                scope.view(),
+                tree,
+                event,
+                id,
+                unit,
+            );
+        });
     }
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)

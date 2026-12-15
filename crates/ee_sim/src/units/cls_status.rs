@@ -130,7 +130,6 @@ pub trait StatusHost {
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
     fn enemy(&mut self, player: u64, id: i32) -> bool;
     /// the unit's `GetMaxVelocity()`; `gPhysics->mRandom.Generate()`, `gPhysics->GetRandom(min, max)`
-    fn max_velocity(&mut self, unit: u64) -> f32;
     fn random(&mut self) -> f32;
     fn random_range(&mut self, min: f32, max: f32) -> f32;
 }
@@ -335,28 +334,36 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
     }
 }
 
-/// `EEUnitClass::UnitDamaged(unit, attacker, damage)`: a moving, living space unit rocks by a random roll to
-/// either side, clamped to the maximum roll.
-pub fn unit_damaged<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    const MIN_ROLL: f32 = 0.05;
-    const MAX_ROLL: f32 = 0.2;
-    let domains = h.class_fields(class).mDomains;
-    if domains & 8 == 0 || unit == 0 || !(h.max_velocity(unit) > 0.0) {
-        return;
+/// Snapshot the victim's class and its complex unit together. The RNG and
+/// the resulting roll update must run after releasing the world.
+pub struct DamageRoll(u64);
+
+impl DamageRoll {
+    pub fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
+        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+            return None;
+        }
+        let unit = world.units().get(victim.unit.mComplexUnit?)?;
+        (unit.unit.mHitPoints > 0 && crate::units::pm_flight::rates_in(world, unit).linear.max > 0.)
+            .then_some(Self(unit.as_handle()))
     }
-    if !(h.unit_meta(unit).hit_points > 0) {
-        return;
+
+    /// `EEUnitClass::UnitDamaged` rocks a moving, living space unit to either side.
+    pub(super) fn apply_to<H: StatusHost + ?Sized>(self, h: &mut H) {
+        const MIN_ROLL: f32 = 0.05;
+        const MAX_ROLL: f32 = 0.2;
+        let unit = self.0;
+        let delta =
+            if h.random() < 0.5 { h.random_range(MIN_ROLL, MAX_ROLL) } else { h.random_range(-MAX_ROLL, -MIN_ROLL) };
+        let mut value = h.status(unit).roll;
+        value += delta;
+        if value > MAX_ROLL {
+            value = MAX_ROLL;
+        } else if value < -MAX_ROLL {
+            value = -MAX_ROLL;
+        }
+        h.edit_cx(unit, &mut |cx| cx.mRoll = value);
     }
-    let delta =
-        if h.random() < 0.5 { h.random_range(MIN_ROLL, MAX_ROLL) } else { h.random_range(-MAX_ROLL, -MIN_ROLL) };
-    let mut value = h.status(unit).roll;
-    value += delta;
-    if value > MAX_ROLL {
-        value = MAX_ROLL;
-    } else if value < -MAX_ROLL {
-        value = -MAX_ROLL;
-    }
-    h.edit_cx(unit, &mut |cx| cx.mRoll = value);
 }
 
 #[cfg(test)]
@@ -421,9 +428,6 @@ mod tests {
         }
         fn enemy(&mut self, _player: u64, _id: i32) -> bool {
             true
-        }
-        fn max_velocity(&mut self, _unit: u64) -> f32 {
-            1.0
         }
         fn random(&mut self) -> f32 {
             0.25
@@ -563,14 +567,29 @@ mod tests {
     #[test]
     fn a_space_unit_rocks() {
         let mut m = Mock::default();
-        m.unit.mHitPoints = 1;
-        m.class.mDomains = 8;
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mDomains = 8;
+        world.unit_classes_mut().insert(id, class);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = 1.;
+        let mut moving = Box::new(crate::world::Unit::new(true));
+        moving.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        moving.unit.mHitPoints = 1;
+        let (complex, _) = world.units_mut().insert(moving, false);
+        let mut victim = crate::world::Unit::new(false);
+        victim.unit.mUnitClass = Some(id);
+        victim.unit.mComplexUnit = Some(complex);
         m.cx.mRoll = 0.1;
-        unit_damaged(&mut m, 0, 1);
+        DamageRoll::prepare(&world, &victim).unwrap().apply_to(&mut m);
         assert_eq!(m.cx.mRoll, 0.2);
-        m.class.mDomains = 2;
+        world.class_mut(id).unwrap().fields.mDomains = 2;
         m.cx.mRoll = 0.0;
-        unit_damaged(&mut m, 0, 1);
+        assert!(DamageRoll::prepare(&world, &victim).is_none());
+        world.class_mut(id).unwrap().fields.mDomains = 8;
+        world.units_mut().get_mut(complex).unwrap().unit.mHitPoints = 0;
+        assert!(DamageRoll::prepare(&world, &victim).is_none());
         assert_eq!(m.cx.mRoll, 0.0);
     }
 }

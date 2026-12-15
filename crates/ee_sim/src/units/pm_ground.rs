@@ -117,8 +117,9 @@ pub(crate) fn land_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 pub(crate) fn land_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
-    let brake = c.h.acceleration(u.obj);
-    let speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let speed = sample.speed;
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, true, false);
     target.z = 0.0;
@@ -167,13 +168,14 @@ pub(crate) fn land_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `Step4`'s braked speed (`GetAcceleration() * kPMLandBrakeFactor * theStep`: the factor 1 changes no bit), capped
 /// at the top speed; 0 when not moving forward.
 fn brake_speed(c: &mut Ctx, u: EeUnitsPmUnit, step: f32) -> f32 {
-    let mut speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let mut speed = sample.speed;
     if speed > 0. {
-        speed = speed - c.h.acceleration(u.obj) * step;
+        speed = speed - sample.linear.accel * step;
         if speed < 0.0 {
             speed = 0.0;
         }
-        let max = c.h.max_velocity(u.obj);
+        let max = sample.linear.max;
         if max < speed {
             speed = max;
         }
@@ -483,8 +485,9 @@ pub(crate) fn naval_apply_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
 pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
-    let brake = c.h.acceleration(u.obj);
-    let speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let speed = sample.speed;
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
@@ -677,8 +680,9 @@ pub(crate) fn push_moving_naval(
         wr!(c, u, mPushImmuneUntil, c.t.game_time.wrapping_add(5000) as u32);
     } else {
         speed = slow + 0.5;
-        let dx = c.h.max_velocity(u.obj) * (speed - t) * line.direction.x * sign;
-        let dy = c.h.max_velocity(u.obj) * (speed - t) * line.direction.y * sign;
+        let max = c.h.motion(u.obj).linear.max;
+        let dx = max * (speed - t) * line.direction.x * sign;
+        let dy = max * (speed - t) * line.direction.y * sign;
         add_push(c, u, dx, dy);
         if sign < 0.0 {
             set_velocity(c, u, 0.0);
@@ -715,12 +719,12 @@ fn ship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let spaceship = k == Kind::Spaceship;
     let mut new = rotation(yaw, 0.0, if spaceship { rd!(c, u, mRoll) } else { 0.0 });
-    let mut speed = rd!(c, u, mVelocity);
-    speed = speed - c.h.acceleration(u.obj) * step;
+    let sample = c.h.motion(u.obj);
+    let mut speed = sample.speed - sample.linear.accel * step;
     if speed < 0.0 {
         speed = 0.0;
     }
-    let max = c.h.max_velocity(u.obj);
+    let max = sample.linear.max;
     if max < speed {
         speed = max;
     }
@@ -820,8 +824,9 @@ pub(crate) fn sub_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
-    let brake = c.h.acceleration(u.obj);
-    let speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let speed = sample.speed;
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
@@ -851,7 +856,7 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMSubmergedNaval::Move`: the push applied (capped at the top speed) onto a tile it can stand on, at its dive
 /// depth there; the push cleared.
 pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let max = c.h.max_velocity(u.obj);
+    let max = c.h.motion(u.obj).linear.max;
     let p = push_step(c, u, max);
     if p.moving != 0 {
         let ty = floor(p.y);
@@ -1028,9 +1033,10 @@ fn leap_factor(height: f32) -> f32 {
 /// `EEPMSeaAnimal::Accelerate`: the base's arithmetic over the top speed and acceleration a leap toward a raised
 /// waypoint from near the surface boosts.
 pub(crate) fn sea_animal_accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> f32 {
-    let speed = rd!(c, u, mVelocity);
-    let mut max_speed = c.h.max_velocity(u.obj);
-    let mut accel = c.h.acceleration(u.obj);
+    let sample = c.h.motion(u.obj);
+    let speed = sample.speed;
+    let mut max_speed = sample.linear.max;
+    let mut accel = sample.linear.accel;
     if c.h.waypoint_count(u.obj) > 1 && c.h.first_waypoint_z(u.obj) > 0.0 && c.h.location(u.obj).z() < 0.3 {
         let factor = leap_factor(c.h.first_waypoint_z(u.obj) - c.h.location(u.obj).z());
         max_speed *= factor;
@@ -1044,11 +1050,12 @@ pub(crate) fn sea_animal_accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, dist
 /// below the surface scale its top speed and braking.
 pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let step = c.t.tick_seconds;
-    let mut brake = c.h.acceleration(u.obj);
-    let mut max_speed = c.h.max_velocity(u.obj);
-    let speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let mut brake = sample.linear.accel;
+    let mut max_speed = sample.linear.max;
+    let speed = sample.speed;
     let mut limit = distance;
-    let penalty = c.h.class(u.obj).slope_penalty;
+    let penalty = sample.slope_penalty;
     if c.h.waypoint_count(u.obj) > 1 {
         let first = c.h.first_waypoint_z(u.obj);
         let z = c.h.location(u.obj).z();
@@ -1067,7 +1074,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         }
     }
     let time = c.t.ticks_per_second;
-    let ticks = c.h.inverse_acceleration(u.obj) * time * speed;
+    let ticks = c.h.motion(u.obj).linear.inverse_accel * time * speed;
     let mut stop = (ticks + 1.0) * ticks * 0.5;
     stop = stop * (step * step) * brake;
     if stop < 0.0001 {
@@ -1176,8 +1183,9 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let mut l = position(&t);
-    let brake = c.h.acceleration(u.obj);
-    let speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let speed = sample.speed;
     let step = c.t.tick_seconds;
     let (mut target, mut air) = step1_target(c, u, false, false);
     target.z = t.z();

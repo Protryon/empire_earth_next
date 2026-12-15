@@ -160,26 +160,53 @@ impl Sounds {
     }
 }
 
-#[cfg(not(test))]
-pub fn try_load(handle: usize, load: bool) -> Option<i32> {
-    crate::world::game_hooks::shared().sounds.try_load(handle, load)
+/// Keep the catalog that provided a link until playback. Only the handle
+/// crosses class callbacks, not a pinned sample row.
+pub struct Cue {
+    pub handle: u64,
+    pub(super) catalog: Arc<Sounds>,
 }
-#[cfg(not(test))]
-pub fn load_media(handle: usize, load: bool) -> i32 {
-    try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
-}
-#[cfg(not(test))]
-pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
-    crate::world::game_hooks::shared().sounds.one_shot(handle, params)
-}
-#[cfg(not(test))]
-pub(crate) fn volume(handle: u64) -> f32 {
-    crate::world::game_hooks::shared().sounds.volume(handle)
+
+impl Cue {
+    pub(crate) fn new(world: &crate::World, handle: u64) -> Self {
+        Self { handle, catalog: world.shared.sounds.clone() }
+    }
+
+    pub(crate) fn play(&self, playback: Playback) {
+        self.catalog.play(self.handle as usize, playback);
+    }
+    pub(crate) fn one_shot(&self, params: [f32; 3]) {
+        self.catalog.one_shot(self.handle as usize, params);
+    }
+    #[cfg(test)]
+    pub(crate) fn mock(handle: u64) -> Self {
+        Self { handle, catalog: Arc::default() }
+    }
 }
 
 #[cfg(not(test))]
-pub(crate) fn play(handle: u64, playback: Playback) {
-    crate::world::game_hooks::shared().sounds.play(handle as usize, playback);
+#[derive(Clone, Copy)]
+pub(crate) enum UnitCue {
+    Death,
+    Creation,
+}
+
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for UnitCue {
+    type Value = Cue;
+    fn resolve(self, world: &crate::World, unit: u64) -> Cue {
+        let stats = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        Cue::new(
+            world,
+            stats.map_or(0, |upgrade| match self {
+                Self::Death => upgrade.links.mDeathSound.raw() as u64,
+                Self::Creation => upgrade.links.mCreationSound.raw() as u64,
+            }),
+        )
+    }
 }
 
 /// The node ID belongs to this unit's catalog. Keep both together when
@@ -334,13 +361,16 @@ mod tests {
 
     #[test]
     fn playback_can_unload_the_catalog_before_returning_its_node() {
-        let sounds = Arc::new(Sounds::default());
+        let world = crate::World::new();
+        let cue = Cue::new(&world, 7);
+        let sounds = world.shared.sounds.clone();
+        drop(world);
         let row = install(&sounds);
         assert_eq!(row.load(), 0);
         let id = sounds.referenced(7, [0.25, -0.5, 1.5]).unwrap();
         assert_eq!(id.raw(), 25);
         assert_eq!(sounds.handle(0), 0);
-        sounds.play(7, Playback::DefaultVolume);
+        cue.play(Playback::DefaultVolume);
         sounds.retain(id);
         assert_eq!(Arc::strong_count(&row.live), 3);
         sounds.release(id);

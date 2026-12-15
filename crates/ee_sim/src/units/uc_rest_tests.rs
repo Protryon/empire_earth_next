@@ -1,5 +1,6 @@
 use super::*;
 use crate::units::uc_mock::Mock;
+use crate::world::unit_class::ClassQuery;
 
 const VOLCANO_RADII: i32 = -71;
 const VOLCANO_DRAW: i32 = -72;
@@ -85,7 +86,10 @@ impl UcRestRust for Mock {
     fn sound_height(&mut self, _: u64) -> f32 {
         0.5
     }
-    fn sample_volume(&mut self, _: u64) -> f32 {
+    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
+        (self.complex_handle(unit), Default::default())
+    }
+    fn sample_volume(&mut self, _: &crate::units::audio::Sounds, _: u64) -> f32 {
         0.25
     }
     fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
@@ -166,7 +170,7 @@ impl UcRestRust for Mock {
     ) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_, _| ()).is_some());
+        assert!(crate::world::game_hooks::with_world(|w| w.is_live_upgrade(upgrade)));
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 
@@ -562,7 +566,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
         table.push_sorted_type(crate::ids::ClassId::new(index));
     }
     assert_eq!(
-        ScenarioUnitCatalog::collect(table).favorites(),
+        EditorClasses.read(table).favorites(),
         [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
     );
 }
@@ -580,9 +584,9 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     table.push_sorted_type(ClassId::new(9));
     table.push_sorted_type(ClassId::new(1));
     let mut expected = [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ClassId::new(id), name));
-    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
+    assert_eq!(EditorClasses.read(&table).objects(), expected);
 
-    let catalog = ScenarioUnitCatalog::collect(&table);
+    let catalog = EditorClasses.read(&table);
     assert_eq!(catalog.class_name(5), Some(105));
     assert_eq!(catalog.class_name(-1), None);
     assert_eq!(catalog.class_name(8), None);
@@ -592,7 +596,7 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     zero.fields.mIsScenarioSelectable = true;
     table.insert(ClassId::new(0), zero);
     expected[0].1 = Some(42);
-    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
+    assert_eq!(EditorClasses.read(&table).objects(), expected);
 }
 
 #[test]

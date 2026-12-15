@@ -316,10 +316,8 @@ fn chat_game_line(text: P) {
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
-    let group = pobj(sender(m)).mActiveGroup.raw();
-    let source =
-        ee_sim::formations::units::FormationSource::Selection { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) };
-    ee_sim::units::group_obj::set_formation(group as u64, source);
+    use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
+    set_player_formation(sender(m) as u64, FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) });
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -643,7 +641,7 @@ fn saved_group_select(m: P) {
             // The UI and camera callbacks may have changed the selection.
             use ee_sim::units::upgrade_media::{game::sound, GroupCue};
             if let Some(sound) = sound(GroupCue::SavedSelection(unit as u64)) {
-                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound as *mut c_void);
+                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound.handle as *mut c_void);
             }
         }
     }

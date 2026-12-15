@@ -248,6 +248,39 @@ then resolve any remaining work against the current generation. This
 matters for AI scripts, group orders, save restoration, effects and unit
 destruction. The nested-access guard stays enabled.
 
+## Session ownership after `148eda444`
+
+A simulation must receive its own state and services through explicit
+arguments or fields owned by that session. This includes callbacks that
+reach mutable state in another crate. A process-wide registration can
+return the wrong game's state even if the registration itself never changes.
+Keep immutable data tables separate from session services. Two simulations
+in one process must be able to run with independent state.
+
+The integration through `b37fc4326` has the following static call sites.
+Run `python3 -I tools/port/unsafe_census.py --ratchet 148eda444` for the
+per-crate checks and `--shared-sites` to locate direct session lookups.
+
+| Crate | World access | Direct shared lookups | Calls to thin shared wrappers |
+| --- | ---: | ---: | ---: |
+| ee_sim | 112 | 102 | 68 |
+| ee_game | 13 | 124 | 91 |
+| ee_render | 0 | 9 | 3 |
+| Workspace | 125 | 235 | 162 |
+
+World access fell from 393 sites. The expanded shared scan includes grouped
+imports and common aliases. Each column has its own budget. The scans
+are heuristics and can miss reexports, macros, method calls and longer
+call chains. Inspect the caller and its owner when removing a site.
+
+`python3 -I tools/port/sim_globals.py --list` reports six production service
+registrations after removing the scenario weather callback. The clock now
+reads the manager on the supplied World view. A regression test checks two
+different weather managers and an absent manager. Remaining registrations
+are the World hooks, player services, goal operations, tree operations,
+random map operations and camera services. The mutable storage count is
+zero, but session isolation remains incomplete while these paths exist.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop

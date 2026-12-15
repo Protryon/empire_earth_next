@@ -130,8 +130,7 @@ pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: 
     if complex != 0 && attacker != 0 && h.waypoint_count(complex) as i32 > 1 {
         let position = h.position(complex);
         let distance = from.distance_to(position);
-        let speed = h.max_velocity(attacker);
-        let target_speed = h.max_velocity(complex);
+        let (speed, target_speed) = h.lead_speeds(attacker, complex);
         let next = h.path_start(complex);
         let (move_x, move_y, move_z) = (next.x - position.x, next.y - position.y, next.z - position.z);
         let (to_x, to_y, to_z) = (from.x - position.x, from.y - position.y, from.z - position.z);

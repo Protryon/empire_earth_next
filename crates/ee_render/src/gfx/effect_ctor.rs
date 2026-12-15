@@ -8,6 +8,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::EffectScope;
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -46,7 +47,7 @@ fn rec<'a>(e: EffectPtr) -> &'a mut EeGfxEffectRecord {
     unsafe { &mut *(*e).record }
 }
 
-fn call(token: &ee_sim::world::WorldRead, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) {
+fn call(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) {
     crate::gfx::effect_obj::ee_gfx_effect_call_arg(token, e, op, arg);
 }
 
@@ -155,7 +156,7 @@ fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
 
 /// At a point: the 2D particle's start; the battlefield decal's size and corners on the terrain; the others' point
 /// for their class (a 2D kind's `sprite.start`, a 3D kind's `aged.location`).
-fn place_at(token: &ee_sim::world::WorldRead, e: EffectPtr, at: Ge3DPoint) {
+fn place_at(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint) {
     let kind = rec(e).kind;
     if kind == PARTICLE_2D {
         start_particle(e, at, None);
@@ -189,7 +190,7 @@ fn place_at(token: &ee_sim::world::WorldRead, e: EffectPtr, at: Ge3DPoint) {
 /// on the unit); the light glow keeps its unit when asked, the confirmation shows goal queue `goal`, the emitter
 /// follows tag point `tag`.
 fn on_unit(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     args: &EeGfxEffectArgs,
     graphic: &EeDataGraphicEffectFields,
@@ -231,7 +232,7 @@ fn on_unit(
 /// From a unit to a point: the confirmation there; the smoke muzzle blast and the 2D projectile from the unit's weapon
 /// point; the pulse cannon ball from its weapon point, the citizen beam towards it, the tracer beam to it.
 fn unit_to_point(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     args: &EeGfxEffectArgs,
     graphic: &EeDataGraphicEffectFields,
@@ -284,7 +285,7 @@ fn mouth_point(unit_type: u64, t: &GeTransformation) -> Ge3DPoint {
 /// and whether it moves; the smoke muzzle blast and the 2D projectile from `from`'s weapon tag point to `to`'s model
 /// point on its scaled location, the blast's 15 higher for a high-arc shooter.
 fn between_units(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     args: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,
@@ -357,7 +358,7 @@ fn between_units(
 /// linked effects along it; rain and snow over the tiles, centred on them; the water ripple at a transformation, the
 /// battlefield decal at its point.
 pub(crate) fn construct(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     a: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,

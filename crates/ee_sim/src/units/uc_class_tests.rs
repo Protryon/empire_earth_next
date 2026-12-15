@@ -115,7 +115,7 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
     }
     for active in 0..=sets.len() {
         world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = active as u32 + 1;
-        apply_unit_sets(&mut world, handle).unwrap();
+        apply_unit_sets(world.unit_classes_mut(), handle).unwrap();
         let k = &world.class(id).unwrap().fields;
         let actual = [
             k.mIsWall,
@@ -131,7 +131,7 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
         assert_eq!(actual, std::array::from_fn(|i| i == active));
     }
     world.unit_classes_mut().set_slot(id, 0);
-    assert_eq!(apply_unit_sets(&mut world, handle), None);
+    assert_eq!(apply_unit_sets(world.unit_classes_mut(), handle), None);
 }
 
 #[test]

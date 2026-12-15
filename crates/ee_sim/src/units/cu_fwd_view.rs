@@ -14,21 +14,11 @@ use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_units_mut};
+use crate::units::rec::with_unit;
+use crate::units::step::UnitStep;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
-}
-
-/// Resolves `unit` to its [`crate::ids::UnitId`] once and runs `f` with mutable unit-table access.
-fn with_unit_id_mut<R>(
-    unit: u64,
-    f: impl FnOnce(&mut crate::world::unit::Units, crate::ids::UnitId) -> R,
-) -> Option<R> {
-    with_units_mut(|units| {
-        let id = units.id_of_handle(unit)?;
-        Some(f(units, id))
-    })
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
@@ -38,7 +28,7 @@ pub(crate) fn add_unit_ref(unit: u64) {
 
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
-    with_unit_id_mut(unit, |units, id| units.add_holder(id).map(|_| id)).flatten()
+    UnitStep::live(unit, |mut step| step.retain())
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -54,14 +44,13 @@ pub(crate) fn release_and_read<R>(
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    use super::cu_records::{release, Release};
-    let (id, released) = with_unit_id_mut(unit, |units, id| (id, release(units, id, inspect)))?;
-    match released? {
+    use super::cu_records::Release;
+    match UnitStep::live(unit, |step| step.release(inspect))? {
         Release::Retained(snapshot) => return Some(snapshot),
-        Release::Last { complex: true } => {
-            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, id);
+        Release::Complex(pending) => {
+            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
         }
-        Release::Last { complex: false } => eu_more::last_dereference(&mut Simple, unit),
+        Release::Simple => eu_more::last_dereference(&mut Simple, unit),
     }
     None
 }
@@ -70,11 +59,6 @@ pub(crate) fn release_and_read<R>(
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
-}
-
-/// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
-fn set_arena_holders(unit: u64, value: u32) -> bool {
-    with_unit_id_mut(unit, |units, id| units.set_holders(id, value)).unwrap_or(false)
 }
 
 pub(crate) fn is_complex(unit: u64) -> bool {
@@ -88,11 +72,12 @@ pub(crate) fn class(unit: u64) -> u64 {
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
-    with_unit_id_mut(unit, |units, id| {
+    UnitStep::live(unit, |step| {
+        let Some(id) = step.key else { return false };
+        let units = step.world.units_mut();
         units.mark_dying(id);
         units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
     })
-    .unwrap_or(false)
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
@@ -383,14 +368,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn reference_other(&mut self, _unit: u64, other: u64) {
         unit_reference(other);
     }
-    fn clear_references(&mut self, unit: u64) {
-        set_arena_holders(unit, 0);
-    }
     fn reset_complex(&mut self, unit: u64) {
         crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
-    }
-    fn free_node(&mut self, unit: u64) {
-        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
         eu_more::Lifecycle::rts_reset(&mut Simple, unit);
@@ -700,23 +679,20 @@ impl UnitLife for LiveUnit {
         if effect != 0 {
             unit_effect(unit, effect, false)
         }
-        let sound = || {
-            rec::with_read(|t| rec::unit_view(t, unit).and_then(|u| u.stats()).map(|s| s.links().mDeathSound))
-                .unwrap_or_default()
-        };
-        let link = sound();
-        if !link.is_null() {
+        use crate::units::cu_records::RecordQuery;
+        let link = audio::UnitCue::Death.live(unit).handle;
+        if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 p(class(unit)),
                 p(unit),
-                link.as_ptr().cast(),
+                p(link),
                 &mut volume,
                 &mut pan,
                 &mut pitch,
             );
             // Parameter lookup can invoke class behavior, so read the sound again.
-            audio::play(sound().raw() as u64, Playback::Spatial([volume, pan, pitch]));
+            audio::UnitCue::Death.live(unit).play(Playback::Spatial([volume, pan, pitch]));
         }
     }
     fn class(&self) -> (i64, i64) {

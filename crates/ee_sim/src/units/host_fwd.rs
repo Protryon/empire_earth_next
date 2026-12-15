@@ -40,8 +40,6 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
     crate::units::goal_obj::with_world_read(f)
 }
 
-pub(super) use crate::units::rec::with_world_unit;
-
 pub(crate) use crate::units::rec::with_class_ref as with_class;
 pub(crate) use crate::units::rec::with_unit_and_class;
 
@@ -85,7 +83,7 @@ pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
 
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
 /// or `mRemovalThunder` (`thunder == true`).
-pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
+pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
     let rules = ee_data::ffi::game_rules();
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
@@ -99,7 +97,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
         let e = &rules.epochs[idx];
         (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
     };
-    crate::world::game_hooks::shared().sounds.handle(id as u32) as u64
+    id as u32
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
@@ -527,7 +525,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {
     pub(super) origin: Option<[i64; 2]>,
-    creation_sound: Option<u64>,
+    creation_sound: Option<audio::Cue>,
 }
 
 pub(super) enum Placement {
@@ -556,7 +554,7 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
                 } else {
                     0
                 };
-                return PlacementUpgrade { origin: None, creation_sound: Some(creation_sound) };
+                return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
             }
         };
         let player = view.as_ref().and_then(|w| w.player(player as usize));
@@ -574,16 +572,16 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
         });
         let creation_sound =
             player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-        PlacementUpgrade { origin, creation_sound }
+        PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
-    }
-    fn play_sound(&mut self, sound: u64) {
-        audio::play(sound, Playback::DefaultVolume);
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
+        let cue = placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player");
+        if cue.handle != 0 {
+            cue.play(Playback::DefaultVolume);
+        }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
