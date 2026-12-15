@@ -80,13 +80,6 @@ impl EventEffects for Fake {
     fn class_info(&mut self, _index: u32) -> Option<EventClass> {
         Some(EventClass { handle: CLASS, unit_type: self.class.mUnitType })
     }
-    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
-        if target.unit_type < 10 {
-            self.upgrade(target.player, target.unit_type as usize)
-        } else {
-            None
-        }
-    }
     fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
         self.upgrades.push((player, index));
         self.upgrade_slot
@@ -210,12 +203,6 @@ impl EventEffects for Fake {
         self.replaced.push((request.unit, request.player as i32, request.class));
         self.replacement
     }
-    fn set_range(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
-    fn set_velocity(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
-        self.paths.push(set);
-        self.path_members.clone()
-    }
 }
 
 impl EvHost for Fake {
@@ -251,9 +238,6 @@ impl EvHost for Fake {
             }),
         )
     }
-    fn set_name(&mut self, upgrade: Option<StatsHandle>, id: f32) {
-        self.names.push((upgrade, id));
-    }
     fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
         self.class_sets.get(&set).cloned().unwrap_or_default()
     }
@@ -264,12 +248,30 @@ impl EvHost for Fake {
     fn with_player_fields<R: Default>(&mut self, _player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         f(&mut self.player)
     }
-    fn with_upgrade_fields<R: Default>(
-        &mut self,
-        upgrade: Option<StatsHandle>,
-        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
-    ) -> R {
-        upgrade.map(|_| f(&mut self.upgrade)).unwrap_or_default()
+    type Upgrades = Self;
+    fn edit_upgrades<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        edit(self)
+    }
+}
+impl UpgradeEdits for Fake {
+    fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields> {
+        upgrade.map(|_| self.upgrade.as_mut())
+    }
+    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
+        if target.unit_type < 10 {
+            self.upgrade(target.player, target.unit_type as usize)
+        } else {
+            None
+        }
+    }
+    fn set_range(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
+    fn set_velocity(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
+        self.paths.push(set);
+        self.path_members.clone()
+    }
+    fn set_name(&mut self, upgrade: Option<StatsHandle>, id: f32) {
+        self.names.push((upgrade, id));
     }
 }
 
@@ -452,6 +454,37 @@ fn line_of_sight_turns_sight_off_changes_it_and_on_again() {
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.sight, [(0x10, false), (0x10, true)]);
     assert_eq!(h.upgrade.mLineOfSight, 9.0);
+}
+
+#[test]
+fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
+    use crate::world::{UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let own = crate::ids::ClassId::new(0);
+    let projectile = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mMaxVelocity = 4.;
+    class.fields.mAcceleration = 6.;
+    class.links.mProjectileClass = Some(projectile);
+    world.unit_classes_mut().insert(own, class);
+    let mut shot = UnitClass::new();
+    shot.fields.mAcceleration = 2.;
+    world.unit_classes_mut().insert(projectile, shot);
+    let handle = world.register_upgrade(UnitClassUpgrade::new(Some(own)));
+    let slot = StatsHandle::from_u64(handle);
+    world.set_velocity(slot, 2.);
+    world.set_range(slot, 8.);
+    let fields = world.fields(slot).unwrap();
+    assert_eq!(fields.mAcceleration, 3.);
+    assert_eq!(fields.mRange, 8.);
+    assert!((fields.mLaunchSpeed - 4.).abs() < 0.0001);
+    world.scenario_ev_text = b"Remembered\0".to_vec();
+    let missing = (0..=u16::MAX).find(|&id| ee_base::util::strings::resource_string(id).is_none()).unwrap();
+    world.set_name(slot, f32::from(missing));
+    assert_eq!(world.upgrade(handle).unwrap().name().bytes(), b"Remembered");
+    world.remove_upgrade(handle);
+    world.set_range(slot, 12.);
+    assert!(world.fields(slot).is_none());
 }
 
 #[test]
