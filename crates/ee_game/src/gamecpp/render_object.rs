@@ -1225,11 +1225,10 @@ fn fill_ghost_records() {
     let (count, changed) = ee_sim::app::ghosts::status();
     if changed {
         for i in 0..count {
-            let Some(ghost) = ee_sim::app::ghosts::at(i) else { continue };
-            let Some(obj) = crate::gamecpp::records::ghost(ghost.to_raw()) else { continue };
+            let Some(obj) = ee_sim::units::obj_fields::GhostKey::Index(i).snapshot() else { continue };
             let g = &obj.fields;
-            let class = g.class_handle() as P;
-            let upgrade = super::records::player_upgrade(g.mPlayer.raw(), crate::gamecpp::records::uc(class).mUnitType);
+            let class = obj.class.handle as P;
+            let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);
             let source = super::records::stats_links(upgrade).mModel.raw();
             record.unit.head.source = source as u64;
             super::media_load(source, true);
