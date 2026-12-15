@@ -203,6 +203,7 @@ pub(crate) fn global_tree() -> P {
 }
 
 /// The saved game's version.
+#[cfg(not(test))]
 pub(crate) fn save_version() -> (u32, u32) {
     use crate::gamecpp::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
     (kSaveGameMajorVersion, kSaveGameMinorVersion)
