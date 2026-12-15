@@ -67,26 +67,8 @@ impl<'t> TechTreeView<'t> {
         store::with_tree(self.id, |t| t.mCurrentEpoch as i64)
     }
 
-    fn node_of(r: Option<TechNodeId>) -> Option<NodeView<'t>> {
-        r.map(|id| NodeView { id, _t: PhantomData })
-    }
-
-    /// `mEpochs.size()`
-    pub fn epochs(&self) -> i64 {
-        self.with_fields(|tree| tree.epochs().len() as i64)
-    }
-    pub fn epoch(&self, index: i64) -> Option<NodeView<'t>> {
-        Self::node_of(self.with_fields(|tree| tree.epoch(index)))
-    }
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
-        Self::node_of(store::tree_get(self.id, id as i32))
-    }
-    /// `GetEpochNodeIDs(epoch, out)`: the epoch's node ids (its map's keys, in order) appended to `out`; nothing for
-    /// an epoch off the list (`kTechEpochPrehistoric` is 0)
-    pub fn epoch_node_ids(&self, epoch: i64, out: &mut Vec<i32>) {
-        let Some(e) = self.epoch(epoch) else { return };
-        // a node's key is its data's id (EETechTreeEpoch::Load inserts it so)
-        out.extend(store::epoch_node_ids(e.id));
+        store::tree_get(self.id, id as i32).map(|id| NodeView { id, _t: PhantomData })
     }
 }
 
@@ -127,32 +109,6 @@ impl<'t> NodeView<'t> {
     /// `mIsResearched`
     pub fn researched(&self) -> bool {
         self.fields().mIsResearched
-    }
-    /// `mEpoch`, `mObsoleteEpoch`
-    pub fn epoch(&self) -> i64 {
-        self.fields().mEpoch as i64
-    }
-    pub fn obsolete_epoch(&self) -> i64 {
-        self.fields().mObsoleteEpoch as i64
-    }
-    /// an epoch's `GetRequiredSOL()`, `GetCurrentSOL()` (plain members)
-    pub fn required_sol(&self) -> i64 {
-        self.fields().mRequiredSOL as i64
-    }
-    pub fn current_sol(&self) -> i64 {
-        self.fields().mCurrentSOL as i64
-    }
-    /// `GetNumUnitClasses()`: `mData->mUnitClasses.size()` (0 without data)
-    pub fn unit_classes_len(&self) -> usize {
-        store::with(|s, _| s.node_data(self.id).map_or(0, |d| d.unit_classes().len()))
-    }
-    /// `mData->Contains(class)` (false without data)
-    pub fn contains_class(&self, class: i32) -> bool {
-        store::with(|s, _| s.node_data(self.id).is_some_and(|d| d.contains_class(class)))
-    }
-    /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end (0 without data)
-    pub fn unit_class(&self, i: usize) -> i64 {
-        store::with(|s, _| s.node_data(self.id).map_or(0, |d| d.unit_class(i) as i64))
     }
 }
 
