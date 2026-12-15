@@ -512,12 +512,8 @@ impl GameHost for PassHost<'_> {
         let complex = u.complex;
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
-            // Re-resolve after SetBuilt, which can perform other unit operations.
-            crate::units::rec::with_unit_mut(complex as u64, |u| {
-                if !u.complex.mIsPaidFor {
-                    u.complex.mIsPaidFor = true;
-                }
-            });
+            // SetBuilt marks every part paid after completion callbacks,
+            // including units already built when they were placed.
             return -1;
         }
         let resource = u.resource_type;
@@ -1037,7 +1033,7 @@ impl RandomMap {
 
     /// `Generate`: the generator's steps in order with the load progress and the game's passes between them; false
     /// when the players end up cut off (the C++'s 9).
-    pub fn generate(&mut self, world: World) -> bool {
+    fn generate(&mut self, world: World) -> bool {
         let c = world.context;
         if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
@@ -1098,11 +1094,6 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(m) = w.map_mut() {
-                m.fields.mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as u32;
-            }
-        });
         true
     }
 
@@ -1111,12 +1102,13 @@ impl RandomMap {
     pub fn create(&mut self, world: World, player: u32, script: &[u8], seed: u32) -> [f32; 3] {
         let start = ee_base::time::ee_time_get();
         self.set_up(world, script, seed);
-        self.generate(world);
+        let complete = self.generate(world);
         let position = (player > 0).then(|| {
             let p = self.players[player as usize - 1].position;
             [p.x, p.y]
         });
-        let location = views::start_location(world.map, position);
+        let characteristics = complete.then_some(self.sc.map_characteristics as u32);
+        let location = views::start_location(world.map, position, characteristics);
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
@@ -1253,8 +1245,15 @@ impl GeneratorCatalog {
         self.find_index(name).map(|i| self.text(i, true))
     }
 
+    /// The editor selects by index and the generator resolves the resulting
+    /// script name case-insensitively. Keep that first-match behavior even for
+    /// differently cased duplicates, using the same immutable catalog.
+    pub fn script_at(&self, index: u32) -> Option<&Generator> {
+        self.script(self.0.get(index as usize).map_or(&[], |g| Generator::text(&g.name)))
+    }
+
     /// Creating a map uses case-insensitive comparison, unlike option assignment.
-    fn script(&self, name: &[u8]) -> Option<&Generator> {
+    pub fn script(&self, name: &[u8]) -> Option<&Generator> {
         self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name) == 0)
     }
 }
@@ -1263,12 +1262,10 @@ pub fn generator_catalog() -> GeneratorCatalog {
     crate::world::game_hooks::with_world(|w| w.rmap_generators.clone())
 }
 
-/// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
-/// names another generator, else the map made and its start location in `out` -> 0.
-pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
-    // Keep the immutable catalog snapshot alive through creation. Host calls can replace the world catalog.
-    let catalog = generator_catalog();
-    let found = catalog.script(generator);
+/// The selected script borrows its immutable catalog for the entire retry
+/// loop, even if a host call replaces the world's catalog. Return 7 for a
+/// missing script or an unsupported module.
+pub fn create_selected_map(world: World, player: u32, found: Option<&Generator>, seed: u32, out: &mut [f32; 3]) -> i32 {
     h(O::Verify, 0, &[found.is_some() as i64, 1340]);
     let Some(found) = found else { return 7 };
     // `PlatStrICmp(mModuleName, "Default") == 0`
@@ -1315,7 +1312,10 @@ mod tests {
         let other = with_world_mut(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
-        with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(views::start_location(fixture.map_addr, None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(views::start_location(fixture.map_addr, None, None), [1.5, 1.5, 1.0]);
+        let removed = with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(removed.fields.mMapCharacteristics, 17);
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
         assert!(host.tile(u32::MAX, 0).is_none());
@@ -1402,6 +1402,15 @@ mod generator_tests {
         assert_eq!(find_generator(&list, b"Continental"), Some(0));
         assert_eq!(find_generator(&list, b"continental"), None);
         assert_eq!(find_generator(&list, b"Continental2"), None);
+    }
+
+    #[test]
+    fn editor_uses_the_first_case_insensitive_match_from_one_catalog() {
+        let catalog = GeneratorCatalog(
+            [Generator::new(b"First", b"Original", b"Default"), Generator::new(b"FIRST", b"Second", b"Default")].into(),
+        );
+        assert_eq!(catalog.script_at(1).unwrap().display, b"Original\0");
+        assert!(catalog.script_at(u32::MAX).is_none());
     }
 
     #[test]

@@ -640,11 +640,12 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
+        let catalog = ee_sim::rmap::object::generator_catalog();
         super::rmap_host::create_random_map(
             opts(opt).mEpochStart,
             &rmap_players,
             local_index as u32,
-            generator.as_ref().map_or(&[][..], |name| name.as_bytes()),
+            catalog.script(generator.as_ref().map_or(&[][..], |name| name.as_bytes())),
             seed as u32,
             map,
             &mut place,

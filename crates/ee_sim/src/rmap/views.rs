@@ -38,7 +38,7 @@ pub(super) fn tile(map: usize, x: i64, y: i64) -> Option<TileSample> {
 
 /// A specific player's tile centre, or the map centre for player zero.
 /// The centre is rounded differently when looking up its elevation.
-pub(super) fn start_location(map: usize, position: Option<[f32; 2]>) -> [f32; 3] {
+pub(super) fn start_location(map: usize, position: Option<[f32; 2]>, characteristics: Option<u32>) -> [f32; 3] {
     let point = |size: i32| match position {
         Some([x, y]) => {
             let (x, y) = (x + 0.5, y + 0.5);
@@ -49,15 +49,25 @@ pub(super) fn start_location(map: usize, position: Option<[f32; 2]>) -> [f32; 3]
             (middle, middle, (size / 2) as i64, (size / 2) as i64)
         }
     };
-    MapSource::Installed(map as u64)
-        .read(|m| {
-            let (x, y, i, j) = point(m.size() as i32);
-            [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
-        })
-        .unwrap_or_else(|| {
-            let (x, y, _, _) = point(0);
-            [x, y, 0.0]
-        })
+    let locate = |m: &crate::world::Map| {
+        let (x, y, i, j) = point(m.size() as i32);
+        [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
+    };
+    // Publish only a completed attempt. In the editor the active map
+    // receiving the flags may differ from the map used for elevation.
+    if let Some(flags) = characteristics {
+        let active = MapSource::Active(0).edit(|m| {
+            m.fields.mMapCharacteristics = flags;
+            (m.as_handle() == map as u64).then(|| locate(m))
+        });
+        if let Some(location) = active.flatten() {
+            return location;
+        }
+    }
+    MapSource::Installed(map as u64).read(locate).unwrap_or_else(|| {
+        let (x, y, _, _) = point(0);
+        [x, y, 0.0]
+    })
 }
 
 /// The generator uses the table size, including empty slots. Keep script
@@ -131,9 +141,9 @@ mod tests {
         assert_eq!(tile(map, -1, 0), None);
         assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0, first: Some(f.tree_addr) }));
         assert_eq!(tile(map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0, first: None }));
-        assert_eq!(start_location(map, None), [1.5, 1.5, 1.0]);
-        assert_eq!(start_location(map, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
-        assert_eq!(start_location(map, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
+        assert_eq!(start_location(map, None, None), [1.5, 1.5, 1.0]);
+        assert_eq!(start_location(map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
+        assert_eq!(start_location(map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
         assert_eq!(tile(usize::MAX, 0, 0), None);
         assert_eq!(dimensions(usize::MAX), (0, 0, 0));
         let k = f.class_addr;
