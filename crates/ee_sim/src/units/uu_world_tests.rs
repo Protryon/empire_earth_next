@@ -728,7 +728,7 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     });
     let _ = flag;
     let can_place = |w: &mut World, ty, at, position| {
-        let site = EditorSite::read(w, ty, position);
+        let site = crate::units::uu_place::PlacementSite::read(w, ty, position);
         editor_can_place(w, 1, at, site)
     };
     // into a transport under the mouse: only the edges count

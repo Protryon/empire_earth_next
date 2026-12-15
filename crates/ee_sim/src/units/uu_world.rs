@@ -21,7 +21,7 @@ use crate::units::uu::{
     extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
     PlacementRead, UuClassView, UuHost, UuView,
 };
-use crate::units::uu_place::can_place_unit_on_tile;
+use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
 use crate::units::uu_tiles::{
     ceil, move_in_direction, tile_direction, tiles_near_point, trunc_long, turn_direction, wall_piece, Tile,
 };
@@ -826,29 +826,12 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
 
 // ---- the scenario editor's placement ----
 
-pub(super) struct EditorSite {
-    position: Tile,
-    unit_type: i32,
-    class: crate::units::uu::EeUnitsUuClass,
-    map: u64,
-    tile: u64,
-}
-
-impl EditorSite {
-    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
-        let map = reader.map_handle();
-        let class = reader.class_at(unit_type as usize).unwrap_or_default();
-        let tile = reader.tile_handle(map, position);
-        Self { position, unit_type, class, map, tile }
-    }
-}
-
 /// `EEEditorCanPlace` (0x24f4f2): whether the scenario editor (free camera) may place a unit of the type at the tile:
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: EditorSite) -> bool {
-    let EditorSite { position: [x, y], unit_type, class: c, map, tile } = site;
+pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
+    let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
     let mut edges = false;
