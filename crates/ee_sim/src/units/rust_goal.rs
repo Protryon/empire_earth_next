@@ -521,14 +521,15 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
-/// Copy only the fixed-size goal bodies needed after a World borrow.
-/// Manifest lists and exploration sets stay with the arena.
+/// Retain fixed-size fields or an immutable manifest. An order never
+/// copies passenger lists or the sparse set of rejected destinations.
 #[derive(Default)]
 pub(super) enum BodySnapshot {
     #[default]
     Other,
     Heal([u32; 3]),
     Explore(crate::units::explore::Search),
+    Load(std::sync::Arc<crate::units::load::Load>),
     Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
@@ -549,6 +550,7 @@ impl BodySnapshot {
             GoalKind::Location(l) => Self::Location(*l),
             GoalKind::Heal(h) => Self::Heal(h.location),
             GoalKind::Explore(e) => Self::Explore(e.into()),
+            GoalKind::Load(l) => Self::Load(l.clone()),
             GoalKind::Unload(u) => Self::Unload(*u),
             _ => Self::Other,
         }

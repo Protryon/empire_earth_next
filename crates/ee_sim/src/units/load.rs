@@ -14,12 +14,13 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
-use crate::units::goal_obj::with_goals;
+use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
+use std::sync::Arc;
 
 /// `kGoalLoadTransport`, `kGoalLoadGarrison`
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
@@ -110,28 +111,25 @@ impl Load {
     }
 }
 
-/// Read a load goal without cloning its unit list or calling a host.
-fn read_load<T: Default>(goal: u64, f: impl FnOnce(&Load) -> T) -> T {
-    with_goals(|goals| match goals.kind_state(goal) {
-        Some(GoalKind::Load(load)) => f(load),
-        _ => T::default(),
-    })
+/// A manifest is immutable for the lifetime of an operation. Reentrant
+/// edits publish a new manifest before issuing any reference callbacks.
+fn get(goal: u64) -> Option<Arc<Load>> {
+    match GoalOrder::read(goal).body {
+        crate::units::rust_goal::BodySnapshot::Load(state) => Some(state),
+        _ => None,
+    }
 }
 
 pub(crate) fn load_unit_tile(goal: u64) -> [i32; 2] {
-    read_load(goal, |load| load.unit_tile.into())
+    get(goal).map_or([0; 2], |load| load.unit_tile.into())
 }
 
 pub(crate) fn is_valid(goal: u64) -> bool {
-    read_load(goal, |load| load.valid)
-}
-
-fn get(goal: u64) -> Option<Load> {
-    read_load(goal, |load| Some(load.clone()))
+    get(goal).is_some_and(|load| load.valid)
 }
 
 fn get_or(goal: u64, kind: u8) -> Load {
-    get(goal).unwrap_or_else(|| Load::empty(kind))
+    get(goal).map(Arc::unwrap_or_clone).unwrap_or_else(|| Load::empty(kind))
 }
 
 fn put(goal: u64, state: Load) {
@@ -267,7 +265,11 @@ pub(super) enum Edit {
 impl Edit {
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         if let Some(GoalKind::Load(l)) = goals.kind_state_mut(goal) {
-            return self.update(l);
+            if let Self::Replace(state) = self {
+                *l = Arc::new(state);
+                return GoalEffect::Done;
+            }
+            return self.update(Arc::make_mut(l));
         }
         let kind = match self {
             Self::Replace(ref state) => state.kind,
@@ -276,7 +278,7 @@ impl Edit {
         };
         let mut load = Load::empty(kind);
         let effect = self.update(&mut load);
-        goals.set_kind_state(goal, GoalKind::Load(load));
+        goals.set_kind_state(goal, GoalKind::Load(load.into()));
         effect
     }
     fn update(self, l: &mut Load) -> GoalEffect {
@@ -328,7 +330,7 @@ fn clear_units(goal: u64, host: &mut dyn LoadHost) {
     apply_references(GoalUpdate::Manifest(Edit::Clear).apply(goal), host);
 }
 fn has_unit(goal: u64, unit: u64) -> bool {
-    read_load(goal, |l| l.units.contains(&unit))
+    get(goal).is_some_and(|l| l.units.contains(&unit))
 }
 
 fn set_container(goal: u64, kind: u8, value: Held) {
@@ -361,7 +363,7 @@ impl crate::units::dop_records::RecordUpdate for RemovePassenger {
         let Some(record) = link.and_then(|id| world.goals_mut().get_mut(id)) else { return GoalEffect::Done };
         let matches = self.current_kind.map_or_else(|| is_load(record.kind), |kind| record.kind == kind);
         match &mut record.state {
-            GoalKind::Load(l) if matches => Edit::Remove(self.unit).update(l),
+            GoalKind::Load(l) if matches => Edit::Remove(self.unit).update(Arc::make_mut(l)),
             _ => GoalEffect::Done,
         }
     }
@@ -503,8 +505,7 @@ pub fn create(goal: u64, kind: u8, container: u64, units: &[u64], host: &mut dyn
 
 /// `Clone`: the copy constructors (the container and units referenced; the garrison's destination its container
 /// tile, the transport's none).
-fn clone(goal: u64, arg: bool, host: &mut dyn LoadHost) -> u64 {
-    let l = get_or(goal, GOAL_LOAD_TRANSPORT);
+fn clone_order(l: &Load, arg: bool, host: &mut dyn LoadHost) -> u64 {
     let copy = host.new_goal(l.kind, arg);
     let mut c = Load::empty(l.kind);
     c.container = Held::of(l.container.object());
@@ -528,15 +529,15 @@ fn clone(goal: u64, arg: bool, host: &mut dyn LoadHost) -> u64 {
 /// The destructor: the container released, then every unit.
 pub fn destroy(goal: u64, host: &mut dyn LoadHost) {
     if let Some(GoalKind::Load(state)) = crate::units::goal_obj::detach(goal) {
-        release(state, host);
+        release(&state, host);
     }
 }
 
-pub(super) fn release(l: Load, host: &mut dyn LoadHost) {
+pub(super) fn release(l: &Load, host: &mut dyn LoadHost) {
     if let Held::Object(c) = l.container {
         host.dereference(c, false);
     }
-    for u in l.units {
+    for &u in &l.units {
         host.dereference(u, false);
     }
 }
@@ -758,7 +759,9 @@ fn start(goal: u64, unit: u64, host: &mut dyn LoadHost) {
 /// The checksum's part: the destination's bits, the unit count, the container's id, the tiles, the distance's bits
 /// (the garrison's valid flag, cost and upgrade).
 pub fn checksum(goal: u64, host: &mut dyn LoadHost) -> i64 {
-    let Some(l) = get(goal) else { return 0 };
+    get(goal).map_or(0, |l| manifest_checksum(&l, host))
+}
+fn manifest_checksum(l: &Load, host: &mut dyn LoadHost) -> i64 {
     let id = match l.container {
         Held::Object(c) => host.unit_id(c),
         _ => 0,
@@ -803,7 +806,7 @@ pub fn dump(goal: u64, host: &mut dyn LoadHost) {
 
 /// `GetDebugLine`
 pub fn debug_line(goal: u64, host: &mut dyn LoadHost) {
-    let garrison = read_load(goal, Load::garrison);
+    let garrison = get(goal).is_some_and(|l| l.garrison());
     host.append(if garrison { "Load Garrison" } else { "Load Transport" });
 }
 
@@ -1025,6 +1028,55 @@ pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
     0
 }
 
+pub(super) enum ManifestRead {
+    Clone,
+    Checksum,
+    Location,
+    Contains,
+    Count,
+    Unit,
+    Fields,
+}
+
+impl ManifestRead {
+    pub(super) fn for_action(op: GoalAction) -> Option<Self> {
+        Some(match op {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Checksum => Self::Checksum,
+            GoalAction::Location => Self::Location,
+            GoalAction::LoadHasUnit => Self::Contains,
+            GoalAction::LoadUnitCount => Self::Count,
+            GoalAction::LoadUnitAt => Self::Unit,
+            GoalAction::LoadFields => Self::Fields,
+            _ => return None,
+        })
+    }
+    pub(super) fn run(self, l: &Load, (a, b): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn LoadHost) -> i64 {
+        match self {
+            Self::Clone => clone_order(l, b != 0, host) as i64,
+            Self::Checksum => manifest_checksum(l, host),
+            Self::Location => {
+                io.f[..3].copy_from_slice(&l.destination);
+                0
+            }
+            Self::Contains => i64::from(l.units.contains(&a)),
+            Self::Count => l.units.len() as i64,
+            Self::Unit => l.units.get(a as usize).copied().unwrap_or(0) as i64,
+            Self::Fields => {
+                io.i[..6].copy_from_slice(&[
+                    i64::from(l.container_tile.0),
+                    i64::from(l.container_tile.1),
+                    i64::from(l.unit_tile.0),
+                    i64::from(l.unit_tile.1),
+                    i64::from(l.valid),
+                    l.units.len() as i64,
+                ]);
+                l.container.object() as i64
+            }
+        }
+    }
+}
+
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(
     op: GoalAction,
@@ -1035,21 +1087,22 @@ pub fn body(
     io: &mut EeUnitsGoalIo,
     host: &mut dyn LoadHost,
 ) -> i64 {
+    if let Some(read) = ManifestRead::for_action(op) {
+        let fallback = if op == GoalAction::Clone { GOAL_LOAD_TRANSPORT } else { kind };
+        let state = get(goal).unwrap_or_else(|| Load::empty(fallback).into());
+        return read.run(&state, (a, b), io, host);
+    }
     match op {
         GoalAction::NewLoad => {
             create(goal, kind, a, &io.list, host);
         }
         GoalAction::LoadNewEmpty => put(goal, Load::empty(kind)),
         GoalAction::Destroy => destroy(goal, host),
-        GoalAction::Clone => return clone(goal, b != 0, host) as i64,
-        GoalAction::Checksum => return checksum(goal, host),
+
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),
         GoalAction::DebugText => debug_text(goal, host),
-        GoalAction::Location => {
-            let d = get_or(goal, kind).destination;
-            io.f[..3].copy_from_slice(&d);
-        }
+
         GoalAction::Destination => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, a, &mut out, host);
@@ -1067,23 +1120,7 @@ pub fn body(
         GoalAction::ReplaceUnit => replace_unit(goal, a, b, io.i[0] as u64, host),
         GoalAction::AddCreatedUnit | GoalAction::LoadAddUnit => add_unit(goal, kind, a, host),
         GoalAction::Abandon => abandon(goal, a, host),
-        GoalAction::LoadHasUnit => return i64::from(has_unit(goal, a)),
-        GoalAction::LoadUnitCount => return read_load(goal, |l| l.units.len() as i64),
-        GoalAction::LoadUnitAt => {
-            return read_load(goal, |l| l.units.get(a as usize).copied().unwrap_or(0) as i64);
-        }
-        GoalAction::LoadFields => {
-            let l = get_or(goal, kind);
-            io.i[..6].copy_from_slice(&[
-                i64::from(l.container_tile.0),
-                i64::from(l.container_tile.1),
-                i64::from(l.unit_tile.0),
-                i64::from(l.unit_tile.1),
-                i64::from(l.valid),
-                l.units.len() as i64,
-            ]);
-            return l.container.object() as i64;
-        }
+
         // Suits: true; SetOwner: the base's (empty)
         _ => {}
     }
@@ -1368,7 +1405,7 @@ mod tests {
         for (id, kind) in [(active, GOAL_LOAD_TRANSPORT), (current, GOAL_LOAD_GARRISON)] {
             let mut state = Load::empty(kind);
             state.units = vec![U1, U2];
-            w.goals_mut().set_kind_state(id.to_raw(), GoalKind::Load(state));
+            w.goals_mut().set_kind_state(id.to_raw(), GoalKind::Load(state.into()));
         }
         let mut container = Box::new(crate::world::Unit::new(true));
         container.complex.mActiveGoal = Some(active);
@@ -1388,7 +1425,7 @@ mod tests {
         let replacement = w.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
         let mut state = Load::empty(GOAL_LOAD_TRANSPORT);
         state.units.push(U1);
-        w.goals_mut().set_kind_state(replacement.to_raw(), GoalKind::Load(state));
+        w.goals_mut().set_kind_state(replacement.to_raw(), GoalKind::Load(state.into()));
         assert!(matches!(leave(&mut w, None), GoalEffect::Done));
         assert!(contains_in(&w, replacement.to_raw(), U1));
     }
@@ -1404,7 +1441,11 @@ mod tests {
         add_unit(goal, GOAL_LOAD_TRANSPORT, U1, &mut w);
         add_unit(goal, GOAL_LOAD_TRANSPORT, U2, &mut w);
         assert_eq!(w.refs[&U1], 1);
+        let original = get(goal).unwrap();
+        assert!(Arc::ptr_eq(&original, &get(goal).unwrap()));
         remove_unit(goal, U1, &mut w);
+        assert_eq!(original.units, [U1, U2]);
+        assert!(!Arc::ptr_eq(&original, &get(goal).unwrap()));
         remove_unit(goal, U1, &mut w);
         assert_eq!(w.refs[&U1], 0);
         assert_eq!(get(goal).unwrap().units, vec![U2]);
@@ -1478,7 +1519,7 @@ mod tests {
         assert_eq!(load_unit_tile(g), [12, 10]);
         assert!(is_valid(g));
         // the copy: everything referenced again, the destination the container tile
-        let copy = clone(g, true, &mut w);
+        let copy = clone_order(&get(g).unwrap(), true, &mut w);
         let c = get(copy).unwrap();
         assert_eq!((c.units.len(), c.destination, c.cost, c.valid), (3, [12.0, 10.0, 0.0], 5, true));
         assert_eq!((w.refs[&C], w.refs[&U1]), (2, 2));

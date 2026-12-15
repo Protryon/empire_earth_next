@@ -380,6 +380,7 @@ pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64,
 }
 
 enum Dispatch {
+    Manifest(crate::units::load::ManifestRead, std::sync::Arc<crate::units::load::Load>),
     Unload(crate::units::unload::Unload),
     Explore(crate::units::explore::ExploreRead),
     Kind(u8),
@@ -454,6 +455,14 @@ impl GoalOrder {
             {
                 return Dispatch::Unload(u);
             }
+            (
+                crate::units::load::GOAL_LOAD_TRANSPORT | crate::units::load::GOAL_LOAD_GARRISON,
+                BodySnapshot::Load(l),
+            ) => {
+                if let Some(read) = crate::units::load::ManifestRead::for_action(action) {
+                    return Dispatch::Manifest(read, l);
+                }
+            }
             (crate::units::rust_goal::GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
                 if let Some(read) = search.prepare(action) {
                     return Dispatch::Explore(read);
@@ -518,6 +527,7 @@ impl GoalCall {
             Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut OpHost(host)),
             Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut OpHost(host)),
+            Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut OpHost(host)),
             Dispatch::Unload(u) => u.run(self.action, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Explore(read) => read.run(targets, io, &mut OpHost(host)),
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
@@ -643,7 +653,7 @@ pub(crate) fn delete_goal(goal: u64) {
             match state {
                 GoalKind::Build(b) => crate::units::build::release(b, &mut h),
                 GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
-                GoalKind::Load(l) => crate::units::load::release(l, &mut h),
+                GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
                 GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
                 GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
                 GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
