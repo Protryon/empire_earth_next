@@ -24,8 +24,8 @@ pub(crate) fn unit_dereference(unit: P) {
 
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
-    let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
-    ee_sim::units::player_diplomacy::set_stance(&refs, other as u64, stance, flag);
+    let refs = ee_sim::units::player::refs_of(player as u64).expect("live player");
+    ee_sim::units::player_diplomacy::set_stance(&refs, other as u64, stance, flag, super::minimap::redraw_if_installed);
 }
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).

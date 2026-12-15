@@ -65,8 +65,6 @@ impl AlertSounds {
 
 #[cfg(not(test))]
 pub use game::*;
-#[cfg(not(test))]
-pub use hosts::*;
 
 // the tests' stand-ins of the calls world.rs makes
 #[cfg(test)]
@@ -147,57 +145,10 @@ mod game {
     }
 }
 
-/// Player services including messages, civilization files, and share bonuses.
+/// Apply or remove shared bonuses in roster order.
 #[cfg(not(test))]
-pub(crate) mod hosts {
-    use crate::gamecpp::records;
-    use ee_sim::units::player::{PlayState, PlayerServices};
-    /// `kSoundSlavery`.
-    const SOUND_SLAVERY: u32 = 1058;
-
-    // ---- the share bonus
-
-    /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
-    /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
-    pub fn share_bonus(remove: bool) {
-        ee_sim::units::player_units::share_bonus(remove);
-    }
-
-    pub struct Services;
-    impl PlayerServices for Services {
-        fn play_state(&self) -> PlayState {
-            let w = records::g_fields();
-            PlayState {
-                loading: w.mLoadingSavedGame,
-                game_screen: w.mGameScreenActive,
-                clearing: w.mClearing,
-                shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
-                interface: crate::gamecpp::globals::get!(gUserInterface) as usize != 0,
-            }
-        }
-        fn refresh_group(&self) {
-            crate::screens::ui_objects::UiSignal::RefreshGroup.post();
-        }
-        fn play_slavery_sound(&self) {
-            let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
-            ee_audio::sound::managerobj::ee_sound_manager_play(
-                super::game::sound_manager(),
-                super::game::sample_id(sound),
-                1.0,
-                0.0,
-                1.0,
-                false,
-            );
-        }
-        fn redraw_minimap(&self) {
-            if crate::rts::minimap::installed() {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
-            }
-        }
-        fn variant_factor(&self, unit_type: i64) -> f32 {
-            crate::gamecpp::app_direct::variant_factor(unit_type)
-        }
-    }
+pub fn share_bonus(remove: bool) {
+    ee_sim::units::player_units::share_bonus(remove);
 }
 
 #[cfg(test)]

@@ -127,6 +127,9 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn side_scroll_speed() -> f32 {
         gobj::with_pref(|p| p.mSideScrollSpeed)
     }
+    fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+        camera_io::scenario_controls()
+    }
     fn camera_set_start(x: f32, y: f32) {
         let mut s = g_rts().mLine.start;
         s.x = x;
@@ -209,9 +212,6 @@ fn sme_sound_path() -> Vec<u8> {
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn unit_action(action: ee_sim::units::uu_body::UnitAction) {
         super::unit_ai_host::apply_unit_action(action);
-    }
-    fn acknowledge(player: u64, sound: u64) {
-        super::utilities::ee_gamecpp_play_for_local(player as *mut c_void, sound as *mut c_void);
     }
     fn play_creation_sound(sound: u64) {
         crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);

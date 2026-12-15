@@ -244,14 +244,14 @@ impl GroupHost for GameGroups {
         // `(long)TMGetTime()`
         ee_base::time::ee_time_get() as i32
     }
-    fn post_selection(&mut self) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+    fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
+        if let Some(ui) = owner.ui.current() {
             ui.icon_bar_once();
         }
     }
-    fn post_saved_group(&mut self, index: i32) {
+    fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
         // (the C++ tests `gUserInterface != NULL` first)
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(ui) = owner.ui.current() {
             ui.saved_group(i64::from(index));
         }
     }
@@ -365,11 +365,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         })
     }
     fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-        use crate::units::upgrade_media::{game::sound, GroupCue};
-        let sound = sound(GroupCue::Command { player, unit, cue });
-        if let Some(sound) = sound {
-            sound.play(crate::units::audio::Playback::DefaultVolume);
-        }
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(player);
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`

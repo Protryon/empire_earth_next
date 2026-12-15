@@ -234,8 +234,8 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
                 go::add(h, g, new);
             }
         }
-        if p == h.current_player() {
-            h.post_selection();
+        if let Some(owner) = h.selection_owner(p) {
+            h.post_selection(&owner);
         }
         if h.unbuilt_wall(new) {
             add_construction_site(h, p, new);
@@ -261,8 +261,7 @@ pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
     let g = h.player_group(p, index as i64) as G;
-    go::clear(h, g);
-    h.post_saved_group(index + 1);
+    go::clear_saved_button(h, g, index + 1);
 }
 
 /// `LoadPlayerEffects()`: the three effects loaded and recorded as the player's media.
@@ -1048,22 +1047,11 @@ pub mod game {
 
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
-    pub fn construct(
-        player: Box<crate::world::Player>,
-        kind: NewKind,
-        named: bool,
-        services: &'static dyn player::PlayerServices,
-    ) -> u64 {
+    pub fn construct(player: Box<crate::world::Player>, kind: NewKind, named: bool) -> u64 {
         let p = RegisterPlayer(player).apply();
-        player::ee_units_player_set_host(services);
         let h = &mut GameGroups;
         reset(h, p);
-        FinishReset {
-            handle: p,
-            target: ResetTarget::Controller(kind),
-            bind_tree: named && to::tree_bodies().is_some(),
-        }
-        .apply();
+        FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply();
         if kind == NewKind::Computer {
             crate::cp::player_game::ee_cp_pl_construct(p);
         }
@@ -1082,10 +1070,18 @@ pub mod game {
     }
 
     // Return only stable IDs to tree operations, which may call back into the player.
-    fn tech_tree(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
-        let tb = to::tree_bodies()?;
-        let tree = with_player(player, |p| to::tree_raw(p.objects.mTechnologies))?;
-        Some((tb, tree))
+    fn tech_tree(player: u64) -> Option<crate::ids::TechTreeId> {
+        with_player(player, |p| p.objects.mTechnologies).flatten()
+    }
+
+    pub(crate) struct CreateTechTree(pub u64);
+    impl PlayerMutation for CreateTechTree {
+        type Output = crate::ids::TechTreeId;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            let id = world.tech_mut().create_player_tree();
+            world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
+            id
+        }
     }
     #[derive(Default)]
     struct Restrictions {
@@ -1313,19 +1309,16 @@ pub mod game {
             player_upgrades::clear(player);
         }
         fn create_tech_tree(&mut self, player: u64) {
-            if let Some(tb) = to::tree_bodies() {
-                let tree = (tb.new)();
-                with_player_mut(player, |pl| pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(tree as u64));
-            }
+            CreateTechTree(player).apply();
         }
         fn tech_copy(&mut self, player: u64) {
-            if let Some((tb, tree)) = tech_tree(player) {
-                (tb.copy_global)(tree);
+            if let Some(id) = tech_tree(player) {
+                to::copy_database(id);
             }
         }
         fn tech_delete(&mut self, player: u64) {
-            if let Some((tb, tree)) = tech_tree(player) {
-                (tb.delete)(tree);
+            if let Some(id) = tech_tree(player) {
+                to::delete_tree(id);
             }
         }
         fn tech_null(&mut self, player: u64) {
@@ -1407,13 +1400,13 @@ pub mod game {
             with_player(player, |pl| pl.saved.mNumCapitols).unwrap_or_default()
         }
         fn tech_obsolete(&mut self, player: u64, tech: i64) -> bool {
-            tech_tree(player).is_some_and(|(_, tree)| {
-                to::is_obsolete(to::tree_get(tree, tech as i32).expect("the tree's tech node"))
+            tech_tree(player).is_some_and(|tree| {
+                to::is_obsolete(crate::tech::store::tree_get(tree, tech as i32).expect("the tree's tech node"))
             })
         }
         fn allow_tech(&mut self, player: u64, tech: i64, allowed: bool) {
-            if let Some((_, tree)) = tech_tree(player) {
-                let node = to::tree_get(tree, tech as i32).expect("the tree's tech node");
+            if let Some(tree) = tech_tree(player) {
+                let node = crate::tech::store::tree_get(tree, tech as i32).expect("the tree's tech node");
                 to::with_node_mut(node, |n| n.mIsAllowed = allowed);
             }
         }
@@ -1532,8 +1525,7 @@ pub mod game {
             });
         }
         fn bind_tree_and_reset_economy(&mut self, player: u64) {
-            FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: to::tree_bodies().is_some() }
-                .apply();
+            FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: true }.apply();
         }
         fn last_unit(&mut self, player: u64) -> u64 {
             with_player(player, |pl| pl.objects.mLastUnit.raw() as u64).unwrap_or_default()

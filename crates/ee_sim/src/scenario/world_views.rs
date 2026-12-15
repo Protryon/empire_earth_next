@@ -538,7 +538,10 @@ pub fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(
+    world: Option<WorldView<'_>>,
+    progress: impl FnOnce() -> (u32, u32),
+) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     let Some(w) = world else { return CaptureClock::default() };
     let fields = w.fields().get();
@@ -550,9 +553,7 @@ pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm
         ..Default::default()
     };
     state.weather = w.weather_enabled();
-    if let Some(camera) = CAMERA.get() {
-        (state.keys, state.path) = (camera.path_progress)();
-    }
+    (state.keys, state.path) = progress();
     state
 }
 
@@ -748,52 +749,7 @@ fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl F
     call(SetOffsetTurn(&key.offset_turn));
 }
 
-#[cfg(not(test))]
-pub(super) fn camera_zoom() -> f32 {
-    CAMERA.get().map_or(0., |camera| (camera.zoom)())
-}
-#[cfg(not(test))]
-pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
-    use crate::scenario::store::{with_manager, with_manager_mut};
-    let mut key = with_manager(mid, |m| m.camera_key).expect("live manager");
-    save_key(&mut key, |cmd| {
-        camera_command(cmd);
-    });
-    with_manager_mut(mid, |m| m.camera_key = key);
-    let mode = CAMERA.get().map_or(0, |camera| (camera.mode)());
-    with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
-    let zoom = camera_zoom();
-    with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
-    reset_camera();
-}
-#[cfg(not(test))]
-fn reset_camera() {
-    camera_command(ScenarioCameraCommand::ResetPath);
-    camera_command(ScenarioCameraCommand::ClearB);
-    camera_command(ScenarioCameraCommand::ClearA);
-}
-#[cfg(not(test))]
-pub(super) fn restore_camera(mid: crate::ids::ScenarioManagerId) {
-    use crate::scenario::store::with_manager;
-    reset_camera();
-    camera_command(ScenarioCameraCommand::TurnReset);
-    let mode = with_manager(mid, |m| m.fields.mSavedCameraMode).expect("live manager");
-    camera_command(ScenarioCameraCommand::SetMode(mode));
-    let zoom = with_manager(mid, |m| m.fields.mSavedZoom).expect("live manager");
-    camera_command(ScenarioCameraCommand::SetZoom(zoom));
-    let key = with_manager(mid, |m| m.camera_key).expect("live manager");
-    restore_key(&key, |cmd| {
-        camera_command(cmd);
-    });
-    camera_command(ScenarioCameraCommand::SetChanged);
-    camera_command(ScenarioCameraCommand::Update);
-}
-#[cfg(not(test))]
-pub(super) fn clear_dialog_camera() {
-    camera_command(ScenarioCameraCommand::ClearA);
-    camera_command(ScenarioCameraCommand::ClearB);
-    camera_command(ScenarioCameraCommand::SetMode(0));
-}
+/// Camera operations supplied by the caller for this scenario step.
 pub struct ScenarioCamera {
     pub command: fn(ScenarioCameraCommand<'_>),
     pub mode: fn() -> i32,
@@ -801,15 +757,42 @@ pub struct ScenarioCamera {
     pub path_progress: fn() -> (u32, u32),
 }
 
-static CAMERA: std::sync::OnceLock<ScenarioCamera> = std::sync::OnceLock::new();
-
-pub fn register_camera(camera: ScenarioCamera) {
-    let _ = CAMERA.set(camera);
-}
-
 #[cfg(not(test))]
-pub(crate) fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<()> {
-    CAMERA.get().map(|camera| (camera.command)(command))
+impl ScenarioCamera {
+    pub(super) fn save_camera(&self, mid: crate::ids::ScenarioManagerId) {
+        use crate::scenario::store::{with_manager, with_manager_mut};
+        let mut key = with_manager(mid, |m| m.camera_key).expect("live manager");
+        save_key(&mut key, self.command);
+        with_manager_mut(mid, |m| m.camera_key = key);
+        let mode = (self.mode)();
+        with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
+        let zoom = (self.zoom)();
+        with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
+        self.reset_camera();
+    }
+    fn reset_camera(&self) {
+        (self.command)(ScenarioCameraCommand::ResetPath);
+        (self.command)(ScenarioCameraCommand::ClearB);
+        (self.command)(ScenarioCameraCommand::ClearA);
+    }
+    pub(super) fn restore_camera(&self, mid: crate::ids::ScenarioManagerId) {
+        use crate::scenario::store::with_manager;
+        self.reset_camera();
+        (self.command)(ScenarioCameraCommand::TurnReset);
+        let mode = with_manager(mid, |m| m.fields.mSavedCameraMode).expect("live manager");
+        (self.command)(ScenarioCameraCommand::SetMode(mode));
+        let zoom = with_manager(mid, |m| m.fields.mSavedZoom).expect("live manager");
+        (self.command)(ScenarioCameraCommand::SetZoom(zoom));
+        let key = with_manager(mid, |m| m.camera_key).expect("live manager");
+        restore_key(&key, self.command);
+        (self.command)(ScenarioCameraCommand::SetChanged);
+        (self.command)(ScenarioCameraCommand::Update);
+    }
+    pub(super) fn clear_dialog_camera(&self) {
+        (self.command)(ScenarioCameraCommand::ClearA);
+        (self.command)(ScenarioCameraCommand::ClearB);
+        (self.command)(ScenarioCameraCommand::SetMode(0));
+    }
 }
 
 #[cfg(not(test))]
