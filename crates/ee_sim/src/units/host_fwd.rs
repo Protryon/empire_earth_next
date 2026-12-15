@@ -474,7 +474,7 @@ impl ModelSource {
         };
         // Revalidate the generation after collision cleanup and publish the
         // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, cur, model);
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
