@@ -806,13 +806,14 @@ fn a_resource_spot_prefers_the_units_path_area() {
     let me = m.add(9, 5, 101, 1, |_| {});
     let mine = m.add(7, 5, 102, 0, |_| {});
     let mut at = [0.0, 0.0, 0.0];
-    assert!(find_resource_spot(&mut m, me, mine, &mut at));
+    let resource = m.record(mine);
+    assert!(find_resource_spot(&mut m, me, mine, resource, &mut at));
     // the mine's own tile first (a small target), then its ring nearest the unit; the path area (x >= 8) first
     assert_eq!(at[0].floor(), 8.0);
     let mut at2 = [0.0; 3];
     assert!(find_next_free_tile(&mut m, me, mine, &mut at2));
     let mut at3 = [0.0; 3];
-    assert!(wall_spot(&mut m, me, mine, &mut at3));
+    assert!(wall_spot(&mut m, me, mine, resource, &mut at3));
     assert_eq!(at2, at3);
 }
 
