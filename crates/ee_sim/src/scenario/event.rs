@@ -170,6 +170,40 @@ pub struct ClassTarget {
     pub unit_type: u32,
 }
 
+/// Snapshot the source levels before touching the destination. Both slots may
+/// reference the same upgrade, and either class may be missing from an old save.
+/// The caller replaces queued technology only after releasing the world borrow.
+pub(super) fn convert_levels(world: &mut crate::World, source: ClassTarget, to: u32) -> (u64, i32) {
+    let Some(player) = world.player_by_handle(source.player) else { return (0, 0) };
+    let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
+    let target = slot(to);
+    let origin = slot(source.unit_type);
+    if let Some(levels) = world.upgrade(origin).map(|upgrade| upgrade.levels) {
+        if let Some((upgrade, classes)) = world.upgrade_and_class_table_mut(target) {
+            let own = upgrade.class_id().and_then(|id| classes.get(id));
+            let projectile = own.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
+            let mut record = crate::units::improvement::Record { upgrade, classes: (own, projectile), file: () };
+            crate::units::improvement::copy_levels_to(&mut record, &levels);
+        }
+    }
+    let class = |handle| world.upgrade(handle)?.class_id().and_then(|id| world.class(id));
+    (class(origin).map_or(0, crate::world::UnitClass::as_handle), class(target).map_or(0, |c| c.fields.mTechnology))
+}
+
+pub(super) fn change_max_hp(
+    upgrade: Option<&mut EeUnitsUnitClassUpgradeFields>,
+    base: i32,
+    factor: f32,
+    values: &EeTechEffectValues,
+) -> (u32, i32) {
+    let old = upgrade.as_ref().map_or(0, |f| f.mMaxHitPoints as u32);
+    let new = effects::max_hit_points(base, factor, old, values) as i32;
+    if let Some(fields) = upgrade {
+        fields.mMaxHitPoints = new;
+    }
+    (old, new)
+}
+
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
@@ -180,7 +214,6 @@ pub trait EventEffects {
     /// A live slot validated against both the class table and the player upgrades.
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
     fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle>;
-    fn upgrade_class(&mut self, upgrade: Option<StatsHandle>) -> Option<EventClass>;
     fn unit_state(&mut self, unit: u64) -> EventUnit;
     fn first_unit(&mut self, player: u64) -> u64;
     fn pending(&mut self, player: u64, index: usize) -> Option<u64>;
@@ -209,8 +242,8 @@ pub trait EventEffects {
     fn obsolete(&mut self, player: u64, technology: i32);
     fn prerequisite(&mut self, player: u64, technology: i32, id: i32);
     fn set_contains(&mut self, set: u32, unit_type: u32) -> bool;
-    fn variant_factor(&mut self, unit_type: u32) -> f32;
-    fn copy_levels(&mut self, from: Option<StatsHandle>, to: Option<StatsHandle>);
+    fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
     fn move_queued(&mut self, target: ClassTarget, to: u32);
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
@@ -505,11 +538,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let units = if conversion.single {
             vec![unit]
         } else {
-            let to_upgrade = self.h.upgrade(p, to as usize);
-            let from_upgrade = self.h.upgrade(p, from as usize);
-            self.h.copy_levels(from_upgrade, to_upgrade);
-            let from_class = self.h.upgrade_class(from_upgrade).map_or(0, |c| c.handle);
-            let technology = self.h.upgrade_class(to_upgrade).map_or(0, |c| c.technology);
+            let (from_class, technology) = self.h.convert_levels(ClassTarget { player: p, unit_type: from }, to);
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
         };
@@ -781,11 +810,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 u.mAreaEffect = effects::apply_f32(cf.mAreaEffect, u.mAreaEffect, v);
             }),
             EeTechAttributeOp::MaxHitPoints => {
-                let old = self.h.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints as u32);
-                let upgrade_type = self.h.upgrade_class(upgrade).map_or(0, |c| c.unit_type);
-                let factor = self.h.variant_factor(upgrade_type);
-                let new = effects::max_hit_points(cf.mHitPoints as i32, factor, old as u32, v) as i32;
-                self.h.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints = new);
+                let (old, new) = self.h.change_max_hp(upgrade, cf.mHitPoints as i32, v);
                 if old != 0 && !self.h.loading() {
                     self.rescale_units(p, false, cf.mUnitType, old, new, capture, k);
                 }
