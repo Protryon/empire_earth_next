@@ -123,12 +123,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
-                let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
-                crate::units::host_fwd::preload_post(
-                    crate::world::preload::MediaPost::UnloadClass,
-                    rec::unit_player_handle(a),
-                    unit_type,
-                );
+                crate::units::host_fwd::unit_media(a, false, true);
                 0
             }
             GoalOp::SoundGet => crate::world::game_hooks::shared().sounds.handle(io.i[0] as i32 as u32) as i64,
