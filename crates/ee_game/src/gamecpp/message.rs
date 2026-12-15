@@ -26,7 +26,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
@@ -187,11 +187,6 @@ fn set_local(e: P, player: i32) {
 pub(super) fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
     // SAFETY: a live unit's record, used before the next C++ call
     crate::gamecpp::records::un_rts_mut(u)
-}
-
-pub(super) fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
 }
 
 pub(super) fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
@@ -613,6 +608,7 @@ fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
 fn saved_group_select(m: P) {
+    use ee_sim::units::group_obj::GroupHost;
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
@@ -625,7 +621,7 @@ fn saved_group_select(m: P) {
         group(md::saved_group(pl, get_byte(m, 1) as i64)),
         true,
     );
-    if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
+    if slot == local_slot && gh::GameGroups.inspect(|world, _| world.executing_local_selection) {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
@@ -642,8 +638,14 @@ fn saved_group_select(m: P) {
                 super::minimap::ee_gamecpp_minimap_refresh();
                 crate::sim_world::shared().camera.set_following(false);
             }
-            if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-                let stats = ee_sim::ids::StatsHandle::opt_u64(uf(unit).mStats);
+            // The UI and camera callbacks may have changed the selection.
+            let stats = gh::GameGroups.inspect(|world, _| {
+                if !world.executing_local_selection {
+                    return None;
+                }
+                Some(ee_sim::ids::StatsHandle::opt_u64(world.units().get_by_handle(unit as u64)?.unit.mStats))
+            });
+            if let Some(stats) = stats {
                 let sound = ee_sim::units::upgrade_media::game::sound(stats, true, -1) as *mut c_void;
                 super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
             }

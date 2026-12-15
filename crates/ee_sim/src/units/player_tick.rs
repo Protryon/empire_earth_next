@@ -21,7 +21,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::player_save::EeUnitsPlayerSaved;
-#[cfg(not(test))]
 use std::ops::Bound::{Excluded, Unbounded};
 
 /// `kPlayerHealInterval` (ms)
@@ -38,7 +37,9 @@ pub struct HerdTick {
 /// Snapshot only one phase at a time. Events and improvements may change
 /// the queue, the active unit list, or the next operation's inputs.
 pub trait PlayerTickHost {
-    fn viewed_alone(&self) -> (bool, bool);
+    /// Record the pre-update player and inspect both view references.
+    fn begin_tick(&self) -> (bool, bool);
+    fn selected_view_alone(&self) -> bool;
     fn unview(&mut self);
     fn unselect_viewed(&mut self);
     fn validate_groups(&mut self);
@@ -49,20 +50,15 @@ pub trait PlayerTickHost {
     fn kill_herd(&mut self, handle: u64);
     fn update_air_traffic(&mut self);
     fn tick_events(&mut self);
-    fn tick_time(&self) -> f32;
     fn apply_improvement(&mut self, key: u32, improvement: u32);
     fn advance_improvement(&mut self, key: u32) -> bool;
     fn tick_ms(&self) -> i32;
-    fn heal_amount(&self) -> i32;
-    fn next_unit(&self, previous: u64) -> Option<(u64, bool)>;
-    fn hit_points(&self, unit: u64) -> (i32, i32);
+    fn healing(&self, ticks: i32) -> Option<(f32, i32)>;
+    fn heal_amount(&self, epoch: i32) -> i32;
+    fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)>;
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn heal_timer(&self) -> f32;
     fn set_heal_timer(&mut self, value: f32);
-    fn instant_build(&self) -> bool;
-    fn heals_units(&self) -> bool;
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)>;
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32>;
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)>;
     fn queued_finish(&mut self, key: u32, pop: bool);
     fn queued_remove(&mut self, key: u32);
 }
@@ -99,23 +95,40 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// The queued improvements in key order (the record's Rust queue): a running timer counts down by the tick (capped
-/// at 1 with instant build) and when it runs out the list's first improvement is applied (dropped, the timer 0);
-/// then an entry whose queue `AdvanceImprovement` finds empty is erased. The walk goes on to the next key after each
-/// host call, so the C++ (`ApplyImprovement`, the virtual `AdvanceImprovement`: player.rs) may use the queue.
+pub enum QueuedStep {
+    Advance,
+    Finish(Option<u32>),
+}
+
+/// Count down in key order only as far as the first external call. Both
+/// improvement callbacks can edit the queue or toggle instant build.
+fn next_due(
+    queue: &mut super::player::EeUnitsQueued,
+    after: Option<u32>,
+    elapsed: f32,
+    instant: bool,
+) -> Option<(u32, QueuedStep)> {
+    for (&key, (timer, list)) in queue.map.range_mut((after.map_or(Unbounded, Excluded), Unbounded)) {
+        if *timer == 0.0 {
+            return Some((key, QueuedStep::Advance));
+        }
+        *timer -= elapsed;
+        if instant && *timer > 1.0 {
+            *timer = 1.0;
+        }
+        if *timer > 0.0 {
+            continue;
+        }
+        return Some((key, QueuedStep::Finish(list.first().copied())));
+    }
+    None
+}
+
 fn tick_queued<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    let mut cursor: Option<u32> = None;
-    while let Some((key, timer)) = h.queued_next(cursor) {
+    let mut cursor = None;
+    while let Some((key, step)) = h.queued_due(cursor) {
         cursor = Some(key);
-        if timer != 0.0 {
-            let mut timer = timer - h.tick_time();
-            if h.instant_build() && timer > 1.0 {
-                timer = 1.0;
-            }
-            let front = h.queued_set_timer(key, timer);
-            if timer > 0.0 {
-                continue;
-            }
+        if let QueuedStep::Finish(front) = step {
             if let Some(front) = front {
                 h.apply_improvement(key, front);
             }
@@ -131,19 +144,12 @@ fn tick_queued<H: PlayerTickHost + ?Sized>(h: &mut H) {
 /// to its maximum, and the timer restarts.
 fn tick_heal<H: PlayerTickHost + ?Sized>(h: &mut H) {
     let ticks = h.tick_ms().max(0);
-    if !h.heals_units() {
-        return;
-    }
-    let mut time = h.heal_timer() - ticks as f32;
+    let Some((mut time, epoch)) = h.healing(ticks) else { return };
     if time <= 0.0 {
-        let heal = h.heal_amount();
+        let heal = h.heal_amount(epoch);
         let mut previous = 0;
-        while let Some((unit, healed)) = h.next_unit(previous) {
+        while let Some((unit, hit_points, max)) = h.next_healed(previous) {
             previous = unit;
-            if !healed {
-                continue;
-            }
-            let (hit_points, max) = h.hit_points(unit);
             let mut value = hit_points.wrapping_add(heal);
             if value > max {
                 value = max;
@@ -159,11 +165,11 @@ fn tick_heal<H: PlayerTickHost + ?Sized>(h: &mut H) {
 
 /// `UpdatePlayer` over the host.
 pub fn update_player<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    let (viewed, mut selected) = h.viewed_alone();
+    let (viewed, mut selected) = h.begin_tick();
     if viewed {
         h.unview();
         // Unview can release references to the selected unit.
-        selected = h.viewed_alone().1;
+        selected = h.selected_view_alone();
     }
     if selected {
         h.unselect_viewed();
@@ -225,14 +231,76 @@ struct LivePlayer {
     tick: PlayerTick,
 }
 
-#[cfg(not(test))]
-struct ViewedUnits;
+struct HealClock(i32);
 
-#[cfg(not(test))]
+impl super::player::PlayerQuery for HealClock {
+    type Output = Option<(f32, i32)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let p = w.player(w.player_id_of_addr(player as usize)?)?;
+        if !p.fields.mHealsUnits {
+            return None;
+        }
+        let time = p.saved.mHealTimer - self.0 as f32;
+        let epoch = if time <= 0.0 {
+            // The timer belongs to the slot, but use the caller's tech tree
+            // even while a replacement player is staged at the same slot.
+            w.player_by_handle(player)
+                .and_then(|owner| owner.objects.mTechnologies)
+                .map_or(0, |tree| w.tech().tree_fields(tree).mCurrentEpoch as i32)
+        } else {
+            0
+        };
+        Some((time, epoch))
+    }
+}
+
+/// Skip ineligible units in one read. Re-resolve the link after each hit-point
+/// callback, which can change the player's list.
+struct NextHealed(u64);
+
+impl super::player::PlayerQuery for NextHealed {
+    type Output = Option<(u64, i32, i32)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let p = w.player_by_handle(player)?;
+        let units = w.units();
+        let mut link = if self.0 == 0 {
+            units.id_of_handle(p.objects.mFirstUnit.raw() as u64)
+        } else {
+            units.get_by_handle(self.0)?.rts.mNext
+        };
+        while let Some(id) = link {
+            let unit = units.get(id)?;
+            link = unit.rts.mNext;
+            let Some(c) = unit.unit.mUnitClass.and_then(|id| w.class(id)) else { continue };
+            if !crate::app::unit_sets::contains_handle_in(
+                w,
+                p.objects.mHealedUnitSet.raw() as u64,
+                c.fields.mUnitType as u32,
+            ) {
+                continue;
+            }
+            let max = w
+                .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+                .map_or(0, |s| s.fields.mMaxHitPoints as i32);
+            return Some((unit.as_handle(), unit.unit.mHitPoints as i32, max));
+        }
+        None
+    }
+}
+
+pub(crate) enum ViewedUnits {
+    Begin(u32),
+    AfterUnview,
+}
+
 impl super::player::PlayerQuery for ViewedUnits {
     type Output = (bool, bool);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let Some(p) = world.player_by_handle(player) else { return (false, false) };
+        let player = world.player_by_handle(player);
+        if let Self::Begin(time) = self {
+            crate::app::player_capture::capture_player_state(&world.recording, player, time);
+        }
+        let Some(p) = player else { return (false, false) };
         let alone = |unit: usize| {
             crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id)) == Some(1)
         };
@@ -272,43 +340,18 @@ impl LivePlayer {
 
 #[cfg(not(test))]
 impl PlayerTickHost for LivePlayer {
-    fn heal_timer(&self) -> f32 {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.saved.mHealTimer
-        })
-        .unwrap_or(0.0)
+    fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
+        use super::player::PlayerQuery;
+        HealClock(ticks).query(self.player)
     }
     fn set_heal_timer(&mut self, value: f32) {
         crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
             p.saved.mHealTimer = value
         });
     }
-    fn instant_build(&self) -> bool {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.fields.mInstantBuild
-        })
-        .unwrap_or(false)
-    }
-    fn heals_units(&self) -> bool {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.fields.mHealsUnits
-        })
-        .unwrap_or(false)
-    }
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
-        self.with_queued(|q| {
-            match after {
-                None => q.map.iter().next(),
-                Some(k) => q.map.range((Excluded(k), Unbounded)).next(),
-            }
-            .map(|(k, e)| (*k, e.0))
-        })
-        .flatten()
-    }
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32> {
-        self.with_queued(|q| {
-            q.entry(key).0 = timer;
-            q.entry(key).1.first().copied()
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)> {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            next_due(&mut p.fields.mQueued, after, self.tick.elapsed, p.fields.mInstantBuild)
         })
         .flatten()
     }
@@ -327,9 +370,13 @@ impl PlayerTickHost for LivePlayer {
             q.map.remove(&key);
         });
     }
-    fn viewed_alone(&self) -> (bool, bool) {
+    fn begin_tick(&self) -> (bool, bool) {
         use super::player::PlayerQuery;
-        ViewedUnits.query(self.player)
+        ViewedUnits::Begin(self.tick.game_time).query(self.player)
+    }
+    fn selected_view_alone(&self) -> bool {
+        use super::player::PlayerQuery;
+        ViewedUnits::AfterUnview.query(self.player).1
     }
     fn unview(&mut self) {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
@@ -363,9 +410,6 @@ impl PlayerTickHost for LivePlayer {
     fn tick_events(&mut self) {
         crate::units::player_events::tick(self.player, self.tick.elapsed);
     }
-    fn tick_time(&self) -> f32 {
-        self.tick.elapsed
-    }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         if let Some(refs) = crate::units::player::refs_of(self.player) {
             refs.economy(|e| e.apply(key as i32, improvement as i32, false));
@@ -377,35 +421,16 @@ impl PlayerTickHost for LivePlayer {
     fn tick_ms(&self) -> i32 {
         self.tick.tick_ms
     }
-    fn heal_amount(&self) -> i32 {
+    fn heal_amount(&self, epoch: i32) -> i32 {
         use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant as W};
         let amount = entry(W::kWorldWonderHealAmount as u32).mLongValue as i32;
-        let tree = crate::units::player::with_player(self.player, |p| p.objects.mTechnologies).flatten();
-        let epoch = tree.map_or(0, |tree| crate::tech::store::with_tree(tree, |t| t.mCurrentEpoch as i32));
         let step = entry(W::kWorldWonderHealEpochStep as u32).mLongValue as i32;
         let factor = entry(W::kWorldWonderHealEpochFactor as u32).mFloatValue;
         heal_amount(amount, epoch, step, factor)
     }
-    fn next_unit(&self, previous: u64) -> Option<(u64, bool)> {
-        crate::units::player_units::UnitQuery::Next { player: self.player, previous }.read(|w, unit| {
-            let p = w.player_by_handle(self.player)?;
-            if unit == 0 {
-                return None;
-            }
-            let ty = crate::units::rec::unit_in(w, unit)
-                .and_then(|u| w.class(u.unit.mUnitClass?))
-                .map(|c| c.fields.mUnitType as u32);
-            let healed = ty.is_some_and(|ty| {
-                crate::app::unit_sets::contains_handle_in(w, p.objects.mHealedUnitSet.raw() as u64, ty)
-            });
-            Some((unit, healed))
-        })?
-    }
-    fn hit_points(&self, unit: u64) -> (i32, i32) {
-        crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit)
-                .map_or((0, 0), |u| (u.hit_points() as i32, u.stats().map_or(0, |s| s.max_hit_points() as i32)))
-        })
+    fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)> {
+        use super::player::PlayerQuery;
+        NextHealed(previous).query(self.player)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));

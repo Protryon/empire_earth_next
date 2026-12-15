@@ -27,36 +27,42 @@ fn remember_contact(at: &GeTransformation, position: &mut Ge3DPoint, heading: &m
     }
 }
 
-#[cfg(not(test))]
-fn next_part(unit: u64) -> u64 {
-    rec::with_units(|units| units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mNextPart)))
+fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> Option<&'a crate::world::Unit> {
+    world.units().get(part?.complex.mNextPart?)
 }
 
-fn start_doors(gate: u64, next: impl Fn(u64) -> u64, mut start: impl FnMut(u64)) {
-    let part = next(gate);
-    if part == 0 {
-        return;
-    }
-    start(part);
-    let part = next(gate);
-    if part == 0 {
-        return;
-    }
-    let second = next(part);
-    if second != 0 {
-        start(second);
-    }
+fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> u64 {
+    let first = next_part(world, gate);
+    (if second { next_part(world, first) } else { first }).map_or(0, crate::world::Unit::as_handle)
 }
 
-fn kill_chain(unit: u64, next: impl Fn(u64) -> u64, mut kill: impl FnMut(u64)) {
-    let mut current = unit;
-    loop {
-        kill(current);
-        current = next(current);
-        if current == 0 {
-            return;
+fn start_doors(select: impl Fn(bool) -> u64, mut start: impl FnMut(u64)) {
+    for second in [false, true] {
+        let part = select(second);
+        if part == 0 {
+            break;
         }
+        start(part);
     }
+}
+
+/// Both the outgoing link and the original unit's owner can change on a kill.
+fn kill_chain(select: impl Fn(Option<u64>) -> Option<(u64, u64)>, mut kill: impl FnMut(u64, u64)) {
+    let mut previous = None;
+    while let Some((owner, current)) = select(previous) {
+        kill(owner, current);
+        previous = Some(current);
+    }
+}
+
+fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, u64)> {
+    let saved = i64::from(unit.complex.mExitingUnitID as u32);
+    let (_, airport) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
+    let u = world.units().get_by_handle(airport)?;
+    let owner = world.player_handle(u.rts.mPlayer?);
+    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+    let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
+    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, airport))
 }
 
 #[cfg(not(test))]
@@ -116,19 +122,35 @@ impl ActionReads<'_> {
         self.note(ActionNote::NextPartAction, i64::from(action), 0);
         #[cfg(not(test))]
         {
-            live::start_action(next_part(self.host.unit), i64::from(action));
-            let part = next_part(self.host.unit);
-            live::action_changed(live::class_of(part), part);
+            let part = self.host.inspect_link(|world, unit| door(world, unit, false));
+            live::start_action(part, i64::from(action));
+            let (part, class) = self
+                .host
+                .inspect_link(|world, unit| {
+                    let next = next_part(world, unit)?;
+                    let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
+                    Some((next.as_handle(), class))
+                })
+                .unwrap_or_default();
+            live::action_changed(class, part);
         }
     }
     pub(super) fn kill_unit_and_parts(&mut self) {
         self.note(ActionNote::KillUnitAndParts, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            kill_chain(unit, next_part, |part| {
-                crate::units::player_units::kill_unit(rec::unit_player_handle(unit), part, false)
-            });
+            kill_chain(
+                |previous| {
+                    self.host.inspect_link(|world, source| {
+                        let part = match previous {
+                            Some(handle) => next_part(world, world.units().get_by_handle(handle))?.as_handle(),
+                            None => self.host.unit,
+                        };
+                        Some((rec::player_handle_in(world, source.and_then(|u| u.rts.mPlayer)), part))
+                    })
+                },
+                |owner, part| crate::units::player_units::kill_unit(owner, part, false),
+            );
         }
     }
     pub(super) fn start_idle(&mut self) {
@@ -186,13 +208,17 @@ impl ActionReads<'_> {
         self.note(ActionNote::RetargetNearestBuilding, 0, 0);
         #[cfg(not(test))]
         {
-            let state =
-                with_unit(self.host.unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize)
-                    .unwrap_or(0);
-            let goal = live::goal_of_kind(state, 2) as u64;
-            let target = || crate::combat::goal_attack::ee_combat_attack_of(goal).target as u64;
-            if goal != 0 && target() != 0 {
-                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target());
+            let attack = self.host.inspect_link(|world, unit| {
+                let id = unit?.complex.mGoalState?;
+                let goal = world.goals().get(id)?;
+                if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+                    return None;
+                }
+                let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
+                (attack.target != 0).then_some((id.to_raw(), attack.target))
+            });
+            if let Some((goal, target)) = attack {
+                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target);
                 if building != 0 {
                     crate::units::goal_obj::invoke(goal, GoalAction::SetTarget, (building, 0));
                 }
@@ -204,18 +230,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
-            let airport = live::find_passenger(unit, exiting);
-            if airport == 0 {
-                return;
-            }
-            let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
-                let owner = world.player_handle(u.rts.mPlayer?);
-                let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
-                world.player_by_handle(owner)?.objects.mAirTraffic[idx]
-            })
-            .flatten();
-            if let Some(atc) = controller {
+            if let Some((atc, airport)) = self.host.inspect_link(|world, u| takeoff(world, u?)) {
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
             }
         }
@@ -233,9 +248,12 @@ impl ActionReads<'_> {
     pub(super) fn gate_parts_action(&mut self, action: u32) {
         self.note(ActionNote::GatePartsAction, i64::from(action), 0);
         #[cfg(not(test))]
-        start_doors(self.host.unit, next_part, |part| {
-            live::start_action(part, i64::from(action));
-        });
+        start_doors(
+            |second| self.host.inspect_link(|world, unit| door(world, unit, second)),
+            |part| {
+                live::start_action(part, i64::from(action));
+            },
+        );
     }
     pub(super) fn height_here(&mut self) {
         self.note(ActionNote::HeightHere, 0, 0);
@@ -268,40 +286,72 @@ mod tests {
 
     #[test]
     fn starting_one_door_can_remove_or_replace_its_neighbor() {
-        let first = Cell::new(2);
-        let next = |id| match id {
-            1 => first.get(),
-            2 => 3,
-            4 => 5,
-            _ => 0,
+        let mut world = crate::World::new();
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (head, _) = insert();
+        let (first, a) = insert();
+        let (next, _) = insert();
+        let (replacement, b) = insert();
+        let (last, c) = insert();
+        world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(first);
+        world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(next);
+        world.units_mut().get_mut(replacement).unwrap().complex.mNextPart = Some(last);
+        let world = std::cell::RefCell::new(world);
+        let select = |second| {
+            let w = world.borrow();
+            door(&w, w.units().get(head), second)
         };
         let mut started = vec![];
-        start_doors(1, next, |id| {
+        start_doors(select, |id| {
             started.push(id);
-            first.set(4);
+            world.borrow_mut().units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
-        assert_eq!(started, [2, 5]);
+        assert_eq!(started, [a, c]);
         started.clear();
-        start_doors(1, next, |id| {
+        start_doors(select, |id| {
             started.push(id);
-            first.set(0);
+            world.borrow_mut().units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
-        assert_eq!(started, [4]);
-        start_doors(1, next, |_| panic!("missing gate door"));
+        assert_eq!(started, [b]);
+        start_doors(select, |_| panic!("missing gate door"));
     }
+
     #[test]
     fn kill_follows_links_after_each_callback() {
-        let part = Cell::new(2);
+        let part = Cell::new((5, 2));
         let mut killed = vec![];
         kill_chain(
-            1,
-            |id| if id == 1 { part.get() } else { 0 },
-            |id| {
-                killed.push(id);
-                part.set(3);
+            |previous| match previous {
+                None => Some((4, 1)),
+                Some(1) => Some(part.get()),
+                _ => None,
+            },
+            |owner, id| {
+                killed.push((owner, id));
+                part.set((6, 3));
             },
         );
-        assert_eq!(killed, [1, 3]);
+        assert_eq!(killed, [(4, 1), (6, 3)]);
+    }
+
+    #[test]
+    fn takeoff_resolves_a_high_saved_id_to_its_owners_control() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let control = world.atcs_mut().insert(Default::default());
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.mAirTraffic[0] = Some(control);
+        world.set_player(player, p);
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mPlayer = Some(player);
+        u.rts.mUnitID = 0xffff_1234;
+        let (id, object) = world.units_mut().insert(u, true);
+        let mut carrier = crate::world::Unit::new(true);
+        carrier.complex.mExitingUnitID = 0xffff_1234u32 as _;
+        carrier.complex.mCargo.push(Some(id));
+        assert_eq!(takeoff(&world, &carrier), Some((control, object)));
+        world.units_mut().remove(id);
+        assert!(takeoff(&world, &carrier).is_none());
     }
     #[test]
     fn contact_is_flat_and_keeps_equal_signed_zeros() {

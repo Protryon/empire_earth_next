@@ -169,7 +169,7 @@ pub struct EeWorldFields {
     pub mShowCollisionSpheres: bool,
     /// true
     pub mBB9D: bool,
-    pub mExecutingLocalSelection: bool,
+    pub mReservedSelectionFlag: bool,
     /// "TheTeamsLocked"
     pub mTeamsLocked: bool,
     /// the wheel/hot-key zoom skip the camera-mode reset
@@ -400,7 +400,7 @@ impl Default for EeWorldFields {
             mUnitImprovementsAllowed: false,
             mShowCollisionSpheres: false,
             mBB9D: false,
-            mExecutingLocalSelection: false,
+            mReservedSelectionFlag: false,
             mTeamsLocked: false,
             mInCinematic: false,
             mMediaLoaded: false,

@@ -251,3 +251,29 @@ fn order_repair_puts_the_target_first() {
     add_contact(&mut h, 1, 9);
     assert_eq!(h.count(Trace::ReferenceOther), 2);
 }
+
+#[test]
+fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = crate::world::UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    let transport = world.unit_classes_mut().insert(class, item);
+    let (id, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mCargo = vec![Some(id), None, Some(id)];
+    let (_, carrier) = world.units_mut().insert(unit, true);
+    assert_eq!(CargoIndex::First(passenger).resolve(&world, carrier), Some(0));
+    assert_eq!(CargoIndex::Last(passenger).resolve(&world, carrier), Some(2));
+    let found = UnloadSlot::LastMatch(passenger).resolve(&world, carrier).unwrap();
+    assert_eq!(found.index, 2);
+    assert_eq!(found.check, Some(RoomCheck { class: transport, complex: passenger }));
+    world.units_mut().remove(id).unwrap();
+    assert!(UnloadSlot::LastMatch(passenger).resolve(&world, carrier).is_none());
+    let slot = UnloadSlot::At(0).resolve(&world, carrier).unwrap();
+    assert_eq!(slot.cargo, 0);
+    assert_eq!(slot.check.unwrap().complex, 0);
+}

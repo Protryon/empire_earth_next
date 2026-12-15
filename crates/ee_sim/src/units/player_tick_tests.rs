@@ -1,6 +1,5 @@
 use super::*;
 use crate::units::player::EeUnitsQueued;
-use std::ops::Bound::{Excluded, Unbounded};
 
 /// A player: herds (next update, active, state), units (hit points, max, healed), the records' fields and queue
 /// (`fields`), and the calls made.
@@ -14,6 +13,7 @@ struct Mock {
     game_time: u32,
     epoch: i64,
     advance_empty: bool,
+    add_on_apply: Option<u32>,
     queue: Box<EeUnitsQueued>,
     instant: bool,
     heals: bool,
@@ -36,28 +36,14 @@ impl Mock {
 }
 
 impl PlayerTickHost for Mock {
-    fn heal_timer(&self) -> f32 {
-        self.heal_timer
+    fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
+        self.heals.then_some((self.heal_timer - ticks as f32, self.epoch as i32))
     }
     fn set_heal_timer(&mut self, value: f32) {
         self.heal_timer = value;
     }
-    fn instant_build(&self) -> bool {
-        self.instant
-    }
-    fn heals_units(&self) -> bool {
-        self.heals
-    }
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
-        match after {
-            None => self.queue.map.iter().next(),
-            Some(k) => self.queue.map.range((Excluded(k), Unbounded)).next(),
-        }
-        .map(|(k, e)| (*k, e.0))
-    }
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32> {
-        self.queue.entry(key).0 = timer;
-        self.queue.entry(key).1.first().copied()
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)> {
+        next_due(&mut self.queue, after, self.tick_time, self.instant)
     }
     fn queued_finish(&mut self, key: u32, pop: bool) {
         if let Some(e) = self.queue.map.get_mut(&key) {
@@ -70,7 +56,10 @@ impl PlayerTickHost for Mock {
     fn queued_remove(&mut self, key: u32) {
         self.queue.map.remove(&key);
     }
-    fn viewed_alone(&self) -> (bool, bool) {
+    fn selected_view_alone(&self) -> bool {
+        self.viewed[1]
+    }
+    fn begin_tick(&self) -> (bool, bool) {
         self.viewed.into()
     }
     fn unview(&mut self) {
@@ -109,11 +98,12 @@ impl PlayerTickHost for Mock {
         assert_eq!(self.log.pop().as_deref(), Some("air"));
         self.log.push("air events".into());
     }
-    fn tick_time(&self) -> f32 {
-        self.tick_time
-    }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         self.log.push(format!("apply {key} {improvement}"));
+        if let Some(next) = self.add_on_apply.take() {
+            self.queue.map.insert(next, (1.0, vec![5]));
+            self.instant = true;
+        }
     }
     fn advance_improvement(&mut self, key: u32) -> bool {
         let e = self.queue.map.get_mut(&key).expect("the walk's entry");
@@ -127,15 +117,11 @@ impl PlayerTickHost for Mock {
     fn tick_ms(&self) -> i32 {
         self.tick_ms as i32
     }
-    fn heal_amount(&self) -> i32 {
-        heal_amount(10, self.epoch as i32, 3, 0.5)
+    fn heal_amount(&self, epoch: i32) -> i32 {
+        heal_amount(10, epoch, 3, 0.5)
     }
-    fn next_unit(&self, previous: u64) -> Option<(u64, bool)> {
-        self.units.get(previous as usize).map(|u| (previous + 1, u.2))
-    }
-    fn hit_points(&self, unit: u64) -> (i32, i32) {
-        let u = self.units[unit as usize - 1];
-        (u.0, u.1)
+    fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)> {
+        self.units.iter().enumerate().skip(previous as usize).find(|(_, u)| u.2).map(|(i, u)| (i as u64 + 1, u.0, u.1))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.units[unit as usize - 1].0 = value;
@@ -185,6 +171,16 @@ fn queued_timers_count_down_apply_and_erase() {
     // 3 still runs (1.0 left); 5 runs out: 9 applied, its list empty, erased; 6 empty: erased; 9 idle: started
     assert_eq!(m.log, vec!["validate", "air events", "apply 5 9", "erase 5", "erase 6"]);
     assert_eq!(m.queued(), vec![(3, 1.0, vec![7, 8]), (9, 30.0, vec![4])]);
+}
+
+#[test]
+fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
+    let mut m = Mock::with_queue(&[(1, 10.0, vec![1]), (2, 1.0, vec![2]), (4, 10.0, vec![4])]);
+    m.tick_time = 1.0;
+    m.add_on_apply = Some(3);
+    tick_queued(&mut m);
+    assert_eq!(m.log, vec!["apply 2 2", "erase 2", "apply 3 5", "erase 3"]);
+    assert_eq!(m.queued(), vec![(1, 9.0, vec![1]), (4, 1.0, vec![4])]);
 }
 
 #[test]
@@ -271,4 +267,19 @@ fn reset_sets_the_records_fields_in_two_parts() {
     assert_eq!((r.mResourceTrade, r.mNumVitalBuildings), ([4; 5], 2));
     reset_trade_and_buildings(&mut r);
     assert_eq!((r.mResourceTrade, r.mInsuranceRefunds, r.mNumVitalBuildings), ([0; 5], [0; 5], 0));
+}
+
+#[test]
+fn healing_starts_only_after_installing_the_player() {
+    use super::super::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.fields.mHealsUnits = true;
+    p.saved.mHealTimer = 50.0;
+    let handle = world.register_unplaced_player(p);
+    assert_eq!(HealClock(50).read(&world, handle), None);
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), handle);
+    assert_eq!(HealClock(30).read(&world, handle), Some((20.0, 0)));
+    assert_eq!(HealClock(50).read(&world, handle), Some((0.0, 0)));
+    assert_eq!(NextHealed(0).read(&world, handle), None);
 }

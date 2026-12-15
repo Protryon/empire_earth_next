@@ -572,13 +572,6 @@ pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
     }
 }
 
-/// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
-pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
-    rec::with_world_unit(unit, |world, u| air::Approach::read(world, class, u))
-        .unwrap_or_default()
-        .arrived(value, animal)
-}
-
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
 use crate::units::uai_cond;
 
@@ -672,7 +665,7 @@ impl CondHost for ClsGame {
         crate::units::uc_host_fwd::conversion_cost(unit)
     }
     fn can_be_attacked(&mut self, class: u64) -> bool {
-        crate::units::host_fwd::with_class(class, |c| !c.fields.mIsFlare).unwrap_or(false)
+        crate::units::host_fwd::with_class(class, |c, _| !c.fields.mIsFlare).unwrap_or(false)
     }
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32 {
         crate::units::uai_fwd_view::damage_factor(family as i32, ammo)

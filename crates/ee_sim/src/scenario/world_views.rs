@@ -173,7 +173,7 @@ fn domains(k: ClassView, flag: u8) -> bool {
 /// Set Favorite Units checks movement and attack capabilities on the same class.
 pub(super) fn can_favor(slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
     let Ok(index) = usize::try_from(class) else { return false };
-    with_read(|t| ClassView::by_index(t, index).is_some_and(|k| favorite_eligible(slot, &k.unit_class().fields)))
+    read_world(|w| w.unit_classes().at(index).is_some_and(|k| favorite_eligible(slot, &k.fields)))
 }
 
 fn favorite_eligible(

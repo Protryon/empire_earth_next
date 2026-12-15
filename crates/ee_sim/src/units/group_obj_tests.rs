@@ -880,8 +880,20 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.hot_keys[slot] = group;
     }
-    fn set_executing_local(&mut self, local: bool) {
-        self.log.push(format!("body executing_local 0x0 {} 0", i64::from(local)));
+    fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
+        let (unit, group) = (self.viewed, self.selections[0]);
+        if unit != 0 {
+            self.retain_view(unit);
+        }
+        self.set_active(player, self.selections[1]);
+        self.log.push("body executing_local 0x0 1 0".to_owned());
+        (unit, group)
+    }
+    fn end_selection_message(&mut self, player: u64, group: u64) -> u64 {
+        self.log.push("body executing_local 0x0 0 0".to_owned());
+        self.set_selected(player, self.selections[0]);
+        self.set_active(player, group);
+        self.viewed
     }
     fn selected_viewed(&mut self, _player: u64) -> u64 {
         self.log.push("body selected_viewed 0x0 0 0".to_owned());

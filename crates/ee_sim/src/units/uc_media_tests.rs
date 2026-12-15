@@ -95,3 +95,44 @@ fn unloading_a_granary_unloads_its_farms() {
         assert_eq!(log, [(Dependency::Unit(0x2a), false)]);
     }
 }
+
+#[test]
+fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    let mut player = Box::new(Player::new());
+    player.objects.mTechnologies = Some(tree);
+    let handle = player.as_handle();
+    world.set_player(PlayerId::new(2).unwrap(), player);
+    let id = ClassId::new(8);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0xd;
+    class.fields.mCommands[0] = 26;
+    class.resize_research(2);
+    class.set_research(0, 9);
+    class.set_research(1, 3);
+    let upgrade = UnitClassUpgrade::new(Some(id));
+    assert!(ClassMedia::resolve(&world, &upgrade, handle, true).is_none());
+    let class = world.unit_classes_mut().insert(id, class);
+    let Some(ClassMedia::Base { class: base, priest }) = ClassMedia::resolve(&world, &upgrade, handle, false) else {
+        panic!()
+    };
+    assert!(priest);
+    assert_eq!(base, class);
+    let Some(ClassMedia::Buttons { tree: selected, research, commands }) =
+        ClassMedia::resolve(&world, &upgrade, handle, true)
+    else {
+        panic!()
+    };
+    world.unit_classes_mut().by_handle_mut(class).unwrap().set_research(0, 11);
+    assert_eq!(selected, Some(tree));
+    assert_eq!(research, [9, 3]);
+    assert_eq!(commands[0], 26);
+    let Some(ClassMedia::Buttons { tree, research, commands }) = ClassMedia::resolve(&world, &upgrade, 0, true) else {
+        panic!()
+    };
+    assert!(tree.is_none() && research.is_empty());
+    assert_eq!(commands[0], 26);
+}

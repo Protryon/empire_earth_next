@@ -543,7 +543,6 @@ enum QueueCheck {
 struct Front {
     goal: u64,
     automatic: bool,
-    restart_kind: u8,
 }
 
 /// Prepare the front and its linked state together, before any callbacks.
@@ -554,11 +553,11 @@ fn prepare_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Fr
         let u = crate::units::rec::unit_in(world, unit)?;
         let queue = u.owned_goal_queue(index)?;
         let Some(&goal) = queue.goals.first() else { return Some(None) };
-        let mut front = Front { goal, automatic: false, restart_kind: 0 };
+        let mut front = Front { goal, automatic: false };
         match check {
             QueueCheck::Keep => {
                 let action = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-                front.restart_kind = goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action));
+                goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), goal_obj::has_host());
             }
             QueueCheck::Replace { first } => {
                 front.automatic = auto_waypoint_in(world.goals(), goal);
@@ -631,20 +630,16 @@ pub fn queued_goal(unit: u64, index: usize) -> u64 {
 pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn GoalWorld) {
     let check = if keep { QueueCheck::Keep } else { QueueCheck::Replace { first: true } };
     let Some(front) = prepare_front(unit, index, check) else { return };
-    if let Some(mut front) = front {
-        if keep {
-            goal_obj::notify_path_attempts(front.goal, front.restart_kind, 0, None);
-        } else {
-            loop {
-                delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w);
-                if !front.automatic {
-                    break;
-                }
-                let Some(next) = prepare_front(unit, index, QueueCheck::Replace { first: false }).flatten() else {
-                    break;
-                };
-                front = next;
+    if let Some(mut front) = front.filter(|_| !keep) {
+        loop {
+            delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w);
+            if !front.automatic {
+                break;
             }
+            let Some(next) = prepare_front(unit, index, QueueCheck::Replace { first: false }).flatten() else {
+                break;
+            };
+            front = next;
         }
     }
     if let Some(owner) = with_queue(unit, index, |q| {

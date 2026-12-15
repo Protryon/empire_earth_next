@@ -5,7 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
@@ -28,7 +28,7 @@ thread_local! {
     static SEAX: RefCell<SeaxScratch> = RefCell::new(SeaxScratch::default());
 }
 
-pub(crate) fn kept_long(index: usize) -> i32 {
+fn kept_long(index: usize) -> i32 {
     SEAX.with(|s| s.borrow().longs[index])
 }
 
@@ -330,17 +330,6 @@ pub(crate) fn seax(
             if let Some(g) = rec::ghost(p as u64) {
                 *t.expect("placement transformation") = g.transformation;
             }
-            0
-        }
-        EE_SCREENS_SEAX_CLOSEST_TILE => {
-            let tr = *t.expect("placement transformation");
-            let pt = Ge3DPoint { x: tr.m[0][3], y: tr.m[1][3], z: tr.m[2][3] };
-            let (x, y) = crate::gamecpp::rast::terrain_of(rec::g_rts().mMap as P).closest_tile_to_point(pt);
-            SEAX.with(|s| {
-                let mut b = s.borrow_mut();
-                b.longs[0] = x;
-                b.longs[1] = y;
-            });
             0
         }
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {

@@ -353,7 +353,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
     wf(w).mCollisionDetectionFlags = 15;
-    wf(w).mExecutingLocalSelection = false;
     super::stats_history::with(|s| s.reset());
 }
 
@@ -536,9 +535,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let tech = crate::tech_tree::objects::player_tree(new);
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
-    while let Some(next) = pending.next_on(m as u64) {
-        ee_sim::units::placement::queue(next.unit, 0);
-    }
+    pending.queue_until_effect(m as u64, false);
     rts_release_pending(new);
     super::app_direct_ops::tech_apply_saved(tech);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
@@ -1068,14 +1065,9 @@ fn world_create_players(w: P, st: P) {
             );
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
-        while let Some(next) = placements.next_on(sf(st).mMap as u64) {
-            if !sf(st).mIsLoadedGame && next.linked {
-                ee_sim::units::cu_world::make_area_effects(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    next.unit,
-                );
-            }
-            ee_sim::units::placement::queue(next.unit, 0);
+        while let Some(unit) = placements.queue_until_effect(sf(st).mMap as u64, !sf(st).mIsLoadedGame) {
+            ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit);
+            ee_sim::units::placement::queue(unit, 0);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);

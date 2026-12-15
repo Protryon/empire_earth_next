@@ -1070,7 +1070,12 @@ pub mod game {
             })
         }
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::host_fwd::placement_upgrade(player_id, unit_type, Some(center)).origin
+            crate::units::host_fwd::placement_upgrade(
+                player_id,
+                crate::units::uh_body::Creation::Unit(unit_type),
+                Some(center),
+            )
+            .origin
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)

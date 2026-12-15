@@ -717,7 +717,6 @@ pub(super) fn capture_five_minutes(view: Option<ee_sim::world::WorldView<'_>>) {
         world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
     ];
     sys::capture_unit_sweeps(&rates);
-    h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
 }
 
 pub(super) fn capture_minute() {

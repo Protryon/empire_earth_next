@@ -15,7 +15,7 @@
     clippy::unnecessary_cast
 )]
 
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2, um_cos};
 
 use crate::units::pm::*;
@@ -1242,12 +1242,7 @@ pub(crate) fn building_step2(c: &mut Ctx, u: EeUnitsPmUnit) {
     if floor(l.x) == floor(original.x()) && floor(l.y) == floor(original.y()) {
         set_position(&mut t, l);
     }
-    c.h.set_location(u.obj, &t);
-    if class.category != CATEGORY_GATE {
-        return;
-    }
-    let (mut carrier, mut last) = (0u64, 0u64);
-    if c.h.gate_links(u.obj, &mut carrier, &mut last) {
+    if let Some([carrier, last]) = c.h.collapse(u.obj, &t, class.category == CATEGORY_GATE) {
         if carrier != 0 {
             let part = c.h.view(carrier);
             building_step2(c, part);
@@ -1256,5 +1251,23 @@ pub(crate) fn building_step2(c: &mut Ctx, u: EeUnitsPmUnit) {
             let part = c.h.view(last);
             building_step2(c, part);
         }
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Publish the new transform (including the unit store mirror) before
+    /// selecting a gate's remaining parts. Step them outside the borrow.
+    pub(super) fn collapse(self, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
+        crate::units::uc_body::UnitEdit::Transform(transform.m).apply_in(self.world, self.handle)?;
+        if !gate {
+            return None;
+        }
+        let units = self.world.units();
+        let u = units.get(self.key?)?;
+        if units.handle_of_opt(u.complex.mPreviousPart) != 0 || units.handle_of_opt(u.complex.mNextPart) == 0 {
+            return None;
+        }
+        let last = crate::units::uu_cases::linked_tail_in(self.world, u);
+        Some([units.handle_of_opt(last.complex.mPreviousPart), last.as_handle()])
     }
 }

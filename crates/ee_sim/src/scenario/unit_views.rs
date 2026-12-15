@@ -28,33 +28,52 @@ pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
 /// (`ScenarioRead::ContextUnit`); None when the host must answer (a member no record holds, an index the arrays
 /// do not have).
 pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -> Option<i64> {
-    use crate::scenario::host::*;
-    use crate::world::ClassView;
+    use crate::scenario::world_views;
     if op == ScenarioRead::UnitHasComplex {
         let handle = cpp(ScenarioRead::ContextUnit) as u64;
-        return crate::scenario::world_views::read_unit(handle, |unit| i64::from(unit.unit.mComplexUnit.is_some()));
+        return world_views::read_unit(handle, |unit| i64::from(unit.unit.mComplexUnit.is_some()));
     }
-    crate::scenario::world_views::with_read(|t| {
-        let class = |a: i32| if a < 0 { None } else { ClassView::by_index(t, a as usize) };
-        match op {
-            ScenarioRead::ClassCount => Some(ClassView::count(t) as i64),
-            ScenarioRead::ClassExists(a) => Some(class(a).is_some() as i64),
-            ScenarioRead::ClassSelectable(a) => {
-                Some(class(a).is_some_and(|k| k.unit_class().fields.mIsScenarioSelectable) as i64)
-            }
-            ScenarioRead::ClassCategory(a) => Some(class(a)?.category() as i64),
-            ScenarioRead::ClassEpoch(a) => Some(class(a)?.unit_class().fields.mEpoch as i64),
-            ScenarioRead::ClassFamily(a) => Some(class(a)?.family() as i64),
-            ScenarioRead::ClassAiKind(a) => Some(class(a)?.ai_kind() as i64),
-            ScenarioRead::ClassType(a) => Some(class(a)?.unit_type() as i32 as i64),
-            _ => None,
-        }
-    })
+    // Unrelated requests (including recursive host reads) must not borrow the class table.
+    let class = |index: i32, field: fn(&crate::world::unit_class_fields::EeUnitsUnitClassFields) -> i64| {
+        let slot = usize::try_from(index).ok()?;
+        world_views::read_world(|w| w.unit_classes().at(slot).map(|row| field(&row.fields)))
+    };
+    match op {
+        ScenarioRead::ClassCount => Some(world_views::read_world(|w| w.unit_classes().len() as i64)),
+        ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
+        ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
+        ScenarioRead::ClassCategory(a) => class(a, |k| i64::from(k.mCategory)),
+        ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.mEpoch)),
+        ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.mFamily)),
+        ScenarioRead::ClassAiKind(a) => class(a, |k| i64::from(k.mAIKind)),
+        ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.mUnitType as i32)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn class_queries_preserve_holes_negative_indices_and_signed_type_ids() {
+        let mut row = crate::world::UnitClass::new();
+        row.fields.mUnitType = u32::MAX;
+        row.fields.mEpoch = -2;
+        row.fields.mIsScenarioSelectable = true;
+        let (_guard, _) = crate::world::unit_class::install_test_classes(vec![None, Some(row)]);
+        use ScenarioRead::*;
+        let query = |op| read(&mut |_| panic!("unexpected host read"), op);
+        assert_eq!(query(ClassCount), Some(2));
+        assert_eq!(query(ClassExists(-1)), Some(0));
+        assert_eq!(query(ClassSelectable(0)), Some(0));
+        assert_eq!(query(ClassSelectable(1)), Some(1));
+        assert_eq!(query(ClassType(1)), Some(-1));
+        assert_eq!(query(ClassEpoch(1)), Some(-2));
+        assert_eq!(query(ClassFamily(0)), None);
+        assert_eq!(query(ClassCategory(65537)), None);
+        crate::scenario::world_views::read_world(|_| assert_eq!(query(ContextUnit), None));
+    }
+
     #[test]
     fn trigger_attribute_reads_do_not_reenter_the_registered_world() {
         use crate::ids::{ClassId, StatsHandle};

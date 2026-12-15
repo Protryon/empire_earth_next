@@ -56,13 +56,6 @@ pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
 pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;
 /// -> the unit type i2's name string.
 pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
-/// The editor's technologies kept by the host (the tree's nodes shown in the editor and the epochs, sorted by
-/// name; i2 = 1: only those making no unit, the condition types') -> their count / the kept technology i2 / the technology i2's line into the output slice.
-pub const EE_SCREENS_SEET_OP_TECHS: u32 = 76;
-pub const EE_SCREENS_SEET_OP_TECH: u32 = 77;
-pub const EE_SCREENS_SEET_OP_TECH_LINE: u32 = 78;
-/// The technology i2's name (the unit class's for a unit-making node, "" for none) into the output slice.
-pub const EE_SCREENS_SEET_OP_TECH_NAME: u32 = 82;
 /// Look up the scenario condition or effect at i2 and return its packed store id in Statement::object.
 pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
 /// The conditions' / effects' list operation i2 (`EE_SCREENS_SEOB_SM_*`) on the entry i3.
@@ -570,22 +563,14 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn behavior(&mut self, k: u32, what: i32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what)
     }
-    /// The editor's technologies (the host's sorted list).
-    pub(crate) fn techs(&mut self) -> Vec<i32> {
-        self.techs_of(false)
-    }
-    /// The editor's technologies; `no_units`: only those making no unit.
-    pub(crate) fn techs_of(&mut self, no_units: bool) -> Vec<i32> {
-        let n = self.op(EE_SCREENS_SEET_OP_TECHS, 0, 0, no_units as i32, 0).max(0);
-        (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_TECH, 0, 0, k, 0)).collect()
-    }
-    /// The technology `t`'s line in the technology combo box.
-    pub(crate) fn tech_line(&mut self, t: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TECH_LINE, 0, [0, 0, t, 0], 1).unwrap_or_default()
-    }
-    /// The technology `t`'s name ("" for none).
-    pub(crate) fn tech_name(&mut self, t: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TECH_NAME, 0, [0, 0, t, 0], 1).unwrap_or_default()
+    /// The page retains its original IDs and refreshes just the labels on subsequent shows.
+    pub(crate) fn technology_lines(&mut self, ids: &ChoiceIds) -> Vec<Vec<u8>> {
+        let kept = ids.snapshot();
+        let rows = self.h.technologies(&kept);
+        if kept.is_empty() {
+            ids.replace(rows.iter().map(|row| row.0).collect());
+        }
+        rows.into_iter().map(|row| row.1).collect()
     }
 
     // -- the screens (`editor_subscreens.rs`)
@@ -803,9 +788,6 @@ impl ChoiceIds {
     }
     pub(crate) fn push(&self, id: i32) {
         self.ids().push(id);
-    }
-    pub(crate) fn is_empty(&self) -> bool {
-        self.ids().is_empty()
     }
     pub(crate) fn replace(&self, ids: Vec<i32>) {
         *self.ids() = ids;

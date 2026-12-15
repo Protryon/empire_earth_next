@@ -14,7 +14,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::tech::civ::{self, find_attribute, find_power_rule, EeTechCivUpgrade, LEVEL_MASK, POWER_FIRST};
+use crate::tech::civ::{self, find_power_rule, EeTechCivPower, EeTechCivUpgrade, LevelEffect, LEVEL_MASK, POWER_FIRST};
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -154,41 +154,34 @@ pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i
         return false;
     };
     for unit_type in targets.unit_types {
-        process_upgrade(h, player, index, targets.value, i64::from(unit_type));
+        process_upgrade(h, player, index, targets.value, i64::from(unit_type), &targets.effect);
     }
     true
 }
 
 /// `EECBProcessUpgrade::Execute`: the level on the player's upgrade of one unit class (hit points scaled by the game
 /// variant).
-fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, unit_type: i64) {
+fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, unit_type: i64, effect: &LevelEffect) {
     if h.class_stats(player, unit_type).is_none() {
         return;
     }
     let value = if index == 2 { (h.variant_factor(unit_type) + 1.0f32) * value } else { value };
-    apply_upgrade_level(h, index, unit_type, value, player);
+    apply_level(h, effect, unit_type, value, player);
 }
 
 /// `ApplyUpgradeLevel`: what the level's attribute raises (civbuilder.yaml's applies) on the player's upgrade of a
 /// unit class. An attribute that applies a power applies only its power; one that raises the line of sight takes
 /// the class's units' sight off around it.
-pub fn apply_upgrade_level<H: CivHost>(h: &mut H, index: u32, unit_type: i64, value: f32, player: i32) {
-    let r = civ::rules();
-    let Some(attribute) = find_attribute(&r, index as i32) else {
-        return;
+pub(super) fn apply_level<H: CivHost>(h: &mut H, effect: &LevelEffect, unit_type: i64, value: f32, player: i32) {
+    let (changes, sight) = match effect {
+        LevelEffect::Power(Some(power)) => return grant_power(h, player, power),
+        LevelEffect::Power(None) => return,
+        LevelEffect::Stats { changes, sight } => (changes, *sight),
     };
-    let mut sight = false;
-    for apply in &attribute.applies {
-        if apply.stat == K_CIV_STAT_POWER {
-            apply_power(h, player, apply.power.wrapping_add(POWER_FIRST));
-            return;
-        }
-        sight = sight || apply.stat == K_CIV_STAT_LINE_OF_SIGHT;
-    }
     if sight {
         h.sight(player, unit_type, false);
     }
-    for apply in &attribute.applies {
+    for apply in changes {
         let Some(stats) = h.class_stats(player, unit_type) else {
             break;
         };
@@ -361,10 +354,8 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
-pub fn apply_power<H: CivHost>(h: &mut H, player: i32, id: i32) {
-    let Some(power) = civ::ee_tech_civ_power_record(id).filter(|p| p.mID > 0 && p.mID == id) else {
-        return;
-    };
+fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
+    let id = power.mID;
     h.research(player, power.mTechnology as i64);
     let r = civ::rules();
     let Some(rule) = find_power_rule(&r, id.wrapping_sub(POWER_FIRST)) else {

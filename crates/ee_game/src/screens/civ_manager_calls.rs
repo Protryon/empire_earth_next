@@ -31,7 +31,7 @@ impl Records for WorldRecords {
     }
 
     fn upgrade(&mut self, handle: usize, write: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields)) {
-        ee_sim::world::unit_class_upgrade::with_upgrade_mut(handle as u64, |u| write(&mut u.fields));
+        ee_sim::world::unit_class_upgrade::with_upgrade_mut(handle as u64, |u, _| write(&mut u.fields));
     }
 
     fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {

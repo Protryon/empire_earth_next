@@ -416,6 +416,10 @@ pub struct World {
     pub map: usize,
     /// `EEGameOptions::mEpochStart`
     pub start_epoch: i32,
+    /// Publish the attempt's resource mode before setting up player positions.
+    pub set_carbon: fn(bool),
+    /// Report progress only to the loading screen for this map.
+    pub progress: fn(f32),
 }
 
 impl World {
@@ -1056,12 +1060,8 @@ impl RandomMap {
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
         let using_carbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS;
-        crate::units::rec::with_world_fields_mut(|wf| wf.mUsingCarbon = using_carbon);
-        let progress = |value: f32| {
-            if let Some(f) = LOAD_PROGRESS.get() {
-                f(value);
-            }
-        };
+        (world.set_carbon)(using_carbon);
+        let progress = world.progress;
         self.run_step(Step::PlayerPositions);
         progress(0.1);
         self.run_step(Step::NeutralPositions);
@@ -1148,15 +1148,6 @@ impl RandomMap {
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location
     }
-}
-
-/// The loading screen's progress (`gUserInterface->SetLoadProgress`): ee_game registers it at start (`ee_rust_init`;
-/// ee_sim cannot call ee_game). Unregistered (the tests, the rmap gate): no progress.
-static LOAD_PROGRESS: std::sync::OnceLock<fn(f32)> = std::sync::OnceLock::new();
-
-/// Registers the loading screen's progress (once).
-pub fn register_load_progress(f: fn(f32)) {
-    let _ = LOAD_PROGRESS.set(f);
 }
 
 fn debug_out(line: &str) {

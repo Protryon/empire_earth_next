@@ -61,7 +61,7 @@ pub(super) fn farm_type(player: u64) -> u32 {
 
 pub(super) fn farm_owner(player: u64, class: u64) -> Option<u32> {
     let id = player_id(player).unwrap_or_default();
-    let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
+    let tech = crate::units::host_fwd::with_class(class, |k, _| k.fields.mTechnology)?;
     let ok = crate::units::player_kind::can_produce(player, (tech as i32, 0x20, 1), false, 3, None);
     ok.then_some(id)
 }
