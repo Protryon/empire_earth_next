@@ -559,10 +559,6 @@ impl UnitOrders for Mock {
     fn load_goal(&mut self, id: u32) -> u64 {
         self.record(Trace::LoadGoal, id as u64, 0, 0, 0) as u64
     }
-    fn restore_combat_readiness(&mut self, unit: u64) {
-        self.record(Trace::ClearReload, 0, unit, 0, 0);
-        self.record(Trace::FullPower, 0, unit, 0, 0);
-    }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);
     }
@@ -593,16 +589,22 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64 {
+    fn finish_placement(&mut self, source: Creation, player: i64) -> u64 {
         let upgrade = match source {
-            Creation::Unit(kind) => self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64,
+            Creation::Unit { kind, handle } => {
+                if self.has_tile_node(handle) {
+                    self.record(Trace::ClearReload, 0, handle, 0, 0);
+                    self.record(Trace::FullPower, 0, handle, 0, 0);
+                }
+                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64
+            }
             Creation::Building(_) => 0,
         };
         if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
             return 0;
         }
         match source {
-            Creation::Unit(_) => upgrade,
+            Creation::Unit { .. } => upgrade,
             Creation::Building(unit) => self.record(Trace::StatsCreationSound, 0, unit, 0, 0) as u64,
         }
     }
