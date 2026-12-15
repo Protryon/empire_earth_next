@@ -358,7 +358,6 @@ pub trait UnitActions {
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
-    fn free_camera(&mut self, unit: u64) -> bool;
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
@@ -740,6 +739,40 @@ fn floor(value: f32) -> i32 {
     }
 }
 
+/// A spawn can run scripts, so resolve the two choices independently.
+#[derive(Clone, Copy)]
+enum DeathObject {
+    Spawn,
+    Remains,
+}
+
+impl DeathObject {
+    fn eligible(self, mut read: impl FnMut(Query) -> i64) -> bool {
+        let class_ok = match self {
+            Self::Spawn => read(Query::Class(ClassField::HasDeathSpawn)) != 0,
+            Self::Remains => {
+                read(Query::Class(ClassField::HasRemains)) != 0 && read(Query::Class(ClassField::IsProjectile)) == 0
+            }
+        };
+        class_ok && read(Query::WorldClearing) == 0
+    }
+}
+impl RecordQuery for DeathObject {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        self.eligible(|q| q.get(world, unit)) && !world.shared.camera.free()
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> bool {
+        self.eligible(|q| q.recorded(peer, &mut read)) && read(crate::units::cu_records::Trace::FreeCamera, 0, 0) == 0
+    }
+}
+
 /// `Kill(killed, keep_research, other)`: the dying unit's world released (the statistics, the insurance, its
 /// references, cargo, holder, paths, air traffic, parts, death and remains units, goals and effects), then
 /// `EEUnit::Kill`.
@@ -831,17 +864,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.kill_part(next, killed);
     }
     if !suppress {
-        if h.read_record(unit, Query::Class(ClassField::HasDeathSpawn)) != 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Spawn) {
             h.create_death_unit(unit);
         }
-        if h.read_record(unit, Query::Class(ClassField::HasRemains)) != 0
-            && h.read_record(unit, Query::Class(ClassField::IsProjectile)) == 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Remains) {
             h.create_remains_unit(unit);
         }
     }

@@ -119,6 +119,22 @@ fn kill_releases_the_world_in_order() {
 }
 
 #[test]
+fn death_spawn_and_remains_sample_the_camera_on_opposite_sides_of_the_callback() {
+    let mut h = Mock::default()
+        .answer(Trace::Read(Query::HitPoints), 0, 10)
+        .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::HasRemains)), 0, 1)
+        .sequence(Trace::FreeCamera, 0, &[0, 1]);
+    kill(&mut h, 1, true, false, false);
+    let seen: Vec<_> = h
+        .ops()
+        .into_iter()
+        .filter(|op| matches!(op, Trace::FreeCamera | Trace::CreateDeathUnit | Trace::CreateRemainsUnit))
+        .collect();
+    assert_eq!(seen, [Trace::FreeCamera, Trace::CreateDeathUnit, Trace::FreeCamera]);
+}
+
+#[test]
 fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
