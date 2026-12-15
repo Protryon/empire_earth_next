@@ -927,10 +927,10 @@ fn dump_out_of_synch(p: P, flags: u32) {
                 player_id(player) as i32
             ),
         );
-        let group = active_group(player);
-        if group != 0 {
+        let dump = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| groups.dump())
+            .expect("live player in synchronization dump");
+        if let Some(ids) = dump.selected {
             put(file, "\n");
-            let ids = ee_sim::units::group_obj::member_ids(group as u64);
             let count = ids.len();
             put(
                 file,
@@ -941,18 +941,13 @@ fn dump_out_of_synch(p: P, flags: u32) {
             }
         }
         put(file, "\n");
-        let running_groups: Vec<P> = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
-            groups.running.iter().map(|&g| g as usize).collect()
-        })
-        .unwrap_or_default();
-        let running = running_groups.len() as u32;
+        let running = dump.running.len() as u32;
         put(
             file,
             &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
         );
-        for (j, group) in running_groups.into_iter().enumerate() {
+        for (j, ids) in dump.running.into_iter().enumerate() {
             put(file, "\n");
-            let ids = ee_sim::units::group_obj::member_ids(group as u64);
             let count = ids.len();
             put(
                 file,
@@ -1054,11 +1049,9 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
     for i in 0..num_players() {
         let player = player_at(i);
         if flags & 0x200 != 0 {
-            let group = active_group(player);
-            if group != 0 {
-                let player_id = player_id(player) as u32;
-                sum = sum.wrapping_add(ee_sim::units::group_obj::member_checksum(group as u64, player_id));
-            }
+            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| groups.checksum())
+                .expect("live player in synchronization checksum");
+            sum = sum.wrapping_add(contribution);
         }
         if flags & 0x40 == 0 {
             continue;
