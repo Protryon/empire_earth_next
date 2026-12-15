@@ -10,6 +10,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_render::gfx::sim_effects::RenderEffects;
+use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectRequest};
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -49,6 +51,28 @@ use super::P;
 // EEGfxObjectLayoutRegister, every member's place as its compiler put it)
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
+
+/// The simulation asks for effects synchronously on the current game
+/// thread. Creation may call back into the simulation between unit reads.
+pub(crate) struct GameEffects;
+
+impl ee_sim::world::effects::Effects for GameEffects {
+    fn create(&self, request: &EffectRequest) -> EffectCreated {
+        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.token(), request))
+    }
+    fn destroy(&self, handle: EffectHandle) {
+        RenderEffects::destroy(handle)
+    }
+    fn kind(&self, handle: EffectHandle) -> Option<i32> {
+        RenderEffects::kind(handle)
+    }
+    fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool {
+        RenderEffects::set_local_to(handle, player)
+    }
+    fn finish_damaged(&self, handle: EffectHandle) -> bool {
+        RenderEffects::finish_damaged(handle)
+    }
+}
 
 fn unit_reference(u: u64) -> Option<ee_sim::ids::UnitId> {
     ee_sim::units::cu_fwd_view::unit_reference(u)
@@ -98,12 +122,19 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
             }
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
-                    ee_gfx_manager_save(m, f, major, minor) as i32
+                    crate::sim_world::WorldScope::with_current(|scope| {
+                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
+                    }) as i32
                 } else {
-                    ee_gfx_manager_load(m, f, major, minor) as i32
+                    crate::sim_world::WorldScope::with_current(|scope| {
+                        ee_gfx_manager_load(scope.token(), m, f, major, minor)
+                    }) as i32
                 }
             }
-            FwCmd::ManagerCreate(m, a, handle) => ee_gfx_manager_create(m, a, handle) as i32,
+            FwCmd::ManagerCreate(m, a, handle) => {
+                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
+                    as i32
+            }
         }
     }
 }
@@ -190,19 +221,17 @@ fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 }
 
 /// The unit handle of an answer's effect.
-fn ask_effect_unit(ask: P) -> u64 {
-    // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
-    let effect = super::records::at_head_mut::<EeGfxEffectAsk>(ask as P, 0).effect;
-    super::records::ref_of(effect).unit
+fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
+    super::records::ref_of(ask.effect).unit
 }
 
 /// The complex unit of an answer's effect's unit.
-fn ask_complex(ask: *mut c_void) -> P {
-    super::records::complex_of(ask_effect_unit(ask as P) as P)
+fn ask_complex(ask: &EeGfxEffectAsk) -> P {
+    super::records::complex_of(ask_effect_unit(ask) as P)
 }
 
-fn farm_set_variant(ask: *mut c_void, variant: i32) {
-    let unit = ask_effect_unit(ask as P);
+fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
+    let unit = ask_effect_unit(ask);
     super::records::edit_unit(
         unit as P,
         |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
@@ -210,8 +239,8 @@ fn farm_set_variant(ask: *mut c_void, variant: i32) {
     )
     .expect("live complex unit");
 }
-fn farm_doppelganger_any(ask: *mut c_void) -> bool {
-    let unit = ask_effect_unit(ask as P);
+fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
+    let unit = ask_effect_unit(ask);
     ee_sim::units::dm_body::has_doppelganger(
         &mut ee_sim::units::dm_body::game::Game::default(),
         super::records::unit_tile(unit as P) as u64,
@@ -220,9 +249,9 @@ fn farm_doppelganger_any(ask: *mut c_void) -> bool {
 }
 /// Fetch the collision registry alongside the farm's complex unit. Both the
 /// renderer lookup and SetScaledModel run after releasing the World borrow.
-fn set_farm_model(ask: *mut c_void, ground: EeGfxModel) {
+fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
     use super::records::{read_unit, UnitKey};
-    let unit = ask_effect_unit(ask as P);
+    let unit = ask_effect_unit(ask);
     let Some((complex, store)) = read_unit(UnitKey::Handle(unit as P), |w, u| {
         Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
     }) else {
@@ -244,11 +273,11 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
-fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u32) -> bool {
+fn area_effect(ask: &EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool {
     super::gfxops_direct::area_effect(ask_complex(ask), kind, player, x, y)
 }
-fn area_effects(ask: *mut c_void) -> i32 {
-    let unit = ask_effect_unit(ask as P);
+fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
+    let unit = ask_effect_unit(ask);
     super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
         Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
@@ -354,14 +383,6 @@ fn memory_file_free(context: *mut c_void) {
     super::file_spec_delete(context as P);
 }
 
-// the markers' effect calls: the manager answers them itself (ffi_manager.rs replaces these; the C++ passed NULL)
-fn goal_create(_: *mut c_void, _: u32, _: u32) -> u32 {
-    0
-}
-fn goal_destroy(_: *mut c_void, _: u32) {}
-fn goal_move_line(_: *mut c_void, _: u32, _: *const Ge3DPoint, _: *const Ge3DPoint) {}
-fn goal_move_icon(_: *mut c_void, _: u32, _: *const Ge3DPoint) {}
-
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: ee_gamecpp_fx_damaged_tick,
@@ -379,10 +400,6 @@ fn manager_world() -> EeGfxManagerWorld {
             unit_location: ee_gamecpp_fx_goal_unit_location,
             target: ee_gamecpp_fx_goal_target,
             ground: ee_gamecpp_fx_goal_ground,
-            create: goal_create,
-            destroy: goal_destroy,
-            move_line: goal_move_line,
-            move_icon: goal_move_icon,
         },
         capture: ee_gamecpp_fx_capture,
         memory_file,

@@ -213,7 +213,7 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
                     continue;
                 }
                 rows += 1;
-                sweep_case(m, kind, entry, g, row, a, b);
+                sweep_case(token, m, kind, entry, g, row, [a, b]);
                 row += 1;
             }
         }
@@ -224,7 +224,15 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
-fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: u32, a: Endpoint, b: Endpoint) {
+fn sweep_case(
+    token: &ee_sim::world::WorldRead,
+    m: *mut EeGfxEffectManager,
+    kind: i32,
+    entry: Entry,
+    g: u64,
+    row: u32,
+    [a, b]: [Endpoint; 2],
+) {
     let w = mgr::mworld();
     // As in the live constructors, only a selected endpoint needs a tile.
     let at = a.position.expect("the unit's tile");
@@ -268,10 +276,10 @@ fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: 
             args.to = to;
         }
     }
-    let result = mgr::create_with(m, &args, &mut handle);
+    let result = mgr::create_with(token, m, &args, &mut handle);
     GraphicEffect(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(m);
+        mgr::ee_gfx_manager_update(token, m);
     }
     let made = mgr::ee_gfx_manager_find(m, handle);
     let (mut load, mut repair) = (-1, -1);
@@ -281,16 +289,16 @@ fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: 
     if !made.is_null() {
         let first = (w.memory_file)();
         // SAFETY: a live effect; the memory file
-        unsafe { obj::ee_gfx_effect_save(made, &first, w.save_major, w.save_minor) };
+        unsafe { obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor) };
         let copy = mgr::ee_gfx_effect_new_loaded(kind as u32);
         let second = (w.memory_file)();
         if !copy.is_null() {
             (w.memory_file_rewind)(first.context);
             // SAFETY: the copy; the memory files
             unsafe {
-                load = obj::ee_gfx_effect_load(copy, &first, w.save_major, w.save_minor);
-                repair = obj::ee_gfx_effect_repair(copy);
-                obj::ee_gfx_effect_save(copy, &second, w.save_major, w.save_minor);
+                load = obj::ee_gfx_effect_load(token, copy, &first, w.save_major, w.save_minor);
+                repair = obj::ee_gfx_effect_repair(token, copy);
+                obj::ee_gfx_effect_save(token, copy, &second, w.save_major, w.save_minor);
             }
             obj::ee_gfx_effect_release_resources(copy);
         }
@@ -306,12 +314,12 @@ fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: 
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(m);
+        mgr::ee_gfx_manager_update(token, m);
     }
     if handle != 0 {
         mgr::ee_gfx_manager_destroy(m, handle);
     }
-    mgr::ee_gfx_manager_update(m);
+    mgr::ee_gfx_manager_update(token, m);
     let mut words = vec![
         kind as u32,
         row,

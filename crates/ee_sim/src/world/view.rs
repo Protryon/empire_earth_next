@@ -121,6 +121,19 @@ impl WorldRead {
         .unwrap_or(false)
     }
 
+    /// Resolve a retained unit for one read. A generation is usable only
+    /// if it still identifies the supplied handle. Some effects only keep
+    /// an address, and an unattached effect can still read other endpoints.
+    pub fn project_retained_unit<R>(
+        &self,
+        handle: u64,
+        id: Option<crate::ids::UnitId>,
+        project: impl FnOnce(&crate::World, Option<UnitView<'_>>) -> R,
+    ) -> R {
+        self.inspect(|world| Some(project(world, UnitView::retained_in(world, handle, id))))
+            .expect("a registered world for the effect")
+    }
+
     /// Token-backed unit views must validate each link in the live arena.
     fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         crate::world::game_hooks::try_with_world(read)?
@@ -248,6 +261,17 @@ impl<'t> UnitView<'t> {
     /// borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<UnitView<'t>> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
+    }
+
+    /// A retained address may have a generation from the original
+    /// attachment or only a live handle after a repair.
+    pub fn retained_in(world: &'t crate::World, handle: u64, id: Option<crate::ids::UnitId>) -> Option<Self> {
+        if handle == 0 {
+            return None;
+        }
+        id.and_then(|id| Self::from_world_id(world, id))
+            .filter(|u| u.handle() == handle)
+            .or_else(|| Self::from_world_handle(world, handle))
     }
 
     /// Safe view of a unit by its serialized [`crate::ids::SavedUnitId`] in `world`'s `Units` arena,

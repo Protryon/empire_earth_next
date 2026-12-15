@@ -338,7 +338,9 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 0
             }
             RoCmd::EffectQueuesFill(p, count) => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(p, count);
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(scope.token(), p, count)
+                });
                 0
             }
             RoCmd::CaptureGroundCircle(ground, x, y, r, pts, out_w) => {
