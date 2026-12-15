@@ -170,17 +170,13 @@ mod live {
     use crate::ids::ScenarioElementId;
     use crate::scenario::{
         cinematic,
-        entry::{self, round_host, ScenarioGame},
+        entry::{self, with_current_round, ScenarioGame},
         host::EeScenarioHost,
         lists::ScenarioElementKind,
         manager_compose,
         world_views::{self, camera_command, ScenarioCameraCommand as Camera},
     };
     use crate::world::unit_arrays::VecMember;
-
-    fn current_round<G: ScenarioGame>() -> crate::scenario::round::EeScenarioRoundHost<G> {
-        round_host::<G>(entry::current_manager().expect("live manager"))
-    }
 
     fn speaker<G: ScenarioGame>(index: u32) -> Option<(u32, u32)> {
         let object = entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
@@ -291,19 +287,17 @@ mod live {
         }
 
         fn start_cinematic(&mut self) {
-            cinematic::start_cinematic(&mut current_round::<G>());
+            with_current_round::<G>(|host| cinematic::start_cinematic(host));
         }
 
         fn end_cinematic(&mut self) {
-            cinematic::end_cinematic(&mut current_round::<G>());
+            with_current_round::<G>(|host| cinematic::end_cinematic(host));
         }
 
         fn timed_not_run(&mut self) {
-            manager_compose::set_timed_has_run(
-                &mut current_round::<G>(),
-                entry::opt_elem_id(self.ctx.host().effect),
-                false,
-            );
+            with_current_round::<G>(|host| {
+                manager_compose::set_timed_has_run(host, entry::opt_elem_id(self.ctx.host().effect), false)
+            });
         }
 
         fn camera_reset(&mut self) {

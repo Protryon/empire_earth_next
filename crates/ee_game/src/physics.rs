@@ -315,13 +315,17 @@ const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeMan
 
 pub(crate) fn show_dialog() {
     #[cfg(not(test))]
-    ee_sim::scenario::round::show_dialog(&mut crate::gamecpp::world::direct::scenario_host());
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+        ee_sim::scenario::round::show_dialog(host)
+    });
     #[cfg(test)]
     panic!("no world in the tests");
 }
 fn scenario_replace_unit(old: i32, new: i32) {
     #[cfg(not(test))]
-    ee_sim::scenario::cinematic::replace_unit(&mut crate::gamecpp::world::direct::scenario_host(), old, new);
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+        ee_sim::scenario::cinematic::replace_unit(host, old, new)
+    });
     #[cfg(test)]
     panic!("no world in the tests ({old}, {new})");
 }
@@ -1195,14 +1199,18 @@ pub fn ticks_done() -> Option<u64> {
     (physics != 0).then(|| get!(physics, mNumTicksDone) as u64)
 }
 
-fn scenario_id() -> ee_sim::ids::ScenarioManagerId {
-    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
+fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
+    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
         .expect("live scenario manager")
 }
 
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
-fn with_scenario<R>(f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    ee_sim::scenario::store::with_manager_mut(scenario_id(), |mgr| f(&mut mgr.fields)).expect("live scenario manager")
+fn with_scenario<R>(
+    view: WorldView<'_>,
+    f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
+) -> R {
+    ee_sim::scenario::store::with_manager_mut(scenario_id(view), |mgr| f(&mut mgr.fields))
+        .expect("live scenario manager")
 }
 
 /// The world's live effect manager (its Rust object is the first member).
@@ -1309,19 +1317,19 @@ fn finish_tick<'t>(p: P, token: &'t ee_sim::world::WorldRead, view: WorldView<'t
     }
     let mut result = 0;
     if !view.in_cinematic() {
-        result = with_scenario(|s| s.mGameResult) as i64;
+        result = with_scenario(view, |s| s.mGameResult) as i64;
     }
     #[cfg(not(test))]
     {
-        let manager = scenario_id();
+        let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty);
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty, view);
     }
-    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
+    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
         new_result = crate::gamecpp::game_over::result(token, view) as i32 as i64;
         if new_result != 0 {
-            with_scenario(|s| s.mGameResult = new_result as i32);
+            with_scenario(view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1);
         }
     } else if result == 0 {
@@ -1362,7 +1370,7 @@ fn finish_tick<'t>(p: P, token: &'t ee_sim::world::WorldRead, view: WorldView<'t
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
-        || with_scenario(|s| s.mIsShowingDialog)
+        || with_scenario(view, |s| s.mIsShowingDialog)
     {
         return;
     }

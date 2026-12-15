@@ -523,7 +523,6 @@ fn read_from(
 #[derive(Default)]
 pub(super) struct ScenarioContext {
     pub manager: Option<crate::ids::ScenarioManagerId>,
-    pub speed: f32,
     pub time_of_day: f32,
     pub cinematic: bool,
     pub players: usize,
@@ -534,7 +533,6 @@ impl From<WorldView<'_>> for ScenarioContext {
         let fields = w.fields().get();
         Self {
             manager: crate::ids::ScenarioManagerId::from_raw(fields.mScenarioManager as u64),
-            speed: w.game_speed(),
             time_of_day: fields.mTimeOfDay,
             cinematic: w.in_cinematic(),
             players: w.num_players() as usize,
@@ -848,25 +846,13 @@ fn environment_enabled(manager: u64) -> Option<bool> {
 }
 
 #[cfg(not(test))]
-pub(super) fn set_in_cinematic(enabled: bool) {
-    with_read(|t| {
-        if let Some(w) = WorldView::global(t) {
-            put_rec(w.fields(), |f| f.mInCinematic = enabled);
-        }
-    });
+pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
+    put_rec(view.fields(), |f| f.mInCinematic = enabled);
 }
 #[cfg(not(test))]
-pub(super) fn human_playing(index: u32) -> bool {
-    read_world(|world| {
-        published_player_in(world, index.into())
-            .and_then(|handle| world.player_by_handle(handle))
-            .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
-    })
-}
-#[cfg(not(test))]
-pub(super) fn copy_selection(index: u32) {
+pub(super) fn copy_selection(view: WorldView<'_>, index: u32) {
     let groups = read_world(|world| {
-        let handle = published_player_in(world, index.into())?;
+        let handle = view.player(index as usize)?.handle();
         let o = &world.player_by_handle(handle)?.objects;
         Some((o.mSelectedGroup, o.mActiveGroup))
     });

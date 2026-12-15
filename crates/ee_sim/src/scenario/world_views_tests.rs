@@ -178,7 +178,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(state.time_of_day, w.fields().get().mTimeOfDay);
     assert_eq!(state.players, 2);
     assert!(w.player(1).is_some() && w.player(0).is_none());
-    assert_eq!(state.speed, 1.5);
+    let round = crate::scenario::round::EeScenarioRoundHost::<()>::new(
+        crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
+        Some(2),
+        Some(w),
+    );
+    assert_eq!(round.world().game_speed(), 1.5);
+    assert_eq!(round.world().num_players(), 2);
+    assert_eq!(round.world().in_cinematic(), state.cinematic);
     assert_eq!(read_world(|world| object_unit(world, 0)), None);
     assert!(!read_world(|world| object_unit(world, tree as u64)).unwrap().complex);
     assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);

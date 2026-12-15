@@ -151,12 +151,19 @@ pub mod game {
         fn unload_media(player: u32, unit_class: i32);
     }
 
+    fn current_round<G>(token: &crate::world::WorldRead) -> Option<EeScenarioRoundHost<'_, G>> {
+        let view = crate::world::WorldView::global(token)?;
+        let manager = crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)?;
+        Some(EeScenarioRoundHost::new(manager, None, Some(view)))
+    }
     /// The manager ID belongs to the currently registered world. Do not cache it across callbacks.
     pub fn current_manager() -> Option<crate::ids::ScenarioManagerId> {
-        v::with_read(|token| {
-            let view = crate::world::WorldView::global(token)?;
-            crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
-        })
+        v::with_read(|token| current_round::<()>(token).map(|host| host.manager))
+    }
+    /// Resolve the live world and manager together for an operation outside the physics tick.
+    /// Only the read token survives game callbacks, never a borrow of the scenario store.
+    pub fn with_current_round<G: ScenarioGame>(operation: impl FnOnce(&mut EeScenarioRoundHost<'_, G>)) {
+        v::with_read(|token| operation(&mut current_round(token).expect("live manager")));
     }
     /// Read the manager alongside its store without re-entering global World access.
     pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
@@ -250,7 +257,7 @@ pub mod game {
         round::Round,
         store, world_views as v,
     };
-    impl<G> EeScenarioRoundHost<G> {
+    impl<G> EeScenarioRoundHost<'_, G> {
         fn element(&self, kind: lists::ScenarioElementKind, index: usize) -> Option<crate::ids::ScenarioElementId> {
             store::with_manager(self.manager, |m| m.lists.list(kind).get(index).copied()).flatten()
         }
@@ -268,9 +275,9 @@ pub mod game {
             copy.destroy();
         }
     }
-    impl<G: ScenarioGame> Round for EeScenarioRoundHost<G> {
+    impl<G: ScenarioGame> Round for EeScenarioRoundHost<'_, G> {
         fn game_speed(&mut self) -> f32 {
-            v::scenario_context().speed
+            self.world().game_speed()
         }
         fn tick_seconds(&mut self) -> f32 {
             G::tick_seconds()
@@ -291,10 +298,10 @@ pub mod game {
             cinematic::hide_messages(self)
         }
         fn human_playing(&mut self) -> bool {
-            cinematic::human_playing(self)
+            v::read_world(|world| cinematic::human_playing(world, self.world()))
         }
         fn in_cinematic(&mut self) -> bool {
-            v::in_cinematic()
+            self.world().in_cinematic()
         }
         fn move_camera(&mut self) {
             mc::move_camera_to_start(self)
@@ -307,6 +314,7 @@ pub mod game {
                 self.at(lists::ScenarioElementKind::Triggers, index),
                 time,
                 self.difficulty(),
+                self.world(),
             );
         }
         fn effect_exists(&mut self, index: u32) -> bool {
@@ -333,12 +341,12 @@ pub mod game {
             cinematic::exit_cinematic(self)
         }
     }
-    impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<G> {
+    impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<'_, G> {
         fn in_cinematic(&mut self) -> bool {
-            v::in_cinematic()
+            self.world().in_cinematic()
         }
         fn set_in_cinematic(&mut self, enabled: bool) {
-            v::set_in_cinematic(enabled)
+            v::set_in_cinematic(self.world(), enabled)
         }
         fn latency(&mut self, ms: u32) {
             G::latency(ms)
@@ -362,19 +370,16 @@ pub mod game {
             store::with_manager_mut(self.manager, |m| m.messages.erase(index));
         }
         fn num_players(&mut self) -> u32 {
-            v::scenario_context().players as u32
+            self.world().num_players() as u32
         }
         fn delay_wonders(&mut self, index: u32, elapsed: i32) {
-            if let Some(player) = v::player_handle(i64::from(index)) {
+            if let Some(player) = self.world().player(index as usize).map(|p| p.handle()) {
                 crate::units::player_rest::delay_wonder_timers(
                     &mut crate::units::player_rest::game::Game,
                     player,
                     elapsed,
                 )
             }
-        }
-        fn human(&mut self, index: u32) -> bool {
-            v::human_playing(index)
         }
         fn letterbox_out(&mut self) {
             G::letterbox_out()
@@ -415,11 +420,11 @@ pub mod game {
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(
                 &mut crate::units::group_host::GameGroups,
-                v::player_handle(i64::from(index)).unwrap_or(0),
+                self.world().player(index as usize).map(|p| p.handle()).unwrap_or(0),
             );
         }
         fn copy_selection(&mut self, index: u32) {
-            v::copy_selection(index)
+            v::copy_selection(self.world(), index)
         }
         fn letterbox_in(&mut self) {
             G::letterbox_in()
@@ -454,7 +459,7 @@ pub mod game {
             self.with_message(index, |message| G::message_move(message, facing))
         }
     }
-    impl<G: ScenarioGame> Media for EeScenarioRoundHost<G> {
+    impl<G: ScenarioGame> Media for EeScenarioRoundHost<'_, G> {
         fn media_count(&mut self) -> usize {
             store::with_manager(self.manager, |m| m.data.mUnitClassMedia.len()).unwrap_or_default()
         }
@@ -467,7 +472,7 @@ pub mod game {
             store::with_manager_mut(self.manager, |m| m.data.mUnitClassMedia.clear());
         }
     }
-    impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<G> {
+    impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
         fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
             let ids = store::with_manager_mut(self.manager, |mgr| std::mem::take(mgr.lists.list_mut(kind)))
                 .unwrap_or_default();
@@ -594,8 +599,9 @@ pub mod game {
         }
     }
 
-    pub fn round_host<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) -> EeScenarioRoundHost<G> {
-        EeScenarioRoundHost::new(manager, None)
+    pub fn destroy_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
+        mc::destroy(&mut EeScenarioRoundHost::<G>::new(manager, None, None));
+        store::remove_manager(manager);
     }
 
     fn null() -> *mut c_void {
@@ -798,11 +804,16 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the trigger
     /// `EESMTrigger::Evaluate` (with the SMTE record).
-    fn ee_scenario_en_trigger_evaluate<G: ScenarioGame>(t: *mut c_void, time: f32, difficulty: i32) {
+    fn ee_scenario_en_trigger_evaluate<G: ScenarioGame>(
+        t: *mut c_void,
+        time: f32,
+        difficulty: i32,
+        world: crate::world::WorldView<'_>,
+    ) {
         let run = || {
             let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
             let mut h = host::<G>(&mut ctx);
-            trigger_members::evaluate_trigger(&mut h, elem_id(t), time);
+            trigger_members::evaluate_trigger(&mut h, elem_id(t), time, world);
         };
         if !active() {
             run();
@@ -947,8 +958,12 @@ pub mod game {
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
-    pub fn update_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId, difficulty: i32) {
-        let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty));
+    pub fn update_manager<G: ScenarioGame>(
+        manager: crate::ids::ScenarioManagerId,
+        difficulty: i32,
+        view: crate::world::WorldView<'_>,
+    ) {
+        let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), Some(view));
         crate::scenario::round::update(&mut host);
     }
 
@@ -968,7 +983,7 @@ pub mod game {
     }
 
     pub fn prepare_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
-        let mut h = round_host::<G>(manager);
+        let mut h = EeScenarioRoundHost::<G>::new(manager, None, None);
         cinematic::unload_media(&mut h, true);
         let mut ctx = EeScenarioHostContext::default();
         let mut sh = host::<G>(&mut ctx);
