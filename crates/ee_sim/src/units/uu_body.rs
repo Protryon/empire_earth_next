@@ -1496,9 +1496,16 @@ pub mod game {
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
             use crate::units::{player_units::UnitQuery, uu_search};
-            let (target, [x, y], radius, goal) =
-                UnitQuery::Unit(unit).read(|w, u| site.search(w, u, target)).unwrap_or_default();
+            let (publication, (target, [x, y], radius, goal)) = UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    (
+                        Some(crate::world::view::WorldPublication::from_world(world).read()),
+                        site.search(world, handle, target),
+                    )
+                })
+                .unwrap_or_default();
             uu_search::game::find_new_target_screened(
+                publication.as_ref(),
                 &uu_search::TargetScreen::NearOld { target, range: 25.0 },
                 goal,
                 unit,

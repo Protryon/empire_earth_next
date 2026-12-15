@@ -24,12 +24,6 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
     crate::units::rec::MapSource::terrain(map).read(|_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
 }
 
-/// `f` of the world map's unit regions (None before there are any).
-pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    crate::units::rec::with_read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
-}
-
-/// `f` on a live `TileView` (default when 0).
 fn tile_read<R: Default>(tile: u64, f: impl FnOnce(TileView<'_>) -> R) -> R {
     crate::units::rec::with_tile(tile, f).unwrap_or_default()
 }
@@ -265,12 +259,14 @@ impl UuHost for Game {
         crate::astar::cm_queries::are_connected(first, second, flags)
     }
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
-        with_regions(|regions| {
-            super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
-                regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
+        super::rec::MapSource::Published
+            .read(|_, map| {
+                let regions = map.unit_regions_ref().expect("published unit regions");
+                super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
+                    regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
+                })
             })
-        })
-        .expect("naval path requires a published region table")
+            .expect("naval path requires a published region table")
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
@@ -485,14 +481,16 @@ impl UuWorld for Game {
         uu_world_ops::editor_transport_takes(&mut Ops, player, unit_type)
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
-        with_regions(|regions| {
-            super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
-                if let Some(region) = regions.region(rx as u32, ry as u32) {
-                    units.extend_from_slice(region);
-                }
+        super::rec::MapSource::Published
+            .read(|_, map| {
+                let regions = map.unit_regions_ref().expect("published unit regions");
+                super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
+                    if let Some(region) = regions.region(rx as u32, ry as u32) {
+                        units.extend_from_slice(region);
+                    }
+                })
             })
-        })
-        .expect("editor spacing requires a published region table")
+            .expect("editor spacing requires a published region table")
     }
     fn clear_resource_amount(&mut self, unit: u64) {
         crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);

@@ -262,7 +262,7 @@ impl ContagionWorld for GameContagion {
             return;
         }
         let [bottom, left, right, top] = near_area(at, radius);
-        ee_sim::units::uu_ffi::collect_units((left, top, right, bottom), |_| true, out);
+        ee_sim::units::uu_ffi::collect_units((left, top, right, bottom), out);
     }
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
         super::calamity_objects::functor_can_infect(functor as P, unit as P)

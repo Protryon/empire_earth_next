@@ -376,7 +376,6 @@ pub(super) struct Tick {
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
-    pub random: i32,
 }
 
 pub(super) fn current_tick() -> Tick {
@@ -384,13 +383,7 @@ pub(super) fn current_tick() -> Tick {
         let Some(tick) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
-        Tick {
-            game_time: tick.mGameTime,
-            ms: tick.mTickTimeMs,
-            seconds: tick.mTickSeconds,
-            number: tick.mNumTicksDone,
-            random: tick.mTickRandom,
-        }
+        Tick { game_time: tick.mGameTime, ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone }
     })
 }
 

@@ -354,31 +354,12 @@ impl AreaRecords {
         let t = self.template(&e);
         let (at, player) = (e.mLocation, e.mPlayer);
         ae::recount(&mut Owner(e.mUnit), &mut e, &t, at, |area| {
-            use crate::units::{player::PlayerQuery, player_units::Roster};
-            struct MoraleBuilding<'a> {
-                unit: u64,
-                area: &'a ae::BuildingSearch,
-            }
-            impl PlayerQuery for MoraleBuilding<'_> {
-                type Output = Option<i32>;
-                fn read(self, world: &crate::World, owner: u64) -> Self::Output {
-                    let u = crate::world::UnitView::from_world_handle(world, self.unit)?;
-                    let class = u.class()?;
-                    (u.player().map_or(0, |p| p.handle()) == owner
-                        && u.hit_points() as i32 > 0
-                        && u.is_built()
-                        && self.area.includes(u.tile_xy(), class.tile_size()))
-                    .then(|| class.unit_type() as i32)
-                }
-            }
-            crate::units::uu_ffi::collect_units(
+            use crate::units::uu_ffi::{collect_matching, RegionFilter};
+            // Release the rules lock before inspecting any simulation records.
+            let types = crate::tech::civ::rules().combat.morale_buildings.clone();
+            collect_matching(
                 area.rect,
-                |unit| {
-                    let kind = MoraleBuilding { unit, area: &area }.query(Roster::Slot(player as usize));
-                    kind.is_some_and(|ty| {
-                        crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
-                    })
-                },
+                RegionFilter::Morale { slot: player as usize, area: &area, types: &types },
                 &mut Vec::new(),
             )
         });
