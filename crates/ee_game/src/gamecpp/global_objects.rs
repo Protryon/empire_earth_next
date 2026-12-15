@@ -595,8 +595,11 @@ pub(crate) unsafe fn init_globals() {
     ee_sim::astar::pm::install(crate::path_host::services());
 
     let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
-    addr_of_mut!((*cm).mRecord).write(EeAStarCmRecord::new());
-    ee_sim::astar::world_view::ee_astar_world_view_set_manager(addr_of_mut!((*cm).mRecord));
+    ee_sim::astar::world_view::install_manager(|record| {
+        let destination = addr_of_mut!((*cm).mRecord);
+        destination.write(record);
+        destination
+    });
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
     init_game_options(&mut (*st).mGameOptions);

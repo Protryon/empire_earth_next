@@ -78,12 +78,14 @@ impl Default for EeAStarWorldView {
     }
 }
 
-/// Registers the continent manager's record the views read (EEAIRegisterContinentState).
-///
-/// # Safety
-/// `r` the global manager's record, live for the program.
-pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
-    write_world(|world| *world.continent_record.get_mut() = r);
+/// Install a fresh manager in the host's permanent storage. The placement
+/// operation only writes the supplied record and returns its stable address.
+pub fn install_manager(place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmRecord) {
+    write_world(|world| {
+        let mut record = EeAStarCmRecord::new();
+        record.tables_mut().recording = Some(world.shared.recording.clone());
+        *world.continent_record.get_mut() = place(record);
+    });
 }
 
 /// Read the registered manager and its owning tables together. The raw
