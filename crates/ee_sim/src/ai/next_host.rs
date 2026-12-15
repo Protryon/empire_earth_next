@@ -55,7 +55,9 @@ pub(super) fn forests_len() -> usize {
 pub(super) fn forest_id(index: usize) -> i32 {
     let h = cm_table(EeAStarCmTable::Forests).get(index).copied().unwrap_or(0);
     if h != 0 {
-        crate::astar::objects::with_forest(h, |f| f.id as i32).unwrap_or(-1)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| crate::astar::objects::inspect_forest_in(w, h, |f| f.id as i32))
+            .unwrap_or(-1)
     } else {
         -1
     }

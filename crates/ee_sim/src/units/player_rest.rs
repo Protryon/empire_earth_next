@@ -1008,8 +1008,10 @@ pub mod game {
             candidate.query(player)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
-            crate::astar::objects::with_town_fields_mut(town, |t| {
-                t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
+            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).update(|w| {
+                crate::astar::objects::with_town_fields_mut_in(w, town, |t| {
+                    t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
+                });
             });
         }
         fn refresh_town(&mut self, town: u64) {

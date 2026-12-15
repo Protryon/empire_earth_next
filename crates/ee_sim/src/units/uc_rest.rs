@@ -775,7 +775,9 @@ pub mod game {
             crate::units::uu_host::Game.continent_at(x, y)
         }
         fn land_continent(&mut self, continent: u64) -> bool {
-            crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
+            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+                .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
+                .unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
         }
         fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {

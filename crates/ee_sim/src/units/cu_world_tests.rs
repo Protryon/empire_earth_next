@@ -273,13 +273,16 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::hull::EeHullPoint;
-    use crate::astar::objects::{free_object, new_object, with_area};
+    use crate::astar::objects::{free_object, new_object, with_area_in};
     use crate::units::host::GameHost;
 
     let town = |x| {
         let t = new_object(EeAStarCmTable::RectangleAreas);
         let p = EeHullPoint::new;
-        with_area(t, |area, _| area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])).unwrap();
+        crate::world::game_hooks::with_world_mut(|w| {
+            with_area_in(w, t, |area, _| area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]))
+        })
+        .unwrap();
         t
     };
     let towns = [town(1), town(9), town(15)];

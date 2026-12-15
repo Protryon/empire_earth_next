@@ -531,7 +531,9 @@ pub mod game {
             crate::astar::cm_world::ee_astar_forest_regrow(site.forest, x, y, radius, count, &site.random);
         }
         fn renew(&mut self, forest: u64, next: u32) {
-            crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);
+            self.owner.update(|w| {
+                crate::astar::objects::with_forest_in(w, forest, |f| f.next_renewal = next);
+            });
         }
     }
     impl Forest for Game {

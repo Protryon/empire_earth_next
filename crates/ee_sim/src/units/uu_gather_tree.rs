@@ -119,7 +119,9 @@ pub(crate) mod game {
             if forest == 0 {
                 return 0;
             }
-            crate::astar::objects::with_forest(forest, |f| f.id).unwrap_or(0)
+            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+                .inspect(|w| crate::astar::objects::inspect_forest_in(w, forest, |f| f.id))
+                .unwrap_or(0)
         }
         fn forest_size(&mut self, id: u16) -> u32 {
             let Some(cm) = crate::astar::world_view::cm() else { return 0 };

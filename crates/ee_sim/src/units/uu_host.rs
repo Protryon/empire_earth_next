@@ -157,7 +157,9 @@ impl UuHost for Game {
         }
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
-        crate::astar::objects::with_continent(continent, |c| c.id).unwrap_or(0)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id))
+            .unwrap_or(0)
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(a, b, flags)
@@ -260,7 +262,9 @@ impl UuHost for Game {
         player_read(player, |p| p.save_vis_map())
     }
     fn continent_category(&mut self, continent: u64) -> u8 {
-        crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
+            .unwrap_or(0)
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));

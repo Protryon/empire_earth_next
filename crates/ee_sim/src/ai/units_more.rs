@@ -1430,13 +1430,15 @@ pub struct EeAiUnitsTiles {
 use super::host_ops::area_at;
 
 fn area_info(owner: &dyn crate::world::game_hooks::GameWorld, a: u64) -> EeAiUnitsArea {
-    let mut r = EeAiUnitsArea::default();
-    if let Some((id, category)) = crate::astar::objects::with_continent(a, |c| (c.id, c.category)) {
-        r.id = id as i32;
-        r.category = category as i32;
-    }
-    r.tiles = owner.update(|w| crate::astar::objects::with_area_in(w, a, |_, tiles| tiles.set.size())).unwrap_or(0);
-    r
+    owner.inspect(|w| {
+        let mut r = EeAiUnitsArea::default();
+        if let Some((id, category)) = crate::astar::objects::inspect_continent_in(w, a, |c| (c.id, c.category)) {
+            r.id = id as i32;
+            r.category = category as i32;
+        }
+        r.tiles = crate::astar::objects::inspect_area_in(w, a, |_, tiles| tiles.set.size()).unwrap_or(0);
+        r
+    })
 }
 
 /// Fills `s.tiles` via `fill` with the list's ends -> the count it has (-1: none).

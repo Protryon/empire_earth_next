@@ -330,9 +330,13 @@ pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut
         } else {
             (EeAStarContinentList::Hills, table(r, EeAStarCmTable::Hills))
         };
-        let ids: Vec<u16> =
-            crate::astar::objects::with_continent(land, |c| c.lists().map_or(Vec::new(), |l| l.ids(list).to_vec()))
-                .unwrap_or_default();
+        let ids: Vec<u16> = owner
+            .inspect(|w| {
+                crate::astar::objects::inspect_continent_in(w, land, |c| {
+                    c.lists().map_or(Vec::new(), |l| l.ids(list).to_vec())
+                })
+            })
+            .unwrap_or_default();
         let mut found = Vec::new();
         for &id in &ids {
             let area = objects.get(id as usize).copied().unwrap_or(0);
@@ -358,17 +362,19 @@ pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut
     }
     // the choke points of the land; of the `r` nearest (by their closest point) when r is above 0
     let mut chokes: Vec<u64> = Vec::new();
-    let Some(id) = crate::astar::objects::with_continent(land, |c| c.id as u16) else { return };
+    let Some(id) = owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, land, |c| c.id as u16)) else {
+        return;
+    };
     crate::astar::cm_queries::choke_points(r, id, false, &mut chokes);
     p.total = chokes.len() as i32;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)
-        let mut keyed: Vec<(i32, u64)> = owner.update(|w| {
+        let mut keyed: Vec<(i32, u64)> = owner.inspect(|w| {
             chokes
                 .iter()
                 .rev()
                 .map(|&ch| {
-                    let c = crate::astar::objects::with_area_in(w, ch, |_, tiles| {
+                    let c = crate::astar::objects::inspect_area_in(w, ch, |_, tiles| {
                         tiles.set.closest_point(crate::astar::continent_grid::EePoint { x, y })
                     })
                     .unwrap_or_default();
@@ -393,12 +399,20 @@ pub(super) fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     if water == 0 || land == 0 {
         return -1;
     }
-    let Some(land_id) = crate::astar::objects::with_continent(land, |c| c.id as i32) else { return -1 };
+    let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
+    let Some(land_id) = owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, land, |c| c.id as i32)) else {
+        return -1;
+    };
     let adjacent = r.adjacent(water_id as usize, land_id as usize);
     if !adjacent {
         return -1;
     }
-    let own = crate::astar::objects::with_continent(water, |c| c.lists().map_or(Vec::new(), |l| l.shore().to_vec()))
+    let own = owner
+        .inspect(|w| {
+            crate::astar::objects::inspect_continent_in(w, water, |c| {
+                c.lists().map_or(Vec::new(), |l| l.shore().to_vec())
+            })
+        })
         .unwrap_or_default();
     let mut shore: Vec<(i32, i32)> = Vec::new();
     for pt in own.iter().rev() {

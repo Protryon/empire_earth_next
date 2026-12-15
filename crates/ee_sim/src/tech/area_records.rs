@@ -1250,7 +1250,7 @@ mod tests {
             let t = areas.templates.insert(AreaEffectTemplateHead {
                 count: EeAreaEffectCount { mReferenceCount: 1 },
                 fields: EeAreaEffectTemplateFields {
-                    mKind: ae::EE_AREA_EFFECT_MORALE,
+                    mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
                     mRadius: 10.0,
                     mLevel: 1,
                     ..Default::default()
@@ -1275,7 +1275,7 @@ mod tests {
                         count: EeAreaEffectCount { mReferenceCount: 1 },
                         fields: EeAreaEffectFields {
                             mTemplate: AreaTemplateHandle::from_raw(t),
-                            mKind: ae::EE_AREA_EFFECT_MORALE,
+                            mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
                             mUnit: owner_handle,
                             mPlayer: 2,
                             mMax: level,

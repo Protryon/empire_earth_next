@@ -206,10 +206,12 @@ mod game {
             if start == 0 {
                 return false;
             }
-            crate::astar::objects::with_sub(start, |s, _| s.neighbors().contains(&other)).unwrap_or(false)
+            self.owner
+                .inspect(|w| crate::astar::objects::inspect_sub_in(w, start, |s, _| s.neighbors().contains(&other)))
+                .unwrap_or(false)
         }
         fn kind(&mut self, sub: u64) -> i64 {
-            crate::astar::objects::with_sub(sub, |s, _| s.kind as i64).unwrap_or(0)
+            self.owner.inspect(|w| crate::astar::objects::inspect_sub_in(w, sub, |s, _| s.kind as i64)).unwrap_or(0)
         }
         fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
             crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {

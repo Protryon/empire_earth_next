@@ -652,24 +652,6 @@ pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Optio
 }
 
 /// Boundary shim for unmigrated external callers until they pass an explicit [`crate::World`].
-#[cfg(not(test))]
-#[allow(dead_code)]
-fn with_area_object<R>(handle: u64, f: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).update(f)
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-fn with_area_object<R>(handle: u64, f: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(f)
-}
-
 /// Capture the region size from the same world that owns the area.
 pub(crate) fn rebuild_hull_in(
     world: &mut crate::World,
@@ -753,12 +735,6 @@ pub(crate) fn with_area_in<R>(
     Some(f(&mut base.area, &mut base.tiles))
 }
 
-/// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
-#[allow(dead_code)]
-pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R) -> Option<R> {
-    with_area_object(handle, |world| with_area_in(world, handle, f))
-}
-
 pub(crate) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
     if handle == 0 {
         return None;
@@ -786,6 +762,7 @@ pub(crate) fn inspect_continent_in<R>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn with_continent_in<R>(
     world: &mut crate::World,
     handle: u64,
@@ -795,11 +772,6 @@ pub(crate) fn with_continent_in<R>(
         AreaPayload::Continent(o) => Some(f(&mut o.rec)),
         _ => None,
     })
-}
-
-#[allow(dead_code)]
-pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
-    with_area_object(handle, |world| with_continent_in(world, handle, f))
 }
 
 pub(crate) fn inspect_path_area_in<R>(
@@ -825,11 +797,6 @@ pub(crate) fn with_path_area_in<R>(
     })
 }
 
-#[allow(dead_code)]
-pub(crate) fn with_path_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R) -> Option<R> {
-    with_area_object(handle, |world| with_path_area_in(world, handle, f))
-}
-
 pub(crate) fn inspect_forest_in<R>(
     world: &crate::World,
     handle: u64,
@@ -850,11 +817,6 @@ pub(crate) fn with_forest_in<R>(
         AreaPayload::Forest(o) => Some(f(&mut o.rec)),
         _ => None,
     })
-}
-
-#[allow(dead_code)]
-pub(crate) fn with_forest<R>(handle: u64, f: impl FnOnce(&mut EeAStarForestRecord) -> R) -> Option<R> {
-    with_area_object(handle, |world| with_forest_in(world, handle, f))
 }
 
 pub(crate) fn inspect_hill_in<R>(
@@ -921,26 +883,6 @@ pub(crate) fn inspect_sub_in<R>(
         AreaPayload::SubSector(o) => Some(f(&o.rec, &o.tiles)),
         _ => None,
     })
-}
-
-#[cfg(not(test))]
-pub(crate) fn with_sub_in<R>(
-    world: &mut crate::World,
-    handle: u64,
-    f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
-) -> Option<R> {
-    with_payload_in(world, handle, |p| match p {
-        AreaPayload::SubSector(o) => Some(f(&mut o.rec, &mut o.tiles)),
-        _ => None,
-    })
-}
-
-#[cfg(not(test))]
-pub(crate) fn with_sub<R>(
-    handle: u64,
-    f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
-) -> Option<R> {
-    with_area_object(handle, |world| with_sub_in(world, handle, f))
 }
 
 /// Player areas may call the simulation while changing their membership.
@@ -1171,12 +1113,6 @@ pub(crate) fn with_town_fields_mut_in<R>(
         return None;
     }
     world.towns_mut().get_mut(handle).map(|town| f(&mut town.town))
-}
-
-/// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
-#[cfg(not(test))]
-pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
-    with_area_object(handle, |world| with_town_fields_mut_in(world, handle, f))
 }
 
 #[cfg(test)]

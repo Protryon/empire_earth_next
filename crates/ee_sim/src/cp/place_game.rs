@@ -424,7 +424,7 @@ impl PlaceHost for Game<'_> {
         cm().continent_at(t[0], t[1])
     }
     fn continent_id(&mut self, continent: u64) -> u16 {
-        crate::astar::objects::with_continent(continent, |c| c.id).unwrap_or(0)
+        self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
     }
     fn continent_flag(&mut self, a: u16, b: u16) -> bool {
         cm().adjacent(a as usize, b as usize)
@@ -437,15 +437,18 @@ impl PlaceHost for Game<'_> {
         });
     }
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
-        crate::astar::objects::with_continent(continent, |c| {
-            c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
-        })
-        .unwrap_or_default()
+        self.owner
+            .inspect(|w| {
+                crate::astar::objects::inspect_continent_in(w, continent, |c| {
+                    c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
+                })
+            })
+            .unwrap_or_default()
     }
     fn hull_center(&mut self, area: u64, _choke: bool) -> Tile {
         let c = self
             .owner
-            .update(|w| crate::astar::objects::with_area_in(w, area, |a, _| a.hull_center))
+            .inspect(|w| crate::astar::objects::inspect_area_in(w, area, |a, _| a.hull_center))
             .unwrap_or_default();
         [c.x, c.y]
     }
@@ -698,7 +701,7 @@ impl PlayerHost for Game<'_> {
         if area == 0 {
             return 0;
         }
-        crate::astar::objects::with_path_area(area, |a| a.id).unwrap_or(0)
+        self.owner.inspect(|w| crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)).unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
         crate::astar::world_view::registered().unit_continent_at(unit)
