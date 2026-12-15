@@ -29,9 +29,11 @@ impl UnitStep<'_> {
 #[cfg(not(test))]
 /// Queue the two-pass restore before the first saved unit's own state.
 pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::EeUnitsLiveState) {
-    let (id, first) = UnitStep::live(unit, |step| step.stage_contacts(state.contacts.take()));
+    // Capture the loading world's queue with the unit. Schedule both phases after releasing the world.
+    let (fixups, (id, first)) =
+        UnitStep::live(unit, |step| (step.world.shared.fixups.clone(), step.stage_contacts(state.contacts.take())));
     if first {
-        game_hooks::WorldFixup::Then(Box::new(|world| {
+        fixups.queue(game_hooks::WorldFixup::Then(Box::new(|world| {
             // Detach before clearing peers: releases may re-enter the world.
             let saved = std::mem::take(&mut world.dop_contacts_loaded);
             Some(Box::new(move || {
@@ -45,10 +47,9 @@ pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::
                 );
                 None
             }))
-        }))
-        .queue();
+        })));
     }
-    crate::units::dop_load::queue(unit, id, state);
+    fixups.queue(super::dop_load::restore_state(unit, id, state));
 }
 
 #[test]

@@ -92,12 +92,14 @@ pub fn ee_screens_wall_terminate(wall: &Placement<EeScreensBuildWallFields>) {
     pl_wall_media(player, technology, false);
 }
 
-pub fn ee_screens_gate_clear_ghosts(gate: &Placement<EeScreensBuildGateFields>) {
+pub fn ee_screens_gate_clear_ghosts(
+    gate: &Placement<EeScreensBuildGateFields>,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     crate::screens::ui14a_direct::pl_gate_unhighlight(player, wall_type);
-    crate::screens::es_direct::ghosts_lock_enter();
+    let _ghosts = session.ghost_units.lock();
     crate::screens::cpp_direct::world_clear_ghosts();
-    crate::screens::es_direct::ghosts_lock_leave();
 }
 
 pub fn ee_screens_gate_initialize(gate: &Placement<EeScreensBuildGateFields>, player: i32) {
@@ -111,8 +113,11 @@ pub fn ee_screens_gate_initialize(gate: &Placement<EeScreensBuildGateFields>, pl
     pl_gate_media(player, gate.get(|g| g.unit_class), true);
 }
 
-pub fn ee_screens_gate_terminate(gate: &Placement<EeScreensBuildGateFields>) {
-    ee_screens_gate_clear_ghosts(gate);
+pub fn ee_screens_gate_terminate(
+    gate: &Placement<EeScreensBuildGateFields>,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    ee_screens_gate_clear_ghosts(gate, session);
     crate::screens::ui14a_direct::pl_unlock_cursor();
     let (player, unit_class) = gate.get(|g| (g.player, g.unit_class));
     pl_gate_media(player, unit_class, false);

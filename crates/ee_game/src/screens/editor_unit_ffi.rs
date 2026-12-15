@@ -5,11 +5,9 @@ use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_unit::{classes, RotationInput, UnitSort, UnitTab, EE_SCREENS_SEUN_OP_LIST_ADD};
 
 pub(crate) fn rotate(form: usize, input: RotationInput) {
-    let mut turn = None;
-    crate::screens::editor_form_ffi::update_model(form, |model| turn = model.unit_rotation.input(input));
-    if let Some(angle) = turn {
+    if let Some((angle, session)) = super::editor_form_ffi::rotate_units(form, input) {
         // Turning the selection may reenter the editor. Release both model locks first.
-        crate::screens::shell_calls::rotate(&mut crate::screens::game_cpp::Ffi, angle);
+        crate::screens::shell_calls::rotate(&mut crate::screens::game_cpp::Ffi, angle, &session);
     }
 }
 

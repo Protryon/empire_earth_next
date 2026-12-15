@@ -34,13 +34,6 @@ fn replay_chat_keys(c: &mut crate::screens::game_cpp::Fake, form: usize, a: u32)
     c.hot_key_delete(key);
 }
 
-/// The ghost units cleared under their lock.
-fn clear_ghosts<C: Cpp + ?Sized>(c: &mut C) {
-    c.ghosts_lock_enter();
-    c.world_clear_ghosts();
-    c.ghosts_lock_leave();
-}
-
 /// The case of `op`, `None` for an op that is not here.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32, cc: u32, d: u32) -> Option<u32> {
     Some(match op {
@@ -64,7 +57,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         // the main game form's (main_game.rs)
         EE_SCREENS_GAME_MG_CLEAR_GHOSTS => {
-            clear_ghosts(c);
+            c.sc_mg_clear_ghosts(form);
             0
         }
         EE_SCREENS_GAME_MG_DUMP_MEDIA => {
@@ -98,7 +91,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
             // simulation stopped, the editor switch and the pause posted
             c.protocol_clear();
-            clear_ghosts(c);
+            c.sc_mg_clear_ghosts(form);
             c.protocol_load();
             c.world_move_player_to_editor();
             c.physics_post(0x402);

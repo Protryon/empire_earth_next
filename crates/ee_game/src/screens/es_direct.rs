@@ -82,16 +82,6 @@ pub fn game_options_ptr() -> usize {
     records::lobby_options_ptr()
 }
 
-/// `gWorld.mGhostUnitsLock->Enter()`.
-pub fn ghosts_lock_enter() {
-    crate::sim_world::shared().ghost_units.enter()
-}
-
-/// `gWorld.mGhostUnitsLock->Leave()`.
-pub fn ghosts_lock_leave() {
-    crate::sim_world::shared().ghost_units.leave()
-}
-
 // ---- plain globals
 
 /// `gLocalPlayerOut = value`.
