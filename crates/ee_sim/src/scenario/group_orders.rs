@@ -3,11 +3,7 @@
 use crate::unit_ids::EEUnitKindFlag as Kind;
 #[cfg(not(test))]
 use crate::{
-    scenario::{
-        run_state::EeScenarioRunState,
-        unit_effects::{complex_unit, UnitEffects},
-        world_views as views,
-    },
+    scenario::{run_state::EeScenarioRunState, unit_effects::UnitEffects, world_views as views},
     unit_ids::EEUnitActionID as Action,
     units::{ag_host as ag, goal_calls as goals, group_host as go, group_obj, rec},
 };
@@ -120,14 +116,14 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let (player, complex) = views::read_saved_unit(id as i32, |w, handle| {
+        let (player, complex) = self.scene.saved_unit(id as i32, |w, handle| {
             let Some(unit) = rec::unit_in(w, handle) else { return (0, 0) };
             (rec::player_handle_in(w, unit.rts.mPlayer), w.units().handle_of_opt(unit.unit.mComplexUnit))
         });
         crate::units::player_kind::detach_unit(player, complex);
         self.set_disabled(id, false);
         self.set_commandable(id, true);
-        let deletable = views::effect_unit(id).unwrap_or_default().deletable;
+        let deletable = self.scene.effect_unit(id).unwrap_or_default().deletable;
         self.set_deletable(id, deletable);
     }
 
@@ -138,20 +134,20 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         go::with_lists(owner(), |lists| lists.pending.push(state.mGroup as u64));
     }
     fn group_add_tasked(&mut self, id: u32) {
-        if let Some(unit) = views::effect_unit(id) {
+        if let Some(unit) = self.scene.effect_unit(id) {
             if unit.air && unit.command == Action::kActionIdle as u32 && unit.complex() {
-                views::write_world(|world| service_aircraft(world, unit.complex_handle));
+                self.scene.owner().update(|world| service_aircraft(world, unit.complex_handle));
             }
         }
         self.group_add(id);
     }
     fn group_add(&mut self, id: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        group_obj::add_member(&mut go::GameGroups, state.mGroup, complex_unit(id), true);
+        group_obj::add_member(&mut go::GameGroups, state.mGroup, self.scene.complex_unit(id), true);
     }
     fn group_unit(&mut self, index: u32) -> Option<u32> {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        views::read_world(|world| {
+        self.scene.owner().inspect(|world| {
             let handle = *world.groups().get_raw(group as u64)?.units.get(index as usize)?;
             Some(world.units().get_by_handle(handle)?.rts.mUnitID)
         })
@@ -164,26 +160,26 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         can_gather(
             |kind| group_obj::find_unit_with_flags(&mut go::GameGroups, group, kind as u32),
             |worker| {
-                let Some((unit, [x, y])) = target_tile(target) else { return false };
+                let Some((unit, [x, y])) = target_tile(self.scene, target) else { return false };
                 crate::units::eu_body::game::run_can_gather((worker, unit), (i64::from(x), i64::from(y)), (true, false))
             },
         )
     }
     fn group_gather(&mut self, target: u32) {
-        let (_, [x, y]) = target_tile(target).unwrap_or_default();
+        let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
-        state.mGroupGoal = goals::gather(true, views::read_saved_unit(target as i32, |_, unit| unit), 0);
+        state.mGroupGoal = goals::gather(true, self.scene.saved_unit(target as i32, |_, unit| unit), 0);
         plan_group::<G>(state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        let (unit, [x, y]) = target_tile(target).unwrap_or_default();
+        let (unit, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(G::GROUP_MARKER, state.mGroup as u64, unit, x, y);
         clear_group_goal(state);
         let (first, target) =
-            views::read_saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
+            self.scene.saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
         state.mGroupGoal = goals::attack(true, first, target, false);
         plan_group::<G>(state, Action::kActionAttackEnemyUnit as i32);
     }
@@ -192,7 +188,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_spread_around_tile(G::GROUP_MARKER, state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
-        let (repairer, target) = views::read_saved_unit(target as i32, |world, target| {
+        let (repairer, target) = self.scene.saved_unit(target as i32, |world, target| {
             let repairer = views::ScenarioUnit::PlayerBucket(id).complex_in(world).map_or(0, |(h, _)| h);
             (repairer, target)
         });
@@ -200,11 +196,11 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.unit_action(id, Action::kActionIdle as i32);
     }
     fn group_dropoff(&mut self, target: u32) {
-        let (_, [x, y]) = target_tile(target).unwrap_or_default();
+        let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
-        state.mGroupGoal = goals::gather(true, 0, complex_unit(target));
+        state.mGroupGoal = goals::gather(true, 0, self.scene.complex_unit(target));
         plan_group::<G>(state, Action::kActionDropoffResource as i32);
     }
     fn acknowledge_group(&mut self, player: u32) {
@@ -215,10 +211,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();
         let state = self.ctx.run_state_mut().expect("effect run");
-        let (unit, patrol) = views::read_complex(views::ScenarioUnit::PlayerBucket(target), |_, c, u| {
-            (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-        })
-        .unwrap_or_default();
+        let (unit, patrol) = self
+            .scene
+            .complex(views::ScenarioUnit::PlayerBucket(target), |_, c, u| {
+                (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
+            })
+            .unwrap_or_default();
         state.mGroupGoal = goals::patrol(true, patrol, unit);
         clear_group_goal(state);
         plan_group::<G>(state, Action::kActionMoveToNextPatrolPoint as i32);
@@ -230,8 +228,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         };
         let state = self.ctx.run_state_mut().expect("effect run");
         state.mGroupGoal = goals::empty_patrol(true);
-        use crate::units::group_obj::GroupHost;
-        let start = go::GameGroups.inspect(|world, _| {
+        let start = self.scene.owner().inspect(|world| {
             let first = group_obj::unit_at(world, state.mGroup, 0);
             world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY])
         });
@@ -265,8 +262,8 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
 }
 
 #[cfg(not(test))]
-fn target_tile(target: u32) -> Option<(u64, [i32; 2])> {
-    views::read_saved_unit(target as i32, |world, handle| {
+fn target_tile(scene: views::ScenarioContext<'_>, target: u32) -> Option<(u64, [i32; 2])> {
+    scene.saved_unit(target as i32, |world, handle| {
         let u = world.units().get_by_handle(handle)?;
         Some((handle, [u.rts.mTileX, u.rts.mTileY]))
     })

@@ -136,6 +136,7 @@ fn camera_key(offset: Ge3DPoint, focus: Ge3DPoint, offset_turn: GeTransformation
 /// Keep the message alive while evaluating the speaker. Evaluation can run other
 /// scenario code, so borrow neither the message nor its manager across that call.
 fn queue_dialogue(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     effect: &EeScenarioEffectFields,
     text: &[u8],
     cinematic: bool,
@@ -143,7 +144,7 @@ fn queue_dialogue(
     sound: impl FnOnce() -> Vec<u8>,
     manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
 ) {
-    let id = super::world_views::write_world(|world| {
+    let id = owner.update(|world| {
         let store = world.scenario_mut();
         let id = store.new_message();
         let msg = store.message_mut(id).expect("new dialog message");
@@ -153,16 +154,21 @@ fn queue_dialogue(
         id
     });
     if let Some((unit_type, unit_id)) = speaker(effect.mObject) {
-        store::with_message_mut(id, |msg| {
+        owner.update(|world| {
+            let Some(msg) = world.scenario_mut().message_mut(id) else { return };
             msg.mFields.mUnitType = unit_type;
             msg.mFields.mScrollSpeed = effect.mIntValue1;
             msg.mFields.mUnitID = unit_id;
         });
     }
     let path = sound();
-    store::with_message_mut(id, |msg| msg.mSound.assign_bytes(&path));
+    owner.update(|world| {
+        if let Some(msg) = world.scenario_mut().message_mut(id) {
+            msg.mSound.assign_bytes(&path);
+        }
+    });
     let manager = manager();
-    super::world_views::write_world(|world| {
+    owner.update(|world| {
         let store = world.scenario_mut();
         if let Some(manager) = manager {
             store.queue_message(manager, id);
@@ -188,7 +194,7 @@ mod live {
     fn speaker<G: ScenarioGame>(scene: world_views::ScenarioContext<'_>, index: u32) -> Option<(u32, u32)> {
         let object = entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
         entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
-        world_views::read_world(|world| {
+        scene.owner().inspect(|world| {
             let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
             let id = *o.mUnits.as_slice().first()?;
             let unit = crate::units::uu_cases::world_unit_in(world, id);
@@ -251,6 +257,7 @@ mod live {
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
             let fields = store::with_effect(effect, |e| e.mFields).expect("live effect");
             queue_dialogue(
+                self.scene.owner(),
                 &fields,
                 &run.text.bytes_vec(),
                 cinematic,
@@ -289,7 +296,7 @@ mod live {
         }
 
         fn dialog_idle(&mut self) -> bool {
-            world_views::read_world(|w| {
+            self.scene.owner().inspect(|w| {
                 entry::current_manager_in(w)
                     .and_then(|id| w.scenario().manager(id))
                     .is_some_and(|m| !m.fields.mIsShowingDialog && m.messages.items.is_empty())
@@ -332,7 +339,7 @@ mod live {
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = crate::scenario::world_views::read_saved_unit(id as i32, |_, unit| unit as usize);
+            let unit = self.scene.saved_unit(id as i32, |_, unit| unit as usize);
             if self.ctx.run_mut().is_some() {
                 let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
                 G::append_camera_key(key);
@@ -358,7 +365,7 @@ mod live {
             level: f32,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let units = crate::scenario::world_views::read_world(|world| {
+            let units = self.scene.owner().inspect(|world| {
                 [end, start].map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id) as usize))
             });
             G::move_camera(units, [state.mEnd, state.mStart], tracking, duration as f32, level);
@@ -407,14 +414,16 @@ mod tests {
     fn nested_dialogue_queues_before_its_caller_and_preserves_speaker_defaults() {
         let manager = store::new_manager();
         let fields = EeScenarioEffectFields { mObject: 6, mDuration: 4, mIntValue1: -2, ..Default::default() };
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
         queue_dialogue(
+            owner,
             &fields,
             b"outer",
             true,
             |object| {
                 assert_eq!(object, 6);
                 let inner = EeScenarioEffectFields { mDuration: u32::MAX, ..fields };
-                queue_dialogue(&inner, b"inner", false, |_| None, Vec::new, || Some(manager));
+                queue_dialogue(owner, &inner, b"inner", false, |_| None, Vec::new, || Some(manager));
                 Some((17, 123))
             },
             || b"talk.wav".to_vec(),

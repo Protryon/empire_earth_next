@@ -185,11 +185,11 @@ pub mod game {
     ) -> Option<crate::ids::ScenarioElementId> {
         store::current_lists(|lists| lists.list(kind).get(index).copied())
     }
-    fn unit_id(unit: u64) -> i32 {
+    fn unit_id(scene: v::ScenarioContext<'_>, unit: u64) -> i32 {
         if unit == 0 {
             return -1;
         }
-        v::read_unit(unit, |unit| unit.rts.mUnitID as i32).unwrap_or(0)
+        scene.owner().inspect(|world| world.units().get_by_handle(unit).map_or(0, |unit| unit.rts.mUnitID as i32))
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -291,7 +291,7 @@ pub mod game {
             cinematic::hide_messages(self)
         }
         fn human_playing(&mut self) -> bool {
-            v::read_world(|world| cinematic::human_playing(world, self.world()))
+            self.scene.owner().inspect(|world| cinematic::human_playing(world, self.world()))
         }
         fn in_cinematic(&mut self) -> bool {
             self.world().in_cinematic()
@@ -435,7 +435,7 @@ pub mod game {
             );
         }
         fn copy_selection(&mut self, index: u32) {
-            v::copy_selection(self.world(), index)
+            v::copy_selection(self.scene, index)
         }
         fn letterbox_in(&mut self) {
             G::letterbox_in()
@@ -825,14 +825,14 @@ pub mod game {
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         let s = if scene.capturing() { scene.seed() } else { 0 };
-        let id = unit_id(unit);
+        let id = unit_id(scene, unit);
         {
             let mut h = crate::scenario::host_native::LiveChange::<G>::new(scene, unit);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { v::read_saved_unit(id, |_, unit| unit) } else { 0 };
+            let after = if id >= 0 { scene.saved_unit(id, |_, unit| unit) } else { 0 };
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
@@ -1131,7 +1131,7 @@ pub mod game {
             area::contains_unit(&mut h, &record)
         };
         if scene.capturing() {
-            let id = unit_id(unit as u64);
+            let id = unit_id(scene, unit as u64);
             cap::ee_scenario_cap_area::<G>(scene, a, 0, id, 0, [result as i32, 0], 0);
         }
         result
@@ -1183,7 +1183,7 @@ pub mod game {
         a: *mut c_void,
     ) -> Vec<[i32; 2]> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let (tick, stale) = v::write_world(|world| {
+        let (tick, stale) = scene.owner().update(|world| {
             let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
                 .map_or(0, |p| p.mCurrentTick as u32);
@@ -1207,7 +1207,8 @@ pub mod game {
                 .collect::<Vec<_>>()
         });
         let capturing = scene.capturing();
-        let (tiles_xy, time, hash) = with_area(a, |area| {
+        let (tiles_xy, time, hash) = scene.owner().update(|world| {
+            let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
             if let Some(tiles) = rebuilt {
                 area.mTiles.with(|v| v.extend_from_slice(&tiles));
             }

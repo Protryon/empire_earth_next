@@ -71,41 +71,10 @@ impl ScenarioUnit {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn read_complex<R>(
-    source: impl Into<ScenarioUnit>,
-    f: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R,
-) -> Option<R> {
-    read_world(|w| {
-        let (c, cid) = source.into().complex_in(w)?;
-        w.units().get(cid).map(|u| f(w, c, u))
-    })
-}
-
 /// Resolve the published slot first, then validate its handle in this world's player arena.
 #[cfg(not(test))]
 fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
     Some(WorldView::from_world(world)?.player(usize::try_from(index).ok()?)?.handle())
-}
-
-#[cfg(not(test))]
-pub(super) fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-    write_world(|world| {
-        let id = published_player_in(world, index).and_then(|handle| world.player_id_of_addr(handle as usize));
-        if let Some(player) = id.and_then(|id| world.player_mut(id)) {
-            update(player);
-        }
-    });
-}
-
-/// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
-#[cfg(not(test))]
-pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
-    update_player(player_index, |p| {
-        if let Some(cp) = p.computer.as_deref_mut() {
-            f(&mut cp.fields);
-        }
-    });
 }
 
 /// Mutates plain fields of a complex unit under a single [`crate::World`] write lock.
@@ -155,11 +124,6 @@ pub(super) fn flare_tile(world: &crate::World, handle: u64) -> Option<(i32, i32)
     Some((x as i32, y as i32))
 }
 
-#[cfg(not(test))]
-pub(super) fn read_tile<R>(x: i32, y: i32, f: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-    read_world(|w| w.map()?.tile(x.into(), y.into()).map(f))
-}
-
 /// `EEEpochCount()`.
 fn epoch_count() -> i64 {
     crate::tech::tech_ids::ee_tech_epoch_count() as i64
@@ -171,9 +135,9 @@ fn domains(k: ClassView, flag: u8) -> bool {
 }
 
 /// Set Favorite Units checks movement and attack capabilities on the same class.
-pub(super) fn can_favor(slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
+pub(super) fn can_favor(w: &crate::World, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
     let Ok(index) = usize::try_from(class) else { return false };
-    read_world(|w| w.unit_classes().at(index).is_some_and(|k| favorite_eligible(slot, &k.fields)))
+    w.unit_classes().at(index).is_some_and(|k| favorite_eligible(slot, &k.fields))
 }
 
 fn favorite_eligible(
@@ -208,15 +172,6 @@ fn player_index(w: &WorldView, player: u64) -> i32 {
         }
     }
     result
-}
-
-#[cfg(not(test))]
-pub(super) fn effect_unit(id: u32) -> Option<EffectUnit> {
-    read_world(|world| {
-        let handle = crate::units::uu_cases::world_unit_in(world, id);
-        let view = WorldView::from_world(world)?;
-        effect_unit_in(world, &view, handle)
-    })
 }
 
 fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
@@ -348,13 +303,6 @@ impl UnitEdit {
     }
 }
 
-/// Resolve the player's saved-id bucket and inspect the result under one
-/// arena borrow. Never call game or virtual operations from the inspector.
-#[cfg(not(test))]
-pub(super) fn read_saved_unit<R: Default>(id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-    crate::units::player_units::UnitQuery::WorldId(id as u32).read(inspect).unwrap_or_default()
-}
-
 pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
     use crate::scenario::host::ObjectUnit;
     let u = UnitView::from_world_handle(world, handle)?;
@@ -443,11 +391,11 @@ pub(super) fn placement_source(
 /// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
 /// host's. The object resolver returns the scenario object `GetScenarioObject(i)`'s record.
 pub(super) fn read_from(
-    view: Option<WorldView<'_>>,
+    scene: ScenarioContext<'_>,
     op: ScenarioRead,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    let Some(w) = view else {
+    let Some(w) = scene.view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
             ScenarioRead::Epoch(_) | ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
@@ -503,10 +451,10 @@ pub(super) fn read_from(
         | ScenarioRead::ObjectFirstUnitType(a) => a as u32,
         _ => return None,
     };
-    Some(read_world(|world| {
+    Some(scene.owner().inspect(|world| {
         let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
         let id = if parent {
-            let manager = ScenarioContext::from(w).manager().and_then(|id| world.scenario().manager(id));
+            let manager = scene.manager().and_then(|id| world.scenario().manager(id));
             let object = manager
                 .and_then(|m| m.lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize))
                 .and_then(|&id| world.scenario().element(id)?.as_object());
@@ -552,6 +500,34 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
+    #[cfg(not(test))]
+    pub(super) fn update_player(self, index: i64, update: impl FnOnce(&mut crate::world::Player)) {
+        self.owner().update(|world| {
+            let id = published_player_in(world, index).and_then(|handle| world.player_id_of_addr(handle as usize));
+            if let Some(player) = id.and_then(|id| world.player_mut(id)) {
+                update(player);
+            }
+        });
+    }
+
+    /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
+    #[cfg(not(test))]
+    pub(super) fn edit_computer(self, player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
+        self.update_player(player_index, |p| {
+            if let Some(cp) = p.computer.as_deref_mut() {
+                f(&mut cp.fields);
+            }
+        });
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn effect_unit(self, id: u32) -> Option<EffectUnit> {
+        self.saved_unit(id as i32, |world, handle| {
+            let view = WorldView::from_world(world)?;
+            effect_unit_in(world, &view, handle)
+        })
+    }
+
     #[cfg(not(test))]
     pub(super) fn live(
         view: WorldView<'w>,
@@ -678,58 +654,52 @@ pub(super) struct CapturePlayer {
     pub tributes: [u32; 10],
     pub mining: i32,
 }
-pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
-    read_world(|world| {
-        let Some(p) = world.player_by_handle(player).map(PlayerView::from_player) else {
-            return CapturePlayer { difficulty: -1, enemies: vec![0; players], ..Default::default() };
-        };
-        let d = p.player();
-        let cp = p.computer_player_handle();
-        let (favorites, difficulty) = if cp == 0 {
-            (None, -1)
-        } else {
-            world.player_by_handle(cp).and_then(|c| c.computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
-                let f = &c.fields;
-                (
-                    Some([f.mFavoriteLandType as u32, f.mFavoriteSeaType as u32, f.mFavoriteAirType as u32]),
-                    f.mDifficulty as i32,
-                )
-            })
-        };
-        CapturePlayer {
-            result: d.saved.mGameResult as u32,
-            sees_all: p.sees_all(),
-            observer: p.observer(),
-            enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
-            patrols: p.list(crate::units::player_lists::PlayerList::Patrols).len() as u32,
-            available: d.civilization.mAvailablePoints as u32,
-            maximum: d.civilization.mMaxPoints as u32,
-            favorites,
-            difficulty,
-            resources: d.saved.mResourceCaps,
-            share: d.fields.mShareBonus as i32,
-            variables: d.saved.mScenarioVariables,
-            tributes: d.saved.mTributes,
-            mining: d.fields.mMiningLimit as i32,
-        }
-    })
+pub(super) fn capture_player(world: &crate::World, player: u64, players: usize) -> CapturePlayer {
+    let Some(p) = world.player_by_handle(player).map(PlayerView::from_player) else {
+        return CapturePlayer { difficulty: -1, enemies: vec![0; players], ..Default::default() };
+    };
+    let d = p.player();
+    let cp = p.computer_player_handle();
+    let (favorites, difficulty) = if cp == 0 {
+        (None, -1)
+    } else {
+        world.player_by_handle(cp).and_then(|c| c.computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
+            let f = &c.fields;
+            (
+                Some([f.mFavoriteLandType as u32, f.mFavoriteSeaType as u32, f.mFavoriteAirType as u32]),
+                f.mDifficulty as i32,
+            )
+        })
+    };
+    CapturePlayer {
+        result: d.saved.mGameResult as u32,
+        sees_all: p.sees_all(),
+        observer: p.observer(),
+        enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
+        patrols: p.list(crate::units::player_lists::PlayerList::Patrols).len() as u32,
+        available: d.civilization.mAvailablePoints as u32,
+        maximum: d.civilization.mMaxPoints as u32,
+        favorites,
+        difficulty,
+        resources: d.saved.mResourceCaps,
+        share: d.fields.mShareBonus as i32,
+        variables: d.saved.mScenarioVariables,
+        tributes: d.saved.mTributes,
+        mining: d.fields.mMiningLimit as i32,
+    }
 }
 
-pub(super) fn capture_placed_after(previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
-    read_world(|world| {
-        let units = world.units();
-        let next = match previous {
-            None => units.first_placed().map_or(0, |unit| unit.as_handle()),
-            Some(handle) => {
-                units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64)
-            }
-        };
-        if next == 0 {
-            std::ops::ControlFlow::Break(crate::ai::checksum(world))
-        } else {
-            std::ops::ControlFlow::Continue(next)
-        }
-    })
+pub(super) fn capture_placed_after(world: &crate::World, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
+    let units = world.units();
+    let next = match previous {
+        None => units.first_placed().map_or(0, |unit| unit.as_handle()),
+        Some(handle) => units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64),
+    };
+    if next == 0 {
+        std::ops::ControlFlow::Break(crate::ai::checksum(world))
+    } else {
+        std::ops::ControlFlow::Continue(next)
+    }
 }
 
 pub(super) struct CaptureComplex {
@@ -768,63 +738,61 @@ pub(super) struct CaptureUnit {
 
 /// The checksum runs first. Resolve the upgrade, goal queues and transform
 /// from the same unit generation before invoking any further host code.
-pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
-    read_world(|w| {
-        let Some(u) = UnitView::from_world_handle(w, unit) else {
-            return CaptureUnit { player: -1, ..Default::default() };
-        };
-        let complex = u.unit_fields().mComplexUnit.and_then(|id| {
-            let c = UnitView::from_world_id(w, id).filter(UnitView::is_complex)?;
-            let data = w.units().get(id)?;
-            let f = c.complex_fields();
-            let flags = [f.mIsDisabled, f.mIsCommandable, f.mIsDeletable, f.mIsLocked, f.mIsDetachedFromAI]
-                .into_iter()
-                .enumerate()
-                .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
-            Some(CaptureComplex {
-                location: data.physical_model.location.m,
-                command: c.command_type() as u32,
-                goal_kind: capture_goal_kind(w, c.goal_handle()),
-                queues: (0..data.goal_queues().len())
-                    .map(|index| {
-                        data.owned_goal_queue(index).map_or_else(Vec::new, |queue| {
-                            queue.goals.iter().map(|&goal| capture_goal_kind(w, goal)).collect()
-                        })
+pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
+    let Some(u) = UnitView::from_world_handle(w, unit) else {
+        return CaptureUnit { player: -1, ..Default::default() };
+    };
+    let complex = u.unit_fields().mComplexUnit.and_then(|id| {
+        let c = UnitView::from_world_id(w, id).filter(UnitView::is_complex)?;
+        let data = w.units().get(id)?;
+        let f = c.complex_fields();
+        let flags = [f.mIsDisabled, f.mIsCommandable, f.mIsDeletable, f.mIsLocked, f.mIsDetachedFromAI]
+            .into_iter()
+            .enumerate()
+            .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
+        Some(CaptureComplex {
+            location: data.physical_model.location.m,
+            command: c.command_type() as u32,
+            goal_kind: capture_goal_kind(w, c.goal_handle()),
+            queues: (0..data.goal_queues().len())
+                .map(|index| {
+                    data.owned_goal_queue(index).map_or_else(Vec::new, |queue| {
+                        queue.goals.iter().map(|&goal| capture_goal_kind(w, goal)).collect()
                     })
-                    .collect(),
-                flags,
-                behavior: c.behavior_handle() as u64,
-                container: c
-                    .container_id()
-                    .and_then(|id| UnitView::from_world_id(w, id))
-                    .map_or(-1, |unit| unit.id() as i32),
-                flight: f.mFlightTime as u32,
-                ammunition: f.mAmmunition as u32,
-                cargo: c.cargo_len() as u32,
-                garrison: f.mGarrisonCount as u32,
-                scale: data.physical_model.scale,
-                reload: f.mReloadTimer as i32,
-                power: f.mPower as i32,
-                rotting: f.mRottingAwayTime as i32,
-                built: f.mIsBuilt,
-                paused: f.mIsAnimationPaused,
-                variables: f.mUnitVariables.clone(),
-            })
-        });
-        let (x, y) = u.tile_xy();
-        let stats = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
-        CaptureUnit {
-            name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),
-            player: u.player_in(w).map_or(-1, |p| p.id() as i32),
-            hp: u.hit_points() as i32,
-            x: x as i32,
-            y: y as i32,
-            amount: u.resource_amount() as i32,
-            resource: u.resource_type() as i32,
-            tile: u.has_tile_node(),
-            complex,
-        }
-    })
+                })
+                .collect(),
+            flags,
+            behavior: c.behavior_handle() as u64,
+            container: c
+                .container_id()
+                .and_then(|id| UnitView::from_world_id(w, id))
+                .map_or(-1, |unit| unit.id() as i32),
+            flight: f.mFlightTime as u32,
+            ammunition: f.mAmmunition as u32,
+            cargo: c.cargo_len() as u32,
+            garrison: f.mGarrisonCount as u32,
+            scale: data.physical_model.scale,
+            reload: f.mReloadTimer as i32,
+            power: f.mPower as i32,
+            rotting: f.mRottingAwayTime as i32,
+            built: f.mIsBuilt,
+            paused: f.mIsAnimationPaused,
+            variables: f.mUnitVariables.clone(),
+        })
+    });
+    let (x, y) = u.tile_xy();
+    let stats = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
+    CaptureUnit {
+        name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),
+        player: u.player_in(w).map_or(-1, |p| p.id() as i32),
+        hp: u.hit_points() as i32,
+        x: x as i32,
+        y: y as i32,
+        amount: u.resource_amount() as i32,
+        resource: u.resource_type() as i32,
+        tile: u.has_tile_node(),
+        complex,
+    }
 }
 
 fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
@@ -927,9 +895,9 @@ pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
     put_rec(view.fields(), |f| f.mInCinematic = enabled);
 }
 #[cfg(not(test))]
-pub(super) fn copy_selection(view: WorldView<'_>, index: u32) {
-    let groups = read_world(|world| {
-        let handle = view.player(index as usize)?.handle();
+pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
+    let groups = scene.owner().inspect(|world| {
+        let handle = scene.player(index as usize)?;
         let o = &world.player_by_handle(handle)?.objects;
         Some((o.mSelectedGroup, o.mActiveGroup))
     });
@@ -963,4 +931,19 @@ fn scenario_draws_only_advance_the_selected_session() {
     assert_eq!(ScenarioContext::default().seed(), 0);
     assert_ne!(a.shared.random.seed(), before);
     assert_eq!(b.shared.random.seed(), before);
+}
+
+#[cfg(test)]
+pub(super) fn fixture_scene(view: Option<WorldView<'_>>) -> ScenarioContext<'_> {
+    use std::panic::Location;
+    struct Arena;
+    impl crate::world::game_hooks::GameWorld for Arena {
+        fn read(&self, _: &'static Location<'static>, inspect: &mut dyn FnMut(&crate::World)) {
+            read_world(inspect);
+        }
+        fn write(&self, _: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            write_world(edit);
+        }
+    }
+    ScenarioContext { view, owner: Some(&Arena), ..Default::default() }
 }

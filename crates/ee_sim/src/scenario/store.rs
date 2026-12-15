@@ -690,10 +690,6 @@ pub fn with_message<R>(id: ScenarioMessageId, f: impl FnOnce(&EESMDialogMessage)
     super::world_views::read_world(|world| world.scenario().message(id).map(f))
 }
 
-pub fn with_message_mut<R>(id: ScenarioMessageId, f: impl FnOnce(&mut EESMDialogMessage) -> R) -> Option<R> {
-    super::world_views::write_world(|world| world.scenario_mut().message_mut(id).map(f))
-}
-
 /// Resolve the dialog's class and its current player's portrait together.
 /// Callers can fetch the button's art after releasing the simulation borrow.
 pub fn dialog_portrait(message: Option<ScenarioMessageId>) -> Option<crate::world::unit_class_fields::ButtonHandle> {

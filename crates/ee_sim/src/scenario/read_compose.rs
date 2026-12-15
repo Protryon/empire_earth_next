@@ -57,9 +57,9 @@ fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i3
 impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::EeScenarioHost<'_, G> {
     fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
         let manager = self.scene.manager().expect("live manager");
-        let id = super::world_views::read_world(|w| token_object(w.scenario(), manager, number, attribute))?;
+        let id = self.scene.owner().inspect(|w| token_object(w.scenario(), manager, number, attribute))?;
         super::object_effects::evaluate::<G>(self.scene, id);
-        super::world_views::read_world(|w| {
+        self.scene.owner().inspect(|w| {
             let count = token_count(w.scenario(), id)?;
             if !attribute {
                 return Some(count as i64);
@@ -77,7 +77,7 @@ impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::Ee
 
     fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
         let manager = self.scene.manager().expect("live manager");
-        super::world_views::read_world(|w| token_condition(w.scenario(), manager, number))
+        self.scene.owner().inspect(|w| token_condition(w.scenario(), manager, number))
     }
 }
 

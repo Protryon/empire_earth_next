@@ -134,12 +134,6 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 }
 
 #[cfg(not(test))]
-pub(crate) fn complex_unit(id: u32) -> u64 {
-    super::world_views::read_complex(super::world_views::ScenarioUnit::PlayerBucket(id), |_, handle, _| handle)
-        .unwrap_or_default()
-}
-
-#[cfg(not(test))]
 mod live {
     use super::{AttributeChange, UnitEffects};
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};

@@ -60,6 +60,9 @@ impl<'w, T> Game<'w, T> {
     }
 }
 impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
+    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.scene.owner()
+    }
     fn commit(&mut self, record: crate::app::capture_record::Record) {
         if let Some(owner) = self.scene.recording {
             owner.commit(record.tag, &record.data);
@@ -157,13 +160,13 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     }
     fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
         // Only effect_world walks placements, after resolving the live manager.
-        super::world_views::capture_placed_after(previous)
+        self.scene.owner().inspect(|world| super::world_views::capture_placed_after(world, previous))
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
         crate::units::unit_calls::game::checksum(unit, 3) as u32
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        super::world_views::read_saved_unit(id as i32, |_, unit| unit)
+        self.scene.saved_unit(id as i32, |_, unit| unit)
     }
     fn behavior_index(&mut self, behavior: u64) -> i32 {
         use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::UnitBehaviors};
@@ -196,7 +199,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         &mut self,
         upgrade: crate::ids::StatsHandle,
     ) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-        crate::scenario::world_views::read_world(|w| w.upgrade(upgrade.raw_u64()).map(|u| u.fields)).unwrap_or_default()
+        self.scene.owner().inspect(|w| w.upgrade(upgrade.raw_u64()).map(|u| u.fields)).unwrap_or_default()
     }
 }
 

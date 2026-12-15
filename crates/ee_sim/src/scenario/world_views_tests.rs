@@ -131,8 +131,8 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
     use crate::scenario::effect_types::Favorite;
     for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
-        assert!(!can_favor(slot, -1));
-        assert!(!can_favor(slot, 1));
+        assert!(!read_world(|w| can_favor(w, slot, -1)));
+        assert!(!read_world(|w| can_favor(w, slot, 1)));
     }
 }
 
@@ -220,10 +220,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     // Scenario objects are resolved outside the world borrow and can reenter it.
     let none = |_: i32| read_world(|_| None);
-    assert_eq!(read_from(None, ScenarioRead::World, &none), Some(0));
-    assert_eq!(read_from(None, ScenarioRead::PlayerHuman(1), &none), Some(0));
-    assert_eq!(read_from(None, ScenarioRead::NumPlayers, &none), None);
-    let rd = |op| read_from(world, op, &none);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World, &none), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1), &none), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers, &none), None);
+    let rd = |op| read_from(fixture_scene(world), op, &none);
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
@@ -232,7 +232,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    let class = |op| crate::scenario::unit_views::read(&mut |_| panic!("unexpected host query"), op);
+    let class =
+        |op| crate::scenario::unit_views::read(fixture_scene(world), &mut |_| panic!("unexpected host query"), op);
     assert_eq!(class(ScenarioRead::UnitSetCount), Some(3));
     assert_eq!(class(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(class(ScenarioRead::CategoryInSet(8, 2)), Some(0));
@@ -318,14 +319,14 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         }));
     });
 
-    let state = capture_player(player, 0);
+    let state = read_world(|world| capture_player(world, player, 0));
     assert_eq!((state.available, state.maximum), (13, 27));
-    assert_eq!(capture_player(0, 0).maximum, 0);
+    assert_eq!(read_world(|world| capture_player(world, 0, 0)).maximum, 0);
     use std::ops::ControlFlow::{Break, Continue};
-    assert_eq!(capture_placed_after(None), Continue(soldier));
-    assert_eq!(capture_placed_after(Some(soldier)), Continue(f.tree_addr as u64));
-    assert_eq!(capture_placed_after(Some(f.tree_addr as u64)), Break(0));
-    let complex = capture_unit(soldier).complex.unwrap();
+    assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(soldier));
+    assert_eq!(read_world(|world| capture_placed_after(world, Some(soldier))), Continue(f.tree_addr as u64));
+    assert_eq!(read_world(|world| capture_placed_after(world, Some(f.tree_addr as u64))), Break(0));
+    let complex = read_world(|world| capture_unit(world, soldier)).complex.unwrap();
     assert_eq!(complex.location[2][3], 14.25);
     let queues = complex.queues;
     assert_eq!(queues, [vec![], vec![-1, 0]]);
@@ -458,7 +459,9 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
     let view = WorldView::fixture(&fixture.world);
     let pick = |index| {
-        read_from(Some(view), ScenarioRead::ObjectFirstUnitType(index), &|_| panic!("unexpected object callback"))
+        read_from(fixture_scene(Some(view)), ScenarioRead::ObjectFirstUnitType(index), &|_| {
+            panic!("unexpected object callback")
+        })
     };
     assert_eq!(pick(0), Some(-1));
     assert_eq!(pick(1), Some(-1));
