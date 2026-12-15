@@ -130,12 +130,16 @@ pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
 
 /// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
 /// counters.
-pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void) {
+pub(super) fn ee_gamecpp_pwh_from_world(
+    helper: *mut c_void,
+    world: *mut c_void,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let (helper, w) = (helper as P, world as P);
     *scenario_of(helper) = 0;
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     f.mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
-    f.mZoom = super::camera_io::zoom();
+    f.mZoom = camera.zoom();
     f.mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
     f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
     f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;

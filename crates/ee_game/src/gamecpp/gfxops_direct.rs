@@ -41,7 +41,7 @@ mod stubs {
     pub(crate) fn brush_rectangle() -> GeRectangle {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
-    pub(crate) fn set_viewport_ortho_rect(_: &GeRectangle) {}
+    pub(crate) fn set_viewport_ortho_rect(_: &ee_sim::world::camera_targets::CameraTargets, _: &GeRectangle) {}
     pub(crate) fn create_surface(
         _: Option<u32>,
         _: &mut ee_render::dx7::api::SurfaceDescription,
@@ -189,10 +189,10 @@ mod imp {
         GeRectangle { left, top, right, bottom }
     }
 
-    pub(crate) fn set_viewport_ortho_rect(rect: &GeRectangle) {
+    pub(crate) fn set_viewport_ortho_rect(camera: &ee_sim::world::camera_targets::CameraTargets, rect: &GeRectangle) {
         let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
         ee_ge_viewport_set_orthographic_rectangle(vp, rect);
-        rast::publish_projection(vp);
+        rast::publish_projection(camera, vp);
     }
 
     pub(crate) fn create_surface(

@@ -1268,7 +1268,6 @@ shims! {
     fn gv_humans() -> u32 = es_direct::gv_humans;
     fn gv_camera_mode() -> i32 = scr_rec::gv_camera_mode;
     fn gv_lock_speed() -> bool = es_direct::gv_lock_speed;
-    fn gv_zoom() -> f32 = scr_rec::gv_zoom;
     fn gv_scenario_game() -> bool = es_direct::gv_scenario_game;
     fn gv_speed_step() -> f32 = es_direct::gv_speed_step;
     fn gv_speed_low() -> f32 = es_direct::gv_speed_low;

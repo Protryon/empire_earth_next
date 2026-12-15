@@ -168,7 +168,7 @@ struct WorldChunk {
 }
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
-/// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; `from_world`: the game's, else empty) and the
+/// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; live camera when saving, empty when loading) and the
 /// multiplayer (`EEPMultiplayerHelper`: its tag alone).
 pub fn new_seed(value: u32) -> P {
     Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value })) as P
@@ -176,15 +176,18 @@ pub fn new_seed(value: u32) -> P {
 pub fn new_camera(value: Ge3DPoint) -> P {
     Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
 }
-pub fn new_world(from_world: bool, areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>) -> P {
+pub fn new_world(
+    camera: Option<&ee_sim::world::camera_targets::CameraTargets>,
+    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
+) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
         tag: PS_TAG_WORLD as i32,
         scenario: 0,
         fields: Default::default(),
         areas,
     }));
-    if from_world {
-        super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void);
+    if let Some(camera) = camera {
+        super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void, camera);
     } else {
         super::persist_world::ee_gamecpp_pwh_init(p.cast());
     }
@@ -267,7 +270,7 @@ pub(super) fn register_type(tag: i64) {
     let create: fn() -> LoadItem = match tag {
         PS_TAG_SEED => || LoadItem::Ready(new_seed(0)),
         PS_TAG_CAMERA => || LoadItem::Ready(new_camera(Ge3DPoint::default())),
-        PS_TAG_WORLD => || LoadItem::Ready(new_world(false, None)),
+        PS_TAG_WORLD => || LoadItem::Ready(new_world(None, None)),
         PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(false)),
         PS_TAG_CALAMITIES => || LoadItem::Ready(super::persist_parts::new_calamities()),
         PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),

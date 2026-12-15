@@ -124,7 +124,9 @@ pub fn sc_preferences_save() -> i32 {
 /// `EESetGameViewRectangle(GERectangle(left, top, right, bottom))` (game core 24: was EEScreens.cpp's shim).
 pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
     let r = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    crate::gamecpp::startup::set_game_view(r);
+    if let Some(manager) = super::ui_objects::manager() {
+        crate::gamecpp::startup::set_game_view(&manager.session.camera, r);
+    }
 }
 
 /// `gMusicManager->Start()` (LLE/UI round 12: was EEScreens.cpp's shim).

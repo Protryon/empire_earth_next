@@ -837,21 +837,19 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
-    super::camera_io::clear_unit_b();
-    super::camera_io::clear_unit_a();
-    super::camera_io::reset_path();
-    super::camera_io::set_zoom(1.0);
+    let mut camera = super::camera_io::CameraIoHost(&session.camera);
+    camera.reset_for_start();
     if moved == true {
         let width = map_size(map(w));
         let height = map_size(map(w));
         let center = Ge3DPoint::new(width as f32 * 0.5, height as f32 * 0.5, 0.0);
-        super::camera_io::set_location(&center, true, true);
+        camera.set_location(center, true, true);
     } else {
         // SAFETY: the state's record
         let center = super::records::state_mut(st).mMapCenter;
-        super::camera_io::set_location(&center, false, true);
+        camera.set_location(center, false, true);
     }
-    super::camera_io::set_changed();
+    camera.set_changed();
     super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates(true);

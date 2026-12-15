@@ -158,11 +158,6 @@ pub fn clear_unit_b() {
     with_camera(|c, h| camera::clear_unit_b(c, h));
 }
 
-/// `ResetPath`.
-pub fn reset_path() {
-    with_camera(|c, h| camera::reset_path(c, h));
-}
-
 /// `StartPath`.
 pub fn start_path() {
     with_camera(|c, h| camera::start_path(c, h));
@@ -194,11 +189,6 @@ pub(super) fn unit_turn(unit: usize) -> GeTransformation {
 /// `SetChanged`.
 pub fn set_changed() {
     edit_fields(camera::set_changed);
-}
-
-/// `GetZoom`.
-pub fn zoom() -> f32 {
-    crate::sim_world::shared().camera.zoom()
 }
 
 /// Last committed camera mode.
@@ -331,6 +321,29 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 pub(super) struct CameraIoHost<'a>(pub(super) &'a CameraTargets);
 
 impl CameraIoHost<'_> {
+    pub(super) fn set_zoom(&mut self, zoom: f32) {
+        self.apply(|c, h| camera::set_zoom(c, h, zoom));
+    }
+
+    pub(super) fn set_changed(&self) {
+        self.edit(camera::set_changed);
+    }
+
+    pub(super) fn location(&self) -> Ge3DPoint {
+        self.edit(|f| camera::location(f, f.mFraction))
+    }
+
+    pub(super) fn set_location(&mut self, location: Ge3DPoint, immediate: bool, follow_terrain: bool) {
+        self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain));
+    }
+
+    pub(super) fn reset_for_start(&mut self) {
+        self.apply(camera::clear_unit_b);
+        camera::clear_unit_a(self);
+        self.apply(camera::reset_path);
+        self.set_zoom(1.);
+    }
+
     fn sync_target(&self, f: &mut EeAppCameraFields) {
         if self.0.take_target_reset() {
             camera::reset_target(f);

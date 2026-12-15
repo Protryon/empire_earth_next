@@ -245,9 +245,6 @@ pub(crate) fn sc_cam_changed() {
 pub(crate) fn sc_cam_set_zoom(zoom: f32) {
     crate::gamecpp::camera_io::set_zoom(zoom)
 }
-pub(crate) fn gv_zoom() -> f32 {
-    crate::gamecpp::camera_io::zoom()
-}
 
 // ---- the units
 
