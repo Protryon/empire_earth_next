@@ -227,12 +227,10 @@ mod capture_tests {
 
     #[test]
     fn a_run_is_off_without_the_capture() {
-        if std::env::var_os("EE_SIM_CAPTURE").is_none() {
-            let notes = Notes::default();
-            let mut run = CaptureRun::begin(&notes);
-            assert!(!run.on());
-            run.nodes(&[]);
-            run.commit(TAG_TILE_RUN, &notes);
-        }
+        let notes = Notes::default();
+        let mut run = CaptureRun::begin(&notes);
+        assert!(!run.on());
+        run.nodes(&[]);
+        run.commit(TAG_TILE_RUN, &notes);
     }
 }

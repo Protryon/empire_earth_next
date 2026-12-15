@@ -4,7 +4,12 @@
 summaries and evidence. --ratchet REV rejects growth in production mutable, service,
 ambiguous or one-time storage against a Git tree, using today's classifier for both trees.
 
-One site per declaration, including function-local statics. Mechanism counts
+The additional environment and registration columns count explicit Rust
+environment lookups and game_hooks::is_installed calls. They are input sites,
+separate from static declarations. Aliases and macro expansions can evade
+these patterns. Each category is compared separately.
+
+One storage site per declaration, including function-local statics. Mechanism counts
 overlap (e.g. OnceLock<Mutex<T>> is one mutable site). All thread_local! slots
 count as state, even if a thread only initializes its slot once. Other Once
 registrations and immutable tables are reported apart. Unknown wrappers need
@@ -27,7 +32,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CRATE = 'crates/ee_sim'
-KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable')
+INPUTS = {
+    'environment': re.compile(r'\benv\s*::\s*(?:var|vars)(?:_os)?\s*\('),
+    'registration': re.compile(r'\bgame_hooks\s*::\s*is_installed\s*\('),
+}
+KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable', *INPUTS)
 SCOPES = ('production', 'test')
 
 # Preserve offsets, including in nested block comments, lifetimes and raw strings.
@@ -307,7 +316,7 @@ def census(files):
     for path, text in files:
         if test_file(path):
             tests.add(path)
-        if 'static' not in text and 'mod' not in text:
+        if not any(key in text for key in ('static', 'mod', 'env', 'is_installed')):
             continue
         code = clean(text)
         spans = list(test_ranges(code, text))
@@ -315,6 +324,11 @@ def census(files):
             # A shared module remains production if any normal build can reach it.
             parents[child].add(None if guarded else path)
         tls = [(m.start(), end_of(code, m.end() - 1, '')) for m in TLS.finditer(code)]
+        for kind, pattern in INPUTS.items():
+            for m in pattern.finditer(code):
+                scope = 'test' if test_file(path) or inside(m.start(), spans) else 'production'
+                rows.append(dict(path=path, line=text.count('\n', 0, m.start()) + 1,
+                                 name=m.group().removesuffix('(').rstrip(), type='call', scope=scope, category=kind, tags=[]))
         if not STATIC.search(code):
             continue
         aliases = aliases_in(code)
@@ -378,7 +392,7 @@ def summarize(rows):
 
 def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--list', '--sites', action='store_true', help='show every declaration')
+    parser.add_argument('--list', '--sites', action='store_true', help='show every declaration and tracked input call')
     parser.add_argument('--files', action='store_true', help='show counts per source file')
     parser.add_argument('--json', type=Path, metavar='OUT')
     parser.add_argument('--ratchet', metavar='REV')
@@ -411,7 +425,7 @@ def main(argv=None, root=ROOT):
         except (subprocess.CalledProcessError, ValueError) as exc:
             parser.error(str(exc))
         failed = False
-        for k in ('mutable', 'ambiguous', 'service', 'once'):
+        for k in ('mutable', 'ambiguous', 'service', 'once', *INPUTS):
             current = counts['production'][k]
             print(f'{k} {args.ratchet}={base[k]} working={current} delta={current-base[k]:+d}')
             if current > base[k]:

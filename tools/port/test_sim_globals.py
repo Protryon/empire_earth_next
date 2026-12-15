@@ -39,12 +39,26 @@ class CensusTests(unittest.TestCase):
         # Remove the exception once the remaining test callers pass an owner.
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
+            if site['scope'] == 'production':
+                self.assertNotIn(site['category'], ('once', 'environment'), site)
             if site['category'] == 'service' and site['scope'] == 'production':
                 self.assertEqual((site['path'], site['name']), (SRC + 'world/game_hooks.rs', 'HOOKS'), site)
             if site['category'] in ('mutable', 'ambiguous'):
                 self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
                                  ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
                                  site)
+
+    def test_process_input_calls_exclude_comments_and_test_helpers(self):
+        sites = rows('''
+            fn read() { std::env::var_os("A"); game_hooks::is_installed(); }
+            // std::env::vars()
+            #[cfg(test)]
+            fn helper() { std::env::var("B"); }
+        ''')
+        counts = sim['summarize'](sites)
+        self.assertEqual(counts['production']['environment'], 1)
+        self.assertEqual(counts['production']['registration'], 1)
+        self.assertEqual(counts['test']['environment'], 1)
 
     def test_remaining_registry_cannot_gain_services(self):
         # The count of OnceLock declarations cannot see an extra callback or
@@ -60,10 +74,8 @@ class CensusTests(unittest.TestCase):
 
         hooks = members(r'\bstruct\s+GameHooks\b[^{;]*\{', r'\b(\w+)\s*:(?!:)')
         owner = members(r'\btrait\s+GameWorld\b[^{;]*\{', r'\bfn\s+(\w+)')
-        self.assertFalse(hooks - {
-            'effects', 'world', 'records',
-        }, hooks)
-        self.assertFalse(owner - {'read', 'write', 'recording'}, owner)
+        self.assertFalse(hooks - {'world'}, hooks)
+        self.assertFalse(owner - {'read', 'write'}, owner)
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
