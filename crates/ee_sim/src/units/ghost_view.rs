@@ -94,11 +94,7 @@ mod live {
             Class::resolve(crate::units::tech_cases::wall_class(player, tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
-            let t = crate::world::WorldRead::begin();
-            let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
-            crate::world::PlayerView::of(&t, player)
-                .and_then(|p| p.tech_tree()?.node(robotic).map(|n| n.researched()))
-                .map_or(0, |robotic| if robotic { 0x33a } else { 0x2a })
+            i64::from(crate::units::uc_host_fwd::farm_type(player))
         }
         fn wall_piece(&mut self, index: i32) -> (usize, bool) {
             let mut flag = false;

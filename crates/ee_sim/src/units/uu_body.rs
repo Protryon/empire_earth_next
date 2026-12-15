@@ -136,7 +136,7 @@ impl Purchases {
 /// A power takes priority over a shuffled ordinary upgrade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Acquisition {
-    Power(u32),
+    Power { power: u32, category: u32 },
     Upgrade(u32),
 }
 
@@ -144,7 +144,7 @@ pub enum Acquisition {
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
     fn purchases(&self, player: u64) -> Purchases;
-    fn power_count(&self) -> u32;
+    fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32);
     fn shuffle(&mut self, upgrades: &mut [u32]);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
@@ -550,13 +550,12 @@ fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, f
 /// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
 /// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
 fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, recipient: &Purchases) -> bool {
-    let owner = h.placement(unit).player;
-    let mut source = h.purchases(owner);
-    let first = 0x26u32;
-    let missing = (first..first.wrapping_add(h.power_count()))
-        .find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
+    let (mut source, power_count, category) = h.adaptation_source(unit);
+    let first = crate::tech::civ::POWER_FIRST as u32;
+    let missing =
+        (first..first.wrapping_add(power_count)).find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
     let kind = if let Some(power) = missing {
-        Acquisition::Power(power)
+        Acquisition::Power { power, category }
     } else {
         // Always shuffle the whole original list before filtering purchased entries.
         h.shuffle(&mut source.upgrades);
@@ -981,21 +980,47 @@ pub mod game {
         update_unit_tile(&mut Game::new(()), matrix, unit)
     }
 
+    impl Purchases {
+        fn copy_from(civ: &crate::units::player_civ::EeGameCivFields) -> Self {
+            Self {
+                upgrades: civ.mPurchasedUpgrades.as_slice().to_vec(),
+                points: civ.mAvailablePoints,
+                ..Default::default()
+            }
+        }
+
+        fn resolve_powers(mut self) -> Self {
+            use crate::tech::civ;
+            let rules = civ::rules();
+            self.powers =
+                self.upgrades.iter().flat_map(|upgrade| civ::level_powers(&rules, upgrade & civ::LEVEL_MASK)).collect();
+            self
+        }
+    }
+
     impl<C: FnMut(UnitAction)> ConstructionHost for Game<&mut C> {
         fn purchases(&self, player: u64) -> Purchases {
-            use crate::tech::civ;
-            let Some((upgrades, points)) = crate::units::player_objects::with_player_civ(player, |_, civ| {
-                (civ.mPurchasedUpgrades.as_slice().to_vec(), civ.mAvailablePoints)
-            }) else {
-                return Purchases::default();
-            };
-            let rules = civ::rules();
-            let powers =
-                upgrades.iter().flat_map(|upgrade| civ::level_powers(&rules, upgrade & civ::LEVEL_MASK)).collect();
-            Purchases { powers, upgrades, points }
+            crate::units::player_objects::with_player_civ(player, |_, civ| Purchases::copy_from(civ))
+                .map(Purchases::resolve_powers)
+                .unwrap_or_default()
         }
-        fn power_count(&self) -> u32 {
-            crate::tech::civ::ee_tech_civ_power_count()
+        fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32) {
+            let Some((purchases, count, category)) = crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
+                    let player = world.player(owner)?;
+                    let tables = &world.civ_tables;
+                    Some((
+                        Purchases::copy_from(&player.civilization),
+                        tables.powers.len() as u32,
+                        tables.powers_category,
+                    ))
+                })
+                .flatten()
+            else {
+                return Default::default();
+            };
+            (purchases.resolve_powers(), count, category)
         }
         fn shuffle(&mut self, upgrades: &mut [u32]) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, crate::units::uc_view::physics_random_range)
@@ -1003,18 +1028,16 @@ pub mod game {
         fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>) {
             use crate::tech::civ;
             match kind {
-                Acquisition::Power(power) => {
-                    let upgrade = civ::ee_tech_civ_power_upgrade(civ::ee_tech_civ_power_level(power));
+                Acquisition::Power { power, category } => {
+                    let upgrade = civ::make_upgrade(category, civ::ee_tech_civ_power_level(power));
                     (upgrade, resource((power as i32).wrapping_add(32780)).unwrap_or_default())
                 }
                 Acquisition::Upgrade(upgrade) => {
                     let (category, level) = split_upgrade(upgrade);
-                    let mut value = 0.;
-                    civ::ee_tech_civ_category_level(category, level, &mut value, &mut 0.);
-                    let name = civ::ee_tech_civ_category(category).map_or_else(Vec::new, |c| {
+                    let name = civ::upgrade_info(category, level).map_or_else(Vec::new, |info| {
                         upgrade_text(
-                            value,
-                            resource(c.mNameID),
+                            info.level.mValue,
+                            resource(info.name_id),
                             || resource(civ::ee_tech_civ_level_name_id(level)),
                             || civ::ee_tech_civ_is_power_level(level),
                         )

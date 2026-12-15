@@ -125,8 +125,8 @@ impl ConstructionHost for Mock {
             self.source.clone()
         }
     }
-    fn power_count(&self) -> u32 {
-        3
+    fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32) {
+        (self.purchases(self.placement(unit).player), 3, 5)
     }
     fn shuffle(&mut self, upgrades: &mut [u32]) {
         self.shuffled.push(upgrades.to_vec());
@@ -136,7 +136,7 @@ impl ConstructionHost for Mock {
         self.acquired.push(kind);
         (
             match kind {
-                Acquisition::Power(_) => 77,
+                Acquisition::Power { .. } => 77,
                 Acquisition::Upgrade(u) => u,
             },
             b"gift".to_vec(),
@@ -440,7 +440,7 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     h.recipient.points = 12;
     h.source.powers.push(0x27);
     convert_unit(&mut h, UNIT, 1, true);
-    assert_eq!(h.acquired, [Acquisition::Power(0x27)]);
+    assert_eq!(h.acquired, [Acquisition::Power { power: 0x27, category: 5 }]);
     assert_eq!(h.grants[0].1, 77);
     assert_eq!(h.restored, [(PLAYER, 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());

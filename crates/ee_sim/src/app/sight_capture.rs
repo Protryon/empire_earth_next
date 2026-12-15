@@ -3,10 +3,10 @@
 //! Only the active thread set lives in the writer. Arguments and the
 //! recording owner stay with the operation, including through reentry.
 
-use super::capture::{self, Recording};
+use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
-use crate::world::{MapView, PlayerView, TileView, WorldView};
+use crate::world::{MapView, TileView, WorldView};
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::thread::{current, ThreadId};
@@ -165,27 +165,44 @@ impl Scope {
         let Some(owner) = capture::active_recording() else { return run() };
         let outer = owner.sight.enter();
         run();
-        let Self { kind, player, tile, at: [tile_x, tile_y], value, args } = self;
-        let maps = matches!(kind, MapAdd | MapRemove);
-        if outer.is_none() && !maps {
+        let maps = matches!(self.kind, MapAdd | MapRemove);
+        if (outer.is_none() && !maps) || !crate::world::game_hooks::is_installed() {
             return;
         }
-        let token = crate::units::rec::read_token();
-        let Some(map) = WorldView::global(&token).and_then(|w| w.map()) else { return };
-        let player = PlayerView::of(&token, player).map_or(u32::MAX, |p| p.id());
+        // The published map may be absent during loading. Resolve both the map
+        // and its tile under one owner, then release it before calling the writer.
+        let Some((map_record, sight)) = crate::world::game_hooks::with_world(|world| {
+            let handle = WorldView::from_world(world)?.rts().get().mMap as usize as u64;
+            let map = MapView::from_world_handle(world, handle)?;
+            let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID as u32);
+            let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
+            let sight = outer.is_some().then(|| self.capture_sight(map, player));
+            Some((map_record, sight))
+        }) else {
+            return;
+        };
+        if let Some(r) = map_record {
+            owner.commit(tag(b"MAPS"), &r.0);
+        }
+        if let Some(r) = sight {
+            owner.commit(tag(b"TSGT"), &r.0);
+        }
+    }
+
+    fn capture_sight(self, map: MapView, player: u32) -> Payload {
+        let Self { kind, tile, at: [tile_x, tile_y], value, args, .. } = self;
         let terrain = &map.as_map().terrain;
-        if maps {
-            capture_map(&owner, map, player, args, value != 0, kind == MapRemove);
-        }
-        if outer.is_none() {
-            return;
-        }
-        let tile_index = map.as_map().array_index_of_handle(tile).map_or(-1, |i| i as i32);
         let rect = rect(kind, &args);
         let (hash, tiles, index) =
             if matches!(kind, TileAdd | TileRemove | SharedAdd | SharedRemove | OwnAdd | OwnRemove) {
                 let mut h = Fnv::default();
-                match TileView::of(&token, tile).filter(|t| t.has_visibility()) {
+                let index = map.as_map().array_index_of_handle(tile);
+                let tile_index = index.map_or(-1, |i| i as i32);
+                match index
+                    .and_then(|i| map.as_map().tile_by_array_index(i as usize))
+                    .map(TileView::from_tile)
+                    .filter(|t| t.has_visibility())
+                {
                     Some(t) => {
                         tile_words(&mut h, t, map.visibility_words());
                         (h.0, 1, tile_index)
@@ -207,18 +224,11 @@ impl Scope {
         }
         r.u32(tiles).hash64(hash);
 
-        owner.commit(tag(b"TSGT"), &r.0);
+        r
     }
 }
 
-fn capture_map(
-    owner: &Recording,
-    map: MapView,
-    player: u32,
-    [x, y, _, _, radius]: [f32; 5],
-    shared: bool,
-    remove: bool,
-) {
+fn capture_map(map: MapView, player: u32, [x, y, _, _, radius]: [f32; 5], shared: bool, remove: bool) -> Payload {
     let terrain = &map.as_map().terrain;
     let kind = u32::from(remove);
     let mut tiles = Vec::new();
@@ -238,12 +248,31 @@ fn capture_map(
     }
     let mut r = Payload::default();
     r.u32(kind).u32(player).f32(x).f32(y).f32(radius).u32(shared as u32).u32(tiles.len() as u32).hash64(h.0);
-    owner.commit(tag(b"MAPS"), &r.0);
+    r
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sight_hash_only_reads_tiles_owned_by_the_map() {
+        let mut map = crate::world::Map::new(1.0);
+        map.rts.mSize = 4;
+        map.rts.mU19561C = 4;
+        map.reserve_tiles(16);
+        map.reset_grid(16);
+        let (idx, handle) = map.take_next_tile(2.5).unwrap();
+        map.set_grid_slot(1, 2, Some(idx));
+        map.set_player_count(8);
+        let map = MapView::from_map(&map);
+        for (tile, index, count) in [(handle, 0i32, 1u32), (0, -1, 0), (u64::MAX, -1, 0)] {
+            let data = Scope::tile(TileAdd, 0, tile, [1, 2]).capture_sight(map, 3).0;
+            assert_eq!(&data[4..8], &3u32.to_le_bytes());
+            assert_eq!(&data[12..16], &index.to_le_bytes());
+            assert_eq!(&data[60..64], &count.to_le_bytes());
+        }
+    }
 
     #[test]
     fn the_scopes_nest_and_only_the_outermost_is_outer() {

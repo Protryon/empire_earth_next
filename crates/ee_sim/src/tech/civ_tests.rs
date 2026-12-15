@@ -153,6 +153,7 @@ fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
     assert!(!ee_tech_civ_category_level(99, 1, &mut value, &mut bonus));
     assert_eq!((value, bonus), (-1.0, -2.0));
     assert!(ee_tech_civ_category_level(0, 2, &mut value, &mut bonus));
+    assert_eq!(upgrade_info(0, 2).unwrap().name_id, 9001);
     assert_eq!((value, bonus), (0.2, 3.0));
     let items = [make_upgrade(0, 1), make_upgrade(0, 2)];
     let mut quoted = 0;

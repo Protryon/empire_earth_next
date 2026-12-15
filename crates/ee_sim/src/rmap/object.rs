@@ -513,9 +513,12 @@ impl GameHost for PassHost<'_> {
         let complex = u.complex;
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
-            if !views::unit(complex).paid_for {
-                crate::units::rec::with_unit_mut(complex as u64, |u| u.complex.mIsPaidFor = true);
-            }
+            // Re-resolve after SetBuilt, which can perform other unit operations.
+            crate::units::rec::with_unit_mut(complex as u64, |u| {
+                if !u.complex.mIsPaidFor {
+                    u.complex.mIsPaidFor = true;
+                }
+            });
             return -1;
         }
         let resource = u.resource_type;
