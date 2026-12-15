@@ -945,7 +945,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
         }
     }
-    super::records::physics_obj(super::globals::get!(gPhysics) as usize).clock.update(|physics| {
+    super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|physics| {
         physics.mGameStarted = true;
         physics.mAutoSaveClock = 0;
     });

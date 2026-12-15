@@ -805,7 +805,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
         }
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
-            super::records::physics_obj(super::globals::get!(gPhysics) as usize).clock.update(|s| s.mF84 = 0.0);
+            super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);
         }
         WorldCommand::EndCinematic => {
             super::world::direct::end_cinematic();

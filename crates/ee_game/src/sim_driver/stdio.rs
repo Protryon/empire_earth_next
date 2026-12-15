@@ -265,10 +265,11 @@ fn rng_draw(r: &ee_base::random::EeURandom) {
     if physics.is_null() || !std::ptr::eq(crate::rts::physics::random_of(physics as usize), r) {
         return;
     }
-    // Only borrow the clock handle. The generator is still drawing from
+    // Only borrow the session handle. The generator is still drawing from
     // the adjacent random field and must not be reborrowed through physics.
-    let clock = physics.wrapping_byte_add(std::mem::offset_of!(crate::physics::EePhysicsObject, clock));
-    let ms = gc::records::ref_of(clock.cast::<std::sync::Arc<ee_sim::units::physics_save::SessionClock>>())
+    let shared = physics.wrapping_byte_add(std::mem::offset_of!(crate::physics::EePhysicsObject, shared));
+    let ms = gc::records::ref_of(shared.cast::<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>())
+        .clock
         .saved()
         .mGameTime;
     let mut guard = RNG.lock().unwrap_or_else(|e| e.into_inner());

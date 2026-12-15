@@ -106,6 +106,8 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
+    let owner = sim_world::cell();
+    #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
         after_load: physics::after_load_sim,
@@ -119,12 +121,12 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
                 queue,
             )
         },
-        world: sim_world::cell(),
+        world: owner,
         records: {
             use gamecpp::global_objects::WorldM;
             let object = gamecpp::records::g_world();
             ee_sim::world::view::PublishedWorld {
-                clock: Default::default(),
+                clock: owner.shared.clock.clone(),
                 records: ee_sim::world::view::WorldRecords {
                     object,
                     rts: object + core::mem::offset_of!(WorldM, rts),
