@@ -140,22 +140,23 @@ impl MoveHost for Mock {
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         *self.classes[(class - CLASS) as usize]
     }
-    fn cx(&mut self, obj: u64) -> EeUnitsComplexUnitFields {
-        if obj == 0 {
-            return EeUnitsComplexUnitFields::default();
-        }
-        (*self.u(obj).cx).clone()
+    fn melee_sphere(&mut self, obj: u64) -> Option<f32> {
+        let fields = self.unit_class_fields(obj);
+        (fields.mIsMelee && self.u(obj).cx.mVelocity > 0.0).then_some(fields.mInnerCollisionSphere)
     }
-    fn edit_motion(&mut self, obj: u64, f: impl FnOnce(&EeUnitsUnitFields, &mut EeUnitsComplexUnitFields)) {
-        if obj != 0 {
-            let cx = &mut self.u(obj).cx;
-            let before = cx.mVelocity;
-            f(&EeUnitsUnitFields::default(), cx);
-            let after = cx.mVelocity;
-            if after != before {
-                self.say(format!("velocity {after}"));
-            }
+    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R) -> Option<R> {
+        if obj == 0 {
+            return None;
         }
+        let tile = self.unit_tile(obj);
+        let cx = &mut self.u(obj).cx;
+        let before = cx.mVelocity;
+        let result = f(Motion { tile, record: &EeUnitsUnitFields::default(), cx });
+        let after = cx.mVelocity;
+        if after != before {
+            self.say(format!("velocity {after}"));
+        }
+        Some(result)
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
         if obj == 0 {
@@ -369,6 +370,22 @@ impl MoveHost for Mock {
 
 fn has(m: &Mock, s: &str) -> bool {
     m.log.iter().any(|l| l == s)
+}
+
+#[test]
+fn motion_keeps_nonarrival_state_and_waits_for_the_blocker_callback_on_retry() {
+    let mut m = Mock::map(10, 10);
+    let c = m.class(|c| c.mIsMelee = true);
+    let u = m.add(2.5, 3.5, c);
+    m.u(u).cx.mCollisionResolutionCount = 4.0;
+    m.u(u).cx.mVelocity = f32::NAN;
+    assert_eq!(m.melee_sphere(u), None);
+    assert_eq!(m.motion(u, |motion| motion.arrive([3, 2])), Some(false));
+    assert!(!m.u(u).cx.mHasArrived);
+    assert_eq!(m.motion(u, |motion| motion.repeated_collision()), Some(false));
+    assert_eq!(m.motion(u, |motion| motion.repeated_collision()), Some(true));
+    assert_eq!(m.u(u).cx.mCollisionResolutionCount, 4.0);
+    assert!(m.u(u).cx.mVelocity.is_nan());
 }
 
 #[test]
