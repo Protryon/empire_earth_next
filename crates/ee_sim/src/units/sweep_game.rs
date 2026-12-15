@@ -6,7 +6,7 @@ use crate::units::{
     ag_sweep::{ActiveGroups, GroupCapture},
     group_host::GameGroups,
     group_obj as go,
-    unit_sweep::{ClassInfo, PlacementHost, UnitOrders},
+    unit_sweep::{PlacementHost, UnitOrders},
 };
 
 use crate::units::{cls_dispatch, goal_calls as goals, rust_goal::GoalAction};
@@ -42,18 +42,6 @@ impl PlacementHost for Game {
 impl UnitOrders for Game {
     fn is_building(&mut self, class: u64) -> bool {
         crate::units::uu_host::class_read(class, |c| cls_dispatch::is_building(c.category() as usize))
-    }
-    fn class_info(&mut self, class: u64) -> ClassInfo {
-        let building = self.is_building(class);
-        let land = cls_dispatch::class_is_land_building(class);
-        let aircraft = crate::units::cu_fwd_view::is_aircraft(class) != 0;
-        let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
-        ClassInfo {
-            building,
-            land_building: land,
-            aircraft,
-            model: crate::units::uc_view::physics_model_kind(model).map(|k| k as u8),
-        }
     }
     fn produce(&mut self, from: u64, class: u64) -> bool {
         let producer = crate::units::rec::unit_class_handle(from);
