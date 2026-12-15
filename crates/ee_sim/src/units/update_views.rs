@@ -70,11 +70,10 @@ impl UnitStore {
 
     pub(super) fn apply_in(self, world: &mut crate::World, unit: u64) -> bool {
         let Some(id) = world.units().id_of_handle(unit) else { return false };
-        if world.units().get(id).is_none_or(|u| u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
+        let Some(entry) = world.units_mut().get_mut(id) else { return false };
+        if entry.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return false;
         }
-        let entry = world.units_mut().get_mut(id).expect("validated unit, no intervening callbacks");
         let c = &mut entry.complex;
         match self {
             Self::Halt(bc) => halt_unit(entry, bc, None),

@@ -60,6 +60,12 @@ impl<'w, T> Game<'w, T> {
     }
 }
 impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
+    fn commit(&mut self, record: crate::app::capture_record::Record) {
+        if let Some(owner) = self.scene.recording {
+            owner.commit(record.tag, &record.data);
+        }
+    }
+
     fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
         crate::scenario::world_views::write_world(|world| f(world.scenario_mut().capture_mut()))
     }
@@ -312,9 +318,15 @@ pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
 }
 
 /// SMSV (`manager` the `EEScenarioManager*`).
-pub fn ee_scenario_cap_saved(manager: *const c_void, kind: i32, result: i32, version: EeScenarioCapVersion) {
+pub fn ee_scenario_cap_saved(
+    recording: &crate::app::capture::Recording,
+    manager: *const c_void,
+    kind: i32,
+    result: i32,
+    version: EeScenarioCapVersion,
+) {
     sm_capture::saved(
-        &mut Game::<Snapshot>::new(ScenarioContext::default()),
+        &mut Game::<Snapshot>::new(ScenarioContext { recording: Some(recording), ..Default::default() }),
         h(manager),
         kind as i32,
         result as i32,

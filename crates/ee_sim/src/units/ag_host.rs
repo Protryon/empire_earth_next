@@ -128,8 +128,7 @@ impl AgHost for AgGame {
         goals::refresh_both(u);
     }
     fn add_time(&mut self, u: u64) {
-        let now = goals::game_time_now();
-        goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1, now });
+        goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1 });
     }
     fn act(&mut self, u: u64, action: i32) {
         super::cu_body::start_action(&mut ComplexUnitGame::default(), u, i64::from(action));

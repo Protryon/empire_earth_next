@@ -750,6 +750,9 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
+        if let Some(trace) = &self.trace {
+            trace.record_bytes(tag, first, second);
+        }
         self.host.capture_bytes(tag, first, second);
     }
     fn capture_damage(
@@ -759,6 +762,9 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         input: &crate::combat::EeCombatDamageIn,
         output: &crate::combat::EeCombatDamageOut,
     ) {
+        if let Some(trace) = &self.trace {
+            trace.record(b"CBDM", input, output);
+        }
         self.host.capture_damage(unit, target, input, output);
     }
     fn capture_area(
@@ -1299,24 +1305,6 @@ impl WorldHost for EeCombatWorldHost<'_> {
         })
     }
 
-    fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
-        if crate::world::game_hooks::is_installed() {
-            crate::combat::world_views::capture_bytes(tag, first, second);
-        }
-    }
-    fn capture_damage(
-        &mut self,
-        _unit: EeCombatHandle,
-        _target: EeCombatHandle,
-        input: &crate::combat::EeCombatDamageIn,
-        output: &crate::combat::EeCombatDamageOut,
-    ) {
-        if crate::world::game_hooks::is_installed() {
-            let first = crate::combat::captured::bytes_of(input);
-            let second = crate::combat::captured::bytes_of(output);
-            crate::combat::world_views::capture_bytes(u32::from_le_bytes(*b"CBDM"), &first, &second);
-        }
-    }
     fn capture_area(
         &mut self,
         unit: EeCombatHandle,

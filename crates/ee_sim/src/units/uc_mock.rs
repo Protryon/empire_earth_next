@@ -1,5 +1,6 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
+use crate::combat::captured::FormulaTrace;
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
@@ -814,12 +815,16 @@ impl UcHost for Mock {
             self.panel_resets += 1;
         }
     }
-    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+    fn regeneration_input(
+        &mut self,
+        unit: u64,
+        garrison: bool,
+    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
         if (garrison && (self.healing.healing == 0 || self.passenger_count(unit) == 0)) || self.cinematic() {
             return None;
         }
         self.regeneration_reads.push(unit);
-        Some(self.regeneration)
+        Some((self.regeneration, Default::default()))
     }
     fn healing_input(
         &mut self,
@@ -861,7 +866,7 @@ impl UcHost for Mock {
         self.tile_units.get(&tile).cloned().unwrap_or_default()
     }
 
-    fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
+    fn capture_formula(&mut self, _trace: FormulaTrace, record: crate::combat::captured::UnitCapture<'_>) {
         use crate::combat::captured::UnitCapture;
         match record {
             UnitCapture::Launch { tag, .. } => self.launch_tags.push(u64::from(tag)),
@@ -902,12 +907,12 @@ impl UcCreateRust for Mock {
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
         self.escape
     }
-    fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+    fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
         self.tag_reads.push(unit);
-        self.weapon_count
+        (self.weapon_count, Default::default())
     }
-    fn turret_part(&mut self, _: u64) -> Option<u32> {
-        self.turret
+    fn turret_part(&mut self, _: u64) -> Option<(u32, FormulaTrace)> {
+        self.turret.map(|p| (p, Default::default()))
     }
     fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
         self.launch_tag.take()

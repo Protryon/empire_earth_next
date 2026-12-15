@@ -195,8 +195,12 @@ pub mod game {
             take_hit(&mut LiveUnit(previous), hit)
         }
         fn adjust_damage(&mut self, damage: i32) -> i32 {
-            let (complex, areas) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
-                (u.as_handle(), world.shared.areas.clone())
+            let (complex, areas, trace) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
+                (
+                    u.as_handle(),
+                    world.shared.areas.clone(),
+                    crate::combat::captured::FormulaTrace::for_session(&world.shared),
+                )
             })
             .expect("live unit");
             let value = areas.apply_modifiers(complex, crate::tech::area_records::Modifier::Damage(damage));
@@ -205,7 +209,7 @@ pub mod game {
             })
             .unwrap_or_default();
             let rules = &crate::tech::civ::rules().combat;
-            crate::combat::captured::ee_combat_morale_captured(&crate::combat::EeCombatMoraleIn {
+            trace.morale(&crate::combat::EeCombatMoraleIn {
                 value,
                 positive,
                 negative,
@@ -244,12 +248,14 @@ pub mod game {
         }
         fn calculate(&mut self, hit_points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut {
             use crate::units::cu_records::{Query, RecordQuery};
-            let max_hit_points = Query::MaxHitPoints.live(self.0) as i32;
-            crate::combat::captured::ee_combat_hit_points_captured(&crate::combat::EeCombatHitPointsIn {
-                hit_points,
-                damage,
-                max_hit_points,
-            })
+            let (max_hit_points, trace) = (crate::units::unit_queries::UnitQueries { unit: self.0, class: 0 })
+                .inspect_target(|t| {
+                    (
+                        Query::MaxHitPoints.resolve(t.world, self.0) as i32,
+                        crate::combat::captured::FormulaTrace::for_session(&t.world.shared),
+                    )
+                });
+            trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points })
         }
         fn badly_hurt(&mut self) {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
@@ -272,7 +278,7 @@ pub mod game {
             crate::units::player_events::UnitAlert::Attack(attacker).post(self.0);
         }
         fn damage_effect(&mut self, points: i32) {
-            let Some((effect, gate, input)) = rec::with_unit_and_class(self.0, |w, u, c| {
+            let Some((effect, gate, input, trace)) = rec::with_unit_and_class(self.0, |w, u, c| {
                 let class = c?;
                 let effect = class.links.mDamageEffect.raw() as u64;
                 if effect == 0
@@ -288,12 +294,17 @@ pub mod game {
                     max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints),
                     threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
                 };
-                Some((effect, class.fields.mCategory == GATE, input))
+                Some((
+                    effect,
+                    class.fields.mCategory == GATE,
+                    input,
+                    crate::combat::captured::FormulaTrace::for_session(&w.shared),
+                ))
             })
             .flatten() else {
                 return;
             };
-            if crate::combat::captured::ee_combat_damage_effect_captured(&input) == 0 {
+            if trace.damage_effect(&input) == 0 {
                 return;
             }
             if gate {

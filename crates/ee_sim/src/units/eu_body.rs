@@ -21,6 +21,7 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default, Debug, PartialEq)]
 pub struct MoveOrigin {
+    pub off_map_time: u32,
     pub coords: (i64, i64),
     pub regions: u64,
     pub on_tile: bool,
@@ -32,6 +33,7 @@ impl MoveOrigin {
     pub(super) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
         let map = world.map();
         Self {
+            off_map_time: 0,
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
             regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
@@ -74,7 +76,10 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
         write_position(world, unit, to);
         return None;
     }
-    let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    let mut origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    if to.0 == OFF_MAP {
+        origin.off_map_time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+    }
     // Off-map list changes can release a reference. Only ordinary moves can
     // finish the collision pass before those callbacks.
     if origin.complex && origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {

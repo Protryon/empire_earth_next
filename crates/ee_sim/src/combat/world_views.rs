@@ -136,14 +136,6 @@ fn x_action(func: u32, unit: u64, target: u64, before: u32) {
     let _ = (func, unit, target, before);
 }
 
-/// TEST ONLY: a record of `tag` from two byte slices (`EECombatCapture`'s and the formulas' records).
-pub(crate) fn capture_bytes(tag: u32, first: &[u8], second: &[u8]) {
-    let Some(mut r) = crate::app::capture_record::Record::begin(tag) else { return };
-    r.bytes(first);
-    r.bytes(second);
-    r.commit();
-}
-
 #[cfg(not(test))]
 pub(super) fn unit_sparks(unit: u64) {
     const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;

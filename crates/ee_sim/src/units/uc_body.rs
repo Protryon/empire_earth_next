@@ -1,6 +1,7 @@
 //! Unit-class behavior. Unit and class handles identify live records. Host reads return
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
+use crate::combat::captured::FormulaTrace;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
@@ -1549,19 +1550,24 @@ pub trait UcHost {
         panic!("unexpected panel check on {unit}");
     }
 
-    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+    fn regeneration_input(
+        &mut self,
+        unit: u64,
+        garrison: bool,
+    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
         #[cfg(not(test))]
         {
-            let mut input = crate::units::step::UnitStep::live(unit, |step| {
+            let (mut input, trace) = crate::units::step::UnitStep::live(unit, |step| {
                 let world = crate::world::WorldView::from_world(step.world);
                 if world.as_ref().is_some_and(|v| v.in_cinematic()) {
                     return None;
                 }
                 let tick_ms = world.map(|v| v.tick_ms() as i32);
-                step.regeneration(garrison, tick_ms)
+                let trace = FormulaTrace::for_session(&step.world.shared);
+                step.regeneration(garrison, tick_ms).map(|i| (i, trace))
             })?;
             input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-            Some(input)
+            Some((input, trace))
         }
         #[cfg(test)]
         panic!("unexpected regeneration of {unit}, garrison={garrison}")
@@ -1599,8 +1605,8 @@ pub trait UcHost {
     }
 
     /// Record a formula while inputs and outputs are borrowed from the caller.
-    fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
-        record.commit();
+    fn capture_formula(&mut self, trace: FormulaTrace, record: crate::combat::captured::UnitCapture<'_>) {
+        record.commit(trace);
     }
 }
 

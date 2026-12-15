@@ -81,13 +81,16 @@ fn delete_selected_file(form: i64) -> i64 {
 /// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
 pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
     use crate::screens::civ_file_calls::{Application, CivFileContext};
+    let host = Host::default();
+    let files = host.files();
     let result = {
-        let mut ctx = CivFileContext::new(player, name);
+        let mut ctx = CivFileContext::new(player, name, files.clone());
         let mut app = Application { c: &mut crate::screens::game_cpp::Ffi, ctx: &mut ctx };
-        ee_sim::tech::civ_file::apply_file(&mut app, name)
+        ee_sim::tech::civ_file::apply_file(&mut app, name, files.tables())
     };
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
+    if files.recording().active() {
+        files.commit(b"CVAF", &super::civ_capture::apply_file(name, player, result));
+    }
     result
 }
 

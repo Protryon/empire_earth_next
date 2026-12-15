@@ -1481,11 +1481,11 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
 impl EeAStarCmRecord {
     /// TEST ONLY: `EEAIContinentCapture(tag)`: one record of the manager's state under `tag` (CNTB, CNTR); nothing
     /// unless the capture is on.
-    pub fn capture(&self, tag: u32) {
-        if !crate::app::capture_record::active() {
+    pub fn capture(&self, tag: u32, recording: &crate::app::capture::Recording) {
+        if !recording.active() {
             return;
         }
-        crate::app::capture_record::commit(tag, &capture_fill(self));
+        recording.commit(tag, &capture_fill(self));
     }
 }
 

@@ -995,7 +995,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    direct::prepare_and_apply_pending(&session.random);
+    direct::prepare_and_apply_pending(&session);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1505,20 +1505,20 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    pub fn prepare_and_apply_pending(random: &ee_base::random::RandomStream) {
+    pub fn prepare_and_apply_pending(shared: &ee_sim::world::game_hooks::SharedWorld) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
             ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
                 view,
-                random,
+                shared,
                 !crate::screens::ui_objects::in_scenario_editor(),
             );
         });
         #[cfg(test)]
         {
-            let _ = random;
+            let _ = shared;
             panic!("no scenario manager in the tests")
         }
     }

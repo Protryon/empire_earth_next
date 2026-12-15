@@ -5,9 +5,10 @@
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::combat::captured::FormulaTrace;
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::uc_rest::base_sound;
-use crate::world::view::{ClassView, RecordRead};
+use crate::world::view::ClassView;
 
 pub(super) fn erupt_at(unit: u64, position: [f32; 3]) {
     let goal = crate::units::goal_calls::attack_ground(false, position);
@@ -100,15 +101,18 @@ pub(super) fn player_id(player: u64) -> Option<u32> {
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(crate) fn conversion_cost(unit: u64) -> i32 {
+    conversion_cost_and_trace(unit).0
+}
+
+pub(super) fn conversion_cost_and_trace(unit: u64) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
-    let power = RecordRead::scope(|t| {
-        crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.upgrade().fields.mPower)
-    });
+    let (power, trace) = (crate::units::unit_queries::UnitQueries { unit, class: 0 })
+        .inspect_target(|t| (t.stats().map_or(0, |s| s.mPower), FormulaTrace::for_session(&t.world.shared)));
     let input = crate::combat::EeCombatConversionCostIn {
         cost: crate::units::host_fwd::world_long(W::kWorldConversionFaithCost as u32) as i32,
         power: power as i32,
     };
-    crate::combat::captured::ee_combat_conversion_cost_captured(&input)
+    (trace.conversion_cost(&input), trace)
 }
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {

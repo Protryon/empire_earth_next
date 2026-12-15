@@ -275,7 +275,7 @@ mod live {
             apply_ai_write(
                 write,
                 || {
-                    let time = crate::units::goals::game_time_now();
+                    let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
                     ee_cp_pl_set_next_attack_time(self.scene.player(player as usize).unwrap_or_default(), time);
                 },
                 |edit| world_views::with_cp_fields_by_index_mut(player.into(), edit),

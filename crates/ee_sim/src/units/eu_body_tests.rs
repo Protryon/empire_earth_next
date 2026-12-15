@@ -254,7 +254,10 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     u.unit.mComplexUnit = Some(id);
     u.hidden_flags.store(2, std::sync::atomic::Ordering::Relaxed);
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
-    assert_eq!(origin, MoveOrigin { coords: (12, -17), regions: 0, on_tile: false, complex: true, owner: 0 });
+    assert_eq!(
+        origin,
+        MoveOrigin { off_map_time: 0, coords: (12, -17), regions: 0, on_tile: false, complex: true, owner: 0 }
+    );
     let u = world.units_mut().get_mut(id).unwrap();
     set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));
     assert_eq!((u.rts.mTileX, u.rts.mTileY), (i32::MIN, -10000));

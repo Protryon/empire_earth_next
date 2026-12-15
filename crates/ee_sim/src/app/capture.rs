@@ -221,16 +221,20 @@ pub fn ee_app_capture_flush() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
-    fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
-        recorded_on(Default::default(), run)
+    pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_as("main", run)
     }
 
-    fn recorded_on(owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
-        let name = format!("ee-sim-capture-{}-{:?}", std::process::id(), current().id());
+    pub(crate) fn recorded_as(label: &str, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_on(label, Default::default(), run)
+    }
+
+    fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
         let writer = BufWriter::new(File::create_new(&path).unwrap());
         assert!(owner.stream.set(Some(Mutex::new(CaptureStream::new(writer)))).is_ok());
@@ -240,6 +244,25 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         bytes
+    }
+
+    #[test]
+    fn staged_calamities_record_only_to_their_session_and_release_it_on_teardown() {
+        use crate::world::game_hooks::SharedWorld;
+        let live = SharedWorld::default();
+        let staged = SharedWorld::default();
+        let writer = Arc::downgrade(&staged.recording);
+        let tag = u32::from_le_bytes(*b"CALK");
+        let live_bytes = recorded_on("live", live.recording.clone(), |_| {
+            let staged_bytes = recorded_on("staged", staged.recording.clone(), |_| {
+                staged.environment.calamities.recording.commit(tag, b"staged");
+                live.environment.calamities.recording.commit(tag, b"live");
+            });
+            assert_eq!(staged_bytes, record_bytes(tag, b"staged"));
+        });
+        assert_eq!(live_bytes, record_bytes(tag, b"live"));
+        drop(staged);
+        assert!(writer.upgrade().is_none());
     }
 
     #[test]
@@ -330,7 +353,7 @@ mod tests {
         let stats = statistics_digest(&player.stats_store, 31);
         let events = player.events.events.as_ref().unwrap().digest();
         let mut world = crate::World::new();
-        let bytes = recorded_on(world.shared.recording.clone(), move |_| {
+        let bytes = recorded_on("player", world.shared.recording.clone(), move |_| {
             world.set_player(id, player);
             let handle = world.player_handle(id);
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));

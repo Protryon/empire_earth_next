@@ -86,6 +86,12 @@ impl Player {
         self.ai_session.as_ref().expect("AI callback on unregistered player")
     }
 
+    /// Staged and installed players share the recording of their owner.
+    /// Detached construction records do not yet participate in a capture.
+    pub(crate) fn recording(&self) -> Option<&std::sync::Arc<crate::app::capture::Recording>> {
+        self.ai_session.as_ref().map(|session| &session.shared.recording)
+    }
+
     /// Creates a fresh default player (plain kind, no computer-player state).
     pub fn new() -> Self {
         Self::default()
