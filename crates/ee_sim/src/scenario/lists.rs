@@ -118,7 +118,7 @@ pub trait Lists {
     /// An area's `SetAnchor` (x, y).
     fn set_anchor(&mut self, area: Element, x: i32, y: i32);
     /// `Prepare`'s media of unit class `class` for player `player` loaded and kept.
-    fn load_media(&mut self, player: i32, class: u32);
+    fn load_media(&mut self, player: i32, handle: u64, class: u32);
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields));
     fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue));
 }
@@ -864,9 +864,8 @@ impl Lists for LiveLists {
     fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
         super::entry::ee_scenario_en_area_set_anchor(area, x, y);
     }
-    fn load_media(&mut self, player: i32, class: u32) {
+    fn load_media(&mut self, player: i32, handle: u64, class: u32) {
         use crate::world::unit_arrays::VecMember;
-        let handle = super::world_views::player_handle(player as u32 as i64).unwrap_or(0);
         // Media loading can re-enter the world, so acquire the manager only after it returns.
         crate::units::host_fwd::player_class_media(
             handle,
@@ -939,7 +938,11 @@ const OBJECT_ACTION_CREATE: u32 = 0;
 /// `EEScenarioManager::Prepare`'s media: for each trigger's effect entries in order, a Create Object effect whose
 /// object is not picked on the map, whose owner choice names one player (`ChoosePlayer`, listed) and whose class
 /// exists has that player's media of the class loaded.
-pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
+pub(super) fn prepare_media<L: Lists + ?Sized, H: Host>(
+    scene: super::world_views::ScenarioContext<'_>,
+    l: &mut L,
+    h: &mut H,
+) {
     for t in 0..l.count(ScenarioElementKind::Triggers) {
         let trigger = l.at(ScenarioElementKind::Triggers, t);
         for k in 0..l.entry_count(trigger, true) {
@@ -965,7 +968,7 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
             }
             let (_, players) = choose_player_recorded(h, o.mOwner as i32, false, true);
             if players.len() == 1 && o.mClass != 0 && h.read(ScenarioRead::ClassExists(o.mClass as i32)) != 0 {
-                l.load_media(players[0], o.mClass);
+                l.load_media(players[0], scene.player(players[0] as u32 as usize).unwrap_or_default(), o.mClass);
             }
         }
     }
@@ -1089,7 +1092,7 @@ mod tests {
         fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
             self.anchors.push((un(area), x, y));
         }
-        fn load_media(&mut self, player: i32, class: u32) {
+        fn load_media(&mut self, player: i32, _: u64, class: u32) {
             self.media.push((player, class));
         }
         fn resource(&mut self, which: usize) -> Vec<u8> {
@@ -1172,7 +1175,7 @@ mod tests {
         }
         let t = m.add(T, "t");
         m.entries[t][1] = vec![0, 1, 2, 3, 1];
-        prepare_media(&mut m, &mut Players);
+        prepare_media(Default::default(), &mut m, &mut Players);
         assert_eq!(m.media, [(3, 30), (3, 30)]);
     }
 

@@ -84,6 +84,7 @@ pub struct StepRead {
     unit: AIUnit,
     time: i64,
     action: Option<ActionStart>,
+    gather_action: Option<u32>,
 }
 
 struct ActionStart {
@@ -130,9 +131,11 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
     unit.state = world.with_unit_store_ctx(|store, diagnostics| {
         recorded_state(store, &mut diagnostics.reads, id, object, unit.state)
     });
-    let action = if previous_id.is_some()
-        || (unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER))
-    {
+    // The store may supply a different goal kind, but IsActive always
+    // consults the unit's current goal. No callback intervenes here.
+    let gather = unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER);
+    let gather_action = if previous_id.is_none() && gather { inactive_action(world, object) } else { None };
+    let action = if previous_id.is_some() || gather {
         None
     } else {
         let first = if command == 0 || unit.state.waiting(time) {
@@ -145,7 +148,7 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
         };
         Some(ActionStart { command, first })
     };
-    StepRead { words, unit, time, action }
+    StepRead { words, unit, time, action, gather_action }
 }
 
 impl EeUnitsAIState {
@@ -162,13 +165,11 @@ trait StepSource {
     fn command(&self) -> u64;
     fn unit_id(&self) -> u32;
     fn final_words(&self) -> [u32; 2];
-    fn gather_inactive(&self) -> Option<u32>;
     fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64;
-    fn action_type(&self, action: u64) -> u32;
     fn start_action(&mut self, action: u32);
     fn action_changed(&mut self);
     fn drop_finished_goals(&mut self);
-    fn update_camouflage(&mut self, action_type: u32);
+    fn update_camouflage(&mut self, action: u64);
     fn set_command(&mut self, action: u64);
     fn set_next_trigger_time(&mut self, time: u32);
 }
@@ -196,10 +197,9 @@ pub trait AIHost {
     /// the trigger's view and its conditions (copied)
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead;
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64;
-    fn action_type(&mut self, action: u64) -> u32;
     fn start_action(&mut self, action: u32);
     fn drop_finished_goals(&mut self);
-    fn set_command(&mut self, action: u64, action_type: u32);
+    fn set_command(&mut self, action: u64);
     fn set_next_trigger_time(&mut self, value: u32);
 }
 
@@ -352,8 +352,7 @@ fn ai_step_with_state(
         if result == 1 {
             // the C++ dereferences the action (a script's trigger always links its actions)
             let action = next.unwrap_or(0);
-            let kind = host.action_type(action);
-            host.set_command(action, kind);
+            host.set_command(action);
         }
     }
     if final_state.unwrap_or_else(|| host.state()).command as u32 == EEUnitActionID::kActionIdle as u32 {
@@ -366,6 +365,7 @@ fn ai_step_with_state(
 /// released before it returns) and counts a record that differs in the world's step diagnostics.
 struct StoreHost<'a, O: StepSource + ?Sized> {
     ops: &'a mut O,
+    gather_action: Option<u32>,
     id: u32,
     object: u64,
 }
@@ -398,7 +398,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         self.ops.command()
     }
     fn gather_inactive(&mut self) -> Option<u32> {
-        self.ops.gather_inactive()
+        self.gather_action.take()
     }
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead {
         if action == 0 {
@@ -416,9 +416,6 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         }
         event
     }
-    fn action_type(&mut self, action: u64) -> u32 {
-        self.ops.action_type(action)
-    }
     fn start_action(&mut self, action: u32) {
         self.ops.start_action(action);
         self.ops.action_changed();
@@ -426,8 +423,8 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
     fn drop_finished_goals(&mut self) {
         self.ops.drop_finished_goals();
     }
-    fn set_command(&mut self, action: u64, action_type: u32) {
-        self.ops.update_camouflage(action_type);
+    fn set_command(&mut self, action: u64) {
+        self.ops.update_camouflage(action);
         self.ops.set_command(action);
         self.ops.action_changed();
     }
@@ -441,9 +438,14 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
 /// evaluations; the command and the next trigger time after).
 fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIStepOut {
     let noting = crate::units::notes::noting();
-    let StepRead { words: [command, next, time], unit: AIUnit { id, is_citizen, state }, time: game_time, action } =
-        ops.read_step(object, None);
-    let mut host = StoreHost { ops, id, object };
+    let StepRead {
+        words: [command, next, time],
+        unit: AIUnit { id, is_citizen, state },
+        time: game_time,
+        action,
+        gather_action,
+    } = ops.read_step(object, None);
+    let mut host = StoreHost { ops, id, object, gather_action };
     let out = ai_step_with_state(&mut host, state, is_citizen, game_time, action);
     if noting {
         let [final_command, final_next] = ops.final_words();
@@ -465,8 +467,14 @@ pub mod game {
             Some(self.0)
         }
         fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead {
-            let time = if previous_id.is_none() { crate::units::cu_view::game_time() } else { 0 };
-            crate::world::game_hooks::with_world_mut(|world| read_step_in(world, object, previous_id, time))
+            crate::world::game_hooks::with_world_mut(|world| {
+                let time = if previous_id.is_none() {
+                    crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time())
+                } else {
+                    0
+                };
+                read_step_in(world, object, previous_id, time)
+            })
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             let class = class.unwrap_or_else(|| uai_fwd_view::class_of(self.0));
@@ -486,12 +494,6 @@ pub mod game {
             .flatten()
             .unwrap_or_default()
         }
-        fn gather_inactive(&self) -> Option<u32> {
-            crate::world::game_hooks::with_world(|w| inactive_action(w, self.0))
-        }
-        fn action_type(&self, action: u64) -> u32 {
-            crate::units::script::action_kind(action).unwrap_or(0)
-        }
         fn start_action(&mut self, action: u32) {
             uai_fwd_view::start_action(self.0, i64::from(action));
         }
@@ -501,11 +503,11 @@ pub mod game {
         fn drop_finished_goals(&mut self) {
             crate::units::goals::ee_units_unit_drop_finished_goals(self.0, false);
         }
-        fn update_camouflage(&mut self, action_type: u32) {
+        fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(
                 &mut crate::units::cu_body::game::Game::default(),
                 self.0,
-                i64::from(action_type as i32),
+                crate::units::cu_misc::CamouflageCommand::Script(action),
             );
         }
         fn set_command(&mut self, action: u64) {
@@ -612,9 +614,6 @@ mod tests {
             self.log.push(format!("cond {trigger}"));
             self.answers.iter().find(|(t, _)| *t == trigger).map(|(_, a)| *a).unwrap_or(0)
         }
-        fn action_type(&mut self, action: u64) -> u32 {
-            self.types.iter().find(|(a, _)| *a == action).map(|(_, t)| *t).unwrap()
-        }
         fn start_action(&mut self, action: u32) {
             self.log.push(format!("start {action}"));
             self.state.command = i64::from(action);
@@ -623,7 +622,8 @@ mod tests {
             self.log.push("drop".into());
             self.state.goal_kind = self.goal_after_drop;
         }
-        fn set_command(&mut self, action: u64, action_type: u32) {
+        fn set_command(&mut self, action: u64) {
+            let action_type = self.types.iter().find(|(a, _)| *a == action).map(|(_, t)| *t).unwrap();
             self.log.push(format!("command {action:#x} {action_type}"));
             self.command = action;
             self.state.command = i64::from(action_type);
@@ -829,7 +829,7 @@ mod ops_tests {
         Start(u32),
         Changed,
         Drop,
-        Camouflage(u32),
+        Camouflage(u64),
         Command(u64),
         Next(u32),
     }
@@ -852,6 +852,7 @@ mod ops_tests {
                 words: [self.state.command as u32, self.state.next_trigger_time as u32, self.time as u32],
                 time: self.time,
                 action: None,
+                gather_action: None,
             }
         }
         fn command(&self) -> u64 {
@@ -863,15 +864,9 @@ mod ops_tests {
         fn final_words(&self) -> [u32; 2] {
             [self.state.command as u32, self.state.next_trigger_time as u32]
         }
-        fn gather_inactive(&self) -> Option<u32> {
-            None
-        }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             self.log.push(Event::Condition(trigger, class));
             self.answer
-        }
-        fn action_type(&self, _: u64) -> u32 {
-            0
         }
         fn start_action(&mut self, a: u32) {
             self.log.push(Event::Start(a))
@@ -882,7 +877,7 @@ mod ops_tests {
         fn drop_finished_goals(&mut self) {
             self.log.push(Event::Drop)
         }
-        fn update_camouflage(&mut self, a: u32) {
+        fn update_camouflage(&mut self, a: u64) {
             self.log.push(Event::Camouflage(a))
         }
         fn set_command(&mut self, a: u64) {
@@ -893,7 +888,7 @@ mod ops_tests {
         }
     }
     fn host(r: &mut Rec) -> StoreHost<'_, Rec> {
-        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555 }
+        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555, gather_action: None }
     }
     #[test]
     fn the_members_are_read_when_the_store_has_no_record() {
@@ -911,12 +906,19 @@ mod ops_tests {
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
         let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         assert_eq!(inactive_action(&world, object), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = crate::ids::GoalId::from_raw(goal);
         assert_eq!(inactive_action(&world, object), None);
         world.goals_mut().get_raw_mut(goal).unwrap().is_active = false;
         assert_eq!(inactive_action(&world, object), Some(EEUnitActionID::kActionIdle as u32));
+        assert_eq!(read_step_in(&mut world, object, None, 0).gather_action, None);
+        world.units_mut().get_mut(id).unwrap().complex.mIsCitizen = true;
+        let first = read_step_in(&mut world, object, None, 0);
+        assert_eq!(first.gather_action, Some(EEUnitActionID::kActionIdle as u32));
+        assert!(first.action.is_none());
+        assert_eq!(read_step_in(&mut world, object, Some(0), 0).gather_action, None);
         crate::units::goal_obj::dealloc_in(&mut world, goal);
         assert_eq!(inactive_action(&world, object), Some(0));
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
@@ -926,8 +928,8 @@ mod ops_tests {
     #[test]
     fn a_command_is_set_after_the_camouflage_and_announced() {
         let mut r = Rec::default();
-        host(&mut r).set_command(0x77, 2001);
-        assert_eq!(r.log, [Event::Camouflage(2001), Event::Command(0x77), Event::Changed]);
+        host(&mut r).set_command(0x77);
+        assert_eq!(r.log, [Event::Camouflage(0x77), Event::Command(0x77), Event::Changed]);
         r.log.clear();
         host(&mut r).start_action(5000);
         assert_eq!(r.log, [Event::Start(5000), Event::Changed]);

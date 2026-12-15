@@ -24,18 +24,6 @@ fn unit_is_passable_by(unit: u64, other: u64) -> bool {
     })
 }
 
-/// `EEUnit::FinishLoad`: the loaded health fraction back to hit points (a unit with a class).
-fn unit_finish_load(unit: u64) {
-    let max_hp = crate::units::uu_host::read(|t| {
-        rec::unit_view(t, unit).filter(|u| u.class().is_some()).and_then(|u| u.stats()).map(|s| s.max_hit_points())
-    });
-    if let Some(max_hp) = max_hp {
-        rec::with_unit_mut(unit, |u| {
-            crate::units::unit_load::finish_hit_points(&mut u.unit, max_hp as i32);
-        });
-    }
-}
-
 pub mod game {
     use super::*;
     use crate::units::{
@@ -109,7 +97,7 @@ pub mod game {
         if complex(unit) {
             cu_life::free_node(&mut Complex::default(), unit)
         } else {
-            crate::world::game_hooks::rts_free_node(unit)
+            crate::units::eu_more::rts_free_node(&mut crate::units::eu_more::Game, unit)
         }
     }
     pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
@@ -151,7 +139,7 @@ pub mod game {
         if complex(unit) {
             dop_more::game::finish_load(unit, major as u32, minor as u32);
         }
-        unit_finish_load(unit);
+        crate::units::step::UnitStep::live(unit, |step| step.finish_load());
     }
 }
 
@@ -201,10 +189,5 @@ pub mod shims {
     /// `EEUnitStoreLinked(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_linked`)
     pub fn store_linked(unit: usize) {
         crate::units::us_fill::game::ee_units_store_linked(unit as u64)
-    }
-
-    /// `EEUnitStoreRemove(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_remove`)
-    pub fn store_remove(unit: usize) {
-        crate::units::us_fill::game::ee_units_store_remove_object(unit as u64)
     }
 }

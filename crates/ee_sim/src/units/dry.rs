@@ -804,8 +804,8 @@ impl<G: Host> Host for DryHost<G> {
     fn object_hit_points(&mut self, unit: u32) -> i32 {
         self.game.object_hit_points(unit)
     }
-    fn player_record(&mut self, player: u64) -> Option<crate::units::players::PlayerRecord> {
-        self.game.player_record(player)
+    fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
+        self.game.hostile_to(owner, player)
     }
     fn player_selection(&mut self, player: HostRef) -> HostRef {
         self.log(&[PLAYER_SELECTION, pid(player)]);

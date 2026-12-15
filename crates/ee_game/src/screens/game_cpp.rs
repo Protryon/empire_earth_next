@@ -175,6 +175,15 @@ impl ShimArg for &mut f32 {
 }
 
 #[cfg(test)]
+impl ShimArg for &mut [f32; 3] {
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        for coordinate in self {
+            coordinate.fake(name, fake);
+        }
+    }
+}
+
+#[cfg(test)]
 impl ShimArg for &crate::screens::lobby_form::LobbyPlayer {}
 
 #[cfg(test)]
@@ -668,9 +677,7 @@ shims! {
     fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    fn hot_key_unit_x(index: u32) -> f32 = es_direct::hot_key_unit_x;
-    fn hot_key_unit_y(index: u32) -> f32 = es_direct::hot_key_unit_y;
-    fn hot_key_unit_z(index: u32) -> f32 = es_direct::hot_key_unit_z;
+    fn hot_key_location(index: u32, location: &mut [f32; 3]) = es_direct::hot_key_location;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
@@ -915,10 +922,7 @@ shims! {
     fn mf_wall_start_y(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: &mut u32) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: &FormCallHead) = tk_direct::mf_info_set_text;
-    fn mf_info_unit_type(rec: &FormCallHead) -> u32 = uit_direct::mf_info_unit_type;
-    fn unit_class_count() -> u32 = ui14a_direct::unit_class_count;
-    fn unit_class_exists(kind: u32) -> bool = ui14a_direct::unit_class_exists;
-    fn player_class_has_button(kind: u32) -> bool = tech_direct::player_class_has_button;
+    fn mf_info_has_button(rec: &FormCallHead) -> bool = ui15a_direct::mf_info_has_button;
     fn mf_info_portrait_id(rec: &FormCallHead) -> i64 = ui15a_direct::mf_info_portrait_id;
     fn mf_info_load_sound(rec: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) = ui15a_direct::mf_info_load_sound;
     fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) = ui14a_direct::mf_poll_new;

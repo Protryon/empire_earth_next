@@ -146,9 +146,15 @@ impl MoveHost for Mock {
         }
         (*self.u(obj).cx).clone()
     }
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
+    fn edit_motion(&mut self, obj: u64, f: impl FnOnce(&EeUnitsUnitFields, &mut EeUnitsComplexUnitFields)) {
         if obj != 0 {
-            f(&mut self.u(obj).cx);
+            let cx = &mut self.u(obj).cx;
+            let before = cx.mVelocity;
+            f(&EeUnitsUnitFields::default(), cx);
+            let after = cx.mVelocity;
+            if after != before {
+                self.say(format!("velocity {after}"));
+            }
         }
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
@@ -349,9 +355,6 @@ impl MoveHost for Mock {
     fn merge_waypoints(&mut self, _unit: u64, _path: &mut Vec<Ge3DPoint>) {
         self.say("merge".into());
     }
-    fn set_velocity(&mut self, _unit: u64, v: f32) {
-        self.say(format!("velocity {v}"));
-    }
     fn start_action(&mut self, _unit: u64, action: i32) {
         self.say(format!("action {action}"));
     }
@@ -453,7 +456,11 @@ fn find_path_without_a_path_waits_then_idles() {
     find_path(&mut m, c, u);
     assert_eq!(m.u(u).cx.mCollisionState, 2);
     m.log.clear();
+    m.u(u).cx.mVelocity = 1.0;
+    m.u(u).cx.mCollisionResolutionCount = 2.0;
     find_path(&mut m, c, u);
+    assert_eq!(m.u(u).cx.mVelocity, 0.0);
+    assert_eq!(m.u(u).cx.mCollisionResolutionCount, 0.0);
     assert_eq!(m.u(u).cx.mCollisionState, 0);
     assert_eq!(m.u(u).cx.mCurrentPhysicsAction, 6);
     let tail: Vec<_> = m.log.iter().rev().take(4).rev().cloned().collect();

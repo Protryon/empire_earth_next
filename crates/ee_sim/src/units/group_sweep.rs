@@ -605,7 +605,7 @@ pub mod game {
     use std::ffi::c_void;
 
     use super::*;
-    use crate::units::host::GameHost;
+    use crate::units::{group_host::GameGroups, group_obj::GroupHost, host::GameHost};
     use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
     const AI_KIND_HERO: u64 = 0x1b;
@@ -624,8 +624,8 @@ pub mod game {
         matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
     }
 
-    fn own_unit(u: &UnitView<'_>) -> OwnUnit {
-        let class = u.class().map(|c| OwnClass {
+    fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
+        let class = u.class_in(world).map(|c| OwnClass {
             unit_type: c.unit_type(),
             land_building: land_building(&c),
             garrison: c.unit_class().fields.mGarrisonCapacity > 0,
@@ -656,10 +656,18 @@ pub mod game {
         out
     }
 
-    fn player_facts(t: &WorldRead, w: &WorldView<'_>, index: usize, n: usize) -> Option<PlayerFacts> {
-        let p = w.player(index)?;
-        let own: Vec<OwnUnit> = p.units().filter(|u| u.is_complex()).map(|u| own_unit(&u)).collect();
-        let next_first = w.player((index + 1) % n).and_then(|q| q.units().find(|u| u.is_complex()).map(|u| u.id()));
+    fn player_facts(t: &WorldRead, index: usize, n: usize) -> Option<(PlayerFacts, u64)> {
+        // Roster and next player are read together. The tech tree and calamity
+        // host calls below can access the world themselves.
+        let (player, own, next_first) = GameGroups.inspect(|world, _| {
+            let w = WorldView::from_world(world)?;
+            let p = w.player(index)?;
+            let own = p.units_in(world).filter(|u| u.is_complex()).map(|u| own_unit(world, &u)).collect();
+            let next_first =
+                w.player((index + 1) % n).and_then(|q| q.units_in(world).find(|u| u.is_complex()).map(|u| u.id()));
+            Some((p.handle(), own, next_first))
+        })?;
+        let p = PlayerView::of(t, player)?;
         let nodes = nodes(&p);
         let find = |unit_type: u64| {
             nodes
@@ -696,23 +704,27 @@ pub mod game {
             calamities.push(TECH_TELEPORT as i32);
         }
         // the first technology of each kind 0-9 and the first hero's
-        let mut by_kind = [NONE; 11];
-        for (id, d) in &nodes {
-            let Some(d) = d else { continue };
-            let (kind, class) = (d.mKind as i64, d.mUnitClass as i64);
-            if (0..10).contains(&kind) && by_kind[kind as usize] == NONE {
-                by_kind[kind as usize] = *id as i32;
+        let research = GameGroups.inspect(|world, _| {
+            let mut by_kind = [NONE; 11];
+            for (id, d) in &nodes {
+                let Some(d) = d else { continue };
+                let (kind, class) = (d.mKind as i64, d.mUnitClass as i64);
+                if (0..10).contains(&kind) && by_kind[kind as usize] == NONE {
+                    by_kind[kind as usize] = *id as i32;
+                }
+                if by_kind[10] == NONE
+                    && class > 0
+                    && world.unit_classes().at(class as usize).is_some_and(|c| c.fields.mAIKind as u64 == AI_KIND_HERO)
+                {
+                    by_kind[10] = *id as i32;
+                }
             }
-            if by_kind[10] == NONE
-                && class > 0
-                && ((class as u64) as usize) < ClassView::count(t)
-                && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() == AI_KIND_HERO)
-            {
-                by_kind[10] = *id as i32;
-            }
-        }
-        let research = by_kind.iter().copied().filter(|&k| k != NONE).collect();
-        Some(PlayerFacts { index: index as u32, id: p.id(), own, next_first, build_techs, calamities, research })
+            by_kind.into_iter().filter(|&k| k != NONE).collect()
+        });
+        Some((
+            PlayerFacts { index: index as u32, id: p.id(), own, next_first, build_techs, calamities, research },
+            player,
+        ))
     }
 
     /// EE-SIM runs this sweep every five game minutes. Only the dry command
@@ -722,19 +734,26 @@ pub mod game {
             return;
         }
         crate::units::goal_obj::with_world_read(|t| {
-            let Some(w) = WorldView::global(t) else { return };
-            let n = w.num_players() as usize;
-            // the first unit of any list with resources left (a mine, a tree, a herd animal)
-            let resource = (0..n)
-                .filter_map(|p| w.player(p))
-                .find_map(|p| p.units().find(|u| u.is_unit() && u.resource_amount() > 0))
-                .map(|u| (u.id(), u.class().map(|c| c.unit_type())));
-            let map_size = w.map().map_or(0, |m| m.size());
-            let facts = WorldFacts { resource, map_size };
+            let Some((n, facts)) = GameGroups.inspect(|world, _| {
+                let w = WorldView::from_world(world)?;
+                let n = w.num_players() as usize;
+                let resource = (0..n)
+                    .filter_map(|p| w.player(p))
+                    .find_map(|p| p.units_in(world).find(|u| u.is_unit() && u.resource_amount() > 0))
+                    .map(|u| (u.id(), u.class_in(world).map(|c| c.unit_type())));
+                let map_size = w.map().map_or(0, |m| m.size());
+                Some((n, WorldFacts { resource, map_size }))
+            }) else {
+                return;
+            };
             for index in 0..n {
-                let Some(p) = player_facts(t, &w, index, n) else { continue };
-                let player = w.player(index).map_or(std::ptr::null_mut(), |v| v.handle() as *mut c_void);
-                let on_map = |x: i64, y: i64| w.map().is_some_and(|m| m.tile(x, y).is_some());
+                let Some((p, player)) = player_facts(t, index, n) else { continue };
+                let player = player as *mut c_void;
+                let on_map = |x: i64, y: i64| {
+                    GameGroups.inspect(|world, _| {
+                        WorldView::from_world(world).and_then(|view| view.map()).is_some_and(|m| m.tile(x, y).is_some())
+                    })
+                };
                 player_cases(&p, &facts, on_map, |c, units| {
                     let mut host = DryHost::new(GameHost::for_sweep(), units);
                     run_body(c, HostRef(player), &mut host);

@@ -53,8 +53,7 @@ fn at_war(host: &mut impl Host, target: &EeUnitRecord, player: u64) -> bool {
     if target.player == player {
         return false;
     }
-    let Some(me) = host.player_record(player) else { return false };
-    host.player_record(target.player).and_then(|p| p.enemies.get(me.id as usize).copied()).unwrap_or(0) != 0
+    host.hostile_to(target.player, player)
 }
 
 /// The attack goal's copy for one airport (`EEAttackUnitCast(theGoal->Clone())`) and the goal a queue takes: the

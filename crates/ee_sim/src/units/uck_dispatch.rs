@@ -112,6 +112,10 @@ enum Creation {
     Base,
 }
 
+fn creation_for_class(class: &crate::world::UnitClass) -> (u64, Creation) {
+    (class.as_handle(), creation(class_kinds_of(class.fields.mCategory as u32)))
+}
+
 fn creation(k: u64) -> Creation {
     if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
         Creation::Mining
@@ -338,11 +342,30 @@ pub mod game {
         }
     }
 
-    pub fn create_unit(class: u64, creator: u64, [x, y]: [i32; 2], player: i32, foundation: bool) -> i64 {
+    /// Resolve the table slot and its inherited creation behavior together. Unit creation
+    /// may re-enter the class table and must start after the lookup releases the world.
+    pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
+        let (class, kind) =
+            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), creation_for_class)?;
+        Some(create_resolved(kind, class, 0, tile, player, false))
+    }
+
+    pub fn create_unit(class: u64, creator: u64, tile: [i32; 2], player: i32, foundation: bool) -> i64 {
+        create_resolved(creation(kinds(class)), class, creator, tile, player, foundation)
+    }
+
+    fn create_resolved(
+        kind: Creation,
+        class: u64,
+        creator: u64,
+        [x, y]: [i32; 2],
+        player: i32,
+        foundation: bool,
+    ) -> i64 {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         let h = &mut Game::default();
         let player = i64::from(player);
-        let unit = match creation(kinds(class)) {
+        let unit = match kind {
             Creation::Mining => {
                 ucb_release::mining_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
             }

@@ -30,8 +30,8 @@ pub struct EeUnitsUnitClassFillIn {
     /// `EEAnimal::Find(unit type)` found a record: its animal id (else 1000)
     pub has_animal: bool,
     pub animal_id: i32,
-    /// the class's AI script (a script.rs handle; 0: none)
-    pub ai_script: u64,
+    /// Whether the AI script provides GetNextPatrolPoint.
+    pub has_patrol_action: bool,
 }
 
 const CATEGORY_AMBIENT: u32 = 0;
@@ -125,6 +125,13 @@ const COMMAND_BEHAVIOR: u32 = 0x1d;
 const COMMAND_PATROL: u32 = 0x12;
 /// `kActionGetNextPatrolPoint`
 const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
+
+impl EeUnitsUnitClassFillIn {
+    pub(super) fn with_script(mut self, script: &crate::units::script::Script) -> Self {
+        self.has_patrol_action = script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT);
+        self
+    }
+}
 
 /// the largest line of sight (0x447ac8)
 const MAX_LINE_OF_SIGHT: f32 = 32.0;
@@ -404,8 +411,7 @@ macro_rules! fill_fields_body {
         ];
         // the first eight commands only, as the original's loops
         f.mCanChangeBehavior = f.mCommands[..8].contains(&COMMAND_BEHAVIOR);
-        f.mCanPatrol = f.mCommands[..8].contains(&COMMAND_PATROL)
-            && crate::units::script::find_action($input.ai_script, ACTION_GET_NEXT_PATROL_POINT) != 0;
+        f.mCanPatrol = f.mCommands[..8].contains(&COMMAND_PATROL) && $input.has_patrol_action;
         f.mIsObstacle = flag($u8!(is_obstacle));
         f.mIsTree = f.mResourceType == RESOURCE_WOOD;
         f

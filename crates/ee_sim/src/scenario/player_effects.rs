@@ -63,23 +63,21 @@ fn ambient_weather(has_environment: bool, enabled: bool, apply: impl FnOnce(bool
 }
 
 #[cfg(not(test))]
-fn project<R: Default>(read: impl FnOnce(WorldView<'_>) -> R) -> R {
-    super::world_views::with_read(|token| WorldView::global(token).map(read).unwrap_or_default())
-}
-
-#[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHost<'_, G> {
     fn current_player(&mut self) -> i32 {
-        project(|view| view.fields().get().mCurrentPlayer)
+        self.scene.view.map_or(0, |view| view.fields().get().mCurrentPlayer)
     }
 
     fn player_observer(&mut self, player: i32) -> bool {
-        project(|view| view.player(player as u32 as usize).is_some_and(|p| p.rts().get().mObserverMode))
+        self.scene
+            .view
+            .and_then(|view| view.player(player as u32 as usize))
+            .is_some_and(|p| p.rts().get().mObserverMode)
     }
 
     fn player_result(&mut self, player: i32, won: bool) {
         use crate::units::player_rest;
-        let handle = super::world_views::player_handle(player.into()).unwrap_or(0);
+        let handle = self.scene.player(player as usize).unwrap_or(0);
         finish_player(
             player,
             won,
@@ -89,14 +87,21 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_computer_active(&mut self, player: i32, active: bool) {
-        let computer = project(|view| view.player(player as u32 as usize).map_or(0, |p| p.computer_player_handle()));
+        let computer = self
+            .scene
+            .view
+            .and_then(|view| view.player(player as u32 as usize))
+            .map_or(0, |p| p.computer_player_handle());
         crate::cp::player_game::ee_cp_pl_set_active(computer, active);
     }
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
         let ids = [player as u32, other as u32];
-        let (players, map) =
-            project(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()));
+        let (players, map) = self
+            .scene
+            .view
+            .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
+            .unwrap_or_default();
         crate::units::player_diplomacy::set_world_stance(ids, players, stance, map);
     }
 
@@ -106,7 +111,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {
         super::world_views::update_player(player.into(), |p| p.rts.mSeesAll = enabled);
-        if project(|view| is_current(view, player)) {
+        if self.scene.view.is_some_and(|view| is_current(view, player)) {
             G::redraw_minimap();
         }
     }
@@ -134,11 +139,9 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
-        project(|view| {
-            if let Some(physics) = view.physics() {
-                super::world_views::put_rec(physics, |p| p.mTimeOfDayRuns = enabled);
-            }
-        });
+        if let Some(physics) = self.scene.view.and_then(|view| view.physics()) {
+            super::world_views::put_rec(physics, |p| p.mTimeOfDayRuns = enabled);
+        }
     }
 
     fn set_game_speed(&mut self, speed: f32) {
@@ -146,7 +149,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
-        let has_environment = project(|view| !view.fields().get().mEnvironmentManager.is_null());
+        let has_environment = self.scene.view.is_some_and(|view| !view.fields().get().mEnvironmentManager.is_null());
         ambient_weather(has_environment, enabled, G::enable_environment);
     }
 }

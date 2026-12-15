@@ -136,3 +136,38 @@ fn completion_runs_after_placement_and_before_grounding() {
     assert_eq!(create(&mut host, &t, 1, 2, (3, 4), &mut finish), 8);
     rec::with_units_mut(|units| units.remove(id)).unwrap();
 }
+
+#[test]
+fn production_resumes_after_callbacks_and_rechecks_the_producer() {
+    use crate::ids::{ClassId, SavedUnitId, TileNodeHandle};
+    use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_fields::PhysicsModelHandle};
+    let mut world = crate::World::new();
+    for index in [2, 4] {
+        let mut class = UnitClass::new();
+        class.fields.mAirTrafficType = 1;
+        class.fields.mCategory = 3;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(crate::units::pm::ee_units_pm_model(1).cast());
+        world.unit_classes_mut().insert(ClassId::new(index), class);
+    }
+    let mut airport = Box::new(Unit::new(true));
+    airport.unit.mHitPoints = 1;
+    airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    airport.rts.mUnitID = 42;
+    let (id, handle) = world.units_mut().insert(airport, false);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mComplexUnit = Some(id);
+    u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
+    world.units_mut().register_saved_id(SavedUnitId::new(42), id);
+    let mut owner = crate::world::Player::new();
+    owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    let player = PlayerView::from_player(&owner);
+    let producers = [42, 0, 0, 0, 0];
+    let mut failed = 0;
+    let mut classes = (0..5).step_by(2);
+    let plan = next_production(&world, player, 100, &producers, &mut classes, &mut failed).unwrap();
+    assert_eq!((plan.from, plan.index, plan.before), (handle, 2, 42));
+    assert_eq!(failed, 0);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(next_production(&world, player, 100, &producers, &mut classes, &mut failed), None);
+    assert_eq!(failed, 1);
+}

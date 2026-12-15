@@ -1126,13 +1126,14 @@ pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
 
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
-pub struct EeScenarioEvGame<C> {
+pub struct EeScenarioEvGame<'a, C> {
+    pub(super) scene: super::world_views::ScenarioContext<'a>,
     game: std::marker::PhantomData<C>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
 
 #[cfg(not(test))]
-impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioEvGame<C> {
+impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioEvGame<'_, C> {
     fn capturing(&mut self) -> bool {
         crate::app::capture_record::active()
     }
@@ -1219,7 +1220,12 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     player: u64,
     unit: u64,
 ) -> i32 {
-    let mut host = EeScenarioEvGame::<Game> { game: std::marker::PhantomData, unit_steps: Default::default() };
+    let token = super::world_views::token();
+    let mut host = EeScenarioEvGame::<Game> {
+        scene: super::world_views::ScenarioContext::new(&token),
+        game: std::marker::PhantomData,
+        unit_steps: Default::default(),
+    };
     trigger(&mut host, event, index, id, player, unit)
 }
 

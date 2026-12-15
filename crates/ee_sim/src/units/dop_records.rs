@@ -190,8 +190,15 @@ pub(super) fn observe(
     Some(view.mModel)
 }
 
-pub(super) fn finish_fractions(world: &mut World, unit: u64) {
-    let Some(u) = rec::unit_in(world, unit) else { return };
+/// A legacy foundation's media must be unloaded after releasing the arena.
+#[derive(Debug, PartialEq)]
+pub(super) struct FoundationMedia {
+    pub player: u64,
+    pub kind: u32,
+}
+
+fn finish_fractions(world: &mut World, unit: u64, legacy: bool) -> Option<FoundationMedia> {
+    let u = rec::unit_in(world, unit)?;
     let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let input = crate::units::unit_load::EeUnitsFinishLoadIn {
@@ -200,16 +207,25 @@ pub(super) fn finish_fractions(world: &mut World, unit: u64) {
         power: stats.map_or(0, |s| s.fields.mPower),
         garrison_capacity: class.map_or(0, |c| c.fields.mGarrisonCapacity),
     };
-    if let Some(u) = rec::unit_mut_in(world, unit) {
-        crate::units::unit_load::finish_fractions(&mut u.complex, &input);
+    let kind = class.map_or(0, |c| c.fields.mUnitType);
+    let land =
+        legacy && class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+    let u = rec::unit_mut_in(world, unit)?;
+    crate::units::unit_load::finish_fractions(&mut u.complex, &input);
+    if !legacy || !crate::units::dop_more::old_foundation(u, land, kind) {
+        return None;
     }
+    let owner = u.rts.mPlayer;
+    Some(FoundationMedia { player: rec::player_handle_in(world, owner), kind })
 }
 
 pub(super) enum RecordEdit {
     Unit(UnitEdit),
     PackAmount { source: u64, resource: bool },
     CopyView(u64),
-    FinishFractions,
+    FinishFractions { legacy: bool },
+    LauncherClass(u32),
+    Scale { saved: f32, scenario: bool },
     ClassDeletability,
 }
 
@@ -217,11 +233,11 @@ impl RecordEdit {
     /// Shared commit point for live loads and repairs. Resolve links and change
     /// the target under one borrow, after all technology and goal callbacks.
     #[cfg(not(test))]
-    pub(super) fn commit(self, target: u64) {
-        crate::world::game_hooks::with_world_mut(|world| self.apply(world, target));
+    pub(super) fn commit(self, target: u64) -> Option<FoundationMedia> {
+        crate::world::game_hooks::with_world_mut(|world| self.apply(world, target))
     }
 
-    pub(super) fn apply(self, world: &mut World, target: u64) {
+    pub(super) fn apply(self, world: &mut World, target: u64) -> Option<FoundationMedia> {
         match self {
             Self::Unit(edit) => {
                 if let Some(u) = rec::unit_mut_in(world, target) {
@@ -248,7 +264,21 @@ impl RecordEdit {
                     });
                 }
             }
-            Self::FinishFractions => finish_fractions(world, target),
+            Self::FinishFractions { legacy } => return finish_fractions(world, target, legacy),
+            Self::LauncherClass(index) => {
+                if let Some(id) = world.units().id_of_handle(target) {
+                    crate::units::unit_load::restore_launcher_class(world, id, index);
+                }
+            }
+            Self::Scale { saved, scenario } => {
+                let scale = crate::units::unit_load::saved_scale(saved, scenario, || {
+                    let class = rec::unit_in(world, target)?.unit.mUnitClass?;
+                    Some(world.class(class)?.fields.mScale)
+                });
+                if let Some(u) = rec::unit_mut_in(world, target) {
+                    UnitEdit::Scale(scale).apply(u);
+                }
+            }
             Self::ClassDeletability => {
                 let deletable = rec::unit_in(world, target)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
@@ -258,6 +288,7 @@ impl RecordEdit {
                 }
             }
         }
+        None
     }
 }
 
@@ -266,6 +297,37 @@ mod tests {
     use super::*;
 
     use crate::world::unit_fields::EeUnitsIgnoredTarget;
+
+    #[test]
+    fn load_resolves_the_class_and_only_reconstructs_old_foundations() {
+        let mut world = World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 43;
+        class.fields.mCategory = 2;
+        class.fields.mScale = 1.25;
+        let id = crate::ids::ClassId::new(3);
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.unit.mHitPoints = 1;
+        unit.complex.mIsBuilt = false;
+        unit.complex.mIsFoundation = false;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        RecordEdit::Scale { saved: 2.0, scenario: true }.apply(&mut world, handle);
+        RecordEdit::LauncherClass(3).apply(&mut world, handle);
+        let result = RecordEdit::FinishFractions { legacy: false }.apply(&mut world, handle);
+        assert_eq!(result, None);
+        let u = rec::unit_in(&world, handle).unwrap();
+        assert!(!u.complex.mIsFoundation);
+        assert_eq!(u.physical_model.scale, 1.25);
+        assert_eq!(u.complex.mLauncherClass, Some(id));
+        RecordEdit::Scale { saved: 2.0, scenario: false }.apply(&mut world, handle);
+        let result = RecordEdit::FinishFractions { legacy: true }.apply(&mut world, handle);
+        assert_eq!(result, Some(FoundationMedia { player: 0, kind: 43 }));
+        let u = rec::unit_in(&world, handle).unwrap();
+        assert!(u.complex.mIsFoundation);
+        assert_eq!(u.physical_model.scale, 2.0);
+    }
 
     #[test]
     fn loaded_ids_remain_pending_until_repair_and_clears_reset_both_lists() {
@@ -357,7 +419,7 @@ mod tests {
         x.mLastHitPoints = 0;
         x.mPower = 0;
         RecordEdit::ClassDeletability.apply(&mut w, h);
-        RecordEdit::FinishFractions.apply(&mut w, h);
+        assert_eq!((RecordEdit::FinishFractions { legacy: false }).apply(&mut w, h), None);
         let u = rec::unit_in(&w, h).unwrap();
         let x = &u.complex;
         assert!(!x.mIsDeletable);

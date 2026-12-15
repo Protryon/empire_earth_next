@@ -33,7 +33,8 @@ fn player_of(h: u64) -> u64 {
 
 /// Remaining reads after scenario composition and world queries.
 #[allow(clippy::too_many_arguments)]
-pub fn read<G: crate::scenario::entry::ScenarioGame>(
+pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
+    scene: super::world_views::ScenarioContext<'_>,
     ctx: &EeScenarioHostContext,
     op: ScenarioRead,
     unit: &dyn Fn(i64) -> u64,
@@ -54,7 +55,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Random(a, b) => crate::units::uc_view::physics_random_range(a, b) as i64,
         ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
             use crate::units::player;
-            let Some(refs) = crate::scenario::world_views::player_handle(a as i64).and_then(player::refs_of) else {
+            let Some(refs) = scene.player(a as usize).and_then(player::refs_of) else {
                 return 0;
             };
             let value = if matches!(op, ScenarioRead::Population(_)) {
@@ -67,16 +68,16 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
         ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
-            let inside = crate::scenario::world_views::player_handle(a as i64).and_then(|player| {
-                crate::units::player_lists::with_player_town(player, b as usize, |area| {
-                    crate::astar::area_ops::ee_astar_area_hull_contains(area, pt)
-                })
-            });
+            let inside = crate::units::player_lists::with_player_town(
+                crate::units::player_units::Roster::Slot(a as usize),
+                b as usize,
+                |area| crate::astar::area_ops::ee_astar_area_hull_contains(area, pt),
+            );
             i64::from(inside.unwrap_or(false))
         }
         ScenarioRead::UnitSeenBy(a, b) => {
             let u = by_id(a);
-            let player = crate::scenario::world_views::player_handle(b as i64).unwrap_or(0);
+            let player = scene.player(b as usize).unwrap_or(0);
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
@@ -96,14 +97,15 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ContextUnit => ctx.unit as i64,
         ScenarioRead::ObjectPick(a) => {
-            ee_scenario_en_object_pick_unit_type::<G>(p(entry(ScenarioElementKind::Objects, a))) as i64
+            ee_scenario_en_object_pick_unit_type::<G>(scene, p(entry(ScenarioElementKind::Objects, a))) as i64
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            ee_scenario_en_object_evaluate::<G>(p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
+            ee_scenario_en_object_evaluate::<G>(scene, p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
         }
         ScenarioRead::UnitAttribute(a, b, c) => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
         ScenarioRead::AreaContainsTile(a, b, c) => {
-            ee_scenario_en_area_contains_tile::<G>(p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32) as i64
+            ee_scenario_en_area_contains_tile::<G>(scene, p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32)
+                as i64
         }
         ScenarioRead::BlockTakes(a, b, c, d) => {
             crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
@@ -178,7 +180,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
     }
     fn queue_load(&mut self) {
         let cx = crate::units::rec::complex_handle(self.unit);
-        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
+        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &mut Vec::new());
         crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
     }
     fn wait_for_cost(&mut self) {

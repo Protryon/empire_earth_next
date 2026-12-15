@@ -218,11 +218,8 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
 }
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
-pub fn ee_sim_driver_combat_sweep(input: &EeSimDriverCombatSweep) {
+pub fn ee_sim_driver_combat_sweep(input: &EeSimDriverCombatSweep, world: WorldView<'_>) {
     let h = Host(input);
-    // SAFETY: the caller holds the world
-    let token = crate::gamecpp::records::world_read();
-    let Some(world) = WorldView::global(&token) else { return };
     let mut other: Option<u64> = None;
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };

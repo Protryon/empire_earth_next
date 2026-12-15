@@ -20,12 +20,10 @@ use super::sim_ops::{h, hd, hf, EeSimDriverSim as O, UiLock};
 /// cbindgen:ignore
 mod sys {
     pub(crate) use ee_sim::combat::capture_fold::game::ee_combat_capture_fold_flush;
-    pub(crate) use ee_sim::netmsg::decisions::ee_netmsg_capture_decision_sweep;
-    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_fill_sweep;
-    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_select_pick_sweep;
+    pub(crate) use ee_sim::netmsg::decisions::capture_unit_sweeps;
 }
 
-use crate::gamecpp::{calamity_capture, cheats, msg_capture, stats_capture, tech_capture, weather};
+use crate::gamecpp::{calamity_capture, stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
 
 /// `kSightSnapshot` (ee/EESightCapture.h): the minute's whole-map sight record.
@@ -359,19 +357,6 @@ pub fn world_map_and_lock() -> (usize, bool) {
     (0, false)
 }
 
-/// [`crate::sim_world::WorldCell`]'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock).
-pub fn world_lock(op: i32) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    match op {
-        EE_SIM_DRIVER_WRITE_LOCK => crate::sim_world::write_lock(),
-        EE_SIM_DRIVER_WRITE_UNLOCK => crate::sim_world::write_unlock(),
-        EE_SIM_DRIVER_READ_LOCK => crate::sim_world::read_lock(),
-        _ => crate::sim_world::read_unlock(),
-    }
-}
-
 /// --dump-load: the state dump of `path` at the loaded game's first tick, after the load's own fix-ups (was
 /// EESim.cpp's HostDumpAfterLoad: `EEAfterLoad`).
 pub fn dump_after_load(path: &str) {
@@ -487,7 +472,7 @@ fn class_projectile(class: usize) -> usize {
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
-fn combat_capture_sweep() {
+fn combat_capture_sweep(view: ee_sim::world::WorldView<'_>) {
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         tick_ms: physics_record().mTickTimeMs as i32,
         tick_seconds: physics_record().mTickSeconds,
@@ -495,7 +480,7 @@ fn combat_capture_sweep() {
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
         host: combat_host,
     };
-    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep);
+    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep, view);
 }
 
 /// A player's living, armed units on the map in its list order (`priests`: priests kept; `missiles`: missiles and
@@ -628,8 +613,7 @@ fn missile_sweep() {
                 crate::gamecpp::gameops_direct::pw_cx_set_placement(m, &start);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    &[if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) } as i64],
-                    &[],
+                    if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) },
                 );
                 crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];
@@ -715,64 +699,42 @@ pub fn sight_capture_sweep() {
     }
 }
 
-/// A sweep or capture hook (`EE_SIM_DRIVER_SWEEP_*`).
-pub fn sweep(kind: i32, arg: i32) {
-    match kind {
-        EE_SIM_DRIVER_SWEEP_FIVE_MINUTES => {
-            // every five game minutes of a captured game
-            // SAFETY: the simulation thread holds the world
-            ee_sim::formations::units::capture_sweep();
-            combat_capture_sweep();
-            tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
-            calamity_capture::ee_gamecpp_capture_calamity_sweep(); // CanCastAt over every calamity class (ee/EETechCapture.h)
-                                                                   // the Execute decisions' sweep (ee_sim netmsg decisions.rs): EEGetTradePrice's rates by resource
-            let rates = [
-                1.0f32,
-                1.0,
-                world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
-                world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
-                world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
-                1.0,
-                world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
-            ];
-            sys::ee_netmsg_capture_decision_sweep(&rates);
-            sys::ee_units_select_pick_sweep(); // the box selection's pick over every player's units
-            sys::ee_units_fill_sweep(); // the active groups' Fill test over every player's units
-            h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
-        }
-        EE_SIM_DRIVER_SWEEP_MESSAGES => {
-            msg_capture::ee_gamecpp_msgcap_sweep(); // once (ee/EEMessageCapture.h)
-        }
-        EE_SIM_DRIVER_SWEEP_CALAMITIES => {
-            calamity_capture::ee_gamecpp_capture_cast_calamities(arg); // --calamities
-        }
-        EE_SIM_DRIVER_SWEEP_MINUTE => {
-            // every game minute: the mini map's cells (MMSN; ee_game app world_capture.rs), the tile sight (TSGT)
-            if crate::rts::minimap::installed() {
-                h(O::MiniMapSnapshot, 0, &[]);
-            }
-            ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
-        }
-        EE_SIM_DRIVER_SWEEP_CHEATS => {
-            cheats::ee_gamecpp_capture_cheat_sweep(); // --app-sweep at five game minutes
-        }
-        EE_SIM_DRIVER_SWEEP_STORMS => {
-            weather::ee_gamecpp_capture_storm_sweep(); // --app-sweep at ten
-        }
-        EE_SIM_DRIVER_SWEEP_END => end_sweep(arg),
-        EE_SIM_DRIVER_SWEEP_HOLD => {
-            cap::ee_app_capture_hold(arg != 0);
-        }
-        // --scenario: a shown dialog message ends now (ee/EEScenarioManager.h)
-        EE_SIM_DRIVER_SWEEP_DIALOG if h(O::DialogShowing, 0, &[]) != 0 => {
-            h(O::ShowDialogMessage, 0, &[]);
-        }
-        _ => {}
+pub(super) fn capture_five_minutes(view: Option<ee_sim::world::WorldView<'_>>) {
+    ee_sim::formations::units::capture_sweep();
+    if let Some(view) = view {
+        combat_capture_sweep(view);
+    }
+    tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
+    calamity_capture::ee_gamecpp_capture_calamity_sweep();
+    // Read trade rates in resource order for the decision sweep.
+    let rates = [
+        1.0f32,
+        1.0,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
+        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
+        1.0,
+        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
+    ];
+    sys::capture_unit_sweeps(&rates);
+    h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
+}
+
+pub(super) fn capture_minute() {
+    if crate::rts::minimap::installed() {
+        h(O::MiniMapSnapshot, 0, &[]);
+    }
+    ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
+}
+
+pub(super) fn close_scenario_dialog() {
+    if h(O::DialogShowing, 0, &[]) != 0 {
+        h(O::ShowDialogMessage, 0, &[]);
     }
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-fn end_sweep(arg: i32) {
+pub(super) fn end_sweep(arg: i32) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);

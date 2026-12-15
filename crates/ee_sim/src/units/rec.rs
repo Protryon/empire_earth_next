@@ -46,15 +46,6 @@ pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
     with_units(|units| units.id_of_handle(handle))
 }
 
-/// Resolves an `Option<UnitId>` to its transitional `u64` handle (`0` when `None` or absent) via the global `Units` arena.
-#[inline]
-pub(crate) fn unit_handle(id: Option<crate::ids::UnitId>) -> u64 {
-    let Some(id) = id else {
-        return 0;
-    };
-    with_units(|units| units.handle_of(id).unwrap_or(0))
-}
-
 /// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
 pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
     with_units(|units| {
@@ -213,15 +204,6 @@ pub(crate) fn tile_view<'t>(t: &'t WorldRead, tile: u64) -> Option<crate::world:
     {
         crate::world::TileView::of(t, tile)
     }
-}
-
-/// Reads `(mNext, mPrev)` from a unit's owned [`RtsUnitLink`](crate::world::unit::RtsUnitLink) via its encoded
-/// [`UnitId`](crate::ids::UnitId) tile-node handle (`0` or stale id returns `(0, 0)`).
-pub(crate) fn tile_node_links(node: u64) -> (u64, u64) {
-    let Some(id) = crate::ids::UnitId::from_raw(node) else {
-        return (0, 0);
-    };
-    with_units(|units| units.get(id).and_then(|u| u.tile_node).map_or((0, 0), |l| (l.next as u64, l.prev as u64)))
 }
 
 /// Safe view of a live player handle (returns `None` when `player == 0`).
@@ -414,7 +396,7 @@ pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::Un
 }
 
 /// Lookup in the registered class table, either from an object link or a table slot.
-pub(crate) enum ClassRef {
+pub enum ClassRef {
     Handle(u64),
     Slot(crate::ids::ClassId),
 }
@@ -426,7 +408,12 @@ impl From<u64> for ClassRef {
 }
 
 impl ClassRef {
-    pub(crate) fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
+    /// A table slot supplied by a file or UI index, without wrapping large values.
+    pub fn at(index: usize) -> Option<Self> {
+        Some(Self::Slot(crate::ids::ClassId::new(u16::try_from(index).ok()?)))
+    }
+
+    pub fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
         match self {
             Self::Handle(handle) => w.unit_classes().by_handle(handle),
             Self::Slot(id) => w.class(id),
@@ -436,7 +423,7 @@ impl ClassRef {
 
 /// Reads one registered class without retaining the world while using the result.
 #[inline]
-pub(crate) fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
+pub fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
     crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(f))
 }
 

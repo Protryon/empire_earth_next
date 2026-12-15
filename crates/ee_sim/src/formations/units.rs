@@ -151,6 +151,11 @@ pub(crate) struct FormationStore {
 }
 
 impl FormationStore {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub(crate) fn new() -> Self {
         Self { next_id: 1, entries: HashMap::new() }
     }
@@ -300,11 +305,6 @@ pub fn formation_fields_in(world: &crate::World, formation: u64) -> &EeFormation
 /// Mutable reference to the fields of live formation `formation` in `world`.
 pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut EeFormationFields {
     &mut world.formations.entries.get_mut(&formation).expect("live formation handle").fields
-}
-
-/// Runs `f` on the fields of the live formation `formation` (a [`formation_new`] handle).
-pub fn with_formation_fields_ref<R>(formation: u64, f: impl FnOnce(&EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(formation_fields_in(w, formation)))
 }
 
 /// Runs `f` mutably on the fields of the live formation `formation` (a [`formation_new`] handle).

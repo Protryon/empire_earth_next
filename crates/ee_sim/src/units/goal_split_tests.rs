@@ -193,10 +193,14 @@ fn the_explore_goals_reads() {
     let mut io = EeUnitsGoalIo::default();
     assert_eq!(split(&mut h, GoalOp::PathAreaBounds, 2, 0, &mut io), Some(1));
     assert_eq!(io.i[2], 9);
+    // Off-map and edge tiles never reach the visibility query.
+    let mut edge = Mock::default();
+    assert_eq!(split(&mut edge, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
+    assert_eq!(edge.ops(), [GoalOp::InteriorTile]);
     // a visible tile is screened; a hidden one only for a flier off a space map
-    let mut h = Mock::default().answer(GoalOp::MapTile, 0, 70).answer(GoalOp::TileVisible, 2, 1);
+    let mut h = Mock::default().answer(GoalOp::InteriorTile, 0, 70).answer(GoalOp::TileVisible, 2, 1);
     assert_eq!(split(&mut h, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
-    let mut h = Mock::default().answer(GoalOp::MapTile, 0, 70).answer(GoalOp::ClassDomains, 2, 1);
+    let mut h = Mock::default().answer(GoalOp::InteriorTile, 0, 70).answer(GoalOp::ClassDomains, 2, 1);
     assert_eq!(split(&mut h, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
     assert_eq!(h.ops().last(), Some(&GoalOp::SpaceMap));
     // a ground unit's point on its continent, a flier's on a random one (the draw)

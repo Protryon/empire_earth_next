@@ -156,13 +156,11 @@ fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str)
 }
 
 /// The sweep (the caller checks there are cheat codes).
-pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost) {
+pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>) {
     if !capture::ee_app_capture_active() {
         return;
     }
     let enabled = h.set_enabled(true);
-    let t = crate::gamecpp::records::world_read();
-    let world = WorldView::global(&t);
     let local = world.and_then(|w| w.current_player()).map_or(0, |p| p.id() as i32);
     for l in &CHEAT_LINES {
         let (code, parameter) = h.parse(l.text);
@@ -213,6 +211,6 @@ mod tests {
         assert_eq!(CHEAT_LINES.iter().filter(|l| l.other >= 0).count(), 9);
         assert!(CHEAT_LINES.iter().all(|l| !l.text.contains('\0')));
         // without a capture (tests never set EE_SIM_CAPTURE) the sweep does nothing
-        capture_cheat_sweep(&mut NoopHost);
+        capture_cheat_sweep(&mut NoopHost, None);
     }
 }

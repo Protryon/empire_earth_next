@@ -54,6 +54,22 @@ pub const EE_CP_FAVORITE_SEA: i32 = 1;
 pub const EE_CP_FAVORITE_AIR: i32 = 2;
 pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 
+/// Retirement needs every human seat. Population scaling skips the roster
+/// when a rival has enough wonders or the game is a deathmatch.
+pub enum HumanRoster {
+    Retirement,
+    Population { player: u32, deathmatch: bool },
+}
+
+impl HumanRoster {
+    pub(super) fn needed(self, rival_has_wonders: impl FnOnce(u32) -> bool) -> bool {
+        match self {
+            Self::Retirement => true,
+            Self::Population { player, deathmatch } => !rival_has_wonders(player) && !deathmatch,
+        }
+    }
+}
+
 /// The player's world beyond the placement's.
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
@@ -64,9 +80,8 @@ pub trait PlayerHost: PlaceHost {
     fn base_population_limit(&mut self) -> i32;
     fn is_deathmatch(&mut self) -> bool;
     fn cheat_on(&mut self, cheat: i32) -> bool;
-    /// `gWorld.GetNumTeams()`, team `i`'s `mVictoryCondition->HasEnoughWonders()`, `ContainsPlayer(id)`
-    fn rival_has_wonders(&mut self, player: u32) -> bool;
-    fn human_players(&mut self) -> Vec<u64>;
+    /// None means population scaling is disabled. An empty roster still participates.
+    fn human_players(&mut self, roster: HumanRoster) -> Option<Vec<u64>>;
     fn player_population(&mut self, player: u64) -> i32;
     /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
     fn path_area_id(&mut self, t: Tile) -> u16;
@@ -123,9 +138,8 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
         return;
     }
     let id = h.player_id();
-    let found = h.rival_has_wonders(id);
-    let cap = if !found && !deathmatch {
-        for player in h.human_players() {
+    let cap = if let Some(humans) = h.human_players(HumanRoster::Population { player: id, deathmatch }) {
+        for player in humans {
             max = max.max(h.player_population(player).min(own));
         }
         if !h.cheat_on(CP_CHEAT_POP_BAND) {
@@ -518,7 +532,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }
-    let humans = h.human_players();
+    let Some(humans) = h.human_players(HumanRoster::Retirement) else { return };
     if humans.is_empty() {
         return;
     }

@@ -335,6 +335,11 @@ pub trait SeplHost {
         String::new()
     }
 
+    /// Selectable unit classes in the order shown by the AI effect editor.
+    fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
+        Vec::new()
+    }
+
     /// Owned labels for a trigger or effect selector, in scenario order.
     fn target_names(&mut self, _kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
         Vec::new()

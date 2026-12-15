@@ -23,7 +23,6 @@ pub mod options_fields;
 pub mod player_capture;
 pub mod sight_capture;
 pub mod statistics;
-pub mod statistics_ffi;
 #[cfg(test)]
 mod statistics_tests;
 pub mod storm;

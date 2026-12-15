@@ -4,8 +4,6 @@
 use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
-use ee_sim::world::view::WorldRead;
-
 use crate::gamecpp::records::{g_fields, try_with_unit, unit_handle_opt, with_unit_mut};
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -100,18 +98,15 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         #[cfg(not(test))]
         EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
         EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p) as isize,
-        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID | EE_SCREENS_SEAX_ATC_REMOVE => {
-            let atc = {
-                let t = WorldRead::begin();
-                let Some(unit) = ee_sim::world::UnitView::of(&t, p as u64) else { return Some(0) };
-                let Some(player) = unit.player() else { return Some(0) };
-                if op == EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID {
-                    return Some(player.id() as i32 as isize);
-                }
-                let Some(class) = unit.class() else { return Some(0) };
-                let kind = class.unit_class().fields.mAirTrafficType as usize;
-                kind.checked_sub(1).and_then(|i| player.objects().get().mAirTraffic.get(i).copied().flatten())
-            };
+        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => crate::screens::editor_tech::owner_id(p) as isize,
+        EE_SCREENS_SEAX_ATC_REMOVE => {
+            let atc = crate::screens::hud_views::unit_owner(
+                crate::gamecpp::records::UnitKey::Handle(p),
+                |world, unit, player| {
+                    let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
+                    player.objects().get().mAirTraffic.get(kind.checked_sub(1)?).copied().flatten()
+                },
+            );
             if let Some(atc) = atc {
                 ee_sim::units::atc::ee_units_atc_remove_airport(atc, p as *mut c_void);
             }

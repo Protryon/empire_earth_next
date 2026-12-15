@@ -499,14 +499,15 @@ impl PlayerHost for Game<'_> {
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
     }
-    fn rival_has_wonders(&mut self, player: u32) -> bool {
+    fn human_players(&mut self, roster: super::events::HumanRoster) -> Option<Vec<u64>> {
         use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
         super::cp_world(|w| {
-            (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
+            roster
+                .needed(|player| {
+                    (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
+                })
+                .then(|| super::place_world::human_players_in(w, super::player_game::player_count(w)))
         })
-    }
-    fn human_players(&mut self) -> Vec<u64> {
-        super::cp_world(|w| super::place_world::human_players_in(w, super::player_game::player_count(w)))
     }
     fn player_population(&mut self, player: u64) -> i32 {
         super::player_world::total_population(player, true, true) as i32

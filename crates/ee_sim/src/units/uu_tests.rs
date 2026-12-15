@@ -194,8 +194,8 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl UuHost for Mock {
-    fn map(&mut self) -> u64 {
-        MAP
+    fn published_map(&mut self) -> PublishedMap {
+        PublishedMap { handle: MAP, size: 0 }
     }
     fn map_tile(&mut self, _map: u64, x: i32, y: i32) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
