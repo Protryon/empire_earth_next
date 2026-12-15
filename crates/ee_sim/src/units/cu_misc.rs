@@ -9,7 +9,6 @@ use crate::units::cu_body::*;
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
-const GOAL_CAST_CALAMITY: u8 = 11;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -49,9 +48,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.deactivate_unit(unit, part);
         part = h.read_peer(unit, part, Query::NextPart) as u64;
     }
-    if h.read_record(unit, Query::HasGoalState) != 0
-        && (h.goal_kind(unit) != GOAL_CAST_CALAMITY || h.cast_calamity_type(unit) != 0x77c)
-    {
+    if h.read_record(unit, Query::IdleOffMap) != 0 {
         h.start_action(unit, ACTION_IDLE);
         h.action_changed(unit);
     }

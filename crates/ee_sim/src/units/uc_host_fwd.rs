@@ -61,7 +61,7 @@ pub(super) fn farm_type(player: u64) -> u32 {
 
 pub(super) fn farm_owner(player: u64, class: u64) -> Option<u32> {
     let id = player_id(player).unwrap_or_default();
-    let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
+    let tech = crate::units::host_fwd::with_class(class, |k, _| k.fields.mTechnology)?;
     let ok = crate::units::player_kind::can_produce(player, (tech as i32, 0x20, 1), false, 3, None);
     ok.then_some(id)
 }
@@ -70,13 +70,20 @@ fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::N
     read_player(player, |p| p.tech_tree()?.node(id).map(|n| f(&n))).flatten()
 }
 
-/// A node's `mData->mUnitClass` (None: no data)
-fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
-    Some(n.data()?.mUnitClass)
+struct TechnologyClass(i32);
+impl crate::units::player::PlayerQuery for TechnologyClass {
+    type Output = Option<u64>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let tree = w.player(w.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
+        let node = w.tech().tree_get(tree, self.0)?;
+        let index = w.tech().node_data(node)?.fields.mUnitClass;
+        w.unit_classes().handle_at(index as usize)
+    }
 }
 
 pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
-    tech_node(player, tech.into(), node_unit_class).flatten().map_or(0, |i| class_at(i as usize))
+    use crate::units::player::PlayerQuery;
+    TechnologyClass(tech).query(player).unwrap_or(0)
 }
 
 /// `CreateUnitEffect` ignoring its output handle.
@@ -94,11 +101,6 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
 /// `player->GetPlayerID()` of a live player
 pub(super) fn player_id(player: u64) -> Option<u32> {
     read_player(player, |p| p.id())
-}
-
-/// `gUnitClassTable[index]` (0 for none)
-pub(super) fn class_at(index: usize) -> u64 {
-    with_read(|t| ClassView::by_index(t, index).map_or(0, |k| k.handle()))
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)

@@ -513,18 +513,18 @@ mod game {
 
     /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
     pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
-        use crate::units::location::GOAL_LOCATION;
-        let (goal, forced) = goal_obj::allocate(|world| {
-            let (arg, forced) = waypoint_flags(world, unit, source);
-            Some((GOAL_LOCATION, arg, forced))
+        goal_obj::allocate(|world| {
+            let (arg, forced_move) = waypoint_flags(world, unit, source);
+            let record = crate::units::location::EeUnitsLocationGoal {
+                location: at,
+                forced_move,
+                auto_waypoint: true,
+                ..Default::default()
+            };
+            Some((goal_obj::GoalSeed::Location(record), arg, ()))
         })
-        .expect("waypoints need no target");
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = i64::from(forced);
-        io.i[2] = 1;
-        io.f[..3].copy_from_slice(&at);
-        goal_obj::initialize(goal, GOAL_LOCATION, GoalAction::NewLocation, (0, 0), &mut io);
-        goal
+        .expect("waypoints need no target")
+        .0
     }
 
     fn goal_kind(g: u64) -> u8 {

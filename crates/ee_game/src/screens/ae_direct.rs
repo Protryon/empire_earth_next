@@ -212,10 +212,6 @@ pub(crate) fn aeh_repairable(t: usize) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
-    ee_sim::world::player_fields::allied_with(player as u64, other as u64)
-}
-
 pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
     crate::gamecpp::gameops_direct::cx_set_hit_points(t, &[v as i64], &[]);
 }

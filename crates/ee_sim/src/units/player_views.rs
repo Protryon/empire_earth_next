@@ -48,18 +48,40 @@ pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit 
     r
 }
 
-/// The pending list is not mutated during population counting. Sum it within one arena read.
-pub(super) struct PendingPopulation;
-impl PlayerQuery for PendingPopulation {
+/// During reload the saved count and unit list belong to the supplied
+/// allocation. Pending units are resolved from the published slot.
+pub(super) struct TotalPopulation {
+    pub pending: bool,
+    pub garrisoned: bool,
+}
+
+impl PlayerQuery for TotalPopulation {
     type Output = i32;
     fn read(self, w: &crate::World, p: u64) -> i32 {
-        let Some(pl) = crate::world::PlayerView::from_world_handle(w, p) else { return 0 };
-        (0..pl.pending_units_len())
-            .filter_map(|i| {
-                let u = UnitView::from_world_handle(w, pl.pending_unit_handle(i))?;
-                Some(population(&u.class_in(w)?))
-            })
-            .fold(0, i32::wrapping_add)
+        let player = w.player_by_handle(p).expect("player_units: player handle not in World");
+        let mut total = player.saved.mPopulationCount;
+        if self.pending {
+            if let Some(slot) = crate::world::PlayerView::from_world_handle(w, p) {
+                for &unit in slot.list(super::player_lists::PlayerList::Pending) {
+                    if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
+                        total = total.wrapping_add(population(&class));
+                    }
+                }
+            }
+        }
+        if self.garrisoned {
+            for u in crate::world::PlayerView::from_player(player).units_in(w) {
+                let Some(container) = u.complex_unit_in(w).and_then(|c| c.container_id()) else { continue };
+                if w.units()
+                    .get(container)
+                    .and_then(|unit| w.class(unit.unit.mUnitClass?))
+                    .is_some_and(|c| c.fields.mCategory as i32 == super::player_units::CATEGORY_FORTRESS)
+                {
+                    total = total.wrapping_add(u.class_in(w).map_or(0, |c| population(&c)));
+                }
+            }
+        }
+        total
     }
 }
 pub(super) struct Players;

@@ -8,8 +8,6 @@
 //! (an action, the tab switch), under its read lock (`UpdateUI`), or on the editor's construction thread with none;
 //! the token takes no lock, so it is right in all three.
 
-use ee_sim::world::{ClassView, PlayerView, WorldRead, WorldView};
-
 use crate::screens::editor_players::*;
 use crate::screens::editor_unit::*;
 
@@ -22,12 +20,19 @@ const MOVEMENT_LAND: u8 = 2;
 const MOVEMENT_SEA: u8 = 4;
 const MOVEMENT_SPACE: u8 = 8;
 
+/// The editor asks about one enemy at a time. Borrow the table only for that op.
+pub(crate) struct PlayerFacts<'a> {
+    id: u32,
+    computer: bool,
+    enemies: &'a [u32; 17],
+}
+
 /// The world's reads an editor op needs.
 pub(crate) trait EditorWorld {
     /// `gWorld.GetNumPlayers()`.
     fn num_players(&self) -> u64;
     /// `gWorld.mPlayers[i]`: (its `mPlayerID`, its computer player is set, `mEnemies`), None for an empty slot.
-    fn player(&self, i: usize) -> Option<(u32, bool, [u64; 17])>;
+    fn player(&self, i: usize) -> Option<PlayerFacts<'_>>;
     /// `gUnitClassTable.size()`.
     fn class_count(&self) -> usize;
     /// `gUnitClassTable[i]`'s placement facts, None for an empty slot.
@@ -54,13 +59,13 @@ pub(crate) fn answer(w: &impl EditorWorld, op: u32, i: &mut [i32; 4], f: &mut [f
     Some(match op {
         EE_SCREENS_SEPL_OP_NUM_PLAYERS => w.num_players() as i32,
         EE_SCREENS_SEPL_OP_PLAYER_EXISTS => slot(i[0]).and_then(|p| w.player(p)).is_some() as i32,
-        EE_SCREENS_SEPL_OP_IS_COMPUTER => slot(i[0]).and_then(|p| w.player(p)).is_some_and(|p| p.1) as i32,
+        EE_SCREENS_SEPL_OP_IS_COMPUTER => slot(i[0]).and_then(|p| w.player(p)).is_some_and(|p| p.computer) as i32,
         EE_SCREENS_SEPL_OP_ENEMY => match (slot(i[0]).and_then(|p| w.player(p)), slot(i[1])) {
-            (Some(p), Some(j)) if j < 17 => p.2[j] as i32,
+            (Some(p), Some(j)) if j < 17 => p.enemies[j] as i32,
             _ => 0,
         },
         EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_ID => {
-            slot(i[0]).and_then(|p| w.player(p)).map_or(0, |p| p.0 as i32)
+            slot(i[0]).and_then(|p| w.player(p)).map_or(0, |p| p.id as i32)
         }
         EE_SCREENS_SEUN_OP_CLASS_COUNT => w.class_count() as i32,
         EE_SCREENS_SEUN_OP_CLASS => {
@@ -87,44 +92,34 @@ pub(crate) fn answer(w: &impl EditorWorld, op: u32, i: &mut [i32; 4], f: &mut [f
     })
 }
 
-/// The game's world through its views (one token per op).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) struct Views<'t>(pub(crate) &'t WorldRead);
-
-#[cfg_attr(test, allow(dead_code))]
-impl Views<'_> {
-    fn world(&self) -> Option<WorldView<'_>> {
-        WorldView::global(self.0)
-    }
-}
-
-#[cfg_attr(test, allow(dead_code))]
-fn player_facts(p: PlayerView<'_>) -> (u32, bool, [u64; 17]) {
-    (p.id(), p.has_computer_player(), std::array::from_fn(|j| p.enemy(j)))
-}
-
-impl EditorWorld for Views<'_> {
+impl EditorWorld for super::hud_views::ScreenWorld<'_> {
     fn num_players(&self) -> u64 {
-        self.world().map_or(0, |w| w.num_players())
+        self.live.map_or(0, |w| w.num_players())
     }
-    fn player(&self, i: usize) -> Option<(u32, bool, [u64; 17])> {
-        self.world()?.player(i).map(player_facts)
+    fn player(&self, i: usize) -> Option<PlayerFacts<'_>> {
+        let player = self.live?.player(i)?;
+        Some(PlayerFacts {
+            id: player.id(),
+            computer: player.has_computer_player(),
+            enemies: &player.player().saved.mEnemies,
+        })
     }
     fn class_count(&self) -> usize {
-        ClassView::count(self.0)
+        ee_sim::world::unit_class::class_table_len()
     }
     fn class(&self, i: usize) -> Option<ClassFacts> {
-        let c = ClassView::by_index(self.0, i)?;
-        let r = &c.unit_class().fields;
-        Some(ClassFacts {
-            unit_type: c.unit_type(),
-            scenario_selectable: r.mIsScenarioSelectable,
-            gaia_placeable: r.mIsGaiaPlaceable,
-            player_placeable: r.mIsPlayerPlaceable,
-            ai_kind: c.ai_kind(),
-            category: c.category(),
-            domains: r.mDomains,
-            land_building: c.land_building(),
+        crate::gamecpp::records::with_class_at(i, |c| {
+            let r = &c.unit_class().fields;
+            ClassFacts {
+                unit_type: r.mUnitType as u64,
+                scenario_selectable: r.mIsScenarioSelectable,
+                gaia_placeable: r.mIsGaiaPlaceable,
+                player_placeable: r.mIsPlayerPlaceable,
+                ai_kind: r.mAIKind as u64,
+                category: r.mCategory as u64,
+                domains: r.mDomains,
+                land_building: r.mIsLandBuildingClass,
+            }
         })
     }
 }
@@ -138,10 +133,19 @@ pub(crate) fn host(
     call: impl FnOnce(&mut [i32; 4], &mut [f32; 4]) -> i32,
 ) -> i32 {
     crate::screens::sgvw::editor(op, i, f, |i, f| {
-        // SAFETY: the editor's reads hold the world (the caller's lock, or no game running; see the module's note)
-        let t = crate::gamecpp::records::world_read();
-        let r = answer(&Views(&t), op, i, f);
-        drop(t);
+        if !matches!(
+            op,
+            EE_SCREENS_SEPL_OP_NUM_PLAYERS
+                | EE_SCREENS_SEPL_OP_PLAYER_EXISTS
+                | EE_SCREENS_SEPL_OP_IS_COMPUTER
+                | EE_SCREENS_SEPL_OP_ENEMY
+                | EE_SCREENS_SEPL_OP_PLAYER_GET
+                | EE_SCREENS_SEUN_OP_CLASS_COUNT
+                | EE_SCREENS_SEUN_OP_CLASS
+        ) {
+            return call(i, f);
+        }
+        let r = super::hud_views::dispatch(|screen| answer(screen, op, i, f));
         r.unwrap_or_else(|| call(i, f))
     })
 }
@@ -151,7 +155,7 @@ mod tests {
     use super::*;
 
     struct Fake {
-        players: Vec<Option<(u32, bool, [u64; 17])>>,
+        players: Vec<Option<(u32, bool, [u32; 17])>>,
         classes: Vec<Option<ClassFacts>>,
     }
 
@@ -159,8 +163,9 @@ mod tests {
         fn num_players(&self) -> u64 {
             self.players.len() as u64
         }
-        fn player(&self, i: usize) -> Option<(u32, bool, [u64; 17])> {
-            self.players.get(i).copied().flatten()
+        fn player(&self, i: usize) -> Option<PlayerFacts<'_>> {
+            let (id, computer, enemies) = self.players.get(i)?.as_ref()?;
+            Some(PlayerFacts { id: *id, computer: *computer, enemies })
         }
         fn class_count(&self) -> usize {
             self.classes.len()
@@ -171,7 +176,8 @@ mod tests {
     }
 
     fn fake() -> Fake {
-        let mut enemies = [0u64; 17];
+        let mut enemies = [0u32; 17];
+        enemies[16] = u32::MAX;
         enemies[2] = 1;
         let hero = ClassFacts { unit_type: 77, ai_kind: AI_KIND_HERO, domains: MOVEMENT_LAND, ..Default::default() };
         let ship = ClassFacts {
@@ -208,6 +214,8 @@ mod tests {
         assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 3, 0, 0]).0, Some(0));
         assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [1, 2, 0, 0]).0, Some(0));
         assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_GET, [2, EE_SCREENS_SEPL_PV_ID, 0, 0]).0, Some(2));
+        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 16, 0, 0]).0, Some(-1));
+        assert_eq!(ask(EE_SCREENS_SEPL_OP_ENEMY, [2, 17, 0, 0]).0, Some(0));
         // the player's other values and every set are the C++ host's
         assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_GET, [2, EE_SCREENS_SEPL_PV_CAP, 0, 0]).0, None);
         assert_eq!(ask(EE_SCREENS_SEPL_OP_PLAYER_SET, [2, EE_SCREENS_SEPL_PV_ID, 0, 0]).0, None);

@@ -454,6 +454,15 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     route.points.extend([a, b]);
     assert_eq!(route.closest(world.units(), [4, -3]), a);
     assert_eq!(route.closest(world.units(), [6, -3]), b);
+    let mut off_route = Box::new(crate::world::Unit::new(true));
+    off_route.rts.mTileX = 4;
+    off_route.rts.mTileY = -3;
+    let off_route = world.units_mut().insert(off_route, true).1;
+    assert_eq!(route.neighbor(world.units(), off_route, Direction::Next), b);
+    assert_eq!(route.neighbor(world.units(), off_route, Direction::Previous), 0);
+    route.fields.is_loop = true;
+    assert_eq!(route.neighbor(world.units(), off_route, Direction::Previous), b);
+    assert_eq!(route.neighbor(world.units(), b, Direction::Next), a);
     route.points.reverse();
     assert_eq!(route.closest(world.units(), [4, -3]), b);
 }

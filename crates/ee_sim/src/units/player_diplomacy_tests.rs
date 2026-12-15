@@ -265,3 +265,27 @@ fn only_mutual_stance_transitions_change_teams() {
         assert!(p.change_stance([1, 2], 7, 2, true).is_none());
     });
 }
+
+#[test]
+fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    let mut w = crate::World::new();
+    let mut add = |id, shares| {
+        let mut p = Box::new(crate::world::Player::new());
+        p.rts.mPlayerID = id;
+        p.saved.mSharedLOS = shares;
+        p.lists = Some(Box::<EeUnitsPlayerLists>::default());
+        w.register_unplaced_player(p)
+    };
+    let (a, b, c) = (add(1, true), add(2, false), add(3, true));
+    let mut old = Box::new(crate::world::Player::new());
+    old.rts.mPlayerID = 1;
+    old.saved.mEnemies[2] = 1;
+    w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
+    w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
+    super::RestoreSight(&[c as usize, a as usize, b as usize]).restore(&mut w);
+    let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap()[PlayerList::Allies];
+    assert_eq!(allies(a), &[c, b]);
+    assert!(allies(b).is_empty());
+    assert_eq!(allies(c), &[a]);
+}

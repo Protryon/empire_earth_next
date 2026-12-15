@@ -21,11 +21,10 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::UnitId;
-use ee_sim::world::{UnitView, WorldView};
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
-use crate::gfx::effect_reads::{self, EeGfxEffectRefs, Gobj, GraphicEffect};
+use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj, GraphicEffect};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
@@ -136,6 +135,8 @@ pub struct EeGfxEffectTick {
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
     pub free_camera: bool,
+    /// The local viewer at this phase of queue construction.
+    pub viewer: i32,
     /// `gPhysics->mSpeed`
     pub speed: f32,
     /// `gWorld.GetGameSpeed()`
@@ -161,7 +162,7 @@ pub struct EeGfxEffectAsk {
 /// The C++ world the effects call into, registered once (`EEEffectHost.cpp`).
 pub struct EeGfxEffectWorld {
     /// `EEUnit::Reference` / `Dereference`
-    pub unit_reference: fn(unit: u64),
+    pub unit_reference: fn(unit: u64) -> Option<UnitId>,
     pub unit_release: fn(unit: u64),
     /// `gWorld.GetUnit(id)` (an `EEUnit*`; 0: none)
     pub unit_by_id: fn(id: u32) -> u64,
@@ -295,21 +296,6 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-fn resolve_unit_id(unit: u64) -> Option<UnitId> {
-    crate::gfx::effect_reads::resolve_unit_id(unit)
-}
-
-/// Opens a read of `unit` via `&World` (preferring `id`, falling back to `handle` lookup in the `Units` arena).
-fn with_unit<R>(id: Option<UnitId>, unit: u64, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
-    ee_sim::world::game_hooks::with_world(|world| {
-        let u = id
-            .and_then(|uid| UnitView::from_world_id(world, uid))
-            .or_else(|| UnitView::from_world_handle(world, unit))
-            .expect("the effect's unit");
-        f(world, u)
-    })
-}
-
 /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
 /// reference.
 pub fn ee_gfx_effect_new() -> EffectPtr {
@@ -379,10 +365,7 @@ pub fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: u64, kind: 
     let w = world();
     rec(e).init();
     head(e).unit = unit;
-    head(e).unit_id = resolve_unit_id(unit);
-    if unit != 0 {
-        (w.unit_reference)(unit);
-    }
+    head(e).unit_id = if unit == 0 { None } else { (w.unit_reference)(unit) };
     head(e).graphic_effect = graphic_effect;
     if graphic_effect != 0 {
         (w.graphic_effect_reference)(graphic_effect);
@@ -543,32 +526,6 @@ pub fn ee_gfx_effect_graphic_object(e: EffectPtr) -> u64 {
     }
 }
 
-/// `GetUnitLocation`: its complex unit's position, else its tile centre at its tile's height, else the origin.
-pub(crate) fn unit_location(e: EffectPtr) -> Ge3DPoint {
-    let (unit, unit_id) = (head(e).unit, head(e).unit_id);
-    if unit == 0 || head(e).unit_is_saved_id {
-        return Ge3DPoint::default();
-    }
-    with_unit(unit_id, unit, |w, u| {
-        if let Some(c) = u.complex_unit_in(w) {
-            let l = c.transform();
-            return Ge3DPoint { x: l[0][3], y: l[1][3], z: l[2][3] };
-        }
-        let (x, y) = u.tile_xy();
-        Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: u.tile_in(w).map_or(0.0, |t| t.height()) }
-    })
-}
-
-fn current_player_in(world: &ee_sim::World) -> (u64, i64) {
-    // (no world: the unit tests')
-    WorldView::from_world(world)
-        .map_or((0, -1), |w| (w.current_player_in(world).map_or(0, |p| p.handle()), w.current_player_index()))
-}
-
-fn current_player() -> (u64, i64) {
-    ee_sim::world::game_hooks::with_world(current_player_in)
-}
-
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
@@ -577,8 +534,8 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
     let k = rec(e).kind;
     if k == kind::FARM {
         let mut seen = false;
-        let (unit, unit_id) = (head(e).unit, head(e).unit_id);
-        let (alive, size, (tx, ty)) = with_unit(unit_id, unit, |w, u| {
+        let unit = attached_unit(e);
+        let (alive, size, (tx, ty)) = unit.read(|w, u| {
             let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
             (u.hit_points() > 0, size as u64, u.tile_xy())
         });
@@ -593,7 +550,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
             }
         }
         if !seen {
-            seen = (w.doppelganger)(x, y, unit, true);
+            seen = (w.doppelganger)(x, y, unit.handle, true);
         }
         return seen;
     }
@@ -614,7 +571,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
 pub fn ee_gfx_effect_base_queue(e: EffectPtr, in_view: bool) -> i32 {
     let w = world();
     let r = rec(e);
-    if r.local_only && i64::from(r.player) != current_player().1 {
+    if r.local_only && r.player != (w.tick)().viewer {
         return 10;
     }
     if !in_view {
@@ -826,8 +783,7 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
     if h.unit == old && !keeps {
         (w.unit_release)(h.unit);
         h.unit = new;
-        h.unit_id = resolve_unit_id(new);
-        (w.unit_reference)(h.unit);
+        h.unit_id = (w.unit_reference)(h.unit);
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -839,10 +795,10 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
         if moves && old == *end {
             (w.unit_release)(*end);
             *end = new;
+            let held = (w.unit_reference)(new);
             if i == 2 {
-                h.target_id = resolve_unit_id(new);
+                h.target_id = held;
             }
-            (w.unit_reference)(new);
         }
     }
 }
@@ -974,7 +930,7 @@ pub unsafe fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffectFile, maj
     // SAFETY: the function's contract
     let f = unsafe { &*file };
     let g = GraphicEffect(head(e).graphic_effect as usize);
-    let unit_id = if head(e).unit != 0 { with_unit(head(e).unit_id, head(e).unit, |_, u| u.id()) } else { 0xffff_ffff };
+    let unit_id = if head(e).unit != 0 { attached_unit(e).read(|_, u| u.id()) } else { 0xffff_ffff };
     effect_state::save_base(&copy(e), &mut File(f), g.fields().mID as i32, unit_id);
     if !head(e).is_2d {
         let base = effect_state::save_3d(&copy(e), &mut File(f));
@@ -1010,12 +966,12 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     } else {
         let u = (w.unit_by_id)(id);
         head(e).unit = u;
-        head(e).unit_id = resolve_unit_id(u);
-        if u == 0 {
+        head(e).unit_id = if u == 0 {
             res = REMOVE;
+            None
         } else {
-            (w.unit_reference)(u);
-        }
+            (w.unit_reference)(u)
+        };
     }
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
     if head(e).is_2d {
@@ -1029,12 +985,12 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
         let h = head(e);
         if res == 0 && h.target != NO_TARGET_SAVED {
             h.target = (w.unit_by_id)(h.target as u32);
-            h.target_id = resolve_unit_id(h.target);
-            if h.target == 0 {
+            h.target_id = if h.target == 0 {
                 res = REMOVE;
+                None
             } else {
-                (w.unit_reference)(h.target);
-            }
+                (w.unit_reference)(h.target)
+            };
         } else {
             h.target = 0;
             h.target_id = None;
@@ -1069,22 +1025,27 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
 /// 10000), a buried position lifted by `lift`; the position and the height (the farthest part plus the effect's size).
 fn create_parts(e: EffectPtr, lift: f32) -> EeGfx2DPlace {
     let w = world();
-    let mut position = unit_location(e);
+    let mut position = Ge3DPoint::default();
     let mut height = 1.0f32;
-    let unit = head(e).unit;
-    if unit != 0 {
+    let unit = attached_unit(e);
+    if unit.handle != 0 {
+        let (point, animation, stats_scale, physical) = unit.read(|w, u| {
+            let c = u.complex_unit_in(w);
+            let physical = c.as_ref().map(effect_reads::physical);
+            let point = match physical {
+                Some(p) => Ge3DPoint { x: p.location.x(), y: p.location.y(), z: p.location.z() },
+                None => {
+                    let (x, y) = u.tile_xy();
+                    Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: u.tile_in(w).map_or(0.0, |t| t.height()) }
+                }
+            };
+            (point, c.as_ref().map_or(0, effect_reads::animation), u.stats().expect("a unit's stats").scale(), physical)
+        });
+        position = point;
         let g = GraphicEffect(head(e).graphic_effect as usize);
         let size = g.fields().mSize;
-        let model = Gobj((w.unit_graphic)(std::ptr::null_mut(), unit) as usize);
-        let (complex, stats_scale, physical) = with_unit(head(e).unit_id, unit, |w, u| {
-            let c = u.complex_unit_in(w);
-            (
-                c.map(|c| effect_reads::animation(&c)),
-                u.stats().expect("a unit's stats").scale(),
-                c.map(|c| effect_reads::physical(&c)),
-            )
-        });
-        let list = model.tag_points(complex.unwrap_or(0), g.fields().mKind);
+        let model = Gobj((w.unit_graphic)(std::ptr::null_mut(), unit.handle) as usize);
+        let list = model.tag_points(animation, g.fields().mKind);
         let terrain = (w.terrain)();
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
         if terrain.is_valid_point(x as _, y as _) {
@@ -1135,9 +1096,8 @@ fn create_parts(e: EffectPtr, lift: f32) -> EeGfx2DPlace {
 /// Part `index` on the unit's current frame: its model's tag point (the unit itself for tag 10000) under the unit's
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
 fn part_follow(e: EffectPtr, index: u32) -> EeGfx2DPoint {
-    let (unit, unit_id) = (head(e).unit, head(e).unit_id);
-    let physical =
-        with_unit(unit_id, unit, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), effect_reads::physical(&c))));
+    let unit = attached_unit(e);
+    let physical = unit.read(|w, u| u.complex_unit_in(w).map(|c| (c.handle(), effect_reads::physical(&c))));
     let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
     let tag = obj(e).parts[index as usize].tag;
     let mut offset = Ge3DPoint::default();
@@ -1159,6 +1119,7 @@ fn refs(e: EffectPtr) -> EeGfxEffectRefs {
         graphic_object: &h.graphic_object,
         unit_model: &h.unit_model,
         target: &h.target,
+        target_id: h.target_id,
         from_unit: &h.from_unit,
         to_unit: &h.to_unit,
         plane_model: h.model,
@@ -1177,11 +1138,11 @@ fn e_of(context: *mut c_void) -> EffectPtr {
 }
 
 /// The effects' facts: their graphic effect's (the record and its object), the unit's hit points, the tick's.
-fn facts(e: EffectPtr) -> EeGfxGraphicFacts {
+fn facts(e: EffectPtr, op: EeGfxEffect3DOp) -> EeGfxGraphicFacts {
     let w = world();
     let tick = (w.tick)();
     let g = head(e).graphic_effect;
-    let unit = if head(e).unit_is_saved_id { 0 } else { head(e).unit };
+    let unit = attached_unit(e);
     let mut f = EeGfxGraphicFacts {
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
@@ -1189,11 +1150,20 @@ fn facts(e: EffectPtr) -> EeGfxGraphicFacts {
         free_camera: tick.free_camera,
         speed: tick.speed,
         world_speed: tick.world_speed,
-        has_unit: unit != 0,
+        has_unit: unit.handle != 0,
         ..EeGfxGraphicFacts::default()
     };
-    if unit != 0 {
-        f.unit_hit_points = with_unit(head(e).unit_id, unit, |_, u| u.hit_points() as i32);
+    // Steps can consume health. The only other consumers are shield
+    // initialization and the fire and farm visibility passes. The later draw
+    // passes use prepared opacity and visibility, never the live unit.
+    let needs_health = match op {
+        EeGfxEffect3DOp::Step => true,
+        EeGfxEffect3DOp::SetUp => rec(e).kind == crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD,
+        EeGfxEffect3DOp::Queue => matches!(rec(e).kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
+        _ => false,
+    };
+    if unit.handle != 0 && needs_health {
+        f.unit_hit_points = unit.read(|_, u| u.hit_points() as i32);
     }
     if g != 0 {
         let ge = GraphicEffect(g as usize);
@@ -1445,9 +1415,9 @@ fn a_create_linked(context: *mut c_void, index: u32) -> i32 {
 /// point)
 fn a_tracer_impact(context: *mut c_void, point: Ge3DPoint) -> i32 {
     let e = e_of(context);
-    let (target, target_id) = (head(e).target, head(e).target_id);
-    let at = if target != 0 {
-        with_unit(target_id, target, |w, u| {
+    let target = EffectUnit { handle: head(e).target, id: head(e).target_id };
+    let at = if target.handle != 0 {
+        target.read(|w, u| {
             let c = u.complex_unit_in(w).expect("a complex target");
             effect_reads::physical(&c).location.apply_point(point)
         })
@@ -1587,7 +1557,7 @@ fn a_particle_ground(_: *mut c_void) -> crate::gfx::ffi_effect::EeGfxParticleGro
 fn a_emitter_place(context: *mut c_void) {
     let e = e_of(context);
     let flag1 = GraphicEffect(head(e).graphic_effect as usize).fields().mFlag1;
-    let (location, size, (tx, ty)) = with_unit(head(e).unit_id, head(e).unit, |w, u| {
+    let (location, size, (tx, ty)) = attached_unit(e).read(|w, u| {
         let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
         (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
     });
@@ -1616,13 +1586,12 @@ fn a_emitter_place(context: *mut c_void) {
 }
 
 /// The 3D kinds' answers for one call: this module's and the C++'s.
-fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEffect3DHost {
+fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: EffectUnit) -> EeGfxEffect3DHost {
     let w = world();
     let c = &w.answers3d;
     EeGfxEffect3DHost {
         context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
-        player,
         refs: refs(e),
         move_to: a_move_to,
         create_line: a_line,
@@ -1670,12 +1639,11 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
 }
 
 /// The 2D kinds' answers for one call: this module's and the C++'s.
-fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64, is_confirm: bool) -> EeGfxEffect2DHost {
+fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: EffectUnit, is_confirm: bool) -> EeGfxEffect2DHost {
     let c = &world().answers2d;
     EeGfxEffect2DHost {
         context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
-        player,
         refs: refs(e),
         base_queue: if is_confirm { a_effect_queue } else { a_base_queue_3d },
         queue: a_queue,
@@ -1720,9 +1688,13 @@ pub fn ee_gfx_effect_part_object(e: EffectPtr, index: u32) -> u64 {
     obj(e).parts[index as usize].object
 }
 
-fn unit_and_player(e: EffectPtr) -> (u64, u64) {
-    let unit = if head(e).unit_is_saved_id { 0 } else { head(e).unit };
-    (unit, current_player().0)
+fn attached_unit(e: EffectPtr) -> EffectUnit {
+    let h = head(e);
+    if h.unit_is_saved_id {
+        EffectUnit::default()
+    } else {
+        EffectUnit { handle: h.unit, id: h.unit_id }
+    }
 }
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
@@ -1734,16 +1706,16 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
         arg,
         pending_queues: (op == EeGfxEffect3DOp::Queue).then(|| std::cell::RefCell::new(Vec::new())),
     };
-    let (unit, player) = unit_and_player(e);
-    let g = facts(e);
+    let unit = attached_unit(e);
+    let g = facts(e, op);
     let res = if head(e).is_2d {
         // SAFETY: the registered raster table
         let raster = unsafe { &*w.raster };
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
-        let h = host2d(e, &ask, unit, player, is_confirm);
+        let h = host2d(e, &ask, unit, is_confirm);
         raster.drawn(op.draws(), |l| effect_2d::effect2d(op, rec(e), &g, &mut &h, l))
     } else {
-        let h = host3d(e, &ask, unit, player);
+        let h = host3d(e, &ask, unit);
         // SAFETY: the registered raster table and live effect record
         unsafe {
             let raster = &*w.raster;
@@ -1753,7 +1725,7 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
     if let Some(pq) = ask.pending_queues {
         let pending = pq.into_inner();
         if !pending.is_empty() {
-            let snapshot = QueuedEffect::snapshot(e, unit, player, g);
+            let snapshot = QueuedEffect::snapshot(e, g);
             let mut queues = QUEUES.lock();
             for (index, texture) in pending {
                 queues[index as usize].push(texture, Box::into_raw(Box::new(snapshot.clone())) as usize);
@@ -1766,13 +1738,13 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, major: u32, minor: u32) -> i32 {
     let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut(), pending_queues: None };
-    let (unit, player) = unit_and_player(e);
+    let unit = attached_unit(e);
     if head(e).is_2d {
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
-        let h = host2d(e, &ask, unit, player, is_confirm);
+        let h = host2d(e, &ask, unit, is_confirm);
         on_copy(e, |r| effect_2d::effect2d_file(op, r, &mut File(f), major, minor, &mut &h))
     } else {
-        let h = host3d(e, &ask, unit, player);
+        let h = host3d(e, &ask, unit);
         on_copy(e, |r| effect_rising::effect3d_file(op, base, r, &mut File(f), major, minor, &mut &h))
     }
 }
@@ -1807,7 +1779,7 @@ struct QueuedEffect {
 }
 
 impl QueuedEffect {
-    fn snapshot(e: EffectPtr, _unit: u64, _player: u64, facts: EeGfxGraphicFacts) -> Self {
+    fn snapshot(e: EffectPtr, facts: EeGfxGraphicFacts) -> Self {
         let h = head(e);
         let mut record = copy(e);
         // SAFETY: `e` is live on the Pass-0 thread under the World read guard while physics is excluded
@@ -1906,9 +1878,8 @@ impl RenderQueue {
 static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
 fn queue_push(index: u32, texture: u64, e: EffectPtr) {
-    let (unit, player) = unit_and_player(e);
-    let g = facts(e);
-    let snapshot = Box::new(QueuedEffect::snapshot(e, unit, player, g));
+    let g = facts(e, EeGfxEffect3DOp::Queue);
+    let snapshot = Box::new(QueuedEffect::snapshot(e, g));
     QUEUES.lock()[index as usize].push(texture, Box::into_raw(snapshot) as usize);
 }
 
@@ -1959,13 +1930,13 @@ pub unsafe fn ee_gfx_effect_queues_fill(rows: *const i64, count: usize) {
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
-    let current = current_player().1;
+    let current = (world().tick)().viewer;
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
                 let r = rec(e);
-                if r.local_only && i64::from(r.player) != current {
+                if r.local_only && r.player != current {
                     continue;
                 }
                 if ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0 {

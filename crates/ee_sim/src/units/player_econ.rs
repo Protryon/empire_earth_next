@@ -327,13 +327,16 @@ pub mod game {
             text.length() as i32
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-            crate::units::rec::with_player_ref(self.refs.player as usize as u64, |pl| {
-                let mut caps = [0i32; 5];
-                for (i, c) in caps.iter_mut().enumerate() {
-                    *c = pl.saved.mResourceCaps[i + 2] as i32;
-                }
-                (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
-            })
+            crate::units::player::with_player(
+                crate::units::player::PlayerLookup::SlotOf(self.refs.player as usize as u64),
+                |pl| {
+                    let mut caps = [0i32; 5];
+                    for (i, c) in caps.iter_mut().enumerate() {
+                        *c = pl.saved.mResourceCaps[i + 2] as i32;
+                    }
+                    (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
+                },
+            )
             .unwrap_or((0, [0; 5], 0))
         }
     }

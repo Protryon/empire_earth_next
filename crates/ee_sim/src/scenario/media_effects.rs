@@ -181,15 +181,18 @@ mod live {
     fn speaker<G: ScenarioGame>(scene: world_views::ScenarioContext<'_>, index: u32) -> Option<(u32, u32)> {
         let object = entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
         entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
-        let id = store::with_object(object, |o| o.mUnits.as_slice().first().copied()).expect("live object")?;
-        let unit = entry::unit_by_id(i64::from(id));
-        if unit == 0 {
-            return None;
-        }
-        Some(world_views::with_read(|token| {
-            crate::world::view::UnitView::of(token, unit)
-                .map_or((0, 0), |u| (u.class().map_or(0, |k| k.unit_type() as u32), u.id()))
-        }))
+        world_views::read_world(|world| {
+            let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
+            let id = *o.mUnits.as_slice().first()?;
+            let unit = crate::units::uu_cases::world_unit_in(world, id);
+            if unit == 0 {
+                return None;
+            }
+            Some(
+                crate::world::UnitView::from_world_handle(world, unit)
+                    .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type() as u32), u.id())),
+            )
+        })
     }
 
     fn file_name(effect: Option<ScenarioElementId>) -> Vec<u8> {

@@ -137,6 +137,9 @@ pub struct UnitView<'t> {
     object: usize,
     unit_id: crate::ids::UnitId,
     kind: u8,
+    // A token can outlive a particular arena borrow. Only views constructed
+    // from a lifetime-bound World may retain the owner for linked reads.
+    owner: Option<&'t crate::World>,
     _t: PhantomData<&'t WorldRead>,
 }
 
@@ -144,13 +147,15 @@ impl<'t> UnitView<'t> {
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its generational [`crate::ids::UnitId`],
     /// borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world_id(world: &'t crate::World, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        Self::lookup_id_in(world, id)
+        let mut view = Self::lookup_id_in(world, id)?;
+        view.owner = Some(world);
+        Some(view)
     }
 
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its handle (`None` for 0 or unknown),
     /// borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<UnitView<'t>> {
-        Self::lookup_handle_in(world, handle)
+        Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
     /// Safe view of a unit by its serialized [`crate::ids::SavedUnitId`] in `world`'s `Units` arena,
@@ -178,7 +183,7 @@ impl<'t> UnitView<'t> {
         let u = world.units().get(id)?;
         let kind = u.rts.mObjectKind.mValue;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
-        Some(UnitView { object: u.as_handle() as usize, unit_id: id, kind, _t: PhantomData })
+        Some(UnitView { object: u.as_handle() as usize, unit_id: id, kind, owner: None, _t: PhantomData })
     }
 
     fn lookup_handle_in(world: &crate::World, handle: u64) -> Option<Self> {
@@ -196,7 +201,12 @@ impl<'t> UnitView<'t> {
 
     /// Safe view of a live or dying unit in the `Units` arena by its generational [`crate::ids::UnitId`].
     pub fn of_id(token: &'t WorldRead, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        crate::world::game_hooks::try_with_world(|w| Self::of_id_in(token, w, id))?
+        let _ = token;
+        Self::from_live_id(id)
+    }
+
+    fn from_live_id(id: crate::ids::UnitId) -> Option<Self> {
+        crate::world::game_hooks::try_with_world(|w| Self::lookup_id_in(w, id))?
     }
 
     /// The view of the unit `handle` (None for 0 or an address the `Units` arena does not hold).
@@ -338,9 +348,8 @@ impl<'t> UnitView<'t> {
     }
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
-        let pos = self.rts_fields().mTile?;
-        crate::world::game_hooks::try_with_world(|w| TileView::at(w.map()?.tile_at_pos(pos)?.as_handle() as usize))
-            .flatten()
+        self.tile_pos()?;
+        self.resolve(|world| self.tile_in(world))
     }
     /// `mPlayer`'s [`crate::ids::PlayerId`]
     pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
@@ -353,8 +362,8 @@ impl<'t> UnitView<'t> {
     }
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
-        let pid = self.rts_fields().mPlayer?;
-        crate::world::game_hooks::try_with_world(|w| PlayerView::at(w.player_handle(pid) as usize)).flatten()
+        self.player_id()?;
+        self.resolve(|world| self.player_in(world))
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
@@ -395,8 +404,8 @@ impl<'t> UnitView<'t> {
     }
     /// `mUnitClass`
     pub fn class(&self) -> Option<ClassView<'t>> {
-        let cid = self.unit_fields().mUnitClass?;
-        crate::world::unit_class::class_handle_at(cid.index()).and_then(|h| ClassView::at(h as usize))
+        self.class_id()?;
+        self.resolve(|world| self.class_in(world))
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
@@ -419,7 +428,7 @@ impl<'t> UnitView<'t> {
         match self.unit_fields().mComplexUnit {
             None => 0,
             Some(id) if self.unit_id == id => self.object as u64,
-            Some(id) => Self::handle_of_opt(Some(id)),
+            Some(id) => self.handle_of_opt(Some(id)),
         }
     }
     /// `mComplexUnit`
@@ -510,7 +519,11 @@ impl<'t> UnitView<'t> {
     }
     /// `mGoalState`'s `mKind` and `mID` (None: no goal)
     pub fn goal(&self) -> Option<(u8, u32)> {
-        goal_kind_id(self.goal_handle() as usize)
+        let goal = self.goal_handle() as usize;
+        if goal == 0 {
+            return None;
+        }
+        self.resolve(|world| goal_kind_id_in(world, goal))
     }
     /// `mGoalState`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
@@ -542,7 +555,11 @@ impl<'t> UnitView<'t> {
     }
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
-        goal_kind_id(self.active_goal_handle() as usize)
+        let goal = self.active_goal_handle() as usize;
+        if goal == 0 {
+            return None;
+        }
+        self.resolve(|world| goal_kind_id_in(world, goal))
     }
     /// `mActiveGoal`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
     pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
@@ -560,16 +577,23 @@ impl<'t> UnitView<'t> {
     pub fn herd_handle(&self) -> u64 {
         crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
     }
-    fn handle_of_opt(id: Option<crate::ids::UnitId>) -> u64 {
-        let Some(id) = id else {
-            return 0;
-        };
-        crate::world::game_hooks::try_with_world(|w| w.units().handle_of(id)).flatten().unwrap_or(0)
+    fn resolve<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
+        match self.owner {
+            Some(world) => read(world),
+            None => crate::world::game_hooks::try_with_world(read)?,
+        }
+    }
+
+    fn handle_of_opt(&self, id: Option<crate::ids::UnitId>) -> u64 {
+        let Some(id) = id else { return 0 };
+        self.resolve(|world| world.units().handle_of(id)).unwrap_or(0)
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
-        let id = id?;
-        crate::world::game_hooks::try_with_world(|w| Self::lookup_id_in(w, id))?
+        match self.owner {
+            Some(world) => Self::from_world_id(world, id?),
+            None => Self::from_live_id(id?),
+        }
     }
 
     /// `mContainer`'s [`crate::ids::UnitId`]
@@ -578,7 +602,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mContainer`'s handle (0: none)
     pub fn container_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mContainer)
+        self.handle_of_opt(self.complex_fields().mContainer)
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
@@ -590,7 +614,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
     pub fn previous_part_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mPreviousPart)
+        self.handle_of_opt(self.complex_fields().mPreviousPart)
     }
     /// `mPreviousPart`
     pub fn previous_part(&self) -> Option<UnitView<'t>> {
@@ -602,7 +626,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mNextPart`'s handle (0: none)
     pub fn next_part_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mNextPart)
+        self.handle_of_opt(self.complex_fields().mNextPart)
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
@@ -630,7 +654,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
     pub fn cargo_handle(&self, i: usize) -> u64 {
-        Self::handle_of_opt(self.cargo_id(i))
+        self.handle_of_opt(self.cargo_id(i))
     }
     /// `mCargo[i]` resolved against `world` without re-entering the global world lock.
     pub fn cargo_in(&self, world: &'t crate::World, i: usize) -> Option<UnitView<'t>> {
@@ -658,37 +682,37 @@ impl<'t> UnitView<'t> {
         self.complex_fields().mHomeBase
     }
     pub fn home_base_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mHomeBase)
+        self.handle_of_opt(self.complex_fields().mHomeBase)
     }
     pub fn gathered_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mGatheredResource
     }
     pub fn gathered_resource_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mGatheredResource)
+        self.handle_of_opt(self.complex_fields().mGatheredResource)
     }
     pub fn last_attacker_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastAttacker
     }
     pub fn last_attacker_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mLastAttacker)
+        self.handle_of_opt(self.complex_fields().mLastAttacker)
     }
     pub fn owner_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mOwner
     }
     pub fn owner_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mOwner)
+        self.handle_of_opt(self.complex_fields().mOwner)
     }
     pub fn mine_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mMine
     }
     pub fn mine_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mMine)
+        self.handle_of_opt(self.complex_fields().mMine)
     }
     pub fn holder_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHolder
     }
     pub fn holder_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mHolder)
+        self.handle_of_opt(self.complex_fields().mHolder)
     }
     pub fn behavior_id(&self) -> Option<crate::ids::BehaviorId> {
         self.complex_fields().mBehavior
@@ -700,7 +724,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().mLastResource
     }
     pub fn last_resource_handle(&self) -> u64 {
-        Self::handle_of_opt(self.complex_fields().mLastResource)
+        self.handle_of_opt(self.complex_fields().mLastResource)
     }
     /// `mHeldUnits`' [`crate::ids::UnitId`]s
     pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {
@@ -784,14 +808,6 @@ pub fn herd_id(herd: u64) -> u16 {
     crate::astar::objects::with_herd_fields(herd, |f| f.mID).unwrap_or(0)
 }
 
-/// A goal's `mKind` and `mID` (None for 0).
-fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
-    if goal == 0 {
-        return None;
-    }
-    Some(crate::units::goal_obj::kind_id(goal as u64))
-}
-
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
 fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
@@ -827,16 +843,6 @@ impl<'t> ClassView<'t> {
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
         world.unit_classes().by_handle(handle).map(Self::from_class)
     }
-    /// Number of unit-class slots (`World::class_count()`, `EEUnitClassCount()`).
-    pub fn count(token: &'t WorldRead) -> usize {
-        let _ = token;
-        crate::world::unit_class::class_table_len()
-    }
-    /// Unit class at `index` (`None` for an empty slot or past the table).
-    pub fn by_index(token: &'t WorldRead, index: usize) -> Option<Self> {
-        let _ = token;
-        crate::world::unit_class::class_handle_at(index).and_then(|h| Self::at(h as usize))
-    }
     /// The view of the class `handle` (an `EEUnitClass*`; None for 0).
     pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;
@@ -856,10 +862,6 @@ impl<'t> ClassView<'t> {
     /// The class's links record (`EeUnitsUnitClassLinks`).
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
-    }
-    /// `mProjectileClass` (0: none)
-    pub fn projectile_class_handle(&self) -> u64 {
-        self.unit_class().projectile_class_handle()
     }
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, i < 29; 0: none)
     pub fn effect_handle(&self, i: usize) -> u64 {
@@ -967,14 +969,6 @@ impl<'t> StatsView<'t> {
     }
     pub fn power(&self) -> i64 {
         self.upgrade().fields.mPower as i64
-    }
-    /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
-    pub fn class_handle(&self) -> u64 {
-        self.upgrade().class_handle()
-    }
-    /// `mUnitClass`
-    pub fn class(&self) -> Option<ClassView<'t>> {
-        ClassView::at(self.class_handle() as usize)
     }
     /// `mButton`'s handle (an `EEButtonObject*`, 0: none)
     pub fn button_handle(&self) -> u64 {

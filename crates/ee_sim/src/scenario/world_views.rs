@@ -113,14 +113,10 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 }
 
 pub(super) fn unit_transform(handle: u64) -> Option<ee_base::math::types::GeTransformation> {
-    with_read(|t| {
-        Some(ee_base::math::types::GeTransformation { m: UnitView::of(t, handle)?.complex_unit()?.transform() })
+    read_world(|world| {
+        let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
+        Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
     })
-}
-
-#[cfg(not(test))]
-pub(super) fn cruise_altitude(handle: u64) -> Option<f32> {
-    with_read(|t| Some(UnitView::of(t, handle)?.class()?.unit_class().fields.mCruiseAltitude))
 }
 
 pub(super) fn graphic_kind(handle: usize) -> GraphicKind {
@@ -173,7 +169,7 @@ fn domains(k: ClassView, flag: u8) -> bool {
 /// Set Favorite Units checks movement and attack capabilities on the same class.
 pub(super) fn can_favor(slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
     let Ok(index) = usize::try_from(class) else { return false };
-    with_read(|t| ClassView::by_index(t, index).is_some_and(|k| favorite_eligible(slot, &k.unit_class().fields)))
+    read_world(|w| w.unit_classes().at(index).is_some_and(|k| favorite_eligible(slot, &k.fields)))
 }
 
 fn favorite_eligible(

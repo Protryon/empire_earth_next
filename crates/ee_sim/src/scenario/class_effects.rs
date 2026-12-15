@@ -201,7 +201,7 @@ impl PendingSight {
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::world_views::{with_read, write_world, ScenarioContext};
+    use crate::scenario::world_views::{read_world, with_read, write_world, ScenarioContext};
     use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class};
     use crate::world::view::{PlayerView, UnitView};
 
@@ -234,13 +234,15 @@ mod live {
                 result,
                 first,
                 |node| {
-                    with_read(|t| {
-                        let u = UnitView::of(t, node)?;
-                        let owner = u.complex_unit_handle();
-                        (owner != 0 && u.class().map_or(0, |c| c.handle()) == class).then_some(owner)
+                    read_world(|w| {
+                        let u = UnitView::from_world_handle(w, node)?;
+                        let owner = u.complex_unit_handle_in(w);
+                        (owner != 0 && u.class_in(w).map_or(0, |c| c.handle()) == class).then_some(owner)
                     })
                 },
-                |node| with_read(|t| UnitView::of(t, node)?.next().map(|u| u.handle())).unwrap_or(0),
+                |node| {
+                    read_world(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
+                },
                 crate::units::unit_calls::game::sight_here,
             ))
         }

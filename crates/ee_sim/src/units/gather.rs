@@ -163,10 +163,10 @@ fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
 }
 
 fn forget(goal: u64) -> Gather {
-    with_goals_mut(|goals| match goals.take_kind_state(goal) {
+    match crate::units::goal_obj::detach(goal) {
         Some(GoalKind::Gather(g)) => g,
         _ => Gather::empty(),
-    })
+    }
 }
 
 /// `GetGatherResource()`, `GetGatherStorage()`, `IsGathering()` of a gather goal (zeros for another goal).
@@ -299,6 +299,10 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
 
 fn destroy(goal: u64, host: &mut dyn GatherHost) {
     let g = forget(goal);
+    release(g, host);
+}
+
+pub(super) fn release(g: Gather, host: &mut dyn GatherHost) {
     if let Held::Object(r) = g.resource {
         host.dereference(r, false);
     }

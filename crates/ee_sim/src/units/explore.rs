@@ -41,6 +41,12 @@ pub struct Explore {
     no_nonvisible: bool,
 }
 
+impl Explore {
+    pub(super) fn tile(&self) -> (i32, i32) {
+        (self.x, self.y)
+    }
+}
+
 /// A copy of the goal's state (no lock held across a host call).
 fn get(goal: u64) -> Explore {
     with_goals(|g| match g.kind_state(goal) {
@@ -50,11 +56,24 @@ fn get(goal: u64) -> Explore {
 }
 
 fn put(goal: u64, state: Explore) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Explore(state)));
+    let _ = replace(goal, Some(state));
+}
+
+fn replace(goal: u64, state: Option<Explore>) -> Option<Explore> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Explore))) {
+        Some(GoalKind::Explore(previous)) => Some(previous),
+        _ => None,
+    }
 }
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    /// Publish the new search state and reset path attempts before the next action.
+    fn finish_search(&mut self, goal: u64, state: Explore) {
+        put(goal, state);
+        self.reset_path_attempts(goal);
+    }
+
     /// the unit's player's `IsHuman()`, `mSeesAll`
     fn player_human(&mut self, unit: u64) -> bool;
     fn player_sees_all(&mut self, unit: u64) -> bool;
@@ -100,13 +119,12 @@ pub fn create(goal: u64) {
 }
 
 pub fn destroy(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    let _ = replace(goal, None);
 }
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    let e = get(goal);
-    (e.x, e.y)
+    get(goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -221,8 +239,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
         e.no_nonvisible = owns;
     }
     find_next_tile(&mut e, unit, host);
-    put(goal, e);
-    host.reset_path_attempts(goal);
+    host.finish_search(goal, e);
 }
 
 /// `EvaluateCondition`: no unexplored areas left (never), searching (while the radius is not 0); the others the

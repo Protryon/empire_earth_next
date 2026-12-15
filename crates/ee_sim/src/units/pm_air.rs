@@ -476,7 +476,8 @@ pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
     if class.air_traffic_type != 2 && class.air_traffic_type != 4 {
         return false;
     }
-    let carrier = c.h.home_base(u.obj);
+    let home = c.h.home_base(u.obj);
+    let carrier = home.carrier;
     if carrier == 0 {
         return false;
     }
@@ -484,7 +485,7 @@ pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
     if (command != ACTION_TAXI && command != ACTION_BRAKE) || !rb!(c, u, mIsClearanceGranted) {
         return false;
     }
-    let t = c.h.location(carrier);
+    let t = home.location;
     let next = c.h.path_start(u.obj);
     // the original reads point 2 of any list it has (an empty one is not met: every carrier model has its points)
     let deck = if c.h.carrier_tag_count(carrier) >= 0 {
@@ -499,8 +500,9 @@ pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
 /// `EEPMAirplane::FollowCarrier` (0x557999): a docked plane kept on its carrier's deck between the tag points 0 and
 /// 2, at its path's distance from the deck point.
 pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let carrier = c.h.home_base(u.obj);
-    let carrier_t = c.h.location(carrier);
+    let home = c.h.home_base(u.obj);
+    let carrier = home.carrier;
+    let carrier_t = home.location;
     if c.h.carrier_tag_count(carrier) <= 0 {
         return;
     }
@@ -521,14 +523,12 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     let at = t.apply_point(Ge3DPoint { x: 0.0, y: offset, z: 0.0 });
-    let home = c.h.home_base(u.obj);
-    let mut t = c.h.location(home);
+    let mut t = c.h.home_base(u.obj).location;
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
     c.h.update_tile(u.obj, &t);
-    c.h.set_orientation(u.obj, t.orientation());
-    c.h.route_dock_waypoint(u.obj);
+    c.h.route_dock_waypoint(u.obj, t.orientation());
 }
 
 /// `EEPMAirplane::Step0` (`EEPMAirAnimal::Step0` with `animal`: no descent floor, no roll kept): toward its next
@@ -647,13 +647,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// the base mode when taxiing (not carried), else cruising (3).
 pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let animal = k == Kind::AirAnimal;
-    let home = c.h.home_base(u.obj);
-    let home_speed = if home != 0 {
-        let h = c.h.view(home);
-        rd!(c, h, mVelocity)
-    } else {
-        0.0
-    };
+    let home_speed = c.h.home_base(u.obj).velocity;
     let limit = c.h.stats(u.obj).max_velocity * 0.75 + home_speed;
     let class = c.h.class(u.obj);
     let carried =
@@ -829,4 +823,18 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let roll_offset = compute_roll(c, k, u, yaw_rate);
     ypr(&mut turn, new_heading, bank, rd!(c, u, mRoll) + roll_offset);
     c.h.update_tile(u.obj, &turn);
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Tile updates may change the unit or its class. Reacquire the current
+    /// unit, apply the deck orientation and copy the route receiver.
+    pub(super) fn orient_on_deck(self, orientation: GeOrientation) -> u64 {
+        self.world.unit_diagnostics.physics.deck_walk();
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
+            return 0;
+        };
+        unit.complex.mOrientation = orientation;
+        let class = unit.unit.mUnitClass;
+        class.and_then(|id| self.world.class(id)).map_or(0, |c| c.as_handle())
+    }
 }

@@ -42,7 +42,7 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
     }
 }
 
-fn priest_media(kinds: u64) -> bool {
+pub(super) fn priest_media(kinds: u64) -> bool {
     use crate::units::kinds::*;
     kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
 }
@@ -245,9 +245,6 @@ pub mod game {
             ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
         }
     }
-    pub(crate) fn class_media(class: u64, player: u64, load: bool) {
-        crate::units::uc_media::base_media(class, player, load, priest_media(kinds(class)));
-    }
     pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
         if kinds(class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
@@ -278,7 +275,7 @@ pub mod game {
         }) else {
             return;
         };
-        rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if add {
                 p.saved.mPopulationCount += cost;
             } else {
@@ -342,11 +339,14 @@ pub mod game {
         }
     }
 
+    fn slot_creation(id: crate::ids::ClassId) -> Option<(u64, Creation)> {
+        crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))
+    }
+
     /// Resolve the table slot and its inherited creation behavior together. Unit creation
     /// may re-enter the class table and must start after the lookup releases the world.
     pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
-        let (class, kind) =
-            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), creation_for_class)?;
+        let (class, kind) = slot_creation(id)?;
         Some(create_resolved(kind, class, 0, tile, player, false))
     }
 
@@ -440,13 +440,23 @@ pub mod game {
     }
 
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
-    pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
+    pub fn create_unit_at(
+        class: impl Into<crate::units::rec::ClassRef>,
+        creator: u64,
+        mat: Option<[[f32; 4]; 4]>,
+        player: i64,
+        found: i64,
+    ) -> i64 {
         use crate::units::uc_body::game::Game;
         use crate::units::ucb_release;
         use crate::units::ucg_sea;
         use ee_base::math::types::GeTransformation;
         let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
-        match creation(kinds(class)) {
+        let (class, kind) = match class.into() {
+            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds(h))),
+            crate::units::rec::ClassRef::Slot(id) => slot_creation(id).unwrap_or((0, Creation::Base)),
+        };
+        match kind {
             Creation::Mining => {
                 ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
             }

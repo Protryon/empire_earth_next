@@ -93,6 +93,12 @@ pub fn all_in(world: &crate::World) -> &Teams {
     &world.teams
 }
 
+/// The world save header takes both the team lists and the running area
+/// counters before writing any fields to disk.
+pub fn save_snapshot() -> (Teams, crate::units::player_areas::AreaIds) {
+    with_teams_read(|w| (all_in(w).clone(), w.area_ids))
+}
+
 /// The teams, copied.
 pub fn all() -> Teams {
     with_teams_read(|w| all_in(w).clone())

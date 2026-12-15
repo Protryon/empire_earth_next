@@ -227,9 +227,16 @@ impl PlayerGroupSlots {
     }
 }
 
+/// Projection of one fixed member list at successive path centres.
+pub trait PathLayout {
+    fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]>;
+}
+
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    type Layout<'a>: PathLayout;
+    fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
     /// Resolve a player-local world ID, preserving the high player byte.
     fn member_by_id(&self, id: u32) -> u64;
     fn is_complex(&self, unit: u64) -> bool;
@@ -277,9 +284,6 @@ pub trait GroupHost {
     fn dereference_unit(&mut self, unit: u64);
     /// the unit's `mActiveGroup` pointer, stored (no reference counted)
     fn set_active_group_member(&mut self, unit: u64, group: u64);
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]);
-    /// `Place(units, slots)`: the slots' positions in order
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]>;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -894,11 +898,11 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
 /// formation slot at each step of the found path (the step's centre when the slot lies in another path area); an
-/// empty path when none was found. The formation's centre is put back after.
+/// empty path when none was found. Path centres are local and never change a shared formation.
 fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
-    // Membership, path eligibility and the initial frame are read before
+    // Membership and path eligibility are read before
     // any path or placement callbacks, including for an empty result.
-    let (units, formation, original) = h.inspect(|world, records| {
+    let (units, formation) = h.inspect(|world, records| {
         let group = world.groups().get_raw(raw_of(g)).expect("live group handle");
         let units = r
             .unit_ids
@@ -907,10 +911,7 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
             .filter_map(|&id| records.path_member(id as u32))
             .filter(|unit| group.units.contains(unit))
             .collect::<Vec<_>>();
-        let formation = group.formation;
-        let original =
-            if formation != 0 { formations::formation_fields_in(world, formation).mCenter } else { [0.0; 3] };
-        (units, formation, original)
+        (units, group.formation)
     });
     let tiles = if r.path != 0 { h.path_tiles(r.path) } else { Vec::new() };
     if r.path != 0 && tiles.len() > 1 {
@@ -921,11 +922,12 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
                 let (sx, sy) = h.subsector_at(x, y);
                 steps.push([sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]);
             }
+            // Area queries only inspect the path map. Keep recording the placement
+            // before each query, but release the borrowed unit classes first.
+            let layout = (formation != 0 && !steps.is_empty())
+                .then(|| h.inspect(|_, records| records.path_layout(formation, &units)));
             for &point in &steps {
-                let mut slots = Vec::new();
-                if formation != 0 {
-                    slots = h.formation_place(formation, point, &units);
-                }
+                let mut slots = layout.as_ref().map_or_else(Vec::new, |layout| layout.positions(point));
                 if slots.is_empty() {
                     slots.push(point);
                 }
@@ -950,9 +952,6 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
         for &u in units.iter().rev() {
             h.set_group_path(u, &[]);
         }
-    }
-    if formation != 0 {
-        h.set_formation_center(formation, original);
     }
 }
 

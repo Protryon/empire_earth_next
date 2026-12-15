@@ -354,10 +354,37 @@ pub fn set_attacker(goal: u64, attacker: u64) {
     put(goal, r);
 }
 
-pub fn set_sidestep_count(goal: u64, count: u32) {
-    let mut r = attack_of(goal);
-    r.sidestep = count;
-    put(goal, r);
+/// A completed detour also charges eight attempts to the path goal.
+#[derive(Clone, Copy)]
+pub enum Sidestep {
+    Reset,
+    Blocked,
+    Completed { path: u64 },
+}
+
+impl Sidestep {
+    #[cfg(not(test))]
+    pub(crate) fn apply(self, attack: u64) {
+        super::world_views::write_world(|world| self.apply_in(world, attack));
+    }
+
+    pub(crate) fn apply_in(self, world: &mut crate::World, attack: u64) {
+        // Resolve the attack after charging the path. The handles can alias.
+        if let Self::Completed { path } = self {
+            crate::units::goal_obj::goal_add_path_attempts_in(world, path, 8);
+        }
+        let goals = world.goals_mut();
+        let mut state = match goals.kind_state(attack) {
+            Some(GoalKind::AttackUnit(r)) => *r,
+            _ => EeCombatAttackGoal::default(),
+        };
+        state.sidestep = match self {
+            Self::Reset => 0,
+            Self::Blocked => 1,
+            Self::Completed { .. } => state.sidestep.wrapping_add(1),
+        };
+        goals.set_kind_state(attack, GoalKind::AttackUnit(state));
+    }
 }
 
 #[cfg(test)]
