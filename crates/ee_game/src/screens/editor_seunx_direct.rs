@@ -63,7 +63,14 @@ pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
 
 /// The unit tab's statements answered here (p1 the object, p2 a second one); None for
 /// the C++ host's.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
+pub(crate) fn seunx(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    out: &mut usize,
+) -> Option<i32> {
     use super::editor_unit_ffi::UnitAction;
     use crate::screens::editor_more_direct::{unit_gate, unit_wall};
     use crate::screens::editor_seunx::*;
@@ -124,10 +131,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
             slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
-            crate::sim_world::shared().ghost_units.enter();
+            session.ghost_units.enter();
         }
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
-            crate::sim_world::shared().ghost_units.leave();
+            session.ghost_units.leave();
         }
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),
