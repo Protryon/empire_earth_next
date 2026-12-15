@@ -7,6 +7,7 @@
 //! units added whatever the units' reads returned; the observer flag read only after a clean unit loop.
 
 #![allow(non_snake_case)]
+use super::player_objects::EeRtsUnitBucket;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 
@@ -155,19 +156,21 @@ pub fn save<H: PlayerRecordIo + ?Sized>(h: &mut H, s: &EeUnitsRtsPlayerFields) -
 
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
-fn bucket_tail(world: &crate::World, player: u64, first: u64, count: u32) -> u64 {
-    (1..count).fold(first, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
+fn bucket_tail(world: &crate::World, player: u64, bucket: EeRtsUnitBucket) -> u64 {
+    (1..bucket.count)
+        .fold(bucket.first as u64, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
 }
 
 /// Save the first unit first. The rest run backwards from the tail so
 /// inserting after the head on load reconstructs the original chain.
 fn save_bucket(
-    count: u32,
-    first: u64,
+    bucket: EeRtsUnitBucket,
     mut save: impl FnMut(u64) -> i32,
-    tail: impl FnOnce(u64, u32) -> u64,
+    tail: impl FnOnce(EeRtsUnitBucket) -> u64,
     mut previous: impl FnMut(u64) -> u64,
 ) -> i32 {
+    let first = bucket.first as u64;
+    let count = bucket.count;
     if first == 0 {
         return OK;
     }
@@ -175,7 +178,7 @@ fn save_bucket(
     if count <= 1 {
         return result;
     }
-    let mut unit = tail(first, count);
+    let mut unit = tail(bucket);
     for _ in 1..count {
         if result != OK {
             break;
@@ -197,12 +200,11 @@ pub(super) fn save_units(player: u64, file: SaveFile) -> i32 {
             return rc;
         }
         let rc = save_bucket(
-            bucket.count,
-            bucket.first as u64,
+            bucket,
             |unit| crate::units::player_save::player_unit(player, file, Some(unit)),
-            |first, count| {
-                player_units::UnitQuery::Unit(first)
-                    .read(|world, unit| bucket_tail(world, player, unit, count))
+            |bucket| {
+                player_units::UnitQuery::Unit(bucket.first as u64)
+                    .read(|world, _| bucket_tail(world, player, bucket))
                     .unwrap_or(0)
             },
             player_units::prev,
@@ -327,10 +329,11 @@ mod tests {
             [(); 3].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
-        assert_eq!(bucket_tail(&world, 0, head, 2), middle);
-        assert_eq!(bucket_tail(&world, 0, head, 3), end);
+        let bucket = |count| EeRtsUnitBucket { count, first: head as usize };
+        assert_eq!(bucket_tail(&world, 0, bucket(2)), middle);
+        assert_eq!(bucket_tail(&world, 0, bucket(3)), end);
         world.units_mut().remove(c);
-        assert_eq!(bucket_tail(&world, 0, head, 3), 0);
+        assert_eq!(bucket_tail(&world, 0, bucket(3)), 0);
     }
 
     #[test]
@@ -340,13 +343,12 @@ mod tests {
             log.push(count as i32);
             assert_eq!(
                 save_bucket(
-                    count,
-                    first,
+                    EeRtsUnitBucket { count, first },
                     |unit| {
                         log.push(unit as i32);
                         OK
                     },
-                    |head, n| head + u64::from(n - 1) * 2,
+                    |b| b.first as u64 + u64::from(b.count - 1) * 2,
                     |u| u - 2
                 ),
                 OK
@@ -356,8 +358,7 @@ mod tests {
         let mut writes = 0;
         assert_eq!(
             save_bucket(
-                4,
-                30,
+                EeRtsUnitBucket { count: 4, first: 30 },
                 |u| {
                     writes += 1;
                     if u == 36 {
@@ -366,13 +367,16 @@ mod tests {
                         OK
                     }
                 },
-                |head, n| head + u64::from(n - 1) * 2,
+                |b| b.first as u64 + u64::from(b.count - 1) * 2,
                 |u| u - 2
             ),
             7
         );
         assert_eq!(writes, 2);
-        assert_eq!(save_bucket(0, 0, |_| unreachable!(), |_, _| unreachable!(), |_| unreachable!()), OK);
+        assert_eq!(
+            save_bucket(EeRtsUnitBucket::default(), |_| unreachable!(), |_| unreachable!(), |_| unreachable!()),
+            OK
+        );
     }
 
     /// A file of values with a log of the C++ parts; a failing call by count.
