@@ -1064,7 +1064,8 @@ pub mod game {
             })
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
-            crate::units::host_fwd::placement_upgrade(player_id, unit_type).map_or(0.0, |u| u.scale)
+            crate::units::host_fwd::placement_upgrade(player_id, crate::units::uh_body::Creation::Unit(unit_type))
+                .map_or(0.0, |u| u.scale)
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
             read_world_view(|t| {

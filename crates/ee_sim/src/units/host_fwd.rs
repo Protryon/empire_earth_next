@@ -608,23 +608,44 @@ pub(super) struct PlacementUpgrade {
     creation_sound: u64,
 }
 
-pub(super) fn placement_upgrade(player: i64, unit_type: i32) -> Option<PlacementUpgrade> {
+pub(super) fn placement_upgrade(player: i64, source: crate::units::uh_body::Creation) -> Option<PlacementUpgrade> {
+    use crate::units::uh_body::Creation;
     crate::world::game_hooks::with_world(|world| {
-        let handle = crate::world::WorldView::from_world(world)?.player(player as usize)?.handle();
-        let class = world.unit_classes().at(unit_type as usize);
-        let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
-        let upgrade =
-            world.player_by_handle(handle).and_then(|p| p.objects.upgrades.get(slot)).and_then(|&id| world.upgrade(id));
+        let view = crate::world::WorldView::from_world(world);
+        let current = i64::from(view.as_ref().and_then(|v| v.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
+        let (class, upgrade) = match source {
+            Creation::Unit(unit_type) => {
+                let handle = view?.player(player as usize)?.handle();
+                let class = world.unit_classes().at(unit_type as usize);
+                let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
+                let upgrade = world
+                    .player_by_handle(handle)
+                    .and_then(|p| p.objects.upgrades.get(slot))
+                    .and_then(|&id| world.upgrade(id));
+                (class, upgrade)
+            }
+            Creation::Building(unit) => {
+                if player != current {
+                    return None;
+                }
+                let stats = crate::units::rec::unit_in(world, unit)?.unit.mStats;
+                (None, world.upgrade(crate::ids::StatsHandle::opt_u64(stats)))
+            }
+        };
         Some(upgrade.map_or_else(PlacementUpgrade::default, |u| PlacementUpgrade {
             scale: if class.is_some() { u.fields.mScale } else { 0.0 },
-            creation_sound: u.links.mCreationSound.raw() as u64,
+            creation_sound: if player == current { u.links.mCreationSound.raw() as u64 } else { 0 },
         }))
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
-        placement_upgrade(player, unit_type).expect("live player").creation_sound
+    fn local_creation_sound(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
+        let placement = placement_upgrade(player, source);
+        match source {
+            crate::units::uh_body::Creation::Unit(_) => placement.expect("live player").creation_sound,
+            crate::units::uh_body::Creation::Building(_) => placement.map_or(0, |p| p.creation_sound),
+        }
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);

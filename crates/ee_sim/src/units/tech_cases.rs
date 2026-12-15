@@ -72,11 +72,6 @@ fn class_unit_type(c: usize) -> Option<i64> {
     crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mUnitType as i64)
 }
 
-/// A class's `mAIKind`.
-fn class_ai_kind(c: usize) -> Option<u64> {
-    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mAIKind as u64)
-}
-
 /// A complex unit's `mCurrentResearch`.
 fn current_research(u: u64) -> Option<i64> {
     with_unit(u, |unit| unit.complex.mCurrentResearch as i64)
@@ -345,15 +340,14 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
         h(node_of(player as usize, technology)) as u64
     }
-    fn node_kind(&mut self, node: u64) -> i32 {
-        data(nd(node)).mKind as i32
-    }
-    fn node_hero(&mut self, node: u64) -> bool {
-        let c = node_class(nd(node));
-        c > 0
-            && class_table(c).is_some_and(|class| {
-                class != 0 && class_ai_kind(class) == Some(crate::unit_ids::EEUnitAIKind::kAIKindHero as u64)
-            })
+    fn research_properties(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::units::uh_body::ResearchProperties> {
+        crate::world::game_hooks::with_world(|world| {
+            crate::units::uh_body::ResearchProperties::read(world, player, technology)
+        })
     }
 }
 

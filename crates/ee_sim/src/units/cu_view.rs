@@ -157,24 +157,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn has_tile_node(&mut self, unit: u64) -> bool {
         U(unit).tile_node() != 0
     }
-    fn stats_creation_sound(&mut self, unit: u64) -> u64 {
-        rec::with_read(|t| Some(rec::unit_view(t, unit)?.stats()?.links().mCreationSound.raw() as u64))
-            .unwrap_or_default()
-    }
     fn can_garrison(&mut self, unit: u32) -> bool {
         rec::with_unit_class(crate::units::goal_spec::resolve(unit), |_, c| c.fields.mCanGarrison).unwrap_or(false)
-    }
-    fn node_bundeswehr(&mut self, node: u64) -> bool {
-        let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let Some(node) = crate::ids::TechNodeId::from_raw(node) else { return false };
-        crate::world::game_hooks::with_world(|w| {
-            let Some(data) = w.tech().node_data(node) else { return false };
-            w.civ_tables.power(bundeswehr).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology)
-        })
-    }
-    fn current_player_id(&mut self) -> u32 {
-        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| p.rts().get().mPlayerID))
-            .unwrap_or_default()
     }
 }
 

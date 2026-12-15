@@ -513,17 +513,8 @@ impl UnitProperties for Mock {
     fn has_tile_node(&mut self, unit: u64) -> bool {
         self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0
     }
-    fn stats_creation_sound(&mut self, unit: u64) -> u64 {
-        self.record(Trace::StatsCreationSound, 0, unit, 0, 0) as u64
-    }
     fn can_garrison(&mut self, unit: u32) -> bool {
         self.record(Trace::CanGarrison, unit as u64, 0, 0, 0) != 0
-    }
-    fn node_bundeswehr(&mut self, node: u64) -> bool {
-        self.record(Trace::NodeBundeswehr, 0, node, 0, 0) != 0
-    }
-    fn current_player_id(&mut self) -> u32 {
-        self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32
     }
 }
 
@@ -534,11 +525,14 @@ impl ResearchQueries for Mock {
     fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
         self.record(Trace::TechNode, player, 0, technology, 0) as u64
     }
-    fn node_kind(&mut self, node: u64) -> i32 {
-        self.record(Trace::NodeKind, 0, node, 0, 0) as i32
-    }
-    fn node_hero(&mut self, node: u64) -> bool {
-        self.record(Trace::NodeHero, 0, node, 0, 0) != 0
+    fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties> {
+        let node = self.tech_node(player, i64::from(technology));
+        (node != 0).then(|| ResearchProperties {
+            kind: self.record(Trace::NodeKind, 0, node, 0, 0) as i32,
+            hero: self.record(Trace::NodeHero, 0, node, 0, 0) != 0,
+            bundeswehr: self.record(Trace::NodeBundeswehr, 0, node, 0, 0) != 0,
+            makes_unit: self.record(Trace::NodeMakesUnit, 0, node, 0, 0) != 0,
+        })
     }
 }
 
@@ -572,9 +566,6 @@ impl UnitOrders for Mock {
     }
     fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32) {
         self.record(Trace::SplitCasters, group, spell.0, spell.1 as i64, target.into());
-    }
-    fn node_makes_unit(&mut self, node: u64) -> bool {
-        self.record(Trace::NodeMakesUnit, 0, node, 0, 0) != 0
     }
     fn is_epoch(&mut self, tech: i64) -> bool {
         self.record(Trace::IsEpoch, 0, 0, tech, 0) != 0
@@ -634,8 +625,18 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
-        self.record(Trace::UpgradeCreationSound, 0, 0, unit_type as i64, player) as u64
+    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64 {
+        let upgrade = match source {
+            Creation::Unit(kind) => self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64,
+            Creation::Building(_) => 0,
+        };
+        if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
+            return 0;
+        }
+        match source {
+            Creation::Unit(_) => upgrade,
+            Creation::Building(unit) => self.record(Trace::StatsCreationSound, 0, unit, 0, 0) as u64,
+        }
     }
     fn play_sound(&mut self, sound: u64) {
         self.record(Trace::PlaySound, 0, sound, 0, 0);
@@ -656,4 +657,26 @@ fn load_goal_reads_the_tile_before_checking_validity() {
     let mut h = Mock { load_tile: [-7, 14], ..Mock::default() }.answer(Trace::LoadValid, 0, 12, 0, 1);
     assert_eq!(load_goal_fields(&mut h, 12), (true, -7, 14));
     assert_eq!(h.ops(), [Trace::LoadUnitTile, Trace::LoadValid]);
+}
+
+#[test]
+fn research_uses_the_registered_nodes_own_class() {
+    let mut world = crate::World::new();
+    assert!(ResearchProperties::read(&world, 0, 1).is_none());
+    let node = world.tech_mut().new_node(false);
+    assert!(!ResearchProperties::from_node(&world, node).hero);
+    let data = world.tech_mut().new_data();
+    world.tech_mut().fields_mut(node).mData = Some(data);
+    let fields = &mut world.tech_mut().data_mut(data).unwrap().fields;
+    fields.mUnitClass = 7;
+    fields.mMakesUnit = true;
+    fields.mKind = 4;
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAIKind = crate::unit_ids::EEUnitAIKind::kAIKindHero as u32;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
+    let props = ResearchProperties::from_node(&world, node);
+    assert!(props.hero && props.makes_unit);
+    assert_eq!(props.kind, 4);
+    world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 0;
+    assert!(!ResearchProperties::from_node(&world, node).hero);
 }
