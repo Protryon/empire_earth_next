@@ -342,7 +342,14 @@ pub mod game {
     }
     impl EeUnitsPlayerRefs {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon>) -> R) -> R {
-            let mut host = GameEcon { refs: *self, owner: capture::active_recording() };
+            // The player can reenter economy code through a virtual call.
+            // Retain only this session's writer across the decision, never
+            // the player view or a lock on the recording.
+            let owner = crate::units::rec::with_player(self.player as u64, |view| {
+                view.player().recording().filter(|owner| owner.active()).cloned()
+            })
+            .flatten();
+            let mut host = GameEcon { refs: *self, owner };
             with_ref(self, |p| body(Economy { p, e: &mut host }))
         }
         pub fn hero_count(&self, living: bool, requests: bool) -> i32 {
