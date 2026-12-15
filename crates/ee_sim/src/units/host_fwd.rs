@@ -534,21 +534,6 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     }
 }
 
-/// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
-pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
-    let u = crate::units::world_save::loaded_ghost(id);
-    let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-    let ok = with_unit(u, |unit| {
-        kinds[unit.rts.mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0
-    })
-    .unwrap_or(false);
-    if ok {
-        u
-    } else {
-        0
-    }
-}
-
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
