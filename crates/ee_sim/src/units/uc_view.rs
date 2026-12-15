@@ -28,11 +28,10 @@ impl ClassEffect {
         })
     }
 
-    pub(super) fn ripple(class: u64) -> (Option<Self>, i32) {
+    pub(super) fn ripple(class: u64) -> Option<Self> {
         (crate::units::unit_queries::UnitQueries { class, unit: 0 }).inspect_target(|target| {
-            let effect = target.dispatch().map(|ctx| Self::new(ctx.world, ctx.class.links.mRippleEffect.raw() as u64));
-            let tick = target.world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
-            (effect, tick)
+            let ctx = target.dispatch()?;
+            Some(Self::new(ctx.world, ctx.class.links.mRippleEffect.raw() as u64))
         })
     }
 

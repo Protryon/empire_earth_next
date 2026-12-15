@@ -416,22 +416,23 @@ pub fn ee_screens_trgx_trigger_jump(kind: u32, selection: u32) {
 #[cfg(test)]
 mod record_tests {
     use super::*;
-    use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
+    use ee_sim::scenario::{lists::ScenarioElementKind, store};
 
     #[test]
     fn record_statements_read_the_trigger_entries() {
-        let wrapper = EeScenarioTConditionWrapper { mIsNot: true, ..Default::default() };
-        let entry = EeScenarioTEffectWrapper { mDelay: 0xffff_fffe, ..Default::default() };
-        let w = ee_sim::scenario::store::insert_cond_entry(wrapper);
+        let trigger = store::new_element(ScenarioElementKind::Triggers);
+        store::edit_trigger(trigger, |mut entries| {
+            entries.set_condition(0, true, 0);
+            entries.set_effect(0, 0xffff_fffe, 0);
+        });
+        let (w, e) = store::with_trigger(trigger, |t| (t.mConditions.items[0], t.mEffects.items[0])).unwrap();
         assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
-        let e = ee_sim::scenario::store::insert_eff_entry(entry);
         assert_eq!(
             record(EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
             Some(-2),
             "(int32_t) of the delay"
         );
-        ee_sim::scenario::store::remove_cond_entry(w);
-        ee_sim::scenario::store::remove_eff_entry(e);
+        store::remove_element(trigger);
         assert_eq!(record(u32::MAX, [0; 3]), None);
     }
 }

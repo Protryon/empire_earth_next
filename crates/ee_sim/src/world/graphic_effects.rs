@@ -159,7 +159,7 @@ impl GraphicEffects {
             .iter()
             .filter_map(|handle| {
                 let f = &table.records.get(handle)?.fields;
-                f.mIsScenarioListed.then_some((f.mID as u32, f.mNameStringId as u32))
+                f.mIsScenarioListed.then_some((f.mID, f.mNameStringId as u32))
             })
             .collect()
     }

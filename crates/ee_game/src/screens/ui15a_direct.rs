@@ -427,9 +427,9 @@ pub(crate) fn main_group_selected_unit() -> usize {
 }
 
 /// The group selected after posting takes the menu's initial reference.
-pub(crate) fn selected_group_take_formation(formation: usize) {
+pub(crate) fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) {
     use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
-    set_player_formation(es_direct::current_player() as u64, FormationOrder::Menu(formation as u64));
+    set_player_formation(es_direct::current_player() as u64, FormationOrder::Menu(formation));
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
@@ -1584,7 +1584,7 @@ pub(crate) fn um_load_database(manager: usize) {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
                         let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
-                        super::ui_make::new_hud(layout, owner.session.clone());
+                        super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
                         0
                     }
                     Ok(None) => 0,

@@ -229,14 +229,14 @@ mod tests {
 
     #[test]
     fn the_floats_are_the_values_in_order() {
-        let mut r = Record::new(0);
+        let mut r = Record::default();
         point(&mut r, &Ge3DPoint::new(1.0, 2.0, 3.0));
         assert_eq!(r.data.len(), 12);
         assert_eq!(&r.data[4..8], &2.0f32.to_le_bytes());
-        let mut r = Record::new(0);
+        let mut r = Record::default();
         matrix(&mut r, &GeTransformation::IDENTITY);
         assert_eq!(r.data.len(), 64);
-        let mut r = Record::new(0);
+        let mut r = Record::default();
         quaternion(&mut r, &ee_base::math::types::GeQuaternion { x: -1., y: 2., z: 3., w: 4. });
         assert_eq!(r.data, [-1.0f32, 2., 3., 4.].map(f32::to_le_bytes).concat());
     }

@@ -105,8 +105,6 @@ pub struct World {
     pub(crate) active_lists: crate::app::active::ActiveLists,
     /// Placement ghost units (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
     pub(crate) app_ghosts: Vec<GhostId>,
-    /// Whether the placement ghosts should be emitted by the next render pass.
-    pub(crate) ghost_units_changed: bool,
     /// Paused during load and when entering the scenario editor.
     pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
@@ -132,8 +130,6 @@ pub struct World {
     pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
-    /// Nested path-manager capture records for this world.
-    pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
@@ -173,8 +169,15 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
-        let shared = ai_session.shared.clone();
+        Self::with_models(Default::default())
+    }
+}
+
+impl World {
+    /// Connect the renderer's existing model table before sharing the session with AI players.
+    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
+        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
+        let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
@@ -205,7 +208,6 @@ impl Default for World {
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
             app_ghosts: Vec::new(),
-            ghost_units_changed: false,
             sight_updates_enabled: true,
             teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),
@@ -221,7 +223,6 @@ impl Default for World {
             path_manager: None,
             continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
-            path_scopes: Vec::new(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),
@@ -665,7 +666,8 @@ impl World {
             Option<crate::app::active::Roster<'_>>,
         ) -> R,
     ) -> R {
-        let roster = crate::app::active::Roster { ids: &self.unit_ids, units: &self.units };
+        let roster =
+            crate::app::active::Roster { ids: &self.unit_ids, units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
     }
 

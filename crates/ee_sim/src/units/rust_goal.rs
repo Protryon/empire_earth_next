@@ -455,7 +455,7 @@ pub enum GoalOp {
     /// Assign the caller's handle `b` to `a->mFireEffect`.
     SetFireEffect,
 }
-/// The base goal's saved fields (`EEUnitGoal`'s `mAction`, `mB1C`, `mID`, `mB1D`, `mStartTime`, `mCreationTime`).
+/// The base goal's action, flags, ID, times and number of attempted paths.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
     pub action: u32,
@@ -464,15 +464,20 @@ pub struct GoalBase {
     pub b1d: bool,
     pub start_time: u32,
     pub creation_time: u32,
+    pub path_attempts: i32,
 }
 
 /// `kGoalHealUnit`: its Save and Load write and read no base record (`EEUGHealUnit`'s own)
 pub const GOAL_HEAL_UNIT: u8 = 15;
 
 /// `EEUnitGoal::Load` (0x23c6d1): the action, then by version the flags, the id (0 before minor 100 or after a
-/// failed read), the start and creation times; the first read error. Every read gets the field's value in and
+/// failed read), the start and creation times and the path attempts. Return the first read error. Every read gets the field's value in and
 /// takes what the file left in it.
 pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut GoalBase) -> i32 {
+    let has_attempts = crate::save_versions::EESaveHasGoalPathAttempts(major, minor);
+    if !has_attempts {
+        f.path_attempts = 0;
+    }
     let mut result = h.read_u32(&mut f.action);
     if major == 0 && minor <= 14 {
         return result;
@@ -495,12 +500,15 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
         if result == 0 && (major > 0 || minor >= 164) {
             result = h.read_u32(&mut f.creation_time);
         }
+        if result == 0 && has_attempts {
+            result = h.read_i32(&mut f.path_attempts);
+        }
     }
     result
 }
 
-/// `EEUnitGoal::Save` (0x23c7bd): the action, the flags, the id and both times; the first write error.
-pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
+/// `EEUnitGoal::Save` (0x23c7bd): the action, flags, id, both times and versioned path attempt count.
+pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &GoalBase) -> i32 {
     let mut result = h.write_u32(f.action);
     if result == 0 {
         result = h.write_bool(f.b1c);
@@ -516,6 +524,9 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     }
     if result == 0 {
         result = h.write_u32(f.creation_time);
+    }
+    if result == 0 && crate::save_versions::EESaveHasGoalPathAttempts(major, minor) {
+        result = h.write_i32(f.path_attempts);
     }
     result
 }
@@ -641,6 +652,7 @@ impl GoalUpdate {
                 g.b1d = f.b1d;
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
+                g.path_attempts = f.path_attempts;
                 return GoalEffect::Restored(BodySnapshot::from_state(&g.state));
             }
         }
@@ -657,6 +669,7 @@ impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
             b1d: g.b1d,
             start_time: g.start_time,
             creation_time: g.creation_time,
+            path_attempts: g.path_attempts,
         }
     }
 }
@@ -2182,13 +2195,13 @@ pub(super) fn run_record(
     base: GoalBase,
 ) -> i64 {
     let mut h = OpHost(host);
+    let version = (targets.0 as u32, targets.1 as u32);
     if dispatch.0 == GoalAction::Save {
-        let result = base_save(&mut h, &base);
+        let result = base_save(&mut h, version.0, version.1, &base);
         if result != 0 {
             return i64::from(result);
         }
     } else {
-        let version = (targets.0 as u32, targets.1 as u32);
         let mut fields = base;
         let result = base_load(&mut h, version.0, version.1, &mut fields);
         let GoalEffect::Restored(start) = GoalUpdate::Restore(fields).apply(goal) else {

@@ -494,6 +494,9 @@ fn the_corners_close_between_two_walls() {
     assert!(is_corner_blocked(&mut m, 2, 3, 3, 2));
     assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4));
     assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4));
+    m.tiles.get_mut(&(2, 3)).unwrap().2.insert(0, 0);
+    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2));
+    m.tiles.get_mut(&(2, 3)).unwrap().2.remove(0);
     // the ring around (3, 3): its top-left corner (2, 2) is closed by the walls at (2, 3) and (3, 2); so is the
     // bottom-left one (2, 4): the C++ tests (x - 1, bottom - 1) with (x, height + 1), here the same two tiles
     assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1), vec![[4, 2], [4, 4]]);
@@ -531,12 +534,12 @@ fn a_wall_line_extends_along_the_players_walls() {
     extend_wall(&mut m, [4, 5], [5, 5], 1, 9, &mut out);
     assert_eq!(out, vec![[8, 5], [7, 5], [6, 5]]);
     let mut out = Vec::new();
-    assert_eq!(extend_wall_line(&mut m, &Default::default(), &[[3, 5], [5, 5]], 1, 9, &mut out), 0);
+    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], 1, 9, &mut out), 0);
     // nothing before (3, 5); after (5, 5) the line's steps of two: (7, 5), then (9, 5) holds no wall
     assert_eq!(out, vec![[3, 5], [5, 5], [7, 5]]);
     // a single tile beside one wall: extended to it
     let mut out = Vec::new();
-    extend_wall_line(&mut m, &Default::default(), &[[9, 5]], 1, 9, &mut out);
+    extend_wall_line(&mut m, &[[9, 5]], 1, 9, &mut out);
     assert_eq!(out, vec![[6, 5], [7, 5], [8, 5], [9, 5]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [2, 2]), vec![[2, 2]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [5, 2]), vec![[2, 2], [3, 2], [4, 2], [5, 2]]);
@@ -583,7 +586,10 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     assert_eq!(out, vec![friend]);
     assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
     assert!(out.is_empty());
-    assert!(!is_tile_unblocked(&mut m, 1, 40, t));
+    let terrain = m.tile_terrain(t);
+    assert!(!is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain, units: vec![0, friend, foe] }));
+    assert!(!is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain: UU_TERRAIN_SPACE, units: Vec::new() }));
+    assert!(is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain, units: vec![0, foe] }));
     let _ = placed;
 }
 

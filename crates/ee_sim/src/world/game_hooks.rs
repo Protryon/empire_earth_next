@@ -37,7 +37,7 @@ pub struct SharedWorld {
     pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
-    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
@@ -73,12 +73,10 @@ impl Default for SharedWorld {
     }
 }
 
-/// The game binds its owning cell once. Capture writes must remain
-/// available during an arena borrow.
+/// The game binds its owning cell once.
 pub trait GameWorld: Sync {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
-    fn recording(&self) -> Arc<Recording>;
 }
 
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
@@ -129,10 +127,10 @@ pub struct GameHooks {
 
 // This registration still exposes the active game and is tracked as a
 // global service until its callers take the session explicitly.
-static HOOKS: OnceLock<(GameHooks, bool)> = OnceLock::new();
+static HOOKS: OnceLock<GameHooks> = OnceLock::new();
 
 pub(super) fn hooks() -> Option<&'static GameHooks> {
-    HOOKS.get().map(|(game, _)| game)
+    HOOKS.get()
 }
 
 /// Only the test fixture has an implicit resource owner. Live clients pass
@@ -140,24 +138,6 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
 #[cfg(any(test, feature = "test-world"))]
 pub fn test_shared() -> Arc<SharedWorld> {
     TEST_WORLD.with(WorldAccess::shared)
-}
-
-/// Legacy producers that do not yet receive a recording explicitly use the
-/// same host read boundary as other simulation queries. Skip the lock entirely
-/// when capture is disabled. Never hold the world lock across a stream write.
-#[track_caller]
-pub(crate) fn recording() -> Option<Arc<Recording>> {
-    if let Some((game, enabled)) = HOOKS.get() {
-        return enabled.then(|| game.world.recording());
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(|access| Some(access.recording()))
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        None
-    }
 }
 
 #[cfg(any(test, feature = "test-world"))]
@@ -325,15 +305,13 @@ impl Default for GameSession {
 /// world borrow during database compilation or network initialization.
 pub fn register(hooks: GameHooks) -> GameSession {
     let mut session = None;
-    let (registered, _) = HOOKS.get_or_init(|| {
-        let mut enabled = false;
+    let registered = HOOKS.get_or_init(|| {
         hooks.world.write(Location::caller(), &mut |world| {
             world.published_rts = Some(hooks.records.clone());
             session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
-            enabled = world.shared.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
-        (hooks, enabled)
+        hooks
     });
     if session.is_none() {
         registered.world.read(Location::caller(), &mut |world| {

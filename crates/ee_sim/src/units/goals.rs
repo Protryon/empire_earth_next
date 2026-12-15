@@ -16,6 +16,7 @@
 use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
+use crate::units::unit_queries::{Target, UnitQueries};
 
 /// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -253,21 +254,39 @@ pub fn resize_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize)
     }
 }
 
-fn clear_unit_queue(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(n) = with_queue(unit, index, |q| q.goals.len()) else { return };
-    for i in 0..n {
-        let goal = with_queue(unit, index, |q| q.goals.get(i).copied().unwrap_or(0)).unwrap_or(0);
-        if goal != 0 {
-            w.delete(goal);
-        }
+/// The number of deletions is fixed when the clear begins. Only the first
+/// goal is safe to retain across the end of this borrow. Each delete can
+/// change the contents of the remaining slots.
+struct QueueClear {
+    len: usize,
+    first: u64,
+}
+
+impl QueueClear {
+    fn prepare(queue: &EeUnitsGoalQueue) -> Self {
+        Self { len: queue.goals.len(), first: queue.goals.first().copied().unwrap_or(0) }
     }
-    QueueChange::Empty(index).commit(unit);
+
+    fn finish(self, unit: u64, index: usize, w: &mut dyn GoalWorld) {
+        if self.first != 0 {
+            w.delete(self.first);
+        }
+        for i in 1..self.len {
+            let goal = with_queue(unit, index, |q| q.goals.get(i).copied().unwrap_or(0)).unwrap_or(0);
+            if goal != 0 {
+                w.delete(goal);
+            }
+        }
+        QueueChange::Empty(index).commit(unit);
+    }
 }
 
 /// Clears goal queue `index` on `unit` (`Clear()`).
 #[cfg(not(test))]
 pub(crate) fn clear_queue(unit: u64, index: usize) {
-    clear_unit_queue(unit, index, &mut Goals);
+    if let Some(clear) = with_queue(unit, index, QueueClear::prepare) {
+        clear.finish(unit, index, &mut Goals);
+    }
 }
 
 /// Pops the front or back goal of goal queue `index` on `unit` (`PopFront()`/`PopBack()`).
@@ -412,35 +431,37 @@ pub fn load(q: &mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &mut dyn 
     result
 }
 
-/// Scan inactive queues without reacquiring the world at every index. Only
-/// the current index and timer survive a refresh, which can resize the queues.
-fn next_running_queue(unit: &crate::world::Unit, mut index: usize) -> Option<(usize, GoalTimer)> {
-    while let Some(queue) = unit.owned_goal_queue(index) {
-        if queue.timer.started && !queue.goals.is_empty() {
-            return Some((index, queue.timer));
-        }
-        index += 1;
-    }
-    None
+/// One clock sample for the entire pass. Re-resolve the unit and inspect
+/// newly appended queues after each refresh, without retaining arena references.
+#[derive(Default)]
+struct QueueTick {
+    now: Option<u32>,
+    next: usize,
 }
 
-/// The unit's goal queues' per-tick update (the classes' `Update`'s goal-queue part, `EEGoalQueueContainer::Update`
-/// 0x605780 inlined): every started, non-empty queue in index order expires (cleared, its timer stopped) when the
-/// game time reaches its start plus its time (wrapping `unsigned long`s), then the unit's goals are refreshed. The
-/// queues are read again for each index (the refresh may change them).
-fn update_unit(unit: u64, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
-    // Sample time once for the pass, then re-resolve after each callback.
-    let mut sampled = None;
-    let mut index = 0;
-    while let Some((current, timer, now)) = crate::units::rec::with_world_unit(unit, |world, _, u| {
-        let now = *sampled.get_or_insert_with(|| game_time(world));
-        next_running_queue(u, index).map(|(current, timer)| (current, timer, now))
-    })
-    .flatten()
-    {
-        index = current + 1;
-        if now >= timer.start.wrapping_add(timer.time) {
-            clear_unit_queue(unit, current, w);
+impl QueueTick {
+    fn scan(&mut self, target: Target<'_>) -> Option<(usize, Option<QueueClear>)> {
+        let unit = target.unit()?;
+        let now = *self.now.get_or_insert_with(|| game_time(target.world));
+        while let Some(queue) = unit.owned_goal_queue(self.next) {
+            let index = self.next;
+            self.next += 1;
+            if queue.timer.started && !queue.goals.is_empty() {
+                let expired = now >= queue.timer.start.wrapping_add(queue.timer.time);
+                return Some((index, expired.then(|| QueueClear::prepare(queue))));
+            }
+        }
+        None
+    }
+}
+
+/// EEGoalQueueContainer::Update (0x605780): clear expired queues, then
+/// refresh each running nonempty queue, including those which just expired.
+fn update_unit(queries: &UnitQueries, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
+    let mut tick = QueueTick::default();
+    while let Some((index, clear)) = queries.inspect_target(|target| tick.scan(target)) {
+        if let Some(clear) = clear {
+            clear.finish(queries.unit, index, w);
         }
         host.refresh();
     }
@@ -565,8 +586,9 @@ pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_vo
 
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
-pub fn ee_units_goal_queues_tick(unit: u64) {
-    update_unit(unit, &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
+#[cfg(not(test))]
+pub(super) fn tick(queries: &UnitQueries) {
+    update_unit(queries, &mut file_host(std::ptr::null_mut(), 0, 0, queries.unit), &mut Goals);
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -998,7 +1020,7 @@ mod tests {
         let running = clock.snapshot().is_some();
         clock.update(|p| p.mGameTime = 2);
         clock.publish();
-        update_unit(unit, &mut file, &mut fake);
+        update_unit(&UnitQueries { unit, class: 0 }, &mut file, &mut fake);
         if !running {
             clock.retire();
         }
@@ -1007,6 +1029,46 @@ mod tests {
         assert_eq!(fake.log, ["delete 42"]);
         assert_eq!(queue_len(unit, 2), Some(0));
         crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+    }
+
+    #[test]
+    fn expired_queue_rereads_replaced_goals_but_keeps_its_initial_length() {
+        struct Reentrant {
+            unit: u64,
+            deleted: Vec<u64>,
+        }
+        impl GoalWorld for Reentrant {
+            fn clone_goal(&mut self, _: u64) -> u64 {
+                unreachable!()
+            }
+            fn set_owner(&mut self, _: u64, _: u64) {
+                unreachable!()
+            }
+            fn delete(&mut self, goal: u64) {
+                self.deleted.push(goal);
+                if goal == 10 {
+                    fixture_queue(self.unit, 0, |q| {
+                        q.goals[1] = 30;
+                        q.goals.push(40);
+                    })
+                    .unwrap();
+                }
+            }
+        }
+        let unit = crate::world::game_hooks::with_world_mut(|world| {
+            let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let mut q = queue(handle, &[10, 20]);
+            q.add_time(0, 0);
+            world.units_mut().get_by_handle_mut(handle).unwrap().push_owned_goal_queue(Box::new(q));
+            handle
+        });
+        let mut host = Reentrant { unit, deleted: Vec::new() };
+        let mut file = File::default();
+        update_unit(&UnitQueries { unit, class: 0 }, &mut file, &mut host);
+        assert_eq!(host.deleted, [10, 30]);
+        assert_eq!(file.refreshes, 1);
+        let removed = crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+        assert_eq!(removed.unit.owned_goal_queue(0), Some(&queue(unit, &[])));
     }
 
     #[test]

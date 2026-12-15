@@ -336,8 +336,8 @@ fn ghost_set(g: usize, f: impl FnOnce(&mut ee_sim::units::obj_fields::EeUnitsGho
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
 fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32) {
-    let guard = session.ghost_units.lock();
-    h(O::GhostsChanged, 0, &[]);
+    let guard = session.ghost_units.section.lock();
+    session.ghost_units.set_visible(true);
     let n = h(O::GhostCount, 0, &[]) as u32;
     for i in 0..n {
         let ghost = h(O::GhostAt, 0, &[i as i64]) as usize;
@@ -374,7 +374,7 @@ fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32
 /// The ghosts' tiles and whether each can be placed (the step's output).
 fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
     let mut s = "  ghosts".to_string();
-    let guard = session.ghost_units.lock();
+    let guard = session.ghost_units.section.lock();
     for i in 0..h(O::GhostCount, 0, &[]) {
         let ghost = h(O::GhostAt, 0, &[i]) as usize;
         s += &format!(
@@ -391,7 +391,7 @@ fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
 
 /// The ghosts cleared (the move's and the placement's end).
 fn clear_ghosts(session: &ee_sim::world::game_hooks::SharedWorld) {
-    let guard = session.ghost_units.lock();
+    let guard = session.ghost_units.section.lock();
     #[cfg(not(test))]
     crate::gamecpp::world::clear_ghosts();
     drop(guard);
@@ -616,7 +616,7 @@ fn with_command(
             if a == 0 {
                 return;
             }
-            let guard = owner().ghost_units.lock();
+            let guard = owner().ghost_units.section.lock();
             for k in 0..h(O::GhostCount, 0, &[]) {
                 let ghost = h(O::GhostAt, 0, &[k]) as usize;
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));

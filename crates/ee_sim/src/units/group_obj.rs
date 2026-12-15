@@ -982,7 +982,7 @@ pub fn set_formation(group: u64, source: FormationSource) {
 pub enum FormationOrder {
     /// Take the reference created before posting. Resolve the selection only
     /// after posting and closing the menu, since both may reenter UI code.
-    Menu(u64),
+    Menu(formations::Formation),
     /// Network orders address the sender's active group, including its saved link.
     Network { kind: i32, b5c: bool },
 }
@@ -2606,7 +2606,7 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     let slots = ResetGroups(player).apply_in(&mut world);
     let saved = slots.hot_keys[3];
     world.groups_mut().get_raw_mut(slots.active).unwrap().saved_group = saved;
-    let pending = formations::formation_new_in(&mut world, 3);
+    let pending = formations::Formation::new(3).unwrap();
     // The send may run the network order before the menu hands over its reference.
     GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, player), 0);
@@ -2617,7 +2617,8 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     assert!(!fields.mB5C);
     GroupSetup::Order { player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, player), 3);
-    assert_eq!(formation_of_in(&world, slots.selected), pending);
+    let pending = formation_of_in(&world, slots.selected);
+    assert_ne!(active, pending);
     assert!(formations::formation_fields_in(&world, pending).mB5C);
     assert_eq!(formation_of_in(&world, slots.active), active);
     assert_eq!(formation_of_in(&world, saved), active);

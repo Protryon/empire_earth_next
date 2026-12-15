@@ -9,6 +9,28 @@ use ee_sim::ai::units_command::{Message, Value};
 
 use crate::cp_engine::{classic_entry, entry_by_choice};
 
+/// The driver has already applied command-line overrides. Snapshot the
+/// environment once so a player never consults it during a decision or save.
+#[cfg(not(test))]
+pub(crate) fn inputs() -> ee_sim::ai::Inputs {
+    let read = |name: &str| std::env::var(name).ok();
+    let flag = |name: &str| read(name).is_some_and(|v| v.starts_with('1'));
+    ee_sim::ai::Inputs {
+        scripts_dir: read("EE_AI_SCRIPTS").filter(|v| !v.is_empty()),
+        scripts: read("EE_AI_NEXT_SCRIPT")
+            .filter(|v| !v.is_empty())
+            .map_or_else(Vec::new, |v| v.split([',', '/']).map(str::to_owned).collect()),
+        test_spawn: flag("EE_AI_TEST_SPAWN"),
+        save_check: flag("EE_AI_SAVE_CHECK"),
+        trace: read("EE_AI_TRACE").is_some_and(|v| !v.is_empty() && v != "0"),
+        binding_trace: read("EE_AI_BINDING_TRACE"),
+        personalities: read("EE_AI_PERSONALITY"),
+        demand: read("EE_AI_DEMAND"),
+        cheats: read("EE_AI_CHEATS"),
+        experiments: read("EE_AI_EXP"),
+    }
+}
+
 /// `kEECPEngineNext`: the computer player's engine kind of a seat with an AI (EeCpObjects::mEngine)
 const ENGINE_NEXT: u8 = 1;
 /// The computer player's objects (`mEngine`, `mNextState`, `mUnitsState`).

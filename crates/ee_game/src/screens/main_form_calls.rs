@@ -252,9 +252,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_GHOST_LOCK => {
             if let Some(session) = &rec.session {
                 if a != 0 {
-                    session.ghost_units.enter()
+                    session.ghost_units.section.enter()
                 } else {
-                    session.ghost_units.leave()
+                    session.ghost_units.section.leave()
                 }
             }
             0
@@ -513,7 +513,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_HAS_COMMS => c.gv_comms() as i64,
         EE_SCREENS_MF_OP_COMMS_PAUSED => c.mf_comms_paused() as i64,
-        EE_SCREENS_MF_OP_HAS_TEAMS => c.mf_has_teams() as i64,
+        EE_SCREENS_MF_OP_HAS_TEAMS => i64::from(
+            rec.owner.is_some_and(|owner| owner.inspect(std::panic::Location::caller(), ee_sim::World::has_teams)),
+        ),
         EE_SCREENS_MF_OP_PAUSE_TEXT => {
             c.mf_pause_text(rec, a);
             0

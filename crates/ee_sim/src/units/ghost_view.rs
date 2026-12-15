@@ -86,10 +86,10 @@ mod live {
     impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
         type Guard = ee_base::ts::safe::SectionGuard;
         fn lock(&self) -> Self::Guard {
-            self.section.lock()
+            self.preview.section.lock()
         }
         fn changed(&mut self, on: bool) {
-            ghosts::set_changed(on);
+            self.preview.set_visible(on);
         }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
             let (count, parts) = ghosts::parts::<N>(i);

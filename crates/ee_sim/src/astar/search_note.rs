@@ -109,10 +109,8 @@ pub(crate) struct CaptureRun {
 impl CaptureRun {
     pub(crate) fn begin(notes: &Notes) -> CaptureRun {
         let owner = notes.owner.as_ref().filter(|o| o.active()).cloned();
-        if owner.is_some() {
-            let keep_raw = std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
-                .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1'));
-            notes.runs.borrow_mut().push(Events::new(keep_raw));
+        if let Some(recording) = &owner {
+            notes.runs.borrow_mut().push(Events::new(recording.astar_events()));
         }
         CaptureRun { owner, data: Vec::new(), storage_hash: FNV_BASIS }
     }
@@ -205,6 +203,7 @@ mod capture_tests {
             let tile = Notes::new(outer.clone());
             let run = CaptureRun::begin(&tile);
             inner_bytes = crate::app::capture::tests::recorded_as("graph", |owner| {
+                owner.set_astar_events(true);
                 let graph = Notes::new(owner.clone());
                 let nested = CaptureRun::begin(&graph);
                 graph.answer(EV_GRAPH_COST, [3; 5], 1);
@@ -213,19 +212,17 @@ mod capture_tests {
             tile.answer(EV_COST, [5; 5], 2);
             run.commit(TAG_TILE_RUN, &tile);
         });
-        let expected = |tag, event: [u8; 25]| {
+        let expected = |tag, keep_raw: bool, event: [u8; 25]| {
             let mut bytes = 1u32.to_le_bytes().to_vec();
             bytes.extend_from_slice(&fnv(FNV_BASIS, &event).to_le_bytes());
             bytes.extend_from_slice(&FNV_BASIS.to_le_bytes());
-            if std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
-                .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1'))
-            {
+            if keep_raw {
                 bytes.extend_from_slice(&event);
             }
             record_bytes(tag, &bytes)
         };
-        assert_eq!(outer_bytes, expected(TAG_TILE_RUN, event_bytes(EV_COST, [5, 5, 5, 5, 5, 2])));
-        assert_eq!(inner_bytes, expected(TAG_GRAPH_RUN, event_bytes(EV_GRAPH_COST, [3, 3, 3, 3, 3, 1])));
+        assert_eq!(outer_bytes, expected(TAG_TILE_RUN, false, event_bytes(EV_COST, [5, 5, 5, 5, 5, 2])));
+        assert_eq!(inner_bytes, expected(TAG_GRAPH_RUN, true, event_bytes(EV_GRAPH_COST, [3, 3, 3, 3, 3, 1])));
     }
 
     #[test]

@@ -87,10 +87,17 @@ impl TownHost for Game {
         objects::with_continent(c, |r| i64::from(r.category)).unwrap_or(0)
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
-        let c = continent(id)?;
-        let (mut a, mut b) = (EeHullPoint::new(0, 0), EeHullPoint::new(0, 0));
-        crate::astar::area_continent::ee_astar_area_closest_points_of(c, self.town, &mut a, &mut b)
-            .then_some(((a.x, a.y), (b.x, b.y)))
+        let mut measurements = crate::astar::area_continent::Measurements::default();
+        let result = crate::astar::world_view::with_manager(|world, manager| {
+            let c = manager.record()?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
+            if c == 0 {
+                return None;
+            }
+            let (found, (a, b)) = measurements.closest_points(world, c, self.town);
+            found.then_some(((a.x, a.y), (b.x, b.y)))
+        });
+        measurements.commit();
+        result
     }
     fn find_patrol(&mut self, f: &mut EeTownFields) {
         town_world::find_patrol(self.town, f)

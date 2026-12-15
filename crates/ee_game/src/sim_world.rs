@@ -20,13 +20,32 @@ use ee_sim::World;
 /// already held by the same thread. Other threads still wait for the callback.
 type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
+/// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
+/// at once, so AddressSanitizer cannot see a unit released one reference too early).
+fn pool_off(value: Option<&[u8]>) -> bool {
+    value.is_some_and(|v| v.first() == Some(&b'0'))
+}
+
 fn owned_world() -> WorldStore {
-    let mut world = World::new();
+    // Install the renderer's cache before the world and AI share their session.
+    let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
-    // The cache may contain assets loaded before the game hooks were registered.
-    // Bind this session to its existing slots before the first shared borrow.
-    std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
-        ee_render::model_cache::cache().model_reader();
+    if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
+        world.shared.recording.set_astar_events(
+            std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
+                .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1')),
+        );
+        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file));
+        if let Err(error) = result {
+            eprintln!("Could not open simulation capture {path:?}: {error}");
+        }
+    }
+    let heap = pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes()));
+    let check = std::env::var_os("EE_CHECK_UNIT_LIST").is_some_and(|v| !v.is_empty() && v != "0");
+    if check {
+        eprintln!("EE-UNITLIST: checking the unit chains (EE_CHECK_UNIT_LIST)");
+    }
+    world.units_mut().configure_diagnostics(heap, check);
     WorldStore::new(WorldAccess::new(world))
 }
 
@@ -383,7 +402,7 @@ impl WorldCell {
         );
     }
 
-    fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+    pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
         #[cfg(not(test))]
         {
@@ -420,9 +439,6 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut World)) {
         self.update(caller, f);
     }
-    fn recording(&self) -> std::sync::Arc<ee_sim::app::capture::Recording> {
-        self.world.lock().recording()
-    }
 }
 
 /// Runs `f` with shared read access to the game's [`World`].
@@ -441,6 +457,12 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn heap_units_require_a_leading_zero() {
+        assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
+        assert!(!pool_off(Some(b"")));
+    }
 
     #[test]
     fn scoped_access_releases_only_its_own_locks_on_unwind() {

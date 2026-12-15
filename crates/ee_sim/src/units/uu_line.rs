@@ -294,7 +294,7 @@ pub(crate) mod game {
             if model.handle == 0 {
                 return 0;
             }
-            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0] as u32)
+            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
         }
         fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
             model.assets.models.tag_chain(tag, frame)

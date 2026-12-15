@@ -500,7 +500,7 @@ mod live {
                     attribute: o.mAttribute,
                     percent: o.mIsAttributePercent,
                     amount: o.mAttributeMin as i32,
-                    mode: crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32,
+                    mode: crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
                 },
                 o.mAttributeMax,
                 o.mHasAttributeCheck == 2,
@@ -512,7 +512,7 @@ mod live {
             let Some(u) = world.units().get_by_handle(unit) else { return (0, 0, None) };
             let sound =
                 u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
-            let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID as u32);
+            let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
             (u.rts.mUnitID, sound, owner)
         });
         if copy_from.is_none() {

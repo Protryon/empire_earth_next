@@ -127,8 +127,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn list_clear(&mut self, player: u64, list: PlayerList, release: bool) {
         self.list_op(player, list, ListOp::Clear(release));
     }
-    /// `ee_units_pg_id(group)`, `ee_units_pg_repair(group)` (patrol_group.rs)
-    fn patrol_id(&mut self, group: u64) -> u64;
+    /// Replace the saved point IDs of an owned patrol.
     fn patrol_repair(&mut self, group: u64);
     fn clear_off_map(&mut self, player: u64);
     fn repair_off_map(&mut self, player: u64);
@@ -761,17 +760,21 @@ pub fn refresh_terrain_visibility<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.refresh_visibility(p);
 }
 
-/// `GetPatrolGroup(id)`: the first patrol group of the id (0 none).
-pub fn patrol_group<H: PlayerBodyHost>(h: &mut H, p: u64, id: u64) -> u64 {
-    let mut i = 0;
-    while i < h.list_len(p, PlayerList::Patrols) {
-        let g = h.list_at(p, PlayerList::Patrols, i);
-        if h.patrol_id(g) == id {
-            return g;
-        }
-        i += 1;
+/// GetPatrolGroup: the first list entry with the saved ID, including
+/// the original zero fallback for an empty or stale list slot.
+pub(super) struct PatrolById(pub u32);
+
+impl crate::units::player::PlayerQuery for PatrolById {
+    type Output = u64;
+    fn read(self, world: &crate::World, player: u64) -> u64 {
+        let lists =
+            world.player_by_handle(player).and_then(|owner| owner.lists.as_deref()).expect("live player for mLists");
+        lists[PlayerList::Patrols]
+            .iter()
+            .copied()
+            .find(|&g| world.patrol_groups().get_raw(g).map_or(0, |route| route.id()) == self.0)
+            .unwrap_or(0)
     }
-    0
 }
 
 /// `DamageTaken(from, amount, unit)`: the damage counted against its player; an enemy's puts the player in combat.
@@ -1561,10 +1564,6 @@ pub mod game {
         }
         fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, list, op)
-        }
-        fn patrol_id(&mut self, group: u64) -> u64 {
-            // SAFETY: the player's live patrol group
-            u64::from(crate::units::patrol_group::group_id(group))
         }
         fn clear_off_map(&mut self, player: u64) {
             player_lists::player_off_map(player, player_lists::OffMapOp::Clear);

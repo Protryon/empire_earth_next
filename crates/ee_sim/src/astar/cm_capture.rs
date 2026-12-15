@@ -189,4 +189,25 @@ mod tests {
         let payload: Vec<u8> = [17u32, 1, 2, u32::MAX].into_iter().flat_map(u32::to_le_bytes).collect();
         assert_eq!(bytes, record_bytes(CNTQ, &payload));
     }
+
+    #[test]
+    fn movement_and_wall_queries_keep_their_wire_numbers() {
+        use crate::app::capture::{record_bytes, tests::recorded};
+        let bytes = recorded(|owner| {
+            let mut manager = EeAStarCmRecord::new();
+            manager.tables_mut().recording = Some(owner.clone());
+            for kind in [Kind::CanGetTo, Kind::ConnectedForUnit, Kind::UpdateWallUnit] {
+                let query = Query::new(&manager, kind);
+                query.tile(-1, 7);
+            }
+        });
+        let expected: Vec<_> = [6_u32, 13, 24]
+            .into_iter()
+            .flat_map(|kind| {
+                let payload: Vec<_> = [kind, u32::MAX, 7].into_iter().flat_map(u32::to_le_bytes).collect();
+                record_bytes(CNTQ, &payload)
+            })
+            .collect();
+        assert_eq!(bytes, expected);
+    }
 }

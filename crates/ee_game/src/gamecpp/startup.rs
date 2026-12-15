@@ -1477,7 +1477,7 @@ pub fn ee_gamecpp_startup_game_pools() {
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
 pub fn ee_gamecpp_startup_game_objects(
-    cell: &crate::sim_world::WorldCell,
+    cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
@@ -1496,7 +1496,7 @@ pub fn ee_gamecpp_startup_game_objects(
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
-    super::new_ui_manager(session.shared.clone());
+    super::new_ui_manager(cell, session.shared.clone());
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation

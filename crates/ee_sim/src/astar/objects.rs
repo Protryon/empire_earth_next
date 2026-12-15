@@ -750,7 +750,7 @@ pub(crate) fn with_sub<R>(
 /// Player areas may call the simulation while changing their membership.
 /// Read the initial fields and transition flags together, then merge only
 /// the changed fields back into the original generation.
-pub(crate) trait PlayerArea: Clone + Default {
+pub(crate) trait PlayerArea: Clone + Default + PartialEq {
     type Init;
     type Object;
     fn allocate(world: &mut crate::World, init: Self::Init) -> u64;
@@ -837,7 +837,11 @@ impl<F: PlayerArea> AreaEdit<F> {
     ) -> R {
         let deleting = matches!(self, Self::Delete(_));
         let timed = matches!(self, Self::TimedUpdate(_));
-        let read = |world: &crate::World, h: u64| {
+        let (handle, before, runtime, companion) = crate::world::game_hooks::with_world_mut(|world| {
+            let h = match self {
+                Self::Create(init) => F::allocate(world, init),
+                Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
+            };
             let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
             let runtime = crate::world::WorldView::from_world(world).map_or_else(AreaRuntime::default, |view| {
                 let fields = view.fields().get();
@@ -847,21 +851,17 @@ impl<F: PlayerArea> AreaEdit<F> {
                 }
             });
             (h, before, runtime, inputs(world))
-        };
-        let (handle, before, runtime, companion) = match self {
-            Self::Create(init) => crate::world::game_hooks::with_world_mut(|world| {
-                let handle = F::allocate(world, init);
-                read(world, handle)
-            }),
-            Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => {
-                crate::world::game_hooks::with_world(|world| read(world, h))
-            }
-        };
+        });
         let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
         // The live record remains readable throughout the callback. A nested
         // deletion may immediately recycle both its slot and heap address.
         let mut fields = before.clone();
         let result = body(handle, &mut fields, runtime, companion);
+        // Queries and edits that only changed another area have no local
+        // delta. In particular, leave any nested membership edits intact.
+        if !deleting && fields == before {
+            return result;
+        }
         let removed = crate::world::game_hooks::with_world_mut(|world| {
             if deleting {
                 if F::lookup(world, handle)?.0 == id {
@@ -917,6 +917,17 @@ mod tests {
 
     fn with_town_fields<R>(h: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
         crate::world::game_hooks::with_world(|w| w.towns().get(h).map(|obj| f(&obj.town)))
+    }
+
+    #[test]
+    fn no_local_changes_keep_nested_updates_but_deletion_still_retires_the_object() {
+        let town = new_town_storage(0);
+        AreaEdit::<EeTownFields>::Update(town).run(|_, _, _| {
+            AreaEdit::<EeTownFields>::Update(town).run(|_, inner, _| inner.mValue = 42);
+        });
+        assert_eq!(with_town_fields(town, |t| t.mValue), Some(42));
+        delete_town_storage(town);
+        assert_eq!(with_town_fields(town, |t| t.mValue), None);
     }
 
     #[test]

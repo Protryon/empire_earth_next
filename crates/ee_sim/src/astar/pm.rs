@@ -1812,7 +1812,7 @@ impl PathManager {
 }
 
 /// Run a manager operation without holding a world borrow across host calls.
-pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
+pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut PathServices) -> R) -> Option<R> {
     let mut installed = read_world(|world| world.path_manager.clone())?;
     let manager = installed.slot.lock().unwrap().take()?;
     let mut running = Running { slot: &installed.slot, manager };
@@ -1968,8 +1968,8 @@ pub fn call(c: PathCall) -> PathReply {
     with_manager(|m, host| {
         let scope = crate::astar::pm_capture::open_call(m, host, &c);
         let r = m.run(host, c);
-        if scope {
-            crate::astar::pm_capture::close_call(m, host, &c, &r);
+        if let Some(scope) = scope {
+            crate::astar::pm_capture::close_call(scope, m, host, &c, &r);
         }
         r
     })

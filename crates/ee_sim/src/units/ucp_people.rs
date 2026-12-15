@@ -18,11 +18,9 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_REPAIR_BUILDING: u32 = 4002;
 const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;
-#[cfg(not(test))]
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
-#[cfg(not(test))]
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
@@ -202,8 +200,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     if h.power(unit) < h.cost(unit) {
         return;
     }
-    let target = h.target(unit);
-    if !h.is_enemy(unit, target) {
+    let Some((target, state)) = h.enemy_target(unit) else {
         h.release(unit);
         h.clear_goals(unit);
         hide_conversion(h, class, unit);
@@ -212,8 +209,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         }
         h.class_action_changed(class, unit);
         return;
-    }
-    let state = h.conversion_effects(unit);
+    };
     if state.indicator == u32::MAX {
         let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
         let mut handle = 0;
@@ -225,15 +221,11 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         show_conversion(h, class, unit);
         h.warn(unit, target);
     }
-    if h.cinematic() {
-        return;
-    }
-    let Some((work_timer, tick_seconds)) = h.conversion_step(unit, class) else { return };
-    let (i, random, trace) = h.attempt(unit, target, work_timer, tick_seconds);
-    let o = trace.conversion(&i);
+    let Some(step) = h.conversion_step(unit, class, target) else { return };
+    let o = step.trace.conversion(&step.input);
     let time = o.timer;
     if o.due != 0 {
-        if random.generate() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
+        if step.random.generate() <= o.threshold && h.available(target) {
             convert_target(h, class, unit, target, convert);
         } else {
             h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
@@ -290,24 +282,101 @@ struct ConversionEffects {
     catalog: Arc<GraphicEffects>,
 }
 
+impl ConversionEffects {
+    fn read(world: &crate::World, priest: Option<&crate::world::Unit>) -> Self {
+        Self {
+            indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
+            swirl: priest.map_or(0, |u| u.complex.mCloaked),
+            catalog: world.shared.graphic_effects.clone(),
+        }
+    }
+
+    fn enemy_target(source: super::unit_queries::Target<'_>) -> Option<(u64, Self)> {
+        let world = source.world;
+        let priest = source.unit()?;
+        let goal = world.goals().get(priest.complex.mGoalState?)?;
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
+        let owner = source.view()?.player_in(world)?;
+        let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
+        (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+            .then(|| (attack.target, Self::read(world, Some(priest))))
+    }
+}
+
+/// Everything needed to run and trace one attempt after releasing the world.
+/// A rule lookup may acquire a separate lock, so copy the purchased levels
+/// only for a fully resistant town centre with an eligible priest.
+struct ConversionStep {
+    input: EeCombatConversionIn,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    trace: FormulaTrace,
+}
+
+impl ConversionStep {
+    fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<(Self, Option<Vec<u32>>)> {
+        use crate::units::cu_records::{FloatField, RecordQuery};
+        use crate::units::unit_queries::UnitQueries;
+
+        let world = source.world;
+        if crate::world::WorldView::from_world(world).is_some_and(|v| v.in_cinematic()) {
+            return None;
+        }
+        let priest = source.unit()?;
+        let tick = world.shared.clock.snapshot();
+        let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
+        let min = source.dispatch().map_or(0, |d| d.class.fields.mMinConversionTime as u32);
+        if now.wrapping_sub(priest.complex.mConversionStartTime) < min {
+            return None;
+        }
+        let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
+        let resistance = FloatField::ConversionResistance.resolve(world, target);
+        let eligible = resistance == 1.
+            && !priest
+                .unit
+                .mUnitClass
+                .and_then(|id| world.class(id))
+                .is_some_and(|c| c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
+            && other
+                .unit()
+                .and_then(|u| world.class(u.unit.mUnitClass?))
+                .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
+        let levels = if eligible {
+            priest
+                .rts
+                .mPlayer
+                .and_then(|id| world.player_by_handle(world.player_handle(id)))
+                .map(|p| p.civilization.mPurchasedUpgrades.as_slice().to_vec())
+        } else {
+            None
+        };
+        let input = EeCombatConversionIn {
+            work_timer: priest.complex.mWorkTimer,
+            tick_seconds: tick.map_or(0., |p| p.mTickSeconds),
+            resistance,
+            adaptation: 0,
+            rate: source.stats().map_or(0., |s| s.mConversionRate),
+            factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor),
+        };
+        Some((
+            Self { input, random: world.shared.random.clone(), trace: FormulaTrace::for_session(&world.shared) },
+            levels,
+        ))
+    }
+}
+
 trait ConversionHost: UcHost {
     fn power(&self, unit: u64) -> i32;
     fn cost(&mut self, unit: u64) -> i32;
-    fn target(&self, unit: u64) -> u64;
-    fn is_enemy(&self, unit: u64, target: u64) -> bool;
+    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)>;
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
     fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
     fn warn(&mut self, unit: u64, target: u64);
-    fn conversion_step(&mut self, unit: u64, class: u64) -> Option<(i32, f32)>;
-    fn attempt(
-        &self,
-        unit: u64,
-        target: u64,
-        work_timer: i32,
-        tick_seconds: f32,
-    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace);
+    fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn stats(&self, unit: u64) -> u64;
@@ -636,23 +705,8 @@ pub mod game {
         fn cost(&mut self, unit: u64) -> i32 {
             crate::units::uc_host_fwd::conversion_cost(unit)
         }
-        fn target(&self, unit: u64) -> u64 {
-            let goal = rec::with_unit(unit, |u| u.complex.mGoalState).flatten().map_or(0, crate::ids::GoalId::to_raw);
-            if goal == 0
-                || crate::units::goal_obj::goal_kind_at(goal as usize)
-                    != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
-            {
-                return 0;
-            }
-            crate::combat::goal_attack::attack_of(goal).target
-        }
-        fn is_enemy(&self, unit: u64, target: u64) -> bool {
-            crate::world::RecordRead::scope(|t| {
-                let owner = rec::unit_view(t, unit)?.player()?;
-                let other = rec::unit_view(t, target)?.player()?;
-                Some(owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
-            })
-            .unwrap_or(false)
+        fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(ConversionEffects::enemy_target)
         }
         fn release(&mut self, unit: u64) {
             crate::units::cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
@@ -661,16 +715,7 @@ pub mod game {
             crate::units::cu_life::clear_goals(&mut cu_body::game::Game::default(), unit, 0);
         }
         fn conversion_effects(&self, unit: u64) -> ConversionEffects {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
-                    let record = rec::unit_in(world, handle);
-                    ConversionEffects {
-                        indicator: record.map_or(0, |u| u.complex.mConversionEffect.mValue),
-                        swirl: record.map_or(0, |u| u.complex.mCloaked),
-                        catalog: world.shared.graphic_effects.clone(),
-                    }
-                })
-                .expect("conversion on a registered game")
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(ConversionEffects::read)
         }
         fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -686,64 +731,24 @@ pub mod game {
         fn warn(&mut self, unit: u64, target: u64) {
             crate::units::player_events::UnitAlert::Conversion(unit).post(target);
         }
-        fn conversion_step(&mut self, unit: u64, class: u64) -> Option<(i32, f32)> {
-            crate::units::unit_queries::UnitQueries { unit, class }.inspect_target(|target| {
-                let tick = target.world.shared.clock.snapshot();
-                let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
-                let source = target.unit()?;
-                let min =
-                    target.world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mMinConversionTime as u32);
-                (now.wrapping_sub(source.complex.mConversionStartTime) >= min)
-                    .then(|| (source.complex.mWorkTimer, tick.map_or(0., |p| p.mTickSeconds)))
-            })
-        }
-        fn attempt(
-            &self,
-            unit: u64,
-            target: u64,
-            work_timer: i32,
-            tick_seconds: f32,
-        ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace) {
-            use crate::units::cu_records::{FloatField, RecordQuery};
-            use crate::units::unit_queries::UnitQueries;
-            let resistance = FloatField::ConversionResistance.live(target);
-            let can_adapt = resistance == 1.
-                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32);
-            let (rate, factor, adaptation, random, trace) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
-                let world = source.world;
-                let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
-                let adaptation = can_adapt
-                    && !source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| {
-                        let fields = &c.fields;
-                        fields.is_crusader() || fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
-                    })
-                    && other
-                        .unit()
-                        .and_then(|u| world.class(u.unit.mUnitClass?))
-                        .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
-                let rate = source.stats().map_or(0., |s| s.mConversionRate);
-                let factor =
-                    other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor);
-                (rate, factor, adaptation, world.shared.random.clone(), FormulaTrace::for_session(&world.shared))
-            });
-            (
-                EeCombatConversionIn {
-                    work_timer,
-                    tick_seconds,
-                    resistance,
-                    adaptation: i32::from(adaptation),
-                    rate,
-                    factor,
-                },
-                random,
-                trace,
-            )
+        fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep> {
+            let queries = crate::units::unit_queries::UnitQueries { unit, class };
+            let (mut step, levels) = queries.inspect_target(|source| ConversionStep::prepare(source, target))?;
+            if let Some(levels) = levels {
+                let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
+                step.input.adaptation = i32::from(crate::tech::civ::ee_tech_civ_has_power(&levels, power));
+            }
+            Some(step)
         }
         fn available(&self, target: u64) -> bool {
-            rec::with_unit(rec::complex_handle(target), |u| {
-                !u.complex.mIsDisabled || matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
+            // The random draw can call the trace hook. Read the target again afterwards.
+            crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_target(|other| {
+                let linked = other
+                    .unit()
+                    .filter(|u| u.rts.mTileNode.is_some())
+                    .and_then(|u| other.world.units().get(u.unit.mComplexUnit?));
+                linked.is_none_or(|u| !u.complex.mIsDisabled || matches!(u.complex.mDisabledReason, 0x1a | 0x1c))
             })
-            .unwrap_or(true)
         }
         fn owner(&self, unit: u64) -> u64 {
             rec::unit_player_handle(unit)

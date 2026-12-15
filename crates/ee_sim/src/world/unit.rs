@@ -541,6 +541,8 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    heap_complex_units: bool,
+    check_links: bool,
     /// First unit of the x-sorted world chain.
     pub(crate) chain_first: Option<UnitId>,
     /// Gatherers using each resource, keyed by the RTS unit id. Like the original
@@ -555,6 +557,20 @@ pub struct Units {
 }
 
 impl Units {
+    /// The allocation and chain diagnostics belong to this arena, including across map resets.
+    pub fn configure_diagnostics(&mut self, heap_complex_units: bool, check_links: bool) {
+        self.heap_complex_units = heap_complex_units;
+        self.check_links = check_links;
+    }
+
+    pub(crate) fn checks_links(&self) -> bool {
+        cfg!(test) || self.check_links
+    }
+
+    pub(crate) fn pools_complex_units(&self) -> bool {
+        !self.heap_complex_units
+    }
+
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()

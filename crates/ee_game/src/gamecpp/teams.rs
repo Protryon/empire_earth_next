@@ -145,13 +145,6 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
     r
 }
 
-// ---- the main game form's team reads (were EEUIFMainGame.cpp's shims: screens main_form_calls.rs)
-
-/// `gWorld.mTeams.size() > 0`.
-pub fn ee_screenscpp_mf_has_teams() -> bool {
-    !teams::snapshot_with_wonders(0).teams.is_empty()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

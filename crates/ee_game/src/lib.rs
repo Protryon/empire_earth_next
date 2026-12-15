@@ -133,6 +133,8 @@ fn init_game(
         },
     });
     #[cfg(not(test))]
+    session.ai.configure(ai_host::inputs());
+    #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
         driver.prepare_recording(&session.shared);
     }

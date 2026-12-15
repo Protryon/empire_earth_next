@@ -40,7 +40,7 @@ fn complex(world: &crate::World, unit: Unit) -> Option<crate::world::UnitView<'_
 impl PlaneRecords for Live {
     fn capacity(&self, world: &crate::World, unit: Unit) -> i32 {
         complex(world, unit)
-            .and_then(|u| u.class().map(|c| c.unit_class().fields.mTransportCapacity as i32))
+            .and_then(|u| u.class().map(|c| c.unit_class().fields.mTransportCapacity))
             .unwrap_or_default()
     }
     fn tile(&self, world: &crate::World, unit: Unit) -> (i64, i64) {

@@ -1,7 +1,9 @@
 //! Game and editor entry points for the actions in `game_actions.rs`. Each call borrows the action
 //! record through dispatch. The remaining native host cases use the original object and argument layout.
 
+use crate::gamecpp::camera_io::CameraIoHost;
 use core::ffi::c_void;
+use ee_sim::world::game_hooks::SharedWorld;
 
 use crate::screens::game_actions::{EeScreensGaFields, EeScreensGaValue, Ga, GaEditorCall, GaHost};
 use crate::screens::game_actions_host::{ee_screens_gah_run, GaCpp};
@@ -19,6 +21,16 @@ mod sys {
 }
 
 use super::hud_views::{dispatch, ScreenWorld};
+
+impl ScreenWorld<'_> {
+    fn action_session(&self) -> &SharedWorld {
+        self.queued_session.expect("camera operation outside the UI action queue")
+    }
+
+    fn action_camera(&self) -> CameraIoHost<'_> {
+        CameraIoHost(&self.action_session().camera)
+    }
+}
 
 impl GaCpp for ScreenWorld<'_> {
     fn cpp(&mut self, key: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
@@ -38,7 +50,6 @@ impl GaCpp for ScreenWorld<'_> {
 /// globals): None for the others, which the C++ cases run. `p` is the case's object (a unit: an `EEUnit*` or, with
 /// i1 set, an `EEComplexUnit*`, the same address; a tile; a class), the current player's selection the groups'.
 fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
-    use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have};
     use crate::gamecpp::message::{group, group_contains, group_len, group_unit, unit_id};
     use crate::gamecpp::{h, O};
@@ -267,7 +278,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOWING_OFF) => {
-            screen.queued_camera.expect("queued player event").set_following(false);
+            screen.action_session().camera.set_following(false);
             0
         }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN
@@ -312,35 +323,36 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         // the camera's and the mini map's Rust calls (as the inline members make them)
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_SET_LOCATION) => {
             let at = ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]);
-            camera::set_location(&at, false, true);
+            screen.action_camera().set_location(at, false, true);
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_KEEP_ZOOM) => {
-            camera::set_zoom(camera::zoom());
+            let mut camera = screen.action_camera();
+            camera.set_zoom(camera.0.zoom());
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_CHANGED) => {
-            camera::set_changed();
+            screen.action_camera().set_changed();
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_ZOOM) => {
-            f[0] = camera::zoom();
+            f[0] = screen.action_session().camera.zoom();
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_SCROLL) => {
-            camera::scroll(f[0], f[1]);
+            screen.action_camera().scroll(f[0], f[1]);
             0
         }
         _ if key == EE_SCREENS_GAH_CAM_SET_ZOOM => {
-            camera::set_zoom(f[0]);
+            screen.action_camera().set_zoom(f[0]);
             0
         }
         _ if key == EE_SCREENS_GAH_CAM_SET_MODE => {
-            camera::set_mode(i[1] as i32);
+            screen.action_camera().set_mode(i[1] as i32);
             0
         }
         _ if key == EE_SCREENS_GAH_CAM_UPDATE => {
-            camera::update(f[0]);
+            crate::gamecpp::camera_host::update(screen.action_session(), f[0]);
             0
         }
         (EE_SCREENS_GA_OP_MINI_MAP, EE_SCREENS_GA_MM_REFRESH) => {
@@ -452,9 +464,7 @@ impl GaHost for ScreenWorld<'_> {
             GaEditorCall::LassoInRectangle { action, rectangle } => {
                 sea::ee_screens_seu_lasso_in_rectangle(action, rectangle)
             }
-            GaEditorCall::PaintRun(paint) => {
-                sea::ee_screens_sea_paint_run(&paint, self.queued_camera.expect("queued editor paint"))
-            }
+            GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(&paint, &self.action_session().camera),
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
                 return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b))
             }
@@ -466,7 +476,7 @@ impl GaHost for ScreenWorld<'_> {
                 return (if undo {
                     actions::ee_screens_actions_undo()
                 } else {
-                    actions::ee_screens_actions_redo(self.queued_camera.expect("queued editor redo"))
+                    actions::ee_screens_actions_redo(self.action_session())
                 }) as i64;
             }
         }
@@ -474,10 +484,18 @@ impl GaHost for ScreenWorld<'_> {
     }
 }
 
+fn dispatch_queued(session: &SharedWorld, run: impl FnOnce(&mut ScreenWorld<'_>)) {
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let mut h = ScreenWorld::new(scope);
+        h.queued_session = Some(session);
+        run(&mut h);
+    });
+}
+
 /// The minimap matrix belongs to the current world. Sample it when processing the queue.
-pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction) {
+pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction, session: &SharedWorld) {
     let m = crate::gamecpp::global_objects::minimap_transformation().m;
-    dispatch(|h| Ga::hud_minimap(h, action, [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]));
+    dispatch_queued(session, |h| Ga::hud_minimap(h, action, [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]));
 }
 
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
@@ -492,12 +510,8 @@ pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
 }
 
 /// `Virtual4`.
-pub fn ee_screens_ga_run(r: &mut EeScreensGaFields, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    crate::sim_world::WorldScope::with_current(|scope| {
-        let mut h = ScreenWorld::new(scope);
-        h.queued_camera = Some(camera);
-        Ga::new(r, &mut h).run()
-    })
+pub fn ee_screens_ga_run(r: &mut EeScreensGaFields, session: &SharedWorld) {
+    dispatch_queued(session, |h| Ga::new(r, h).run())
 }
 
 /// The mouse click's `Execute`.
@@ -635,8 +649,7 @@ fn direct_case(
         }
         EE_SCREENS_GAH_CAM_MOVE_TO => {
             let cx = crate::gamecpp::records::complex_of(p);
-            let off = ee_base::records::Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-            crate::gamecpp::scenario_host::camera_move_to(cx, off, false, 0.0, cx, off, false, 0.0, 0.0, 0.0);
+            screen.action_camera().focus_unit(cx);
             0
         }
         EE_SCREENS_GAH_N_POST_PAUSE => {

@@ -209,7 +209,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
-        crate::units::goals::ee_units_goal_queues_tick(self.queries.unit);
+        crate::units::goals::tick(&self.queries);
     }
 
     fn hide_conversion_effects(&mut self) {

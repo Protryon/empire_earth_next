@@ -107,15 +107,14 @@ mod tests {
     #[test]
     fn the_load_and_the_reset_are_the_contexts() {
         let mut fake = Fake::default();
-        let mut ctx = CivFileContext::new(
-            7,
-            b"Rome.civ",
-            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
-        );
+        let world = ee_sim::World::new();
+        let mut ctx =
+            CivFileContext::new(7, b"Rome.civ", ee_sim::tech::capture_rec::CivilizationFiles::from_world(&world));
         fake.answer("civf_load", &[3]);
         let mut app = Application { c: &mut fake, ctx: &mut ctx };
         assert_eq!(app.load(true), 3);
         app.reset();
+        assert!(std::ptr::eq(ctx.files.recording(), world.shared.recording.as_ref()));
         assert_eq!(
             fake.calls(),
             "civf_load(CivFile(player=7), true)\ncivf_civ_clear(CivFile(player=7))\ncivf_civ_points_to_max(CivFile(player=7))\ncivf_civ_set_points_and_max(CivFile(player=7), 0)\n\

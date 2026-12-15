@@ -13,6 +13,7 @@ use crate::screens::main_form::*;
 use super::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
 
 pub(crate) struct RustMainGameForm {
+    pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     wall: Placement<EeScreensBuildWallFields>,
     pub(super) gate: Placement<EeScreensBuildGateFields>,
@@ -23,8 +24,12 @@ pub(crate) struct RustMainGameForm {
 }
 
 impl RustMainGameForm {
-    pub(super) fn new(session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
+    pub(super) fn new(
+        owner: &'static crate::sim_world::WorldCell,
+        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> Self {
         Self {
+            owner,
             session,
             wall: Placement::new(EeScreensBuildWallFields::new(false)),
             gate: Placement::new(EeScreensBuildGateFields::new(false)),
@@ -46,18 +51,22 @@ pub(crate) fn gate(form: usize) -> Option<Placement<EeScreensBuildGateFields>> {
 }
 
 pub(crate) fn with_fields<R>(form: usize, f: impl FnOnce(&mut EeScreensMainFormFields) -> R) -> Option<R> {
-    with_registered_fields(form, |fields, _| f(fields))
+    with_registered_fields(form, |fields, _, _| f(fields))
 }
 
 /// Retain the same session across a form call, even if reentry replaces the HUD.
 pub(super) fn with_registered_fields<R>(
     form: usize,
-    f: impl FnOnce(&mut EeScreensMainFormFields, &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> R,
+    f: impl FnOnce(
+        &mut EeScreensMainFormFields,
+        &'static crate::sim_world::WorldCell,
+        &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> R,
 ) -> Option<R> {
     let state = super::world_form::get_by_key(form)?;
     let hud = state.hud.as_ref()?;
     let mut fields = hud.fields.lock().unwrap_or_else(|e| e.into_inner());
-    Some(f(&mut fields, &hud.session))
+    Some(f(&mut fields, hud.owner, &hud.session))
 }
 
 /// A local-player simulation update can rebuild command shortcuts.
@@ -345,6 +354,7 @@ mod tests {
         let session = std::sync::Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let form = super::super::world_form::register_hud(
             super::super::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
             session.clone(),
         );
         let address = form as usize;
@@ -365,6 +375,7 @@ mod tests {
         let mut call = super::super::hud_direct::FormCallHead::new(&scope);
         call.o.mForm = form;
         assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
+        assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
         let first = main_group_key(address);
@@ -377,7 +388,7 @@ mod tests {
         })
         .unwrap();
         replace_group(address, true);
-        assert!(with_registered_fields(address, |_, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
+        assert!(with_registered_fields(address, |_, _, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
         let second = main_group_key(address);
         assert_ne!(first, second);
         with_group(second, |g| g.fields.mReset.set(false)).unwrap();
@@ -403,6 +414,7 @@ mod tests {
         );
         assert_eq!(io.n[0], 42);
         assert!(host.calls().is_empty());
+        assert!(stale.owner.is_none());
         assert!(stale.session.is_none());
         assert!(std::sync::Arc::ptr_eq(call.session.as_ref().unwrap(), &session));
         assert!(with_fields(address, |_| ()).is_none());

@@ -143,7 +143,7 @@ impl PlaceHost for Game<'_> {
         )
     }
     fn claim_range_on(&mut self) -> bool {
-        crate::ai::personality::claim_range_on(self.ctx().player_id as u64)
+        self.ctx.session.switches().claim_range_on(self.ctx().player_id as u64)
     }
     fn claim_range(&mut self) -> i32 {
         crate::ai::personality::CLAIM_RANGE as i32
@@ -587,7 +587,7 @@ impl PlayerHost for Game<'_> {
         super::player_game::is_deathmatch(&self.ctx.game_options())
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
-        crate::ai::personality::cheat_on(self.ctx().player_id as u64, self.ctx.lobby_options().mDifficulty, cheat)
+        self.ctx.session.switches().cheat_on(self.ctx().player_id as u64, self.ctx.lobby_options().mDifficulty, cheat)
     }
     fn retirement_epoch(&mut self) -> Option<i32> {
         Owner::Player(self.ctx.player)

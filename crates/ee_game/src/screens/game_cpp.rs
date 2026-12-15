@@ -105,6 +105,7 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 use super::area_effect_lists::EffectList;
 use ee_sim::tech::area_effect::EeAreaEffectList;
 impl ShimArg for EffectList {}
+impl ShimArg for ee_sim::formations::units::Formation {}
 impl ShimArg for EeAreaEffectList {}
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -742,11 +743,10 @@ shims! {
     fn unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
     fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
     fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
-    fn formation_new(kind: i32) -> usize = es_direct::formation_new;
     fn send_change_formation(kind: i32) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
-    fn selected_group_take_formation(formation: usize) = ui15a_direct::selected_group_take_formation;
+    fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) = ui15a_direct::selected_group_take_formation;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;
@@ -1591,7 +1591,6 @@ shims! {
     fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
-    fn mf_has_teams() -> bool = crate::gamecpp::teams::ee_screenscpp_mf_has_teams;
     fn mf_pause_text(rec: &FormCallHead, value: i64) = ui14a_direct::mf_pause_text;
     fn mf_lag_status() -> i64 = uit_world::mf_lag_status;
     fn mf_lag_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_lag_color;

@@ -372,13 +372,32 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
-pub(super) fn advance_player_cursor(
+/// Walk the owners in scenario choice order and preserve each linked list's order.
+/// The filter reads class slots by type number, which can differ from the unit's own slot.
+pub(super) fn matching_player_units(
     world: &crate::World,
-    ctx: &mut crate::scenario::entry::EeScenarioHostContext,
-    unit: Option<UnitView<'_>>,
-) -> Option<(u32, u32)> {
-    ctx.cursor = core::ptr::with_exposed_provenance_mut(unit.map_or(0, |u| u.handle() as usize));
-    unit.map(|u| (u.id(), u.class_in(world).map_or(0, |k| k.unit_type() as u32)))
+    view: Option<WorldView<'_>>,
+    players: &[i32],
+    filter: &super::object::EeScenarioObjectFilter,
+) -> Vec<u32> {
+    struct Catalog<'a>(&'a crate::World);
+    impl super::host::Host for Catalog<'_> {
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            super::unit_views::class_read(self.0, op).expect("scenario class filter query")
+        }
+    }
+    let mut catalog = Catalog(world);
+    let mut matches = Vec::new();
+    for &player in players {
+        let Some(owner) = view.and_then(|v| v.player(player as usize)) else { continue };
+        for unit in owner.units_in(world) {
+            let class = unit.class_in(world).map_or(0, |k| k.unit_type() as u32);
+            if super::object::accepts_class(&mut catalog, filter, class) {
+                matches.push(unit.id());
+            }
+        }
+    }
+    matches
 }
 
 pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
@@ -409,23 +428,8 @@ pub(super) fn read_from(
     op: ScenarioRead,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
-    match op {
-        ScenarioRead::CategoryInSet(category, set) => {
-            return Some(read_world(|w| contains_in(w, set as u32 as usize, category as u32) as i64))
-        }
-        ScenarioRead::UnitSetCount => return Some(read_world(|w| count_in(w) as i64)),
-        ScenarioRead::UnitSetHas(set, category) => {
-            return Some(read_world(|w| {
-                let index = set as u32 as usize;
-                if set_handle_in(w, index) == 0 {
-                    -1
-                } else {
-                    contains_in(w, index, category as u32) as i64
-                }
-            }))
-        }
-        _ => {}
+    if matches!(op, ScenarioRead::CategoryInSet(..) | ScenarioRead::UnitSetCount | ScenarioRead::UnitSetHas(..)) {
+        return read_world(|world| super::unit_views::class_read(world, op));
     }
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.

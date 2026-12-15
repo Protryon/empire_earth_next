@@ -57,7 +57,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
             param3: f.mParam3,
             param4: f.mParam4,
             param5: f.mParam5,
-            int_param2: f.mIntParam2 as i32,
+            int_param2: f.mIntParam2,
             linked: [ge.linked(0) as *mut c_void, ge.linked(1) as *mut c_void, ge.linked(2) as *mut c_void],
         }
     }

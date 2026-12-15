@@ -12,7 +12,9 @@
 //! audio device's real-time progress, not the game (PORT_LEARNINGS "main merge: the gates on the Lua AI"). Its own
 //! nested calls stay unnoted, as before.
 
-use super::notes::{self, Active};
+use super::notes::{self, Active, NoteStream};
+use crate::world::game_hooks::SharedWorld;
+use std::sync::{Arc, OnceLock};
 
 use crate::units::uu_tiles::Tile;
 
@@ -26,9 +28,51 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// "UUTL", the record's tag (the first letter in the low byte)
 const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 
-#[cfg(not(test))]
-fn enabled() -> bool {
-    crate::app::capture::ee_app_capture_active()
+/// The clock and output survive game resets. The utility digest, like the
+/// other unit diagnostics, belongs to one run of that world.
+pub(crate) struct Session {
+    owner: Arc<SharedWorld>,
+    utilities: Arc<OnceLock<NoteStream<128>>>,
+    #[cfg(test)]
+    active: bool,
+}
+
+impl Session {
+    pub(crate) fn from_world(world: &crate::World) -> Self {
+        Self {
+            owner: world.shared.clone(),
+            utilities: world.unit_diagnostics.utilities.clone(),
+            #[cfg(test)]
+            active: world.unit_diagnostics.utility_host.active,
+        }
+    }
+
+    /// A geometry-only call may have a recorder but no borrowed unit records.
+    /// Skip diagnostics in that case if the caller isn't recording. Never
+    /// attach an event from an old game to a different session.
+    pub(crate) fn current(recording: Option<&crate::app::capture::Recording>) -> Option<Self> {
+        if recording.is_some_and(|source| !source.active()) {
+            return None;
+        }
+        // Pure geometry is also available before the game installs its world.
+        #[cfg(not(any(test, feature = "test-world")))]
+        if !crate::world::game_hooks::is_installed() {
+            return None;
+        }
+        let session = super::uu_cases::read_records(|view| Self::from_world(view.0));
+        recording.is_none_or(|source| std::ptr::eq(source, session.owner.recording.as_ref())).then_some(session)
+    }
+
+    fn active(&self) -> bool {
+        #[cfg(not(test))]
+        {
+            self.owner.recording.active()
+        }
+        #[cfg(test)]
+        {
+            self.active
+        }
+    }
 }
 
 /// The UUTL record's payload: its four words, little-endian (as `EESimCaptureRecord::U32` wrote them).
@@ -51,11 +95,6 @@ pub(super) struct TestHost {
 }
 
 #[cfg(test)]
-fn enabled() -> bool {
-    notes::with(|d, _| d.utility_host.active)
-}
-
-#[cfg(test)]
 fn publish(tick: u32, calls: u32, digest: u64) {
     notes::with(|d, _| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
 }
@@ -75,27 +114,21 @@ pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
 /// A suppressed sound calculation still owns a scope so its nested calls stay silent.
 pub(crate) struct Note {
     on: bool,
-    scope: Option<(Active<128>, std::sync::Arc<crate::world::game_hooks::SharedWorld>)>,
+    scope: Option<(Active<128>, Arc<SharedWorld>)>,
 }
 
 impl Note {
     pub(crate) fn begin(kind: u32) -> Note {
-        Self::for_recording(kind, None)
+        Self::for_session(kind, Session::current(None))
     }
 
     /// Retain the starting simulation until the utility returns. A nested
     /// operation can re-enter gameplay before the tick boundary is observed.
-    pub(crate) fn for_recording(kind: u32, recording: Option<&crate::app::capture::Recording>) -> Self {
-        // Legacy hosts lacking a session retain their original capture gate.
-        let capturing = recording.map_or_else(enabled, crate::app::capture::Recording::active);
+    pub(crate) fn for_session(kind: u32, session: Option<Session>) -> Self {
         let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = if capturing {
-            notes::with(|d, shared| {
-                d.utilities.get_or_insert_with(Default::default).enter(record).map(|scope| (scope, shared.clone()))
-            })
-        } else {
-            None
-        };
+        let scope = session.filter(Session::active).and_then(|source| {
+            source.utilities.get_or_init(Default::default).enter(record).map(|scope| (scope, source.owner))
+        });
         let note = Note { on: record && scope.is_some(), scope };
         note.i(i64::from(kind));
         note
@@ -205,14 +238,30 @@ impl Note {
     }
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
     pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
-        if self.on {
-            for tx in x..x + size {
-                for ty in y..y + size {
-                    for u in tile_units(tx, ty) {
-                        self.u(u);
+        if self.on && size > 0 {
+            // A region edit may move or remove units. Walk the published
+            // tile chains only after the operation and release the world
+            // before appending words to the note stream.
+            let words = super::uu_cases::read_records(|reader| {
+                let world = reader.0;
+                let map = crate::units::rec::MapSource::Published.select(world);
+                let mut words = Vec::new();
+                for tx in x..x + size {
+                    for ty in y..y + size {
+                        if let Some(tile) = map.and_then(|map| map.tile(tx, ty)) {
+                            words.extend(
+                                crate::world::TileView::from_tile(tile)
+                                    .units_in(world)
+                                    .map(|unit| unit.map_or(-2, |u| i64::from(u.id()))),
+                            );
+                        }
+                        words.push(-3);
                     }
-                    self.i(-3);
                 }
+                words
+            });
+            for word in words {
+                self.i(word);
             }
         }
         self
@@ -245,8 +294,8 @@ impl Drop for Note {
 
 /// A write made by a utility body, in the order it occurred.
 pub(crate) fn event(a: i64, b: i64, c: i64) {
-    if enabled() {
-        if let Some(stream) = notes::with(|d, _| d.utilities.clone()) {
+    if let Some(source) = Session::current(None).filter(Session::active) {
+        if let Some(stream) = source.utilities.get() {
             stream.event(&[a as u32, b as u32, c as u32]);
         }
     }
@@ -273,12 +322,6 @@ fn class_type(class: u64) -> i64 {
     crate::units::uu_host::class_read(class, |c| c.unit_type() as i64)
 }
 
-/// The units on tile (x, y) of the world's map, in its list's order (none off the map or without one).
-#[cfg(not(test))]
-fn tile_units(x: i64, y: i64) -> Vec<u64> {
-    crate::units::rec::TileSource::Published(x, y).unit_handles().unwrap_or_default()
-}
-
 // the unit tests' world: handles are ids, every tile empty
 #[cfg(test)]
 fn unit_id(unit: u64) -> i64 {
@@ -296,10 +339,6 @@ fn player_id(player: u64) -> i64 {
 fn class_type(class: u64) -> i64 {
     unit_id(class)
 }
-#[cfg(test)]
-fn tile_units(_x: i64, _y: i64) -> Vec<u64> {
-    Vec::new()
-}
 
 /// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
 pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
@@ -309,6 +348,26 @@ pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sessions_keep_their_digest_across_nested_calls_and_detach_on_reset() {
+        let mut world = crate::World::new();
+        assert!(!Note::for_session(8, Some(Session::from_world(&world))).on());
+        assert!(world.unit_diagnostics.utilities.get().is_none());
+        world.unit_diagnostics.utility_host.active = true;
+        let outer = Note::for_session(8, Some(Session::from_world(&world)));
+        assert!(outer.on());
+        assert!(!Note::for_session(8, Some(Session::from_world(&world))).on());
+        world.clear();
+        assert!(world.unit_diagnostics.utilities.get().is_none());
+        world.unit_diagnostics.utility_host.active = true;
+        let next = Note::for_session(8, Some(Session::from_world(&world)));
+        assert!(next.on());
+        drop(outer);
+        assert!(!Note::for_session(8, Some(Session::from_world(&world))).on());
+        drop(next);
+        assert!(Note::for_session(8, Some(Session::from_world(&world))).on());
+    }
 
     fn fnv(words: &[u32]) -> u64 {
         let mut d = FNV_OFFSET;

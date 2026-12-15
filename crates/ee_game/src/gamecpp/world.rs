@@ -367,7 +367,7 @@ fn world_clear(w: P) {
     }
     world_unload_media(w);
     {
-        let _guard = session.ghost_units.lock();
+        let _guard = session.ghost_units.section.lock();
         clear_ghosts();
     }
     let env = wf(w).mEnvironmentManager as P;

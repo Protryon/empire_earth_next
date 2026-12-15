@@ -143,7 +143,7 @@ const UNIT_TYPE_GRANARY_IMPROVED: u32 = 0x2ba;
 const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const MOVEMENT_SEA: u8 = 4;
-const UNIT_SET_FANATICS: i64 = 0x2f;
+const UNIT_SET_FANATICS: usize = 0x2f;
 
 // the message types (ee/EEMessageID.h)
 mod t {
@@ -348,14 +348,11 @@ pub trait MsgHost {
     fn current(&mut self) -> u64;
     fn group(&mut self, player: u64) -> u64;
     fn saved_group(&mut self, player: u64, index: i64) -> u64;
-    fn unit(&mut self, id: i64) -> u64;
     fn group_add(&mut self, handle: u64, unit: u64);
     fn group_clear(&mut self, handle: u64);
     fn kill(&mut self, unit: u64);
     fn can_delete(&mut self, unit: u64) -> bool;
-    fn land_building(&mut self, unit: u64) -> bool;
     fn as_complex(&mut self, unit: u64) -> u64;
-    fn in_set(&mut self, unit: u64, set: i64) -> bool;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
@@ -497,23 +494,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn count(&mut self, group: u64) -> u32 {
         self.h.inspect(|v| v.group_count(group))
     }
-    fn unit_at(&mut self, group: u64, index: u32) -> u64 {
-        self.h.inspect(|v| v.group_unit(group, index))
-    }
     fn first(&mut self, group: u64) -> u64 {
         self.h.inspect(|v| v.group_unit(group, 0))
-    }
-    fn unit(&mut self, id: i64) -> u64 {
-        self.h.unit(id)
-    }
-    fn hp(&mut self, unit: u64) -> i32 {
-        self.h.inspect(|v| v.hp(unit))
-    }
-    fn unit_type(&mut self, unit: u64) -> u32 {
-        self.h.inspect(|v| v.unit_type(unit))
-    }
-    fn complex(&mut self, unit: u64) -> u64 {
-        self.h.inspect(|v| v.complex(unit))
     }
     fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
         self.h.decision(kind, values);
@@ -693,7 +675,7 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::ADD_UNIT_TO_SELECTED_GROUP => {
             let p = b.sender();
             let id = b.m.u32(1) as i64;
-            let u = b.unit(id);
+            let u = b.h.inspect(|v| v.unit_by_id(id as u32));
             if u != 0 {
                 for _ in 0..b.passes() {
                     let g = b.group(p);
@@ -709,7 +691,7 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP => {
             let p = b.sender();
             let id = b.m.u32(1) as i64;
-            if b.unit(id) != 0 {
+            if b.h.inspect(|v| v.unit_by_id(id as u32)) != 0 {
                 b.h.select(p, SingleSelection::Add, id);
             }
         }
@@ -731,9 +713,11 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
             let ids: Vec<i32> = b.list.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c)).collect();
             for id in ids {
                 // a listed unit may have died between sending and executing (it used to be read through NULL)
-                let u = b.unit(id as i64);
-                if u != 0 {
-                    let c = b.complex(u);
+                let complex = b.h.inspect(|v| {
+                    let u = v.unit_by_id(id as u32);
+                    (u != 0).then(|| v.complex(u))
+                });
+                if let Some(c) = complex {
                     b.h.group_add(g, c);
                 }
             }
@@ -911,8 +895,11 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let p = b.sender();
             let g = b.group(p);
             for i in (0..b.count(g)).rev() {
-                let u = b.unit_at(g, i);
-                if b.h.in_set(u, UNIT_SET_FANATICS) && b.hp(u) > 0 {
+                let fanatic = b.h.inspect(|v| {
+                    let u = v.group_unit(g, i);
+                    (v.in_set(u, UNIT_SET_FANATICS) && v.hp(u) > 0).then_some(u)
+                });
+                if let Some(u) = fanatic {
                     b.h.unit_command(u, UnitCommand::GoFanatic);
                 }
             }
@@ -1026,9 +1013,8 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::REMOVE_IMPROVEMENT => {
             let p = b.sender();
             let g = b.group(p);
-            let u = b.unit(b.m.i32(1) as i64);
-            if u != 0 && b.hp(u) > 0 {
-                let kind = b.unit_type(u);
+            let id = b.m.i32(1) as u32;
+            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
                 let improvement = b.m.i32(2) as i64;
                 b.each_selected(
                     g,
@@ -1053,10 +1039,9 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::REMOVE_TECHNOLOGY => {
             let p = b.sender();
             let g = b.group(p);
-            let u = b.unit(b.m.i32(1) as i64);
+            let id = b.m.i32(1) as u32;
             let (technology, jit, five) = (b.m.i32(2) as i64, b.m.bool(3), b.m.bool(4));
-            if u != 0 && b.hp(u) > 0 {
-                let kind = b.unit_type(u);
+            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
                 b.each_selected(
                     g,
                     false,
@@ -1087,8 +1072,10 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if id == -1 {
                 let p = b.sender();
                 let g = b.group(p);
-                let f = b.first(g);
-                if f != 0 && is_granary(b.unit_type(f)) {
+                if b.h.inspect(|v| {
+                    let f = v.group_unit(g, 0);
+                    f != 0 && is_granary(v.unit_type(f))
+                }) {
                     b.each_selected(
                         g,
                         false,
@@ -1102,14 +1089,16 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     b.h.world_command(b.message, WorldCommand::Flush);
                 }
             } else {
-                let u = b.unit(id as i64);
-                if u != 0 && b.h.inspect(|v| v.has_tile(u)) {
-                    let farm = b.complex(u);
-                    if is_granary(b.unit_type(farm)) {
-                        let owner = b.h.inspect(|v| v.owner(farm));
-                        b.h.unit_command(farm, UnitCommand::Replant { player: owner });
-                        b.h.world_command(b.message, WorldCommand::Flush);
+                if let Some((farm, owner)) = b.h.inspect(|v| {
+                    let u = v.unit_by_id(id as u32);
+                    if u == 0 || !v.has_tile(u) {
+                        return None;
                     }
+                    let farm = v.complex(u);
+                    is_granary(v.unit_type(farm)).then(|| (farm, v.owner(farm)))
+                }) {
+                    b.h.unit_command(farm, UnitCommand::Replant { player: owner });
+                    b.h.world_command(b.message, WorldCommand::Flush);
                 }
             }
         }
@@ -1118,41 +1107,50 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::RETURN_TO_BASE => {
             let p = b.sender();
             let g = b.group(p);
-            let base = b.unit(b.m.i32(1) as i64);
+            let id = b.m.i32(1) as u32;
             let keep = b.m.bool(2);
+            let base = b.h.inspect(|v| {
+                let unit = v.unit_by_id(id);
+                if unit == 0 {
+                    0
+                } else {
+                    v.complex(unit)
+                }
+            });
             if base != 0 {
-                let base = b.complex(base);
-                if base != 0 {
-                    let mut last = 0;
-                    b.each_selected(
-                        g,
-                        true,
-                        |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
-                        |b, u, flying| {
-                            if flying {
-                                b.h.unit_command(u, UnitCommand::HomeBase { base });
-                                if !keep {
-                                    b.h.unit_command(u, UnitCommand::Land);
-                                }
-                                last = u;
+                let mut last = 0;
+                b.each_selected(
+                    g,
+                    true,
+                    |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
+                    |b, u, flying| {
+                        if flying {
+                            b.h.unit_command(u, UnitCommand::HomeBase { base });
+                            if !keep {
+                                b.h.unit_command(u, UnitCommand::Land);
                             }
-                        },
-                    );
-                    if last != 0 {
-                        b.h.player_command(p, PlayerCommand::Acknowledge { unit: last });
-                    }
+                            last = u;
+                        }
+                    },
+                );
+                if last != 0 {
+                    b.h.player_command(p, PlayerCommand::Acknowledge { unit: last });
                 }
             }
         }
         // EEMScrambleAircraft (0x4c5587): an airplane sent to the point
         t::SCRAMBLE_AIRCRAFT => {
-            let u = b.unit(b.m.i32(3) as i64);
-            if u != 0 {
-                let a = b.complex(u);
-                if a != 0 && is_aircraft(b.h.inspect(|v| v.category(a))) {
-                    let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
-                    b.h.unit_command(a, UnitCommand::Scramble { x, y });
+            let id = b.m.i32(3) as u32;
+            if let Some(a) = b.h.inspect(|v| {
+                let u = v.unit_by_id(id);
+                if u == 0 {
+                    return None;
                 }
+                let a = v.complex(u);
+                (a != 0 && is_aircraft(v.category(a))).then_some(a)
+            }) {
+                let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
+                b.h.unit_command(a, UnitCommand::Scramble { x, y });
             }
         }
         // EEMSelfDestruct (0x4c626c): the living units with a death-spawn class killed; the first acknowledges
@@ -1199,14 +1197,16 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if g == 0 {
                 return true;
             }
-            let u = b.first(g);
+            let (u, sea) = b.h.inspect(|v| {
+                let u = v.group_unit(g, 0);
+                (u, (u != 0 && v.domains(u) & MOVEMENT_SEA != 0).then(|| (v.unit_type(u), v.player_count())))
+            });
             if u == 0 {
                 return true;
             }
             let mut others = Vec::new();
-            if b.h.inspect(|v| v.domains(u)) & MOVEMENT_SEA != 0 {
-                let kind = b.unit_type(u);
-                for i in 1..b.h.inspect(|v| v.player_count()) {
+            if let Some((kind, count)) = sea {
+                for i in 1..count {
                     let pl = b.player(i as i64);
                     if pl == 0 {
                         continue;
@@ -1240,19 +1240,17 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 /// `EEMKillUnit`'s test for one unit: alive (or a path point) and deletable; an unfinished, paid-for land building
 /// that is not a granary refunded first (`IsRefundable` 0x4c04d0).
 fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
-    if u == 0 || !(b.unit_type(u) == UNIT_TYPE_PATH_POINT || b.hp(u) > 0) || !b.h.can_delete(u) {
+    if u == 0 || !b.h.inspect(|v| v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0) || !b.h.can_delete(u) {
         return;
     }
-    let c = b.complex(u);
-    let refundable = c != 0
-        && b.h.land_building(c)
-        && b.h.inspect(|v| {
-            if !v.paid(c) {
-                return false;
-            }
-            let cc = v.complex(c);
-            !v.built(cc) && !is_granary(v.unit_type(c))
-        });
+    let refundable = b.h.inspect(|v| {
+        let c = v.complex(u);
+        if c == 0 || !v.land_building(c) || !v.paid(c) {
+            return false;
+        }
+        let cc = v.complex(c);
+        !v.built(cc) && !is_granary(v.unit_type(c))
+    });
     if refundable {
         b.h.delete_refund(u);
     }
@@ -1663,6 +1661,13 @@ pub use crate::units::ffi::unit_order;
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
+    fn unit_by_id(&mut self, id: u32) -> u64;
+    fn in_set(&mut self, unit: u64, set: usize) -> bool;
+    fn land_building(&mut self, unit: u64) -> bool;
+    fn living_type(&mut self, id: u32) -> Option<u32> {
+        let unit = self.unit_by_id(id);
+        (unit != 0 && self.hp(unit) > 0).then(|| self.unit_type(unit))
+    }
     fn group_count(&mut self, handle: u64) -> u32;
     fn group_unit(&mut self, handle: u64, index: u32) -> u64;
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool;
@@ -1704,6 +1709,26 @@ pub trait Simulation {
 
 struct View<'a>(&'a crate::World);
 impl Simulation for View<'_> {
+    fn unit_by_id(&mut self, id: u32) -> u64 {
+        let slot = (id >> 24) as usize;
+        let Some(view) = crate::world::WorldView::from_world(self.0) else { return 0 };
+        if slot as u64 >= view.num_players() {
+            return 0;
+        }
+        let Some(player) = view.player(slot) else { return 0 };
+        crate::units::player_units::UnitQuery::ById { player: player.handle(), id }.resolve(self.0).unwrap_or(0)
+    }
+    fn in_set(&mut self, unit: u64, set: usize) -> bool {
+        let kind = self.unit_type(unit);
+        crate::app::unit_sets::contains_in(self.0, set, kind)
+    }
+    fn land_building(&mut self, unit: u64) -> bool {
+        self.0
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| self.0.class(u.unit.mUnitClass?))
+            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+    }
     fn group_count(&mut self, handle: u64) -> u32 {
         self.0.groups().get_raw(handle).map_or(0, |g| g.units.len() as u32)
     }
@@ -1954,6 +1979,8 @@ mod tests {
     }
     #[derive(Default)]
     struct Script {
+        inspections: usize,
+        commands: Vec<(u64, UnitCommand)>,
         replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
@@ -1980,6 +2007,15 @@ mod tests {
         }
     }
     impl Simulation for Script {
+        fn unit_by_id(&mut self, _id: u32) -> u64 {
+            self.answer(Question::FindUnit) as u64
+        }
+        fn in_set(&mut self, _unit: u64, _set: usize) -> bool {
+            false
+        }
+        fn land_building(&mut self, _unit: u64) -> bool {
+            false
+        }
         fn group_count(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Count) as u32
         }
@@ -2098,6 +2134,7 @@ mod tests {
         }
 
         fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+            self.inspections += 1;
             read(self)
         }
         fn executing_selection(&mut self) -> bool {
@@ -2137,23 +2174,14 @@ mod tests {
         fn saved_group(&mut self, _player: u64, _index: i64) -> u64 {
             0
         }
-        fn unit(&mut self, _id: i64) -> u64 {
-            self.answer(Question::FindUnit) as u64
-        }
         fn group_add(&mut self, _handle: u64, _unit: u64) {}
         fn group_clear(&mut self, _handle: u64) {}
         fn kill(&mut self, _unit: u64) {}
         fn can_delete(&mut self, _unit: u64) -> bool {
             false
         }
-        fn land_building(&mut self, _unit: u64) -> bool {
-            false
-        }
         fn as_complex(&mut self, _unit: u64) -> u64 {
             0
-        }
-        fn in_set(&mut self, _unit: u64, _set: i64) -> bool {
-            false
         }
         fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
@@ -2176,7 +2204,9 @@ mod tests {
             self.disbands.push((player, unit, fraction));
         }
         fn delete_refund(&mut self, _unit: u64) {}
-        fn unit_command(&mut self, _unit: u64, _command: UnitCommand) {}
+        fn unit_command(&mut self, unit: u64, command: UnitCommand) {
+            self.commands.push((unit, command));
+        }
         fn player_command(&mut self, _player: u64, _command: PlayerCommand) {}
         fn world_command(&mut self, _message: u64, command: WorldCommand) {
             self.world.push(command);
@@ -2362,6 +2392,25 @@ mod tests {
         let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
         assert!(h.resources.is_empty());
+    }
+
+    #[test]
+    fn replant_resolves_the_linked_unit_and_owner_in_one_read() {
+        let mut r = record(t::REPLANT_FARMS, &[(1, &7u32.to_le_bytes())]);
+        let mut h = Script::default()
+            .on(Question::FindUnit, 0x11)
+            .on(Question::Unit(UnitField::TileNode), 1)
+            .on(Question::Unit(UnitField::Complex), 0x22)
+            .on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY))
+            .on(Question::Unit(UnitField::Owner), 0x33);
+        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(h.inspections, 1);
+        assert_eq!(h.commands, [(0x22, UnitCommand::Replant { player: 0x33 })]);
+        assert_eq!(h.world, [WorldCommand::Flush]);
+        let mut missing = Script::default();
+        run(&mut missing, t::REPLANT_FARMS, &mut r, &[]);
+        assert_eq!(missing.reads, [Question::FindUnit]);
+        assert!(missing.commands.is_empty() && missing.world.is_empty());
     }
 
     #[test]

@@ -407,12 +407,13 @@ fn dispatch_defaults() {
 /// before minor 100 and after a failed read.
 #[test]
 fn base_goal_record() {
-    let f = GoalBase { action: 7, b1c: true, id: 42, b1d: false, start_time: 1000, creation_time: 900 };
+    let f =
+        GoalBase { action: 7, b1c: true, id: 42, b1d: false, start_time: 1000, creation_time: 900, path_attempts: 0 };
     let mut w = World::default();
-    assert_eq!(base_save(&mut w, &f), 0);
+    assert_eq!(base_save(&mut w, 0, 283, &f), 0);
     assert_eq!(w.file, vec![7, 1, 42, 0, 1000, 900]);
 
-    // the current version reads all six back
+    // The legacy version reads all six back
     let mut w = World { reads: vec![7, 1, 42, 0, 1000, 900], ..Default::default() };
     let mut g = GoalBase::default();
     assert_eq!(base_load(&mut w, 0, 0x10c, &mut g), 0);
@@ -442,9 +443,9 @@ fn base_goal_record() {
     let mut g = GoalBase { creation_time: 11, ..Default::default() };
     assert_eq!(base_load(&mut w, 0, 157, &mut g), 0);
     assert_eq!((g.b1d, g.start_time, g.creation_time, w.reads.len()), (true, 50, 11, 1));
-    let mut w = World { reads: vec![3, 0, 8, 1, 50, 60], ..Default::default() };
+    let mut w = World { reads: vec![3, 0, 8, 1, 50, 60, 7], ..Default::default() };
     assert_eq!(base_load(&mut w, 1, 100, &mut g), 0); // (a later major reads the id by its minor alone)
-    assert_eq!(g.creation_time, 60);
+    assert_eq!((g.creation_time, g.path_attempts), (60, 7));
 
     // a failed flag read: the id is cleared and nothing more is read
     let mut w = World { reads: vec![3, 1, 8, 1, 50, 60], fail_read_at: Some(1), ..Default::default() };
@@ -472,4 +473,31 @@ fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() 
     let replacement = goals.alloc(GOAL_LOCATION, false, 0);
     PathEdit::Formation { behind: false }.apply_in(&mut goals, movement.to_raw());
     assert!(!goals.get(replacement).unwrap().b1d);
+}
+
+#[test]
+fn path_attempts_survive_save_without_consuming_legacy_goal_data() {
+    // A gatherer with three attempts can still try to move. Four forces idle.
+    for attempts in [3, 4, -1] {
+        let saved = GoalBase { path_attempts: attempts, creation_time: 123, ..Default::default() };
+        for (major, minor) in [(0, 283), crate::save_versions::CURRENT] {
+            let mut w = World::default();
+            assert_eq!(base_save(&mut w, major, minor, &saved), 0);
+            let mut expected = vec![0, 0, 0, 0, 0, 123];
+            if minor >= 284 {
+                expected.push(attempts as u32);
+            }
+            assert_eq!(w.file, expected);
+            w.reads = std::mem::take(&mut w.file);
+            w.reads.push(0xabcdef); // first kind-specific field
+            let mut loaded = GoalBase { path_attempts: 99, ..Default::default() };
+            assert_eq!(base_load(&mut w, major, minor, &mut loaded), 0);
+            assert_eq!(loaded.path_attempts, if minor >= 284 { attempts } else { 0 });
+            assert_eq!(w.reads, [0xabcdef]);
+        }
+    }
+    let mut w = World { reads: vec![0, 0, 0, 0, 0, 123, 4], fail_read_at: Some(6), ..Default::default() };
+    let mut loaded = GoalBase::default();
+    assert_eq!(base_load(&mut w, 0, 284, &mut loaded), 2);
+    assert_eq!(w.reads, [4]);
 }

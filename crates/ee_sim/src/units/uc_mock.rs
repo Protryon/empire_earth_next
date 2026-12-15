@@ -19,7 +19,6 @@ pub struct Mock {
     pub next_parts: BTreeMap<u64, u64>,
     pub previous_parts: BTreeMap<u64, u64>,
     pub group_inverse: Option<f32>,
-    pub stats_queries: Vec<u64>,
     pub assigned: Vec<(u64, u64)>,
     pub owners: Vec<(u64, u64)>,
     pub attacks: Vec<[f32; 3]>,
@@ -442,9 +441,6 @@ impl UcHost for Mock {
     fn animation_paused(&mut self, _: u64) -> bool {
         self.animation_paused
     }
-    fn unit_terrain(&mut self, _: u64) -> Option<i32> {
-        (self.current_tile != 0).then_some(self.terrain)
-    }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
     }
@@ -601,11 +597,17 @@ impl UcHost for Mock {
         self.wake_reads.push(unit);
         self.wake
     }
-    fn ripple_times(&mut self, _: u64) -> ([u32; 2], i32) {
-        (self.ripple_interval, self.clock.ms)
-    }
-    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::uc_rest::inverse_max_velocity(self, unit)
+    fn ripple_step(&mut self, _: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+        use crate::units::uc_anim::RippleStep;
+        if self.current_tile == 0 || !RippleStep::water(self.terrain) {
+            return None;
+        }
+        Some(RippleStep {
+            timer: self.wake_timer(unit),
+            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit),
+            interval: self.ripple_interval,
+            tick: self.clock.ms,
+        })
     }
     fn ripple_points(&mut self, unit: u64) -> usize {
         self.ripple_sources.push(unit);

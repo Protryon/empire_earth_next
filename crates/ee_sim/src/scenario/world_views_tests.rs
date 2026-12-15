@@ -249,16 +249,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
     assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
     assert_eq!(map_size(w.map().unwrap()), (7, 8));
-    let mut ctx = crate::scenario::entry::EeScenarioHostContext::default();
-    read_world(|world| {
-        let first = owner.first_unit_in(world).unwrap();
-        let second = first.next_in(world);
-        assert_eq!(advance_player_cursor(world, &mut ctx, Some(first)).unwrap().0, TREE as u32);
-        assert_eq!(ctx.cursor as u64, tree);
-        assert_eq!(advance_player_cursor(world, &mut ctx, second), Some((SOLDIER as u32, 0x2e7)));
-        assert_eq!(ctx.cursor as u64, soldier);
-        assert_eq!(advance_player_cursor(world, &mut ctx, None), None);
-        assert!(ctx.cursor.is_null());
+    read_world(|arena| {
+        let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
+        assert_eq!(matching_player_units(arena, world, &[0, 1, -1, 1], &filter), [SOLDIER as u32, SOLDIER as u32]);
+        assert!(matching_player_units(arena, None, &[1], &filter).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
     assert_eq!(unit_tile(soldier as u64), (1, 1));
@@ -421,4 +415,16 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
     assert_eq!(world.units().get(cid).unwrap().complex.mUnitVariables, [8, -12]);
     assert_eq!(UnitEdit::Power(0).apply(&mut world, 0), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, 0), Some(0));
+}
+
+#[test]
+fn scenario_capture_requires_the_callers_recording() {
+    let empty = ScenarioContext::default();
+    assert!(!empty.capturing());
+    let bytes = crate::app::capture::tests::recorded_as("scenario-context", |owner| {
+        let active = ScenarioContext { recording: Some(owner), ..empty };
+        assert!(active.capturing());
+        assert!(!empty.capturing());
+    });
+    assert!(bytes.is_empty());
 }

@@ -491,7 +491,7 @@ impl UuWorld for Game {
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
         super::rec::MapSource::Published
-            .read(|w, map| {
+            .read(|_, map| {
                 let regions = map.unit_regions_ref().expect("published unit regions");
                 super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
                     if let Some(region) = regions.region(rx as u32, ry as u32) {

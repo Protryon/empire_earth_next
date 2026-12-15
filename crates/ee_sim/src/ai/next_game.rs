@@ -166,8 +166,8 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
 
-fn experiment(me: CpHandle, name: &CStr) -> bool {
-    crate::ai::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
+fn experiment(session: &Session, me: CpHandle, name: &CStr) -> bool {
+    session.switches().experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
 }
 
 fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
@@ -1370,7 +1370,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
 
     v.events = s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
     army_view(g, s, &mut v);
-    if trace_on(&g.session) && now % 60000 < 1000 && experiment(me, c"sitetrace") {
+    if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, me, c"sitetrace") {
         trace_sites(g, &v);
     }
     v
@@ -1767,29 +1767,16 @@ fn trace_incidents(session: &Session, me: CpHandle, id: u32, now: i32) {
 const STATUS_NO_FILE: u32 = 3;
 const STATUS_BAD_VALUE: u32 = 8;
 
-/// TEST ONLY: EE_AI_SCRIPTS=<dir> is read before Data\ai (dir stands for Data\ai)
-fn scripts_override() -> &'static Option<String> {
-    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| match std::env::var("EE_AI_SCRIPTS") {
-        Ok(mut d) if !d.is_empty() => {
-            if !d.ends_with('\\') && !d.ends_with('/') {
-                d.push('\\');
-            }
-            Some(d)
-        }
-        _ => None,
-    })
-}
-
 fn read_file(path: &str) -> Option<Vec<u8>> {
     let p = cstr(path.as_bytes());
     next_host::read_file(&p)
 }
 
 /// `EECPNextReadScript`: `path` is "ai\<module path>.lua"
-fn read_script(path: &str) -> Option<Vec<u8>> {
-    if let (Some(dir), Some(rest)) = (scripts_override(), path.strip_prefix("ai\\")) {
-        let mut p = format!("{dir}{rest}");
+fn read_script(dir: Option<&str>, path: &str) -> Option<Vec<u8>> {
+    if let (Some(dir), Some(rest)) = (dir, path.strip_prefix("ai\\")) {
+        let sep = if dir.ends_with(['\\', '/']) { "" } else { "\\" };
+        let mut p = format!("{dir}{sep}{rest}");
         if cfg!(not(windows)) {
             p = p.replace('\\', "/");
         }
@@ -1849,27 +1836,9 @@ fn engine_log(session: &Session, text: &str) {
     });
 }
 
-/// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)
-fn script_override(id: u32) -> Vec<u8> {
-    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let list = LIST.get_or_init(|| {
-        let v = std::env::var("EE_AI_NEXT_SCRIPT").unwrap_or_default();
-        if v.is_empty() {
-            Vec::new()
-        } else {
-            v.split([',', '/']).map(str::to_string).collect()
-        }
-    });
-    if list.is_empty() {
-        return Vec::new();
-    }
-    let k = (if id > 0 { id - 1 } else { 0 }) as usize % list.len();
-    list[k].as_bytes().to_vec()
-}
-
 /// `EECPNextChooseScript`
-fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
-    let mut script = script_override(id);
+fn choose_script(session: &Session, id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
+    let mut script = session.inputs().script_override(id);
     if script.is_empty() {
         if s.ai.is_empty() {
             s.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
@@ -1884,12 +1853,13 @@ fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Ent
 
 fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
     let play = scripts.is_some();
+    let dir = session.inputs().scripts_dir.clone();
     let config = Config {
         session: session.clone(),
         seed,
         memory_limit: 32 << 20,
         budget: 2_000_000,
-        read: Some(Box::new(|path: &str| read_script(path))),
+        read: Some(Box::new(move |path: &str| read_script(dir.as_deref(), path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
         world: scripts.map(|s| s.world.publication()),
@@ -1961,7 +1931,7 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
     let id = player_id(me);
     let (need_open, ok_early) = with_next_mut(me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s, scripts.catalog);
+            s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
                 engine_log(
                     session,
@@ -2030,7 +2000,7 @@ fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value
 fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scripts: ScriptInputs<'_>) {
     let (failed, need_open) = with_next_mut(me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s, scripts.catalog);
+            s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
                 s.failed = true;
                 let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
@@ -2239,14 +2209,9 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
 // ---------------------------------------------------------------------------------------------------------------
 // The save (EEPPlayerHelper, from version 0.252; the block's format is next_save.rs's)
 
-fn save_check_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1')))
-}
-
 /// TEST ONLY (EE_AI_SAVE_CHECK=1): what a load of these bytes would resume with; the shadow the next step runs
 fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[u8]) {
-    if !save_check_on() {
+    if !session.inputs().save_check {
         return;
     }
     let decoded = next_save::decode(bytes, next_value::MAX_ORDERS);
