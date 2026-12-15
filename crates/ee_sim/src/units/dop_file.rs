@@ -1,7 +1,9 @@
 //! Complex doppelgangers and first-tick contact restoration.
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
+use crate::units::dop_records::{Appearance, Observation, RecordEdit, RecordUpdate};
 use crate::units::obj_fields::EeUnitsComplexDopFields;
+use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 /// The typed calls of a C++ `FSFile` the fields make ([`ee_base::fs::cppfile::CppFile`]; a byte file in the tests):
@@ -111,12 +113,50 @@ pub(crate) fn restore_loaded_contacts(
     }
 }
 
+/// Complex images can be recorded in one visit. A simple image still needs
+/// the terrain mesh, so finish its placement only after releasing the world.
+struct ObserveUnit {
+    unit: u64,
+    complex: u64,
+}
+enum Observed {
+    Complex(Option<GraphicObjectHandle>),
+    Simple { model: GraphicObjectHandle, tile: [i32; 2], scale: f32, half: f32 },
+}
+
+impl RecordUpdate for ObserveUnit {
+    type Output = Observed;
+    fn apply(self, world: &mut crate::World, dop: u64) -> Observed {
+        let Self { unit, complex } = self;
+        RecordEdit::PackAmount(unit).apply(world, dop);
+        let source = rec::unit_in(world, unit);
+        let class = source.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+        // A linked foundation uses its own player and the source's class.
+        let foundation = rec::unit_in(world, complex).filter(|u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+        });
+        let model = match foundation {
+            Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class),
+            None => {
+                source.map_or(GraphicObjectHandle::NONE, |u| crate::units::uu_body::linked_graphic(world, u, class))
+            }
+        };
+        if complex != 0 {
+            let appearance = Appearance::Complex(complex);
+            return Observed::Complex(Observation { unit, model, appearance }.apply(world, dop));
+        }
+        let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
+        let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+        Observed::Simple { model, tile, scale, half }
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::{Appearance, ModelView, Observation, RecordEdit, RecordUpdate};
+    use crate::units::dop_records::ModelView;
     use crate::units::obj_fields::with_doppelganger;
-    use crate::units::{dm_body::game::Game, dm_dop, rec};
+    use crate::units::{dm_body::game::Game, dm_dop};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
 
     impl DopFile for CppFile {
@@ -176,35 +216,18 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64) {
-        let complex = rec::complex_handle(unit);
+    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
         if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
             return;
         }
-        // Publish the amount before the model lookup, which can re-enter the game.
-        RecordEdit::PackAmount(unit).commit(dop);
-        let model = if complex != 0 && crate::units::cu_fwd_view::is_foundation(complex) != 0 {
-            crate::units::uu_body::player_class_graphic(
-                &mut crate::units::uu_body::game::host(),
-                rec::unit_player_handle(complex),
-                rec::unit_class_handle(unit),
-            ) as usize
-        } else {
-            crate::units::host_fwd::unit_model(unit) as usize
+        let graphic = match (ObserveUnit { unit, complex }).commit(dop) {
+            Observed::Complex(model) => model,
+            Observed::Simple { model, tile, scale, half } => {
+                let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
+                let appearance = Appearance::Simple { scale, position };
+                Observation { unit, model, appearance }.commit(dop)
+            }
         };
-        let model = GraphicObjectHandle::from_raw(model);
-        let appearance = if complex != 0 {
-            Appearance::Complex(complex)
-        } else {
-            let (tile, scale, half) = rec::with_unit_and_class(unit, |_, u, c| {
-                let (scale, half) = c.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
-                ([u.rts.mTileX, u.rts.mTileY], scale, half)
-            })
-            .unwrap_or_default();
-            let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
-            Appearance::Simple { scale, position }
-        };
-        let graphic = Observation { unit, model, appearance }.commit(dop);
         if let Some(graphic) = graphic {
             crate::units::upgrade_media::object_media(graphic.raw(), true);
         }

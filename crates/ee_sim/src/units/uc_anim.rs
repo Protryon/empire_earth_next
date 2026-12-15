@@ -73,8 +73,8 @@ impl AnimationSnapshot {
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
         let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
         let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-        // Projection of a player-specific foundation model may call back into
-        // the simulation. Its clock is sampled again after that projection.
+        // Foundations use player-specific graphics. Keep their clock
+        // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
             (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => {
                 Some(stats.links.mModel.raw() as u64)
@@ -141,8 +141,16 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
 
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let Some(model) = crate::units::host_fwd::ModelLookup::Clock.read(unit) else { return };
-    crate::units::rec::with_graphic_fields(model.handle, |graphic| apply_animation_model(input, graphic));
+    // The animation clock tests the unit itself, not its complex link.
+    let model = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
+            crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
+        } else {
+            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.model_handle())
+        }
+    })
+    .unwrap_or(0);
+    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {

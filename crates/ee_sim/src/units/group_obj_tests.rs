@@ -124,6 +124,9 @@ impl GroupRecords for World {
     fn is_complex(&self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
+    fn keeps(&self, _test: u32, unit: u64) -> bool {
+        self.keeps.get(&self.snapshot(unit).id).copied().unwrap_or(true)
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
     }
@@ -243,9 +246,6 @@ impl GroupHost for World {
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
-    }
-    fn keeps(&mut self, _test: u32, id: u32) -> bool {
-        self.keeps.get(&id).copied().unwrap_or(true)
     }
     fn fill_members(&mut self, _player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
         (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect()
@@ -1768,4 +1768,21 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
     assert_eq!(w.paths[&13].refs, 0);
     assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
+}
+
+#[test]
+fn keeping_members_resumes_at_the_removed_slot_and_releases_references() {
+    let mut world = World::default();
+    let group = new(&mut world, GroupKind::Saved, PLAYER, 4);
+    let units_to_add = [1, 2, 3, 4, 5].map(|id| world.unit(0x100 + id as u64, id, 7, 1));
+    for unit in units_to_add {
+        add(&mut world, group, unit);
+    }
+    for id in [1, 3, 4] {
+        world.keeps.insert(id, false);
+    }
+    keep(&mut world, group, 1);
+    assert_eq!(units(group), [units_to_add[1], units_to_add[4]]);
+    assert_eq!(units_to_add.map(|u| world.refs(u)), [0, 1, 0, 0, 1]);
+    dereference(&mut world, group);
 }

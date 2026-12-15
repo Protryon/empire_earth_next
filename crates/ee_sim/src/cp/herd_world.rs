@@ -122,6 +122,49 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.b34f = c.mB34F;
 }
 
+/// Move orders carry their radius. Other orders must yield for a physics
+/// draw after publishing the initial centre but before calculating slots.
+enum CirclePlacement {
+    Start(super::herd::Formation, [f32; 3]),
+    Resume { circle: u64, radius: f32, retain: bool },
+}
+
+impl CirclePlacement {
+    fn step(
+        self,
+        w: &mut crate::World,
+        units: &[u64],
+    ) -> std::ops::ControlFlow<Vec<crate::formations::units::EeFormationUnitSlot>, (u64, bool)> {
+        use super::herd::Formation;
+        use crate::formations::units as formations;
+        use std::ops::ControlFlow::{Break, Continue};
+        let (circle, radius, retain) = match self {
+            Self::Start(plan, center) => {
+                let circle = formations::formation_new_in(w, 6);
+                if matches!(plan, Formation::MoveTo { place: false, .. }) {
+                    // Even skipped moves consume a formation ID.
+                    formations::formation_dereference_in(w, circle);
+                    return Break(Vec::new());
+                }
+                formations::formation_fields_mut_in(w, circle).mCenter = center;
+                match plan {
+                    Formation::MoveTo { radius, .. } => (circle, radius, false),
+                    Formation::Chase | Formation::Surround => {
+                        return Continue((circle, matches!(plan, Formation::Chase)))
+                    }
+                }
+            }
+            Self::Resume { circle, radius, retain } => (circle, radius, retain),
+        };
+        formations::formation_fields_mut_in(w, circle).mMinRadius = radius;
+        let slots = formations::formation_place_in(w, circle, units);
+        if !retain {
+            formations::formation_dereference_in(w, circle);
+        }
+        Break(slots)
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) use game::*;
 
@@ -461,42 +504,24 @@ pub mod game {
     }
 
     fn formation(plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
-        use crate::formations::units as formations;
-        let place = !matches!(plan, Formation::MoveTo { place: false, .. });
-        let center = [center.x, center.y, center.z];
-        let f = crate::cp::cp_world_mut(|w| {
-            let f = formations::formation_new_in(w, 6);
-            if place {
-                formations::formation_fields_mut_in(w, f).mCenter = center;
-            } else {
-                formations::formation_dereference_in(w, f);
-            }
-            f
-        });
-        // The RNG call happens after setting the centre, with no live formation borrow.
-        if place {
-            let radius = match plan {
-                Formation::MoveTo { radius, .. } => radius,
-                _ => crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25,
-            };
-            crate::cp::cp_world_mut(|w| {
-                formations::formation_fields_mut_in(w, f).mMinRadius = radius;
-                let slots = formations::formation_place_in(w, f, units);
-                // Chase retains its circle. Other orders keep only the calculated slots.
-                if !matches!(plan, Formation::Chase) {
-                    formations::formation_dereference_in(w, f);
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut next = CirclePlacement::Start(plan, [center.x, center.y, center.z]);
+        let slots = loop {
+            match crate::cp::cp_world_mut(|w| next.step(w, units)) {
+                Break(slots) => break slots,
+                Continue((circle, retain)) => {
+                    let radius = crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25;
+                    next = CirclePlacement::Resume { circle, radius, retain };
                 }
-                slots
-            })
+            }
+        };
+        slots
             .into_iter()
             .map(|s| {
                 let [x, y, z] = s.position;
                 Slot { position: Ge3DPoint { x, y, z }, heading: s.heading }
             })
             .collect()
-        } else {
-            Vec::new()
-        }
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
@@ -611,6 +636,32 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
+        use crate::cp::herd::Formation;
+        use crate::formations::units::{formation_dereference_in, formation_fields_in};
+        let mut w = crate::World::new();
+        let center = [5.0, 7.0, 9.0];
+        for place in [false, true] {
+            let movement = CirclePlacement::Start(Formation::MoveTo { place, radius: 2.0 }, center);
+            assert!(movement.step(&mut w, &[]).is_break());
+            assert!(w.formations.is_empty());
+        }
+        for (plan, keep) in [(Formation::Surround, false), (Formation::Chase, true)] {
+            let start = CirclePlacement::Start(plan, center);
+            let (circle, retain) = start.step(&mut w, &[]).continue_value().unwrap();
+            assert_eq!(retain, keep);
+            assert_eq!(formation_fields_in(&w, circle).mCenter, center);
+            assert_eq!(formation_fields_in(&w, circle).mMinRadius, 0.5);
+            assert!(CirclePlacement::Resume { circle, retain, radius: 1.75 }.step(&mut w, &[]).is_break());
+            if keep {
+                assert_eq!(formation_fields_in(&w, circle).mMinRadius, 1.75);
+                formation_dereference_in(&mut w, circle);
+            }
+            assert!(w.formations.is_empty());
+        }
+    }
 
     #[test]
     fn tile_checks_keep_prepend_order_and_exempt_held_members() {

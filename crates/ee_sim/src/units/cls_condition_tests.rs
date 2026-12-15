@@ -184,6 +184,9 @@ impl CondHost for Mock {
             ..Default::default()
         };
         match focus {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+                unreachable!("mock supplies goal answers directly")
+            }
             Focus::Herd => {
                 self.log.push((Trace::Herd, 0));
                 state.herd = self.herd.map(|_| HerdTrigger {
@@ -814,4 +817,28 @@ fn the_attack_goal_flags() {
     assert_eq!(info(&world), Some(AttackGoal { valid: true, conversion: true, friendly: true }));
     world.goals_mut().remove(goal);
     assert_eq!(info(&world), None)
+}
+
+#[test]
+fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
+    let mut world = crate::World::new();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (key, handle) = world.units_mut().insert(source, true);
+    let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
+    let idle = TriggerState::read(&world, handle, Focus::Evaluate);
+    assert!(idle.goal.is_none() && idle.evaluation.is_none());
+    assert_eq!(idle.last_attacker, attacker);
+    let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
+    world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
+    let ready = TriggerState::read(&world, handle, Focus::Evaluate);
+    assert!(ready.evaluation.is_some());
+    assert_eq!(ready.goal.unwrap().kind, GOAL_ATTACK_UNIT);
+    assert!(TriggerState::read(&world, handle, Focus::CurrentGoal).goal.is_none());
+    let info = TriggerState::read(&world, handle, Focus::ActiveGoal);
+    assert!(info.evaluation.is_none());
+    assert_eq!(info.goal.unwrap().obj, active.to_raw());
+    world.units_mut().remove(foe);
+    assert_eq!(TriggerState::read(&world, handle, Focus::Unit).last_attacker, 0);
 }

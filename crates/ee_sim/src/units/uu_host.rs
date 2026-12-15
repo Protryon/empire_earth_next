@@ -26,7 +26,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 
 /// `f` of the world map's unit regions (None before there are any).
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    crate::units::rec::with_published_map(|map| map.unit_regions_ref().map(f)).flatten()
+    read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
 }
 
 /// `f` of a read token (the utilities' callers hold the world).
@@ -72,7 +72,8 @@ impl UuHost for Game {
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        crate::units::rec::with_published_map(|m| PublishedMap { handle: m.handle(), size: m.size() as i32 })
+        crate::units::rec::MapSource::Published
+            .read(|m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
@@ -87,7 +88,7 @@ impl UuHost for Game {
         tile_read(tile, |t| t.height())
     }
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = tile_read(tile, |t| t.units().map(|u| u.map_or(0, |u| u.handle())).collect());
+        *out = crate::units::rec::TileSource::Handle(tile).unit_handles().unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         crate::units::host_fwd::is_edge_tile(x, y)

@@ -516,15 +516,19 @@ impl PlayerHost for Game<'_> {
             })
             .flatten()
     }
-    fn human_players(&mut self, roster: super::events::HumanRoster) -> Option<Vec<u64>> {
+    fn human_players(&mut self, roster: super::events::HumanRoster) -> super::events::PopulationPolicy {
         use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
-        super::cp_world(|w| {
-            roster
-                .needed(|player| {
-                    (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
-                })
-                .then(|| super::place_world::human_players_in(w, super::player_game::player_count(w)))
-        })
+        Owner::Player(self.ctx.player)
+            .read(|w, owner| {
+                roster.resolve(
+                    &owner.computer().expect("computer player").fields,
+                    |player| {
+                        (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
+                    },
+                    || super::place_world::human_players_in(w, super::player_game::player_count(w)),
+                )
+            })
+            .expect("registered player")
     }
     fn player_population(&mut self, player: u64) -> i32 {
         super::player_world::total_population(player, true, true) as i32

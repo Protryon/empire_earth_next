@@ -47,7 +47,7 @@ impl EpochCatalog {
 
 /// `EEEpochCount()`.
 pub fn epoch_count() -> i32 {
-    store::with(|s| s.epochs.count)
+    store::with(|s, _| s.epochs.count)
 }
 
 /// `EEIsEpochID`: an epoch's id is its position.
@@ -57,7 +57,7 @@ pub fn is_epoch_id(id: i32) -> bool {
 
 /// `EETechTreeEpochOf`: an epoch's own id, else the block the node was loaded in, else -1.
 pub fn epoch_of(id: i32) -> i32 {
-    store::with(|s| s.epochs.epoch_of(id))
+    store::with(|s, _| s.epochs.epoch_of(id))
 }
 
 pub use epoch_count as ee_tech_epoch_count;
@@ -92,7 +92,7 @@ pub fn ee_tech_set_epoch_title(epoch: i32, title: i32) {
 
 /// Loaded title string, default epoch name, or the game options' random epoch.
 pub fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
-    store::with(|s| s.epochs.title_id(epoch))
+    store::with(|s, _| s.epochs.title_id(epoch))
 }
 
 /// Records the epoch block a node was loaded in (`EERegisterTechNode`).

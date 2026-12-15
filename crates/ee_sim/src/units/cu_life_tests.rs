@@ -688,7 +688,8 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     unit.physical_model.scale = 0.5;
     unit.physical_model.location.m[1][3] = -55.;
     let (key, handle) = world.units_mut().insert(unit, true);
-    let reset = ResetModel::begin(UnitStep::new(&mut world, handle, false), Default::default(), false).unwrap();
+    let reset =
+        PendingModelRelease::begin(UnitStep::new(&mut world, handle, false), Default::default(), false).unwrap();
     assert_eq!(reset.previous, old);
     assert_eq!(world.units().get(key).unwrap().physical_model.model, old);
     assert!(matches!(reset.finish(&mut world, ModelPlacement::cleared(), 2), QueueCleanup::Done));
@@ -705,4 +706,79 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     let next = world.units().get(other).unwrap();
     assert_eq!(next.physical_model.model, old);
     assert!(next.goal_queues().is_empty());
+}
+
+#[test]
+fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
+    let mut world = crate::World::new();
+    let key = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 2;
+    world.unit_classes_mut().insert(key, class);
+    let mut insert = |slot: u8, upgrade: u64| {
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.objects.upgrades = vec![0, 0, upgrade];
+        let player = crate::ids::PlayerId::new(slot).unwrap();
+        world.set_player(player, owner);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(key);
+        unit.rts.mPlayer = Some(player);
+        unit.complex.mCurrentResearch = i32::from(slot);
+        unit.physical_model.location.m[0][3] = f32::from(slot);
+        world.units_mut().insert(unit, true)
+    };
+    let (a, dst) = insert(1, 43);
+    let (b, src) = insert(2, 89);
+    world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(a);
+    let pair = [dst, src];
+    {
+        let mut records = CopyPair { world: &mut world, pair };
+        assert_eq!(records.upgrades(), [43, 89]);
+        assert_ne!(records.read(Query::SameTileSize(src)), 0);
+        records.transform();
+        records.copy(CopyStep::State { same_size: true });
+        records.restore_behavior();
+        records.copy(CopyStep::WaypointsAndBuildQueue);
+        assert_eq!(records.source(Query::Research), 2);
+    }
+    assert_eq!(world.units().get(a).unwrap().physical_model.location.m[0][3], 2.);
+    world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(b);
+    let mut records = CopyPair { world: &mut world, pair };
+    records.copy(CopyStep::Container);
+    assert_eq!(records.read(Query::Container) as u64, src);
+    records.world.units_mut().remove(b);
+    assert_eq!(records.read(Query::Container), 0);
+    assert_eq!(records.upgrades(), [43, 0]);
+}
+
+#[test]
+fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
+    use crate::units::{cu_small::ModelPlacement, eu_more, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    let old = crate::geom::model_handle::ModelHandle::from_raw(1 << 32 | 9);
+    unit.physical_model.model = old;
+    unit.complex.mTurretAngles.push(0.2);
+    unit.rts.mIsValid = true;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let pending = PendingModelRelease::free_parts(UnitStep::new(&mut world, handle, false));
+    assert_eq!(pending.previous, old);
+    let u = world.units().get(key).unwrap();
+    assert!(u.complex.mTurretAngles.is_empty());
+    assert_eq!(u.physical_model.model, old);
+    assert_eq!(pending.finish_free_node(UnitStep::new(&mut world, handle, false), ModelPlacement::cleared()), Err(key));
+    let u = world.units().get(key).unwrap();
+    assert!(u.physical_model.model.is_none());
+    assert!(!u.rts.mIsNodeFreed);
+    eu_more::release_node(&mut world, handle, Some(key)).unwrap();
+    assert!(world.units().get(key).unwrap().rts.mIsNodeFreed);
+
+    let stale = PendingModelRelease::free_parts(UnitStep::new(&mut world, handle, false));
+    world.units_mut().remove(key);
+    let (other, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(other).unwrap().physical_model.model = old;
+    stale.finish_free_node(UnitStep::new(&mut world, next, false), ModelPlacement::cleared()).unwrap();
+    let u = world.units().get(other).unwrap();
+    assert_eq!(u.physical_model.model, old);
+    assert!(!u.rts.mIsNodeFreed);
 }

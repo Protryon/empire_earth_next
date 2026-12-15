@@ -34,6 +34,7 @@ use ee_base::time::{ee_time_get, EeTimeOfDay};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 
 use crate::gamecpp as gc;
+use crate::sim_world::WorldScope;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::view::WorldView;
 
@@ -395,7 +396,11 @@ struct PhysicsFrame<'t> {
     token: &'t ee_sim::world::WorldRead,
     world: WorldView<'t>,
 }
-impl PhysicsFrame<'_> {
+impl<'t> PhysicsFrame<'t> {
+    fn for_scope(scope: &'t WorldScope) -> Self {
+        Self { token: scope.token(), world: scope.view().expect("the world's layout") }
+    }
+
     fn player_at(self, index: usize) -> P {
         self.world.player(index).map_or(0, |pl| pl.handle() as P)
     }
@@ -405,12 +410,6 @@ impl PhysicsFrame<'_> {
     fn current_result(self) -> u32 {
         self.world.current_player().expect("local player").player().saved.mGameResult
     }
-}
-
-fn view<R>(f: impl FnOnce(PhysicsFrame<'_>) -> R) -> R {
-    let token = crate::gamecpp::records::world_read();
-    let world = WorldView::global(&token).expect("the world's layout");
-    f(PhysicsFrame { token: &token, world })
 }
 
 /// `gWorld.mGameOptions`' plain members (the world's options record).
@@ -1046,7 +1045,10 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
 /// `GetTimeString`: the game speed and the elapsed game time ("<speed> hh:mm:ss"; three digits of hours past 99).
 #[cfg(not(test))]
 pub(crate) fn physics_time_string(p: P) -> String {
-    format_game_clock(get!(p, mGameClock), view(|frame| frame.world.game_speed()))
+    format_game_clock(
+        get!(p, mGameClock),
+        WorldScope::with_current(|scope| scope.view().expect("the world's layout").game_speed()),
+    )
 }
 
 fn format_game_clock(time: f32, speed: f32) -> String {
@@ -1107,34 +1109,21 @@ fn idle(p: P) {
     if !crate::sim_world::shared().camera.free() {
         return;
     }
-    gc::world_write_lock(true);
-    view(|frame| {
-        drain_input(p, frame);
-        flush_world(frame);
-    });
-    gc::world_write_lock(false);
+    let scope = WorldScope::write();
+    let frame = PhysicsFrame::for_scope(&scope);
+    drain_input(p, frame);
+    flush_world(frame);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
 fn update_units(view: WorldView<'_>, tick: ee_sim::units::player_tick::PlayerTick) {
-    let players = view.num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
-    ee_sim::units::tick::run_ordered_units(
-        &mut |index| {
-            let player = view.player(index as usize).map_or(0, |p| p.handle() as P);
-            if player != 0 {
-                crate::gamecpp::player_hosts::player_update(player, tick);
-            }
-        },
-        &mut |id, unit| {
-            crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
-            unit_step(unit);
-            ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
-        },
-        players,
-    );
+    tick.update_units(view, detection_unit, &mut |id, unit| {
+        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
+        unit_step(unit);
+        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+    });
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
@@ -1585,7 +1574,7 @@ fn update_timing(p: P) {
         r,
         mTicksPerGameSecond,
         (crate::gamecpp::records::physics_rts(p).mTicksPerSecond as i64) as u32 as f32
-            / view(|frame| frame.world.game_speed())
+            / WorldScope::with_current(|scope| scope.view().expect("the world's layout").game_speed())
     );
     set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
     set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
@@ -1743,13 +1732,14 @@ pub fn ee_physics_clear_server_messages(p: *mut c_void) {
 }
 
 pub fn ee_physics_flush_world(_p: *mut c_void) {
-    view(flush_world)
+    WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope)))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
 pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
     let p = this(p);
-    view(|frame| {
+    WorldScope::with_current(|scope| {
+        let frame = PhysicsFrame::for_scope(scope);
         if get!(p, mTicksToProcess) == 0 {
             drain_input(p, frame);
         }
@@ -1763,11 +1753,11 @@ pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
 }
 
 pub fn ee_physics_end_game(p: *mut c_void, victory: bool) {
-    view(|frame| end_game(this(p), victory, frame))
+    WorldScope::with_current(|scope| end_game(this(p), victory, PhysicsFrame::for_scope(scope)))
 }
 
 pub fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: u32) -> u32 {
-    view(|frame| out_of_synch_checksum(this(p), dump, flags, frame))
+    WorldScope::with_current(|scope| out_of_synch_checksum(this(p), dump, flags, PhysicsFrame::for_scope(scope)))
 }
 
 #[test]
@@ -1839,8 +1829,9 @@ pub fn ee_physics_idle(p: *mut c_void) {
     idle(this(p))
 }
 
-pub fn ee_physics_tick(p: *mut c_void) {
-    view(|frame| tick(this(p), frame))
+#[cfg(not(test))]
+pub(crate) fn ee_physics_tick(p: usize, scope: &WorldScope) {
+    tick(p, PhysicsFrame::for_scope(scope))
 }
 
 pub fn ee_physics_queue_message(p: *mut c_void, message: P) {

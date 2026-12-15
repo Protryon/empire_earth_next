@@ -705,8 +705,6 @@ impl RandomMap {
             Some((_, script)) => self.sc.map_size = script as i32,
             None => panic!("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)"),
         }
-        self.class_count =
-            crate::world::unit_class::with_class_table(|table| views::class_names(table, &mut self.unit_names));
         self.features.clear();
         self.terrain_names.clear();
         for i in 0..h(O::TerrainCount, 0, &[]) {
@@ -717,8 +715,12 @@ impl RandomMap {
             let Some(name) = script_name(&text(O::TerrainName, table, &[])) else { continue };
             self.terrain_names.push((name, i as i32));
         }
-        self.space_terrain =
-            crate::world::game_hooks::with_world_mut(|world| resolve_space_terrain(world, &self.terrain_names));
+        // Terrain metadata comes from the game database. Finish those reads before
+        // borrowing the world for the script's class and terrain bindings.
+        crate::world::game_hooks::with_world_mut(|world| {
+            self.class_count = views::class_names(world.unit_classes(), &mut self.unit_names);
+            self.space_terrain = resolve_space_terrain(world, &self.terrain_names);
+        });
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
             self.terrain_names

@@ -288,3 +288,23 @@ fn healing_starts_only_after_installing_the_player() {
     assert_eq!(HealClock(50).read(&world, handle), Some((0.0, 0)));
     assert_eq!(NextHealed(0).read(&world, handle), None);
 }
+
+#[test]
+fn scheduling_begins_even_without_a_player_and_samples_the_first_view_before_callbacks() {
+    use super::super::player::PlayerQuery;
+    use super::super::player_objects::RtsUnitHandle;
+    let mut w = crate::World::new();
+    w.update_order.reset(&[1, 2, 3]);
+    let empty = BeginTick { detection_unit: 2, game_time: 0, first: None };
+    assert_eq!(empty.prepare(&mut w), None);
+    assert_eq!(w.collision_period, 2);
+    let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    let player = w.register_unplaced_player(pl);
+    let first = BeginTick { detection_unit: 1, game_time: 55, first: Some(player) }.prepare(&mut w);
+    assert_eq!(w.collision_period, 3);
+    assert_eq!(first, Some((player, (true, false))));
+    w.units_mut().add_holder(id);
+    assert_eq!(ViewedUnits::Begin(55).read(&w, player), (false, false));
+}

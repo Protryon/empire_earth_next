@@ -161,6 +161,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     let mut owner = crate::world::Player::new();
     owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
     let player = PlayerView::from_player(&owner);
+    assert_eq!(anchor(&world, player), handle);
     let producers = [42, 0, 0, 0, 0];
     let mut failed = 0;
     let mut classes = (0..world.class_count()).step_by(2);
@@ -171,6 +172,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     assert_eq!((plan.from, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(super::anchor(&world, player), 0);
     let replacement = producer_plan(&world, world.units().get(id).unwrap(), 42, 2).unwrap();
     assert_eq!(replacement.0, plan.class);
     assert_eq!(next_production(&world, player, 100, &producers, &mut classes, &mut failed), None);

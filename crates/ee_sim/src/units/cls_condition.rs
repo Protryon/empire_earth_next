@@ -80,12 +80,20 @@ pub struct CondUnit {
 pub enum GoalAnswer {
     Matched(u64),
     Fallback(Option<Goal>),
+    /// No goal body ran, so the first trigger read still describes the unit.
+    Inactive {
+        last_attacker: u64,
+        cargo: usize,
+    },
 }
 
 /// Which linked records the trigger needs in addition to the unit's own state.
 /// Queue traversal and target lookups are deliberately opt-in.
 #[derive(Clone, Copy)]
 pub enum Focus {
+    CurrentGoal,
+    ActiveGoal,
+    Evaluate,
     Herd,
     Unit,
     Terrain,
@@ -97,6 +105,8 @@ pub enum Focus {
 
 #[derive(Default)]
 pub struct TriggerState {
+    pub(super) goal: Option<Goal>,
+    pub(super) evaluation: Option<crate::units::goal_obj::GoalCall>,
     pub herd: Option<HerdTrigger>,
     pub state_goal: u64,
     pub last_attacker: u64,
@@ -194,6 +204,19 @@ impl TriggerState {
             ..Default::default()
         };
         match focus {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+                let id = match focus {
+                    Focus::CurrentGoal => view.complex_fields().mGoalState,
+                    _ => view.complex_fields().mActiveGoal,
+                };
+                if let Some(id) = id {
+                    let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
+                    state.goal = Some(Goal::from_record(link.handle, link.record));
+                    if matches!(focus, Focus::Evaluate) {
+                        state.evaluation = Some(link.prepare(crate::units::rust_goal::GoalAction::Evaluate));
+                    }
+                }
+            }
             Focus::Terrain => {
                 state.position = view.location();
                 if let Some(tile) = view.tile_in(world) {
@@ -819,20 +842,24 @@ fn queued<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 /// when it is not the current goal), then the unit's triggers.
 pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClassFields, unit: u64, event: u32) -> i32 {
     let u = unit;
-    let g = match h.evaluate_active(u, event, true) {
+    let (g, idle) = match h.evaluate_active(u, event, true) {
         GoalAnswer::Matched(active) => {
             // The goal callback may have replaced the current goal.
             let state = h.trigger_state(u, Focus::Unit).state_goal;
             return if active != state { 2 } else { 1 };
         }
-        GoalAnswer::Fallback(info) => info,
+        GoalAnswer::Fallback(info) => (info, None),
+        GoalAnswer::Inactive { last_attacker, cargo } => (None, Some((last_attacker, cargo))),
     };
+    // Only reuse the initial read at the start of a branch. After any host
+    // operation we must resolve the unit and its links again.
+    let initial_attacker = |h: &mut H| idle.map_or_else(|| h.trigger_state(u, Focus::Unit).last_attacker, |x| x.0);
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
     let elapsed = |h: &mut H, ms: u32| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
     let flag = match event {
         TRIGGER_CAN_I_TARGET_ENEMIES => h.unit_behavior(u).mCanTargetEnemies || queued(h, u),
-        TRIGGER_AM_I_UNDER_ATTACK => h.trigger_state(u, Focus::Unit).last_attacker != 0 && h.condition_target(u) != 0,
+        TRIGGER_AM_I_UNDER_ATTACK => initial_attacker(h) != 0 && h.condition_target(u) != 0,
         TRIGGER_ATTACK_MOVE_ENABLED => {
             kind == GOAL_LOCATION && can_attack_move(class_kinds(this)) && !g.is_some_and(|g| g.forced)
         }
@@ -842,15 +869,15 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_RELOADED => rec(h, u).cx().mReloadTimer == 0,
         TRIGGER_ATTACKER_IS_NOT_BUILDING => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && rec(h, attacker).class().mFamily as u32 != FAMILY_BUILDING
         }
         TRIGGER_ATTACKER_IS_REACHABLE => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && h.can_reach(u, attacker)
         }
         TRIGGER_CAN_DAMAGE_ATTACKER => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             if attacker == 0 {
                 false
             } else {
@@ -920,7 +947,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
         TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && h.in_reach(u, attacker) && {
                 let r = rec(h, u);
                 r.flag(&r.cx().mIsBuilt)
@@ -948,7 +975,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_LOCATION_WAY_OFF_MAP => h.map_test(u, MapCheck::Stray),
         TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(h, 1500),
         TRIGGER_THREE_SECONDS_ELAPSED => elapsed(h, 3000),
-        TRIGGER_CARGO_IS_EMPTY => h.trigger_state(u, Focus::Unit).cargo == 0,
+        TRIGGER_CARGO_IS_EMPTY => idle.map_or_else(|| h.trigger_state(u, Focus::Unit).cargo, |x| x.1) == 0,
         TRIGGER_UNIT_HIT_SPACE => {
             let state = h.trigger_state(u, Focus::Terrain);
             state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
