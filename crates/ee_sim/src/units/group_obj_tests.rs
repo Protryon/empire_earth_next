@@ -119,6 +119,9 @@ impl GroupRecords for World {
     fn member_by_id(&self, id: u32) -> u64 {
         self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
     }
+    fn player_unit(&self, player: u64, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id && u.player == player).map_or(0, |(&h, _)| h)
+    }
     fn is_complex(&self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
@@ -754,9 +757,6 @@ fn the_players_groups_finish_release_and_validate() {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn player_unit(&mut self, _player: u64, id: i64) -> u64 {
-        self.member_by_id(id as u32)
-    }
     fn selectable(&mut self, _unit: u64) -> bool {
         true
     }
@@ -810,6 +810,10 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         sel::select_units(&mut w, PLAYER, &[1, 2, 3]);
         assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, c]);
         assert_eq!(w.log.last().unwrap(), &format!("sound Selection {c:#x}"));
+        // Neither a missing ID nor a foreign bucket entry can join this selection.
+        w.u(foreign).built = true;
+        sel::add_units(&mut w, PLAYER, &[4, 999], false);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, c]);
         // toggling removes the selected ones and adds the others
         sel::add_units(&mut w, PLAYER, &[1, 2], true);
         assert_eq!(w.inspect(|world, _| units(world, g)), vec![c, b]);

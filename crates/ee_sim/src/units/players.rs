@@ -104,17 +104,6 @@ pub(super) fn hostile_to(records: &BTreeMap<u64, PlayerRecord>, owner: u64, play
     records.get(&owner).and_then(|p| p.enemies.get(me.id as usize)).is_some_and(|&value| value != 0)
 }
 
-#[cfg(not(test))]
-pub(super) struct HostileTo(pub u64);
-
-#[cfg(not(test))]
-impl super::player::PlayerQuery for HostileTo {
-    type Output = bool;
-    fn read(self, w: &crate::World, owner: u64) -> bool {
-        hostile_to(&w.unit_players.players, owner, self.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

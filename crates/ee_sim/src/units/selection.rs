@@ -10,8 +10,6 @@ use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 
 /// The C++ the selection's bodies call beyond the groups'.
 pub trait SelectionHost: GroupHost {
-    /// `RTSPlayer::GetUnit(id)` (the player's own unit of an id)
-    fn player_unit(&mut self, player: u64, id: i64) -> u64;
     /// the unit's class's `IsSelectable(unit)`
     fn selectable(&mut self, unit: u64) -> bool;
     /// `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player id)`
@@ -164,16 +162,18 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
     let g = active(h, player);
     update_selection(h, player, 0, true);
     for &id in ids {
-        let unit = h.player_unit(player, id as i64);
-        if unit == 0 {
-            continue;
-        }
-        let (complex, add) = h.inspect(|world, records| {
+        let Some((complex, add)) = h.inspect(|world, records| {
+            let unit = records.player_unit(player, id as u32);
+            if unit == 0 {
+                return None;
+            }
             let complex = records.snapshot(unit).complex;
             let c = records.snapshot(complex);
             let selected = world.groups().get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
-            (complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT)
-        });
+            Some((complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT))
+        }) else {
+            continue;
+        };
         if add {
             go::add(h, g, complex);
             last = complex;
@@ -195,8 +195,7 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
     go::clear(h, g);
     let ids32: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
     for id in h.select_pick(player, &ids32) {
-        let unit = h.player_unit(player, id as i64);
-        let complex = h.unit(unit).complex;
+        let complex = h.inspect(|_, records| records.snapshot(records.player_unit(player, id)).complex);
         go::add(h, g, complex);
         last = complex;
     }
