@@ -677,7 +677,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let power = world.civ_tables.power(Self::POWER)?;
+        let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
 

@@ -725,7 +725,7 @@ impl super::step::UnitStep<'_> {
             return SpecialShot::Special;
         }
         let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-        let ty = self.world.civ_tables.power(power).map_or(0, |p| p.mUnitType);
+        let ty = self.world.tech().civ.power(power).map_or(0, |p| p.mUnitType);
         let class = self.world.unit_classes().handle_at(ty as usize).unwrap_or(0);
         let player = crate::world::view::UnitView::from_world_id(self.world, id)
             .and_then(|u| u.player_in(self.world))

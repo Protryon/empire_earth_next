@@ -123,7 +123,7 @@ impl Research {
         let bundeswehr = fields.is_some_and(|f| {
             !f.mMakesUnit
                 && f.mKind == 3
-                && world.civ_tables.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
+                && world.tech().civ.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
         });
         Some(Self { tree: to::tree_raw(tree), technology, node, product, bundeswehr })
     }

@@ -362,7 +362,7 @@ fn camouflage_set(missing: usize) -> u64 {
 fn restore_cloak(unit: u64) {
     if has_power(unit, POWER_CAMOUFLAGE)
         && crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
-            let Some(power) = world.civ_tables.power(POWER_CAMOUFLAGE) else { return false };
+            let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
             let index = power.mUnitSet as u32 as usize;
             let cx = &unit.complex;
             crate::tech::area_effect::camouflage_active(

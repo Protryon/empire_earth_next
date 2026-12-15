@@ -176,8 +176,6 @@ pub struct World {
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
     /// Combat damage multiplier tables (`gDamageTable` and difficulty twins; moved from `combat::damage_table::TABLES`).
     pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
-    /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
-    pub(crate) civ_tables: crate::tech::civ::CivTables,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -258,7 +256,6 @@ impl Default for World {
             scenario_ev_text: Vec::new(),
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
             damage_tables: None,
-            civ_tables: crate::tech::civ::CivTables::default(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }
