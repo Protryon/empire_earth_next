@@ -494,6 +494,9 @@ fn the_corners_close_between_two_walls() {
     assert!(is_corner_blocked(&mut m, 2, 3, 3, 2));
     assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4));
     assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4));
+    m.tiles.get_mut(&(2, 3)).unwrap().2.insert(0, 0);
+    assert!(!is_corner_blocked(&mut m, 2, 3, 3, 2));
+    m.tiles.get_mut(&(2, 3)).unwrap().2.remove(0);
     // the ring around (3, 3): its top-left corner (2, 2) is closed by the walls at (2, 3) and (3, 2); so is the
     // bottom-left one (2, 4): the C++ tests (x - 1, bottom - 1) with (x, height + 1), here the same two tiles
     assert_eq!(ring_corners(&mut m, 0, 3, 3, 1, 1), vec![[4, 2], [4, 4]]);
@@ -583,7 +586,10 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     assert_eq!(out, vec![friend]);
     assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
     assert!(out.is_empty());
-    assert!(!is_tile_unblocked(&mut m, 1, 40, t));
+    let terrain = m.tile_terrain(t);
+    assert!(!is_tile_unblocked(&mut m, 1, 40, terrain, vec![0, friend, foe]));
+    assert!(!is_tile_unblocked(&mut m, 1, 40, UU_TERRAIN_SPACE, Vec::new()));
+    assert!(is_tile_unblocked(&mut m, 1, 40, terrain, vec![0, foe]));
     let _ = placed;
 }
 
