@@ -577,7 +577,9 @@ pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32) 
 }
 #[cfg(not(test))]
 pub(crate) fn md_gate_clear(rec: &FormCallHead) {
-    placement::ee_screens_gate_clear_ghosts(&call_gate(rec))
+    if let Some(session) = rec.session.as_deref() {
+        placement::ee_screens_gate_clear_ghosts(&call_gate(rec), session);
+    }
 }
 
 fn form_wall(form: usize) -> Placement<WallF> {
@@ -622,7 +624,9 @@ pub(crate) fn mf_wall_terminate(rec: &FormCallHead) {
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: &FormCallHead) {
-    placement::ee_screens_gate_terminate(&form_gate(call_form(rec)))
+    if let Some(session) = rec.session.as_deref() {
+        placement::ee_screens_gate_terminate(&form_gate(call_form(rec)), session);
+    }
 }
 /// `(int64_t)mBuildGate.mDirection`.
 pub(crate) fn mf_gate_direction(rec: &FormCallHead) -> i64 {
@@ -641,7 +645,18 @@ pub(crate) fn mf_set_wall_state(rec: &FormCallHead, value: i64) {
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
-    placement::ee_screens_gate_clear_ghosts(&form_gate(form))
+    let Some(state) = super::world_form::get_by_key(form) else { return };
+    let Some(hud) = state.hud.as_ref() else { return };
+    placement::ee_screens_gate_clear_ghosts(&hud.gate, &hud.session)
+}
+
+/// Retain the dispatching HUD through the clear, including the first ghost count.
+#[cfg(not(test))]
+pub(crate) fn sc_mg_clear_ghosts(form: usize) {
+    let Some(state) = super::world_form::get_by_key(form) else { return };
+    let Some(hud) = state.hud.as_ref() else { return };
+    let _ghosts = hud.session.ghost_units.lock();
+    super::cpp_direct::world_clear_ghosts();
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).

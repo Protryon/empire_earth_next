@@ -707,9 +707,7 @@ shims! {
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
     fn set_camera_following(following: bool) = es_direct::set_camera_following;
-    fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
-    fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
-    fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
+    fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
     fn spec_delete_file(spec: usize) -> i32 = fs_direct::spec_delete_file;
     fn spec_create(spec: usize) = fs_direct::spec_create;
     fn spec_fopen_append(spec: usize) -> i32 = fs_direct::spec_fopen_append;
@@ -1663,8 +1661,6 @@ shims! {
     fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
-    fn sh_ghosts_enter() = es_direct::ghosts_lock_enter;
-    fn sh_ghosts_leave() = es_direct::ghosts_lock_leave;
     fn sh_ghost_turns(index: u32) -> bool = ui15a_direct::sh_ghost_turns;
     fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;

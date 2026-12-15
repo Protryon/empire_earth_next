@@ -2,9 +2,9 @@
 use crate::screens::game_cpp::Cpp;
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
-pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
+pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32, session: &ee_sim::world::game_hooks::SharedWorld) {
     if c.sh_ghost_count() > 0 {
-        c.sh_ghosts_enter();
+        let _ghosts = session.ghost_units.lock();
         for i in 0..c.sh_ghost_count() {
             if !c.sh_ghost_turns(i) {
                 continue;
@@ -13,7 +13,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
             c.sh_tr_orient(angle);
             c.sh_tr_to_ghost(i);
         }
-        c.sh_ghosts_leave();
         return;
     }
     for i in 0..c.sh_editor_selected_count() {
