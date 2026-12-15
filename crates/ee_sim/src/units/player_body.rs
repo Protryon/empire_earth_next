@@ -887,6 +887,44 @@ impl StagePlayer {
     }
 }
 
+/// Normal game and replacement players rebind their tree. Editor-created
+/// players instead retain the binding from their named constructor.
+#[derive(Clone, Copy)]
+pub enum TreeBinding {
+    Keep,
+    Bind,
+}
+
+struct InstallPlayer {
+    slot: Option<crate::ids::PlayerId>,
+    handle: u64,
+    binding: TreeBinding,
+}
+
+impl InstallPlayer {
+    fn install(self, world: &mut crate::World) -> (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>) {
+        // None rebinds an unchanged RTS slot without replacing its owner.
+        let old = self.slot.and_then(|slot| {
+            if self.handle == 0 {
+                world.take_player(slot)
+            } else {
+                world.install_player_from_handle(slot, self.handle)
+            }
+        });
+        if matches!(self.binding, TreeBinding::Keep) {
+            return (old, None);
+        }
+        let slot = world.player_id_of_addr(self.handle as usize).expect("installed technology owner");
+        let player = world.player(slot).expect("technology owner occupies a slot");
+        let tree = player.objects.mTechnologies.expect("installed player has a technology tree");
+        let index = player.raw_id() as i32;
+        let record = world.tech_mut().tree_fields_mut(tree);
+        record.mPlayer = super::player_objects::HumanPlayerHandle::from_raw(self.handle as usize);
+        record.mPlayerIndex = index;
+        (old, Some(tree))
+    }
+}
+
 struct RetirePlayer(u64);
 
 impl RetirePlayer {
@@ -930,6 +968,23 @@ pub mod game {
 
     pub fn stage_player(index: usize, handle: u64, initial: Option<StartingResources>) {
         StagePlayer { index, handle, initial }.apply();
+    }
+
+    impl PlayerMutation for InstallPlayer {
+        type Output = (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>);
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            self.install(world)
+        }
+    }
+
+    pub fn install_player(
+        slot: Option<crate::ids::PlayerId>,
+        handle: u64,
+        binding: TreeBinding,
+    ) -> Option<crate::ids::TechTreeId> {
+        // Drop the previous allocation after releasing the World borrow.
+        let (_old, tree) = InstallPlayer { slot, handle, binding }.apply();
+        tree
     }
 
     impl PlayerMutation for RetirePlayer {
@@ -1495,6 +1550,32 @@ pub mod game {
 mod selection_transaction_tests {
     use super::*;
     use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn installation_rebinds_the_tree_with_the_player_id_even_when_the_slot_is_unchanged() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let tree = world.tech_mut().new_tree();
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        player.rts.mPlayerID = 7;
+        let handle = RegisterPlayer(player).install(&mut world);
+        let install = |slot, binding| InstallPlayer { slot, handle, binding };
+        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 4;
+        install(Some(slot), TreeBinding::Keep).install(&mut world);
+        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 4);
+        let (old, bound) = install(None, TreeBinding::Bind).install(&mut world);
+        assert!(old.is_none());
+        assert_eq!(bound, Some(tree));
+        let record = world.tech().tree_fields(tree);
+        assert_eq!(record.mPlayer.raw(), handle as usize);
+        assert_eq!(record.mPlayerIndex, 7);
+        assert_eq!(world.player_handle(slot), handle);
+        let clear = InstallPlayer { slot: Some(slot), handle: 0, binding: TreeBinding::Keep };
+        let (removed, _) = clear.install(&mut world);
+        assert_eq!(removed.unwrap().as_handle(), handle);
+        assert_eq!(world.player_handle(slot), 0);
+    }
+
     #[test]
     fn staging_a_new_player_preserves_the_previous_owner_and_saved_caps() {
         let mut world = crate::World::new();

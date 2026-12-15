@@ -220,16 +220,6 @@ pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_voi
     tree
 }
 
-/// EETechTree::SetPlayer: the tree's player and, for a player, its index.
-pub(crate) fn ee_gamecpp_tech_set_player(tree: *mut c_void, player: *mut c_void) {
-    let handle = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(player.cast());
-    ob::with_tree_mut(tree as P, |t| t.mPlayer = handle);
-    if !player.is_null() {
-        let index = ob::player_id(player as P) as i32;
-        ob::with_tree_mut(tree as P, |t| t.mPlayerIndex = index);
-    }
-}
-
 /// The node's destructor (`destroy`: its unit media unloaded when loaded and its unit classes given their default
 /// buttons back) and ClearClassCosts (the class cost tables freed).
 pub fn ee_gamecpp_tech_node_free(n: TechNodeId, destroy: bool) {
