@@ -40,12 +40,6 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
-/// A goal's random continent uses the simulation's random stream and
-/// bypasses the weather system's separate query capture.
-pub(crate) fn goal_random_continent() -> u64 {
-    ee_sim::astar::cm_query::random_continent(continents(), 0)
-}
-
 /// `gContinentManager.mRecord.restore_loaded(block)`.
 pub(crate) fn continents_restore(block: &[u8]) {
     continents().restore_loaded(block);

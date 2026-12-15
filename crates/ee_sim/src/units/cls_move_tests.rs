@@ -59,7 +59,7 @@ pub(crate) struct Mock {
     pub(crate) home: BTreeMap<u64, u64>,
     pub(crate) tags: BTreeMap<(u64, i32), Ge3DPoint>,
     pub(crate) command: i32,
-    pub(crate) draw: f32,
+    pub(crate) circle_random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) space: bool,
     pub(crate) reach: Vec<Tile>,
 }

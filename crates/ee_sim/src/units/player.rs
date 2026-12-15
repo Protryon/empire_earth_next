@@ -1284,7 +1284,7 @@ struct PlayerTree;
 impl PlayerQuery for PlayerTree {
     type Output = Option<BoundTree>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
-        BoundTree::resolve(w.tech(), w.player_by_handle(p)?.objects.mTechnologies?)
+        BoundTree::resolve(w, w.player_by_handle(p)?.objects.mTechnologies?)
     }
 }
 

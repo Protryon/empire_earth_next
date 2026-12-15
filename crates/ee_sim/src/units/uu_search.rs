@@ -106,9 +106,8 @@ pub(super) fn search_stats(
 }
 
 pub trait SrHost {
-    fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn;
+    fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
-    fn tick_random(&mut self) -> i32;
     fn neighbors(&mut self, unit: u64) -> [u64; 2];
     fn dummy_head(&mut self, unit: u64) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
@@ -288,8 +287,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
 }
 
 /// The search's inputs from the unit (`EEUUTargetSearch`'s constructor's reads; `EESearchTargetAlongList`'s locals).
-fn input<H: SrHost + ?Sized>(h: &mut H, unit: u64, [x, y]: [i32; 2], scale: f32, kind: Kind) -> EeCombatSearchIn {
-    let stats = h.stats(unit, kind == Kind::Regions);
+fn input<H: SrHost + ?Sized>(h: &mut H, stats: EeCombatSearchIn, [x, y]: [i32; 2], scale: f32) -> EeCombatSearchIn {
     EeCombatSearchIn { scale, x, y, table: h.targeting_table(), ..stats }
 }
 
@@ -324,16 +322,16 @@ pub fn search_target<H: SrHost + ?Sized>(
     area: [i32; 4],
     [x, y]: [i32; 2],
     regions: Option<&crate::combat::regions::EeCombatUnitRegions>,
+    stats: EeCombatSearchIn,
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let mut i = input(h, unit, [x, y], scale, Kind::Regions);
+    let mut i = input(h, stats, [x, y], scale);
     i.left = area[0];
     i.top = area[1];
     i.right = area[2];
     i.bottom = area[3];
     i.region_size = regions.map_or(0, |r| r.size());
-    i.tick_random = h.tick_random();
     let mut s = search(h, Kind::Regions, unit);
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -368,7 +366,8 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let i = input(h, unit, [x, y], scale, Kind::AlongList);
+    let stats = h.stats(unit);
+    let i = input(h, stats, [x, y], scale);
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -393,7 +392,7 @@ pub type PursuerWalk<'w> = dyn FnMut(u64, i32, i32, &mut dyn SearchCallbacks) ->
 
 /// `EEGetPursuerOf(unit)`: the nearest unit that attacks or gathers from the unit (its complex unit); CBPU records it.
 pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWalk<'_>) -> u64 {
-    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit, false);
+    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit);
     let mut s = search(h, Kind::Pursuer, unit);
     let pursuer = walk(unit, x, y, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -520,17 +519,8 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
     impl SrHost for Game {
-        fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn {
-            rec::with_unit_and_class(unit, |world, unit, class| {
-                let mut input = search_stats(world, unit, class);
-                if include_position {
-                    let m = &unit.physical_model.location.m;
-                    input.position_x = m[0][3];
-                    input.position_y = m[1][3];
-                }
-                input
-            })
-            .unwrap_or_default()
+        fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
+            rec::with_unit_and_class(unit, search_stats).unwrap_or_default()
         }
         fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
             use crate::units::player::PlayerQuery;
@@ -554,9 +544,6 @@ pub mod game {
             })
             .flatten()
             .unwrap_or_default()
-        }
-        fn tick_random(&mut self) -> i32 {
-            rec::current_tick().random
         }
         fn neighbors(&mut self, unit: u64) -> [u64; 2] {
             crate::units::player_units::UnitQuery::Unit(unit)
@@ -671,15 +658,29 @@ pub mod game {
     }
 
     pub fn ee_units_sr_search_target(unit: u64, area: [i32; 4], [x, y]: [i32; 2], scale: f32) -> u64 {
-        // The region size and rows must come from the same published map.
-        // Before publication the empty search still contributes its capture.
-        let run = |regions: Option<&crate::combat::regions::EeCombatUnitRegions>| {
-            search_target(&mut Game::new(), unit, area, [x, y], regions, scale, &mut |i, table, calls| {
-                let Some(table) = table else { return EeCombatSearchOut::default() };
-                crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
-            })
-        };
-        crate::units::uu_host::with_regions(|r| run(Some(r))).unwrap_or_else(|| run(None))
+        // Snapshot stats and the current tick before any scoring callbacks.
+        // Only the publication token survives the world read. A search without
+        // published regions still contributes its empty capture.
+        let (token, stats) = crate::units::uu_cases::read_records(|view| {
+            let world = view.0;
+            let token = crate::world::view::WorldPublication::from_world(world).read();
+            let mut stats = rec::unit_in(world, unit)
+                .map(|source| {
+                    let mut stats = search_stats(world, source, source.unit.mUnitClass.and_then(|id| world.class(id)));
+                    let m = &source.physical_model.location.m;
+                    stats.position_x = m[0][3];
+                    stats.position_y = m[1][3];
+                    stats
+                })
+                .unwrap_or_default();
+            stats.tick_random = token.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
+            (token, stats)
+        });
+        let regions = rec::published_map(&token).and_then(|m| m.unit_regions_ref());
+        search_target(&mut Game::new(), unit, area, [x, y], regions, stats, scale, &mut |i, table, calls| {
+            let Some(table) = table else { return EeCombatSearchOut::default() };
+            crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
+        })
     }
 
     /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
@@ -700,6 +701,7 @@ pub mod game {
     /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_new_target_screened(
+        publication: Option<&crate::world::WorldRead>,
         screen: &TargetScreen,
         goal: u64,
         unit: u64,
@@ -721,13 +723,16 @@ pub mod game {
             skip_kind != 0,
             i64::from(ignore_argument),
             &mut |i, calls| {
-                crate::units::uu_host::with_regions(|unit_regions| {
-                    let mut w = TargetWorld { unit_regions, calls };
-                    let units = crate::combat::walks::units_in_area(i, &mut w);
-                    let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
-                    (units, choice)
-                })
-                .unwrap_or_default()
+                publication
+                    .and_then(rec::published_map)
+                    .and_then(|m| m.unit_regions_ref())
+                    .map(|unit_regions| {
+                        let mut w = TargetWorld { unit_regions, calls };
+                        let units = crate::combat::walks::units_in_area(i, &mut w);
+                        let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
+                        (units, choice)
+                    })
+                    .unwrap_or_default()
             },
         ))
     }

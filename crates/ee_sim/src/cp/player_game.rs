@@ -1030,7 +1030,7 @@ impl PlayerMutation for ReachEpoch {
         if !tech.node(id)?.is_epoch() {
             return None;
         }
-        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(tech, id)?, node: id })
+        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
     }
 }
 
@@ -1082,7 +1082,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
                 let id = world.player_by_handle(player)?.objects.mTechnologies?;
                 let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
                 let owner = crate::tech::tree_objects::TreeOwner(id).read(world, 0);
-                let tree = crate::tech::nodes::BoundTree::of_node(world.tech(), node)?;
+                let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
                 Some((EpochWalk { tree, node }, owner as usize))
             }
         }

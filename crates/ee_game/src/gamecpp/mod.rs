@@ -492,11 +492,6 @@ pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
     rng.generate()
 }
 
-/// `gPhysics->mRandom.Generate()`.
-pub(crate) fn physics_random() -> f32 {
-    crate::rts::physics::random(globals::get!(gPhysics) as usize)
-}
-
 /// Current local time of day.
 pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
     ee_base::time::time_of_day()

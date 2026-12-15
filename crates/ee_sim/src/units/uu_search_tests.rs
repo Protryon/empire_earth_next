@@ -19,7 +19,6 @@ struct Mock {
     stats: EeCombatSearchIn,
     candidate: Candidate,
     candidate_reads: usize,
-    tick: i32,
     complex: HashMap<u64, u64>,
     has_ignored: bool,
     gather: Option<(u64, u64)>,
@@ -31,7 +30,7 @@ struct Mock {
 }
 
 impl SrHost for Mock {
-    fn stats(&mut self, _unit: u64, _include_position: bool) -> EeCombatSearchIn {
+    fn stats(&mut self, _unit: u64) -> EeCombatSearchIn {
         self.stats
     }
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
@@ -42,9 +41,6 @@ impl SrHost for Mock {
             TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
         };
         Candidate { kind_six, ..self.candidate }
-    }
-    fn tick_random(&mut self) -> i32 {
-        self.tick
     }
     fn neighbors(&mut self, unit: u64) -> [u64; 2] {
         self.log.push(Event::Neighbors(unit));
@@ -254,9 +250,10 @@ fn search_target_records_cbst() {
     let mut m = Mock { capture: true, ..Default::default() };
     m.stats.range = 4.0;
     m.stats.melee = 1;
-    m.tick = 9;
+    m.stats.tick_random = 9;
+    let stats = m.stats;
     let regions = crate::combat::regions::EeCombatUnitRegions::new(1, 16);
-    let best = search_target(&mut m, UNIT, [1, 2, 3, 4], [5, 6], Some(&regions), 0.5, &mut |i, r, calls| {
+    let best = search_target(&mut m, UNIT, [1, 2, 3, 4], [5, 6], Some(&regions), stats, 0.5, &mut |i, r, calls| {
         assert!(std::ptr::eq(r.unwrap(), &regions));
         assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
         calls.trace(7, EE_COMBAT_SEARCH_TRACE_BEST, 33);

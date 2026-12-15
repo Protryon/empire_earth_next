@@ -13,11 +13,6 @@ impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
         Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
-
-    #[cfg(not(test))]
-    pub(crate) fn of(unit: u64) -> Self {
-        crate::units::rec::with_unit(unit, Self::from_unit).expect("a live unit")
-    }
 }
 
 #[cfg(not(test))]
@@ -40,13 +35,15 @@ impl UpdateTarget {
         run.conversion_due
     }
 
-    pub(crate) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn action_changed(unit: u64, class: u64, sequence: crate::units::actions::ActionSequence) {
+        let host = crate::units::unit_queries::UnitQueries { unit, class };
+        let (target, random) =
+            host.inspect_target(|t| (Self::from_unit(t.unit().expect("a live unit")), t.world.shared.random.clone()));
         action_scope(
-            self,
+            target,
             crate::units::notes::ee_units_note_action_begin,
             |target| {
-                let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
-                sequence.run(host, &mut || target.record(host));
+                sequence.run(host, &random, &mut || target.record(host));
             },
             crate::units::notes::ee_units_note_action_end,
         );
