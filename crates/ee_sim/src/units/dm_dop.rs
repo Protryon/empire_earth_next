@@ -126,13 +126,14 @@ pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved:
 }
 
 #[derive(Default)]
-pub(super) struct SaveRecord {
+pub(super) struct SaveRecord<T> {
     pub ids: Option<(u32, u32)>,
-    pub tail: Option<super::obj_fields::EeUnitsComplexDopFields>,
+    pub tail: Option<T>,
 }
 
 pub(super) trait SaveView {
-    fn save_record(&self, handle: u64) -> SaveRecord;
+    type Tail;
+    fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail>;
 }
 
 /// The scalar file writes go directly to disk or memory. Copy all fields
@@ -142,7 +143,7 @@ pub(super) fn save<H: ImageRecord + ?Sized>(
     h: &mut H,
     d: u64,
     file: u64,
-) -> Result<Option<super::obj_fields::EeUnitsComplexDopFields>, i64>
+) -> Result<Option<<H::View as SaveView>::Tail>, i64>
 where
     H::View: SaveView,
 {

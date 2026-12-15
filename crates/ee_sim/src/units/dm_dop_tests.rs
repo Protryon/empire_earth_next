@@ -33,7 +33,8 @@ impl Rec {
     }
 }
 impl SaveView for Rec {
-    fn save_record(&self, d: u64) -> SaveRecord {
+    type Tail = crate::units::obj_fields::EeUnitsComplexDopFields;
+    fn save_record(&self, d: u64) -> SaveRecord<Self::Tail> {
         let image = self.image(d);
         SaveRecord {
             ids: self.valid_id.map(|id| (id, self.viewer(image.player).id as u32)),
