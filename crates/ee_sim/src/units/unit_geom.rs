@@ -101,12 +101,10 @@ pub fn distance_squared_to_unit_of(complex: u64, other: u64) -> f32 {
 
 /// Resolve both handles and any linked complex unit against the same arena.
 fn pair_distance(a: u64, b: u64, distance: fn(&crate::World, &UnitView, &UnitView) -> f32) -> Option<f32> {
-    crate::units::rec::with_read(|t| {
-        crate::units::rec::with_unit_view(t, a, |w, first| {
-            let second = crate::units::rec::unit_view_in(t, w, b)?;
-            Some(distance(w, &first, &second))
-        })?
-    })
+    crate::units::rec::with_unit_view(a, |w, first| {
+        let second = UnitView::from_world_handle(w, b)?;
+        Some(distance(w, &first, &second))
+    })?
 }
 
 /// Squared distance between two complex units.
