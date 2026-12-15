@@ -93,13 +93,16 @@ impl StatusHost for ClsGame {
         // gPhysics' mTickTimeMs, GetTickTime(), mGameTime
         crate::units::goal_obj::with_world_read(|t| {
             let w = crate::world::WorldView::global(t).expect("the world");
-            let tick_time: f32 = w.physics().map_or(0.0, |p| p.get().mTickTime);
-            Clock { tick_ms: w.tick_ms(), tick_time, game_time: w.game_time() }
-        })
-    }
-    fn in_cinematic(&mut self) -> bool {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::world::WorldView::global(t).is_some_and(|w| w.in_cinematic())
+            let Some(physics) = w.physics() else {
+                return Clock { cinematic: w.in_cinematic(), ..Default::default() };
+            };
+            let p = physics.get();
+            Clock {
+                tick_ms: i64::from(p.mTickTimeMs),
+                tick_time: p.mTickTime,
+                game_time: i64::from(p.mGameTime),
+                cinematic: w.in_cinematic(),
+            }
         })
     }
     fn power_interval(&mut self) -> i64 {

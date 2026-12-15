@@ -1183,7 +1183,7 @@ fn idle(p: P) {
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
-fn update_units() {
+fn update_units(tick: ee_sim::units::player_tick::PlayerTick) {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
     crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
@@ -1191,9 +1191,7 @@ fn update_units() {
         &mut |index| {
             let player = player_at(i64::from(index));
             if player != 0 {
-                let physics = crate::gamecpp::globals::get!(gPhysics) as P;
-                let time = if physics != 0 { get!(physics, mGameTime) as u32 } else { 0 };
-                crate::gamecpp::player_hosts::player_update(player, time);
+                crate::gamecpp::player_hosts::player_update(player, tick);
             }
         },
         &mut |id, unit| {
@@ -1289,7 +1287,11 @@ fn tick(p: P) {
     ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::Update);
     update_area_effects_clock(p);
     check_shift_mode(p);
-    update_units();
+    update_units(ee_sim::units::player_tick::PlayerTick {
+        game_time: get!(r, mGameTime) as u32,
+        tick_ms: get!(r, mTickTimeMs),
+        elapsed: get!(r, mTickTime),
+    });
     ee_render::gfx::ffi_manager::ee_gfx_manager_update(effect_manager());
     crate::gamecpp::calamity_objects::calamity_update_all(
         crate::gamecpp::calamity_objects::calamity_manager(),

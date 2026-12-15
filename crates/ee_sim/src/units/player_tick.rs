@@ -198,19 +198,22 @@ pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32) {
     r.mScenarioVariables = [0; 10];
 }
 
+/// Clock values fixed for one physics tick. No physics borrow spans a player callback.
+#[derive(Clone, Copy)]
+pub struct PlayerTick {
+    pub game_time: u32,
+    pub tick_ms: i32,
+    pub elapsed: f32,
+}
+
 #[cfg(not(test))]
 struct LivePlayer {
     player: u64,
+    tick: PlayerTick,
 }
 
 #[cfg(not(test))]
 impl LivePlayer {
-    fn clock() -> Option<(u32, i32, f32)> {
-        let token = crate::world::WorldRead::begin();
-        let physics = crate::world::WorldView::global(&token)?.physics()?;
-        let p = physics.get();
-        Some((p.mGameTime as u32, p.mTickTimeMs as i32, p.mTickTime))
-    }
     fn herd(&self, index: usize) -> u64 {
         use crate::units::player_lists::{player_op, ListOp, PlayerList};
         player_op(self.player, PlayerList::Herds, ListOp::At(index))
@@ -290,7 +293,7 @@ impl PlayerTickHost for LivePlayer {
         player_op(self.player, PlayerList::Herds, ListOp::Len) as i32
     }
     fn game_time(&self) -> u32 {
-        Self::clock().map_or(0, |clock| clock.0)
+        self.tick.game_time
     }
     fn herd_due(&self, index: usize, time: u32) -> bool {
         crate::astar::objects::with_herd_fields(self.herd(index), |h| h.mNextUpdateTime as u32 <= time && h.mIsActive)
@@ -309,12 +312,10 @@ impl PlayerTickHost for LivePlayer {
         crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);
     }
     fn tick_events(&mut self) {
-        if let Some((_, _, elapsed)) = Self::clock() {
-            crate::units::player_events::tick(self.player, elapsed);
-        }
+        crate::units::player_events::tick(self.player, self.tick.elapsed);
     }
     fn tick_time(&self) -> f32 {
-        Self::clock().map_or(0., |clock| clock.2)
+        self.tick.elapsed
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         if let Some(refs) = crate::units::player::refs_of(self.player) {
@@ -325,7 +326,7 @@ impl PlayerTickHost for LivePlayer {
         crate::units::player::refs_of(self.player).is_some_and(|refs| refs.economy(|e| e.advance(key)))
     }
     fn tick_ms(&self) -> i32 {
-        Self::clock().map_or(0, |clock| clock.1)
+        self.tick.tick_ms
     }
     fn heal_amount(&self) -> i32 {
         use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant as W};
@@ -364,8 +365,8 @@ impl PlayerTickHost for LivePlayer {
 
 #[cfg(not(test))]
 /// `EEPlayer::UpdatePlayer` resolves each member as needed during callbacks.
-pub fn ee_units_player_update(player: u64) {
-    update_player(&mut LivePlayer { player });
+pub fn ee_units_player_update(player: u64, tick: PlayerTick) {
+    update_player(&mut LivePlayer { player, tick });
 }
 
 #[cfg(test)]

@@ -527,17 +527,13 @@ enum Audience {
 /// Resolve the current viewer anew for each event. Sight and sound
 /// callbacks can re-enter the game, so never retain player references.
 fn visible_to_local(player: u64, audience: Audience) -> bool {
-    let local = crate::units::rec::with_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    });
-    match audience {
-        Audience::Owner => local.unwrap_or(0) == player,
-        Audience::Shared => match local {
-            None => false,
-            Some(owner) if owner == player => true,
-            Some(owner) => crate::world::game_hooks::with_world(|world| allied_sight(world, owner, player)),
-        },
-    }
+    crate::world::game_hooks::with_world(|world| {
+        let local = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.handle());
+        match audience {
+            Audience::Owner => local.unwrap_or(0) == player,
+            Audience::Shared => local.is_some_and(|owner| owner == player || allied_sight(world, owner, player)),
+        }
+    })
 }
 
 /// Both players must share sight and neither may be at war with the other.

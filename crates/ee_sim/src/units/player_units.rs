@@ -107,6 +107,19 @@ pub trait UnitChanges {
 }
 
 #[cfg(not(test))]
+struct ExplorationPulse(u64);
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for ExplorationPulse {
+    type Output = (f32, i32);
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        let amount = world.civ_tables.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
+        let id = super::rec::unit_in(world, self.0).map_or(0, |u| u.rts.mUnitID as i32);
+        (amount, id)
+    }
+}
+
+#[cfg(not(test))]
 struct LostUnit(u64);
 #[cfg(not(test))]
 impl super::player::PlayerQuery for LostUnit {
@@ -155,8 +168,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         self.read(LostUnit(unit));
     }
     fn pulse(&mut self, unit: u64) {
-        let amount = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount));
-        let id = super::rec::with_unit(unit, |u| u.rts.mUnitID as i32).unwrap_or(0);
+        let (amount, id) = self.read(ExplorationPulse(unit));
         super::player_body::pulse_sight(&mut super::group_host::GameGroups, self.player as u64, true, amount, id);
     }
     fn wall(&mut self, unit: u64, remove: bool) {

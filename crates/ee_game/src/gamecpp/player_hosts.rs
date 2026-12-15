@@ -72,7 +72,7 @@ pub use hosts::*;
 #[cfg(test)]
 pub fn share_bonus(_: bool) {}
 #[cfg(test)]
-pub fn player_update(_: crate::gamecpp::P, _: u32) {}
+pub fn player_update(_: crate::gamecpp::P, _: ee_sim::units::player_tick::PlayerTick) {}
 
 #[cfg(not(test))]
 mod game {
@@ -161,9 +161,9 @@ pub(crate) mod hosts {
 
     /// `EEPlayer::UpdatePlayer` (the physics tick's; `game_time` the physics' game time): the PLST capture (TEST
     /// ONLY), then the Rust body (ee_units player_tick.rs).
-    pub fn player_update(p: P, game_time: u32) {
-        ee_sim::app::player_capture::capture_player_state(p as u64, game_time);
-        ee_sim::units::player_tick::ee_units_player_update(p as u64);
+    pub fn player_update(p: P, tick: ee_sim::units::player_tick::PlayerTick) {
+        ee_sim::app::player_capture::capture_player_state(p as u64, tick.game_time);
+        ee_sim::units::player_tick::ee_units_player_update(p as u64, tick);
     }
 
     // ---- the share bonus

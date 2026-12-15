@@ -257,6 +257,18 @@ pub mod game {
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
+    struct PopulationLimit;
+
+    impl crate::units::player::PlayerQuery for PopulationLimit {
+        type Output = i32;
+        fn read(self, world: &crate::World, player: u64) -> i32 {
+            let fields = &world.player_by_handle(player).expect("live player").fields;
+            let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+            let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
+            bonus.wrapping_add(limit as i32)
+        }
+    }
+
     pub struct GameEcon {
         refs: EeUnitsPlayerRefs,
         owner: Option<std::sync::Arc<capture::Recording>>,
@@ -346,10 +358,7 @@ pub mod game {
             self.base_population_limit()
         }
         pub(crate) fn base_population_limit(&self) -> i32 {
-            let bonus = with_ref(self, |pl| pl.fields_ref(|f| f.mPopulationLimitBonus.wrapping_add(f.mShareBonus)));
-            let t = crate::units::rec::read_token();
-            let limit = crate::world::WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-            bonus.wrapping_add(limit as i32)
+            self.read(PopulationLimit)
         }
         pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
             let p = self.player as u64;

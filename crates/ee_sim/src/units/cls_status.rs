@@ -34,6 +34,7 @@ fn bits(f: f32) -> u32 {
 /// The physics' clock: `mTickTimeMs`, `GetTickTime()`, `mGameTime`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Clock {
+    pub cinematic: bool,
     pub tick_ms: i64,
     pub tick_time: f32,
     pub game_time: i64,
@@ -104,8 +105,7 @@ pub trait StatusHost {
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     fn clock(&mut self) -> Clock;
-    /// `gWorld.mInCinematic`, `EEGetRules().mCombat.mPowerRegenerationInterval`
-    fn in_cinematic(&mut self) -> bool;
+    /// `EEGetRules().mCombat.mPowerRegenerationInterval`
     fn power_interval(&mut self) -> i64;
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
@@ -240,9 +240,9 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
 pub fn regenerate_power<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let meta = h.unit_meta(unit);
     let s = h.stats(unit);
-    let in_cinematic = h.in_cinematic();
     let land = h.land_building(class);
     let clock = h.clock();
+    let in_cinematic = clock.cinematic;
     let interval = h.power_interval();
     let status = h.status(unit);
     let mut words = [
@@ -447,10 +447,7 @@ mod tests {
             }
         }
         fn clock(&mut self) -> Clock {
-            Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000 }
-        }
-        fn in_cinematic(&mut self) -> bool {
-            false
+            Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000, cinematic: false }
         }
         fn power_interval(&mut self) -> i64 {
             5000
