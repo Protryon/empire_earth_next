@@ -248,7 +248,6 @@ pub trait UnitServices {
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
     fn affecting_count(&mut self, unit: u64) -> usize;
-    fn scenario_game(&mut self, unit: u64) -> bool;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;

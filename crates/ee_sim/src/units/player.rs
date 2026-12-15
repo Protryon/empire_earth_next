@@ -358,7 +358,7 @@ pub trait PlayerHost {
 
     /// Scenario games ignore the normal hero cap.
     fn is_scenario_game(&self) -> bool {
-        crate::world::view::world_options(false).mIsScenarioGame
+        scenario_for_player(self.live().player as u64)
     }
 
     #[cfg(test)]
@@ -1221,6 +1221,16 @@ pub(super) fn local_player(participant: u64) -> Option<u64> {
             .map(|p| p.handle())
     })
     .flatten()
+}
+
+pub(super) fn scenario_for_player(player: u64) -> bool {
+    super::rec::with_player(player, |owner| {
+        crate::world::view::WorldPublication::for_player(Some(owner))
+            .read()
+            .view()
+            .is_some_and(|world| world.game_options().get().mIsScenarioGame)
+    })
+    .unwrap_or(false)
 }
 
 /// A query copies its result from a borrowed simulation world. A result
