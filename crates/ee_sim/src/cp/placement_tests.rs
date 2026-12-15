@@ -221,9 +221,12 @@ impl PlaceHost for Fake {
         }
         self.units[unit as usize - 1]
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        let (a, b) = (self.unit(a).tile, self.unit(b).tile);
-        distance_squared(a, b) as f32
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+        let a = self.unit(site).tile;
+        ids.iter().any(|&id| {
+            let b = self.resolve(id);
+            (distance_squared(a, self.unit(b).tile) as f32) < area
+        })
     }
     fn class_count(&mut self) -> u32 {
         0x400
