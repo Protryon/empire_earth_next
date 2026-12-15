@@ -43,7 +43,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 pub struct EeGfxEffect2DHost {
     pub context: *mut c_void,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
-    pub unit: u64,
+    pub unit: crate::gfx::effect_reads::EffectUnit,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
@@ -284,10 +284,10 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         self.ask().plane_model()
     }
     fn selection_size(&mut self) -> f32 {
-        self.ask().with_views(|v| effect_views::selection_size(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::selection_size(v.world, v.source()))
     }
     fn confirm_enemy(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::confirm_enemy(v.world, v.source(), v.player()))
+        self.unit.with_views(|v| effect_views::confirm_enemy(v.world, v.source(), v.player()))
     }
     fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal {
         (self.confirm_goal)(self.context, goal_index, tile_x, tile_y)
@@ -296,7 +296,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         self.ask().confirm_unit()
     }
     fn unit_location(&mut self) -> GeTransformation {
-        self.ask().with_views(|v| effect_views::unit_location(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::unit_location(v.world, v.source()))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         (self.terrain_z)(self.context, x, y)
@@ -329,13 +329,13 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.draw_blood)(self.context)
     }
     fn has_complex(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::has_complex(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::has_complex(v.world, v.source()))
     }
     fn default_point(&mut self) -> Ge3DPoint {
         self.ask().default_point()
     }
     fn stats_scale(&mut self) -> f32 {
-        self.ask().with_views(|v| effect_views::unit_scale(v.source()))
+        self.unit.with_views(|v| effect_views::unit_scale(v.source()))
     }
     fn tile_blocked(&mut self, x: i32, y: i32) -> bool {
         (self.tile_blocked)(self.context, x, y)
@@ -368,7 +368,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.part_follow)(self.context, index)
     }
     fn max_hit_points(&mut self) -> i32 {
-        self.ask().with_views(|v| effect_views::max_hit_points(v.source()))
+        self.unit.with_views(|v| effect_views::max_hit_points(v.source()))
     }
     fn unit_point(&mut self) -> Ge3DPoint {
         self.ask().unit_point()
@@ -398,7 +398,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.icons_selected)(self.context)
     }
     fn icons_owner(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::icons_owner(v.world, v.source(), v.player()))
+        self.unit.with_views(|v| effect_views::icons_owner(v.world, v.source(), v.player()))
     }
     fn ghost_units(&mut self) -> u32 {
         self.ask().ghost_units()
