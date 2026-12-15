@@ -444,7 +444,7 @@ impl PmHost for Game {
         .unwrap_or(false)
     }
     fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_arrived(class_of(obj), obj, distance)
+        crate::units::ucn_noted::ee_units_ucn_has_arrived(obj, distance)
     }
     fn is_swimming(&mut self, obj: u64) -> bool {
         is_swimming(obj)
