@@ -672,6 +672,9 @@ impl UcHost for Mock {
         self.allocations.push((class, player, placement));
         self.new_unit
     }
+    fn attach_effect(&mut self, unit: u64, _: crate::world::effects::Provider, effect: u64, keep: bool) {
+        self.notices.push(CreationEvent::Attach { unit, effect, keep });
+    }
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }

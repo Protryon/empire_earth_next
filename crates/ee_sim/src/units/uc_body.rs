@@ -1614,11 +1614,11 @@ pub trait UcHost {
             (Provider::default(), self.class_profile(class))
         }
     }
-    fn attach_effect(&mut self, _class: u64, unit: u64, _provider: Provider, effect: u64, keep: bool) {
+    fn attach_effect(&mut self, unit: u64, provider: Provider, effect: u64, keep: bool) {
         #[cfg(not(test))]
-        crate::units::host_fwd::create_unit_effect(_provider, unit, effect, keep);
+        crate::units::host_fwd::create_unit_effect(provider, unit, effect, keep);
         #[cfg(test)]
-        self.created(_class, crate::units::uc_create::CreationEvent::Attach { unit, effect, keep });
+        panic!("unexpected attachment {effect} on {unit} (keep={keep}, provider={provider:?})");
     }
 
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
