@@ -149,13 +149,17 @@ impl CastOrder {
     /// Build projectile orders under the same borrow used to resolve IDs.
     /// A failed chance roll produces no order and therefore no capture record.
     pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Option<Self>) -> bool {
-        let Some(env) = crate::world::game_hooks::environment() else { return false };
-        if !env.calamities.loaded() {
+        #[cfg(not(any(test, feature = "test-world")))]
+        if !crate::world::game_hooks::is_installed() {
             return false;
         }
         let Some((order, cast)) = crate::scenario::world_views::read_world(|world| {
+            let db = &world.shared.environment.calamities;
+            if !db.loaded() {
+                return None;
+            }
             let order = order(world)?;
-            let cast = env.calamities.prepare(world, order);
+            let cast = db.prepare(world, order);
             Some((order, cast))
         }) else {
             return false;
@@ -300,11 +304,6 @@ impl Calamities {
     pub fn clear_active(&self) {
         self.active.write().unwrap().clear();
     }
-}
-
-#[cfg(not(test))]
-pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
-    crate::world::game_hooks::environment()?.calamities.class(key)
 }
 
 #[test]

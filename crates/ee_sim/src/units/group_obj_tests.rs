@@ -258,7 +258,7 @@ impl GroupHost for World {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
         self.areas_shown = true;
     }
-    fn area_effect_radius(&mut self, _template: i64) -> f32 {
+    fn area_effect_radius(&mut self, _records: &crate::tech::area_records::AreaRecords, _template: i64) -> f32 {
         2.0
     }
     fn player_units(&mut self, _player: u64) -> Vec<u64> {
@@ -1000,7 +1000,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn upgrades_clear(&mut self, _player: u64) {
         self.log.push("body upgrades_clear 0x0 0 0".to_owned());
     }
-    fn create_tech_tree(&mut self, _player: u64) {
+    type TreeGame = ();
+    fn create_tech_tree(&mut self, _player: u64, (): Self::TreeGame) {
         self.log.push("body tech_new 0x0 0 0".to_owned());
     }
     fn tech_copy(&mut self, _player: u64) {
@@ -1451,7 +1452,7 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
     w.body_answers.insert("effect", [0xe1, 0, 0xe3].into());
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
-    reset(&mut w, PLAYER);
+    reset(&mut w, PLAYER, ());
     assert_eq!(w.hot_keys.len(), 20);
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);

@@ -131,9 +131,12 @@ impl CreationEvent {
                 cu_fwd_view::unit_reference(unit);
             }
             Self::ClassMedia { player, buttons } => {
-                let Some((unit_type, assets)) = super::rec::ClassUnit::inspect(class, 0, |ctx| {
-                    Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
-                }) else {
+                let Some((unit_type, assets)) = (crate::units::unit_queries::UnitQueries { class, unit: 0 })
+                    .inspect_target(|target| {
+                        let ctx = target.dispatch()?;
+                        Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
+                    })
+                else {
                     return;
                 };
                 if buttons && assets.camera.free() {

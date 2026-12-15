@@ -56,7 +56,7 @@ fn changes_the_rasterizer() {
 #[test]
 fn updates_the_interface() {
     let mut f = Fake::default();
-    update_interface(&mut f);
+    update_interface(&mut f, Fake::actions_process);
     assert_eq!(
         f.calls(),
         "keyboard_refresh()\nmouse_input_lock_enter()\nmouse_refresh()\nmouse_update()\nmouse_input_lock_leave()\n\
@@ -64,7 +64,7 @@ fn updates_the_interface() {
     );
     let mut f = Fake::default();
     f.answer("lobby_shown", &[1]);
-    update_interface(&mut f);
+    update_interface(&mut f, Fake::actions_process);
     assert!(!f.calls().contains("manager_update_ui"));
 }
 

@@ -96,7 +96,7 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, scr
 
 /// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI under the world's read lock, then the
 /// queued actions.
-pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C) {
+pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C, process: impl FnOnce(&mut C)) {
     c.keyboard_refresh();
     c.mouse_input_lock_enter();
     c.mouse_refresh();
@@ -107,7 +107,7 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C) {
         c.manager_update_ui();
     }
     c.world_read_unlock();
-    c.actions_process();
+    process(c);
 }
 
 /// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).

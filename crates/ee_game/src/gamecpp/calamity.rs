@@ -976,14 +976,15 @@ fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
 }
 
 /// The run's objects.
-struct Run {
+struct Run<'a> {
+    table: &'a ee_sim::world::graphic_effects::GraphicEffects,
     host: P,
     kl: P,
     c: P,
 }
 
 /// The classes' own steps of their Rust Start and Stop (EeCalamityOp::ClassStep, its index), by class.
-fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
+fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
     let (kl, c) = (r.kl, r.c);
     let target_unit = target(c);
     let caster_unit = caster(c);
@@ -1014,7 +1015,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         // tracer beam between them
         if caster_unit != 0 {
             let e = effect(kl, 1);
-            let kind = super::calamity_capture::gfx_effect(e).mKind as i64;
+            let kind = r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default();
             if kind == k::CAL_C_EFFECT_3D_DISEASE {
                 let from = unit_position(caster_unit);
                 let to = unit_position(target_unit);
@@ -1167,7 +1168,7 @@ fn host_unit(host: P, index: i32) -> P {
 }
 
 /// Every call of the classes' Rust starts, stops and updates; false for one no class answers.
-fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
+fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
     use EeCalamityOp as C;
     let (host, kl, c) = (r.host, r.kl, r.c);
     match call.op {
@@ -1395,7 +1396,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             let u = host_unit(host, call.index);
             capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
             let e = effect(kl, 3);
-            if super::calamity_capture::gfx_effect(e).mKind as i64 == k::CAL_C_EFFECT_2D_LIGHTNING {
+            if r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default() == k::CAL_C_EFFECT_2D_LIGHTNING {
                 eff_unit(u, e, None);
             } else {
                 eff_between_units(storm_unit, u, e, None);
@@ -1535,12 +1536,13 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
 /// The host of the classes' Rust runs (`EeCalamityHostFfi::call`, set by EECalamityUpdate.cpp's runs): the calamity
 /// as the Rust update has it for the world step, and back after it.
 pub fn calamity_call(
+    table: &ee_sim::world::graphic_effects::GraphicEffects,
     host: &mut super::calamity_io::CalHost,
     state: &mut EeCalamityState,
     call: &EeCalamityCall,
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
-    let r = Run { host: host_p, kl: host.class, c: host.calamity };
+    let r = Run { table, host: host_p, kl: host.class, c: host.calamity };
     state_to(state, r.c);
     let mut out = EeCalamityReply::default();
     let answered = answer(&r, call, &mut out);

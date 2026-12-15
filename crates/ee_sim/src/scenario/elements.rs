@@ -626,7 +626,7 @@ mod tests {
         })
         .unwrap();
         // an operator on the last effect entry appends one
-        store::with_mut(|s| s.set_trigger_operator(p, TriggerList::Effects, 0, 1));
+        store::edit_trigger(p, |mut entries| entries.set_operator(TriggerList::Effects, 0, 1));
         store::with_trigger_mut(p, |t| {
             assert_eq!(t.mEffects.len(), 2);
             let mut start = WideText::from_bytes(b"Start");
@@ -635,7 +635,7 @@ mod tests {
         })
         .unwrap();
         store::set_element_id(p, 5);
-        store::with_mut(|s| s.copy_trigger(q, p));
+        crate::scenario::world_views::write_world(|world| world.scenario_mut().copy_trigger(q, p));
         let first_effect = store::with_trigger(q, |c| {
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
             c.mEffects.as_slice()[0]

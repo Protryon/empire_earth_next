@@ -635,9 +635,6 @@ pub(crate) fn uim_resume(_ui: usize) {
 pub(crate) fn ui_resume_graphics(_ui: usize) {
     crate::screens::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
-pub(crate) fn ug_update_interface(_ui: usize) {
-    uic::ee_screens_ui_update_interface()
-}
 pub(crate) fn uim_change_rasterizer(_ui: usize, a: i64, b: i64) {
     uic::ee_screens_ui_change_rasterizer(a as i32, b as i32)
 }

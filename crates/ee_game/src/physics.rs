@@ -1276,6 +1276,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
         let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+            frame.token,
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),
         );

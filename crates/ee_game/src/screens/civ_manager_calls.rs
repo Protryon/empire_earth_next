@@ -112,9 +112,8 @@ impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
         }
     }
     fn load_effect(&mut self, player: i32, id: i64) {
-        let effect = self.c.civh_effect(id);
+        let effect = self.c.civh_load_effect(id);
         if effect != 0 {
-            self.c.civh_effect_load(effect);
             self.c.civh_add_effect(player, effect);
         }
     }

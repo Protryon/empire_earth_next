@@ -506,14 +506,13 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
         let (no, na) = (objects.len() as u32, sm_list(ScenarioElementKind::Areas).len() as u32);
         for (j, &t) in triggers.iter().enumerate() {
             let j = j as u32;
-            ee_sim::scenario::store::with_mut(|s| {
-                let id = trigger_id(t);
-                s.set_trigger_condition(id, 0, false, ((j + 1) % nc) as u32);
-                s.set_trigger_operator(id, TriggerList::Conditions, 0, 1);
-                s.set_trigger_condition(id, 1, true, ((j + 2) % nc) as u32);
-                s.set_trigger_effect(id, 0, 0, ((j + 1) % ne) as u32);
-                s.set_trigger_operator(id, TriggerList::Effects, 0, 1);
-                s.set_trigger_effect(id, 1, 5, ((j + 2) % ne) as u32);
+            ee_sim::scenario::store::edit_trigger(trigger_id(t), |mut entries| {
+                entries.set_condition(0, false, ((j + 1) % nc) as u32);
+                entries.set_operator(TriggerList::Conditions, 0, 1);
+                entries.set_condition(1, true, ((j + 2) % nc) as u32);
+                entries.set_effect(0, 0, ((j + 1) % ne) as u32);
+                entries.set_operator(TriggerList::Effects, 0, 1);
+                entries.set_effect(1, 5, ((j + 2) % ne) as u32);
             });
         }
         for (j, &c) in conditions.iter().enumerate() {
@@ -1724,14 +1723,13 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         h(O::TriggerSetConditionDuration, t, &[7]);
         x::hs(O::TriggerSetName, t, "Report One");
         x::hs(O::TriggerSetText, t, "A described trigger");
-        ee_sim::scenario::store::with_mut(|s| {
-            let id = trigger_id(t);
-            s.set_trigger_condition(id, 0, true, 1);
-            s.set_trigger_operator(id, TriggerList::Conditions, 0, 2);
-            s.set_trigger_condition(id, 1, false, conditions.len() as u32 + 3);
-            s.set_trigger_effect(id, 0, 4, 1);
-            s.set_trigger_operator(id, TriggerList::Effects, 0, 1);
-            s.set_trigger_effect(id, 1, 0, effects.len() as u32 + 2);
+        ee_sim::scenario::store::edit_trigger(trigger_id(t), |mut entries| {
+            entries.set_condition(0, true, 1);
+            entries.set_operator(TriggerList::Conditions, 0, 2);
+            entries.set_condition(1, false, conditions.len() as u32 + 3);
+            entries.set_effect(0, 4, 1);
+            entries.set_operator(TriggerList::Effects, 0, 1);
+            entries.set_effect(1, 0, effects.len() as u32 + 2);
         });
         with_effect_fields(effects[1], |f| {
             f.mType = 1; // kSMEffectObject
@@ -1740,7 +1738,7 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         with_effect_fields(effects[2], |f| f.mType = 0); // kSMEffectNone
         let u = triggers[1];
         h(O::TriggerSetIsLooping, u, &[1]);
-        ee_sim::scenario::store::with_mut(|s| s.set_trigger_effect(trigger_id(u), 0, 0, 2));
+        ee_sim::scenario::store::edit_trigger(trigger_id(u), |mut entries| entries.set_effect(0, 0, 2));
         let objects = sm_list(ScenarioElementKind::Objects);
         if objects.len() >= 4 && sm_list(ScenarioElementKind::Areas).len() >= 4 {
             h(O::EffectPushObject, effects[1], &[1]);

@@ -689,6 +689,25 @@ fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     commit(EFST, &words, &[]);
 }
 
+/// A game action's target marker, resolved against the same manager that will draw it.
+pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32, handle: &mut u32) {
+    let m = current();
+    if m.is_null() {
+        return;
+    }
+    let resources = session(m);
+    let token = EffectScope { world, session: &resources };
+    let args = EeGfxEffectArgs {
+        entry: EeGfxEffectEntry::UnitToPoint,
+        graphic_effect: resources.graphic_effects.get(index) as u64,
+        unit,
+        at,
+        transformation: GeTransformation { m: [[0.; 4]; 4] },
+        ..Default::default()
+    };
+    create(token, m, &args, handle);
+}
+
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
 pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs) -> i32 {
     create(token, current(), args, std::ptr::null_mut())

@@ -231,11 +231,21 @@ impl AgHost for AgGame {
         crate::units::uu_body::game::can_priest_convert(u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        let cost =
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(calamity))
-                .map_or(0, |c| i64::from(c.cost));
-        let power = super::rec::with_unit(u, |unit| unit.complex.mPower as i64).unwrap_or(0);
-        power >= cost && super::tech_cases::node_contains_unit_type(node, u)
+        super::rec::with_unit_and_class(u, |world, unit, class| {
+            let cost = world
+                .shared
+                .environment
+                .calamities
+                .class(crate::tech::calamity_class::ClassKey::Handle(calamity))
+                .map_or(0, |c| c.cost);
+            unit.complex.mPower >= cost
+                && class.is_some_and(|ty| {
+                    crate::ids::TechNodeId::from_raw(node)
+                        .and_then(|id| world.tech().node_data(id))
+                        .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
+                })
+        })
+        .unwrap_or(false)
     }
     fn reference(&mut self, u: u64) {
         GameGroups.reference_unit(u)

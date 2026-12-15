@@ -163,15 +163,12 @@ pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
 pub(crate) fn is_available(node: TechNodeId) -> bool {
-    walk(node, EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    to::is_available(node)
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
 pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
-    if is_epoch(node) {
-        return nf(node).mIsObsolete;
-    }
-    walk(node, EeTechNodeOp::IsObsolete, 0, false, 0) != 0
+    to::is_obsolete(node)
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
@@ -203,6 +200,7 @@ pub(crate) fn global_tree() -> P {
 }
 
 /// The saved game's version.
+#[cfg(not(test))]
 pub(crate) fn save_version() -> (u32, u32) {
     use crate::gamecpp::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
     (kSaveGameMajorVersion, kSaveGameMinorVersion)

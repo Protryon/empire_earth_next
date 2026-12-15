@@ -131,7 +131,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
             }
         },
-        tech_host: &tech_tree::host::Game,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
             let p = gamecpp::globals::get!(gPhysics) as usize;
@@ -157,7 +156,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // The database tree belongs to the active world's technology store.
     ee_sim::tech::store::with_mut(|store| {
         let tree = store.global_tree();
-        store.initialize_tree(tree);
+        store.initialize_tree(tree, Some(std::sync::Arc::new(tech_tree::host::Game)));
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]

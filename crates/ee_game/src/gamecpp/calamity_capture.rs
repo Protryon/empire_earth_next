@@ -66,13 +66,13 @@ fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     &*super::records::kl_mut(kl)
 }
 
-fn effect(r: &mut Record, e: P) {
+fn effect(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, e: P) {
     if e == 0 {
         r.i32(-1);
         return;
     }
-    r.i32(effect_index(e));
-    let fields = gfx_effect(e);
+    r.i32(effect_index(table, e));
+    let fields = table.read(e, |r| r.fields).unwrap_or_default();
     r.u32(fields.mDuration as u32);
     r.f32(fields.mSize);
     r.u32(fields.mTime1 as u32);
@@ -86,17 +86,17 @@ fn sound(r: &mut Record, s: P) {
     r.i32(crate::preload_media::sound_object_index(s) as i32);
 }
 
-fn effect_index(e: P) -> i32 {
+fn effect_index(table: &ee_sim::world::graphic_effects::GraphicEffects, e: P) -> i32 {
     if e == 0 {
         -1
     } else {
-        ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(e as *const c_void) as i32
+        table.index_of(e) as i32
     }
 }
 
 /// The record each of the six functor classes wrote (its tag: 1 fire, 2 leprosy, 3 plague, 4 area, 5 extra damage,
 /// 6 mind control).
-fn functor(r: &mut Record, fu: P) {
+fn functor(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, fu: P) {
     const TAGS: [u32; 7] = [7, 4, 5, 6, 1, 2, 3]; // by EE_CALAMITY_FUNCTOR_*
     if fu == 0 {
         r.u32(0);
@@ -107,12 +107,14 @@ fn functor(r: &mut Record, fu: P) {
     match f.mKind {
         // the extra damage's and the mind control's own field, then the area effects' base (the C++ switch's break)
         cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => r.u32(f.mFlag as u32),
-        cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL => r.i32(effect_index(super::calamity_objects::functor_effect(fu, 0))),
+        cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+            r.i32(effect_index(table, super::calamity_objects::functor_effect(fu, 0)))
+        }
         _ => {}
     }
     match f.mKind {
         cc::EE_CALAMITY_FUNCTOR_FIRE => {
-            r.i32(effect_index(super::calamity_objects::functor_effect(fu, 0)));
+            r.i32(effect_index(table, super::calamity_objects::functor_effect(fu, 0)));
             r.f32(f.mRadius);
             r.f32(f.mChance);
             r.i32(f.mBurn as i32);
@@ -137,8 +139,8 @@ fn functor(r: &mut Record, fu: P) {
         }
         _ => {
             // the area effects' base
-            r.i32(effect_index(super::calamity_objects::functor_effect(fu, 1)));
-            r.i32(effect_index(super::calamity_objects::functor_effect(fu, 2)));
+            r.i32(effect_index(table, super::calamity_objects::functor_effect(fu, 1)));
+            r.i32(effect_index(table, super::calamity_objects::functor_effect(fu, 2)));
             r.i32(f.mDamage as i32);
             r.i32(f.mSpreadTime as i32 as i32);
             r.u32(f.mUnitSet as u32);
@@ -149,27 +151,27 @@ fn functor(r: &mut Record, fu: P) {
 
 /// The media slots in one order for every class: effects 1-4, the sound and the secondary sound (a class without
 /// a slot: -1), then the functor. `slots`: which of effects 1-4, sound, secondary sound, functor the class has.
-fn media(r: &mut Record, kl: P, slots: [bool; 7]) {
+fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, kl: P, slots: [bool; 7]) {
     let k = klass(kl);
     let effects = [k.mGraphicEffect1, k.mGraphicEffect2, k.mGraphicEffect3, k.mGraphicEffect4];
     for (i, e) in effects.iter().enumerate() {
-        effect(r, if slots[i] { *e as P } else { 0 });
+        effect(table, r, if slots[i] { *e as P } else { 0 });
     }
     sound(r, if slots[4] { klass(kl).mSound as P } else { 0 });
     sound(r, if slots[5] { klass(kl).mSecondarySound as P } else { 0 });
-    functor(r, if slots[6] { klass(kl).mFunctor as P } else { 0 });
+    functor(table, r, if slots[6] { klass(kl).mFunctor as P } else { 0 });
 }
 
 const T: bool = true;
 const F: bool = false;
 
 /// Each class's own members (the base's, by the class's enum).
-fn class_record(r: &mut Record, kl: P) {
+fn class_record(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, kl: P) {
     let p = *klass(kl);
     match p.mClassEnum as i32 {
         3 => {
             // the earthquake
-            media(r, kl, [T, T, F, F, T, F, F]);
+            media(table, r, kl, [T, T, F, F, T, F, F]);
             r.i32(p.mDamage as i32);
             r.i32(p.mTickTime as i32);
             r.i32(p.mShake as i32);
@@ -183,7 +185,7 @@ fn class_record(r: &mut Record, kl: P) {
         }
         4 => {
             // the hurricane
-            media(r, kl, [T, T, T, F, T, F, F]);
+            media(table, r, kl, [T, T, T, F, T, F, F]);
             r.i32(p.mDamage as i32);
             r.u32(p.mTickTime as u32);
             r.i32(p.mArea as i32);
@@ -193,19 +195,19 @@ fn class_record(r: &mut Record, kl: P) {
         }
         7 => {
             // the plague
-            media(r, kl, [T, F, F, F, T, T, T]);
+            media(table, r, kl, [T, F, F, F, T, T, T]);
             r.i32(p.mDamage as i32);
         }
         8 => {
             // the leprosy
-            media(r, kl, [T, F, F, F, T, F, T]);
+            media(table, r, kl, [T, F, F, F, T, F, T]);
             r.i32(p.mDamage as i32);
             r.u32(p.mEffect1Duration as u32);
             r.u32(p.mRadiusTiles as u32);
         }
         9 => {
             // the volcano
-            media(r, kl, [T, T, T, T, T, F, F]);
+            media(table, r, kl, [T, T, T, T, T, F, F]);
             r.i32(p.mL3C as i32);
             r.i32(p.mL40 as i32);
             r.i32(p.mUnitClassIndex as i32);
@@ -215,7 +217,7 @@ fn class_record(r: &mut Record, kl: P) {
         }
         10 => {
             // the fire
-            media(r, kl, [T, T, F, F, T, F, T]);
+            media(table, r, kl, [T, T, F, F, T, F, T]);
             r.i32(p.mBurn as i32);
             r.i32(p.mDamage as i32);
             r.f32(p.mRadius);
@@ -223,27 +225,27 @@ fn class_record(r: &mut Record, kl: P) {
         }
         13 => {
             // the morale
-            media(r, kl, [T, F, F, F, T, T, F]);
+            media(table, r, kl, [T, F, F, F, T, T, F]);
             r.i32(p.mEffectDuration as i32);
             r.u32(p.mPositive as u32);
         }
         14 => {
             // the time warp
-            media(r, kl, [T, T, T, T, T, T, F]);
+            media(table, r, kl, [T, T, T, T, T, T, F]);
             r.i32(p.mPlacementRange as i32);
             r.i32(if klass(kl).mGraphicEffect1 as P != 0 { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
             r.i32(p.mAwayTime as i32);
         }
         15 => {
             // the teleport
-            media(r, kl, [T, T, F, F, T, T, F]);
+            media(table, r, kl, [T, T, F, F, T, T, F]);
             r.f32(p.mDamageShare);
             r.i32(p.mPlacementRange as i32);
             r.i32(p.mHoldTime as i32);
         }
         16 | 17 | 19 => {
             // the area effects (the extra damage's and the mind control's second effect time)
-            media(r, kl, [T, T, T, F, T, F, T]);
+            media(table, r, kl, [T, T, T, F, T, F, T]);
             r.i32(p.mDamageFactor as i32);
             r.u32(p.mEffect1Duration as u32);
             r.u32(p.mRadiusTiles as u32);
@@ -251,19 +253,19 @@ fn class_record(r: &mut Record, kl: P) {
         }
         21 => {
             // the logic bomb
-            media(r, kl, [T, T, T, F, T, F, F]);
+            media(table, r, kl, [T, T, T, F, T, F, F]);
             r.u32(p.mEffectTime2 as u32);
             r.u32(p.mEffectTime3 as u32);
         }
         22 => {
             // the drop object
-            media(r, kl, [T, T, T, F, T, F, F]);
+            media(table, r, kl, [T, T, T, F, T, F, F]);
             r.i32(p.mUnitClassIndex as i32);
         }
-        23 => media(r, kl, [T, F, F, F, T, F, F]), // the cloaking
+        23 => media(table, r, kl, [T, F, F, F, T, F, F]), // the cloaking
         24 => {
             // the meteor storm
-            media(r, kl, [F, F, F, F, T, F, F]);
+            media(table, r, kl, [F, F, F, F, T, F, F]);
             r.f32(p.mMinimumInterval);
             r.f32(p.mMaximumInterval);
             r.f32(p.mRadius);
@@ -271,10 +273,10 @@ fn class_record(r: &mut Record, kl: P) {
         }
         25 => {
             // the line of sight
-            media(r, kl, [F; 7]);
+            media(table, r, kl, [F; 7]);
             r.f32(p.mSightBonus);
         }
-        _ => media(r, kl, [F; 7]), // special attack, conscription, location
+        _ => media(table, r, kl, [F; 7]), // special attack, conscription, location
     }
 }
 
@@ -287,7 +289,8 @@ pub fn ee_gamecpp_capture_calamity_classes() {
     if m == 0 {
         return;
     }
-    let n = super::calamity_objects::mgr(m).class_count();
+    let env = ee_sim::world::game_hooks::environment().expect("loaded calamity database");
+    let n = env.calamities.class_count();
     for i in 0..n {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, i) as P;
         let mut r = Record::default();
@@ -308,7 +311,7 @@ pub fn ee_gamecpp_capture_calamity_classes() {
             r.i32(klass(kl).mCost as i64 as i32);
             r.u32(klass(kl).mUnitSet as i64 as u32);
             r.u32((klass(kl).mFunctor as P != 0) as u32);
-            class_record(&mut r, kl);
+            class_record(&env.graphic_effects, &mut r, kl);
         }
         r.commit(b"CALI");
     }
@@ -938,11 +941,6 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
             CastOrder { class: row, caster: cid, player, target }.execute();
         }
     }
-}
-
-/// Snapshot of the graphic effect retained by this calamity.
-pub(super) fn gfx_effect(e: P) -> ee_data::tables::EeDataGraphicEffectFields {
-    crate::sim_world::shared().graphic_effects.read(e, |r| r.fields).unwrap_or_default()
 }
 
 #[cfg(test)]

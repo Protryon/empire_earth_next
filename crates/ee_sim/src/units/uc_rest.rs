@@ -153,7 +153,7 @@ pub trait UcRestRust {
 
     fn group_speed_inverse(&mut self, unit: u64) -> Option<f32>;
     fn stats_speed_inverse(&mut self, unit: u64) -> f32;
-    fn volcano_radii(&mut self) -> Option<[f32; 2]>;
+    fn volcano_site(&mut self, unit: u64) -> Option<([f32; 2], [f32; 3])>;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
     fn volcano_draw(&mut self) -> f32;
@@ -385,11 +385,10 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     use ee_base::math::um::{floor, um_cos};
     let s = UnitContext { h, class, unit };
-    let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
+    let ([min, max], center) = s.h.volcano_site(unit).unwrap_or_else(|| {
         s.h.missing_volcano();
-        [0.0; 2]
+        ([0.; 2], s.h.world_position(unit))
     });
-    let center = s.h.world_position(unit);
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
     let point = loop {
         let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
@@ -790,9 +789,12 @@ pub mod game {
             crate::units::uc_host_fwd::erupt_at(unit, point);
         }
 
-        fn volcano_radii(&mut self) -> Option<[f32; 2]> {
+        fn volcano_site(&mut self, unit: u64) -> Option<([f32; 2], [f32; 3])> {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
-            crate::tech::calamity_record::class_snapshot(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
+            super::super::unit_geom::geometry(unit, |world, view| {
+                let class = world.shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
+                Some((class.radii, super::super::unit_geom::position(view)))
+            })
         }
         fn volcano_draw(&mut self) -> f32 {
             crate::units::uc_view::physics_generate()
