@@ -431,6 +431,7 @@ fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     token: &ee_sim::world::WorldRead,
     view: ee_sim::world::WorldView<'_>,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -443,7 +444,7 @@ fn combat_capture_sweep(
         regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
     };
-    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep, token, view);
+    super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, token, view);
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
@@ -737,7 +738,7 @@ pub(super) fn capture_five_minutes(
 ) {
     ee_sim::formations::units::capture_sweep(token);
     if let Some(view) = token.view() {
-        combat_capture_sweep(token, view, shared);
+        combat_capture_sweep(owner, token, view, shared);
     }
     tech_capture::capture_sweep(owner, token); // the tech trees' sweep (ee/EETechCapture.h)
     if let Some(env) = token

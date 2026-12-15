@@ -555,7 +555,7 @@ fn init_game_settings(s: &mut GameSettingsM) {
 /// Called once at startup from `ee_rust_init`.
 #[cfg(not(test))]
 pub(crate) unsafe fn init_globals(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
     use core::mem::{align_of, size_of};
@@ -592,7 +592,7 @@ pub(crate) unsafe fn init_globals(
     init_game_options(&mut (*w).mLobbyOptions);
     crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
-    crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
+    crate::gamecpp::world::ee_gamecpp_world_init(owner, w.cast());
 
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::astar::pm::install(world, crate::path_host::services());

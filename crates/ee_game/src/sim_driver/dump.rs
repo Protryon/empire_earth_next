@@ -494,15 +494,15 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         lu(gc::unit_id(u)),
         ld(unit_type_raw(u)),
         ld(player),
-        hexf(gc::records::with_unit(u, |un| un.unit.mHitPoints) as f64),
+        hexf(gc::records::with_unit_in(owner, u, |un| un.unit.mHitPoints) as f64),
         ld(crate::gamecpp::records::rts(u).mTileX as i64),
         ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
     let c = gc::complex_cast(u);
-    let x = crate::gamecpp::records::complex_of(c);
+    let x = crate::gamecpp::records::complex_of_in(owner, c);
     if x == 0 {
         s.push_str("\n  rawu ");
-        s.push_str(&gc::records::with_unit(u, |unit| unit_hex(unit, false)));
+        s.push_str(&gc::records::with_unit_in(owner, u, |unit| unit_hex(unit, false)));
         s.push('\n');
         o.push(&s);
         return;
@@ -525,7 +525,9 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
         r.mBlockingUnit
-            .and_then(|id| gc::records::read_unit(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID)))
+            .and_then(|id| {
+                gc::records::read_unit_in(owner, gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID))
+            })
             .unwrap_or(0)
     ));
     s.push_str(&format!(
@@ -558,17 +560,21 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
     s.push_str("\n  refs contacts=");
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
-    let [attacker, owner, holder] = gc::records::read_unit(gc::records::UnitKey::Handle(x), |world, unit| {
-        let units = world.units();
-        append_contacts(&mut s, units, unit);
-        let cx = &unit.complex;
-        Some(
-            [cx.mLastAttacker, cx.mOwner, cx.mHolder]
-                .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
-        )
-    })
-    .unwrap_or_default();
-    s.push_str(&format!(" attacker={attacker} owner={owner} holder={holder} ae={}/{}", ae as u64, affecting as u64));
+    let [attacker, unit_owner, holder] =
+        gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(x), |world, unit| {
+            let units = world.units();
+            append_contacts(&mut s, units, unit);
+            let cx = &unit.complex;
+            Some(
+                [cx.mLastAttacker, cx.mOwner, cx.mHolder]
+                    .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+            )
+        })
+        .unwrap_or_default();
+    s.push_str(&format!(
+        " attacker={attacker} owner={unit_owner} holder={holder} ae={}/{}",
+        ae as u64, affecting as u64
+    ));
     for a in 0..affecting {
         s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a]))));
     }
@@ -576,7 +582,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a]), f(O::DmCxAeY, x, &[a])));
     }
     s.push_str("\n  raw ");
-    s.push_str(&gc::records::with_unit(c, |unit| unit_hex(unit, true)));
+    s.push_str(&gc::records::with_unit_in(owner, c, |unit| unit_hex(unit, true)));
     s.push('\n');
     let id = lu(gc::unit_id(u));
     o.push(&s);

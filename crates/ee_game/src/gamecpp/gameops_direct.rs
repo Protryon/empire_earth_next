@@ -219,6 +219,7 @@ mod stubs {
     }
 
     pub(crate) fn cx_area_effects_add(
+        _: &crate::sim_world::WorldCell,
         _: &ee_sim::tech::area_records::AreaRecords,
         _: P,
         _: ee_sim::ids::AreaEffectHandle,
@@ -226,7 +227,12 @@ mod stubs {
         unreachable!("CxAreaEffectsAdd: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_remove(_: &ee_sim::tech::area_records::AreaRecords, _: P, _: i32) {
+    pub(crate) fn cx_area_effects_remove(
+        _: &crate::sim_world::WorldCell,
+        _: &ee_sim::tech::area_records::AreaRecords,
+        _: P,
+        _: i32,
+    ) {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
@@ -290,7 +296,7 @@ mod stubs {
         unreachable!("PlAddWonder: no C++ in the tests")
     }
 
-    pub(crate) fn pl_deselect(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn pl_deselect(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlDeselect: no C++ in the tests")
     }
 
@@ -1204,16 +1210,22 @@ mod imp {
 
     /// `CxAreaEffectsAdd`.
     pub(crate) fn cx_area_effects_add(
+        owner: &crate::sim_world::WorldCell,
         records: &ee_sim::tech::area_records::AreaRecords,
         p: P,
         effect: ee_sim::ids::AreaEffectHandle,
     ) {
-        ee_screens_ael_add(records, p, effect)
+        ee_screens_ael_add(owner, records, p, effect)
     }
 
     /// `CxAreaEffectsRemove`.
-    pub(crate) fn cx_area_effects_remove(records: &ee_sim::tech::area_records::AreaRecords, p: P, kind: i32) {
-        ee_screens_ael_remove(records, p, kind);
+    pub(crate) fn cx_area_effects_remove(
+        owner: &crate::sim_world::WorldCell,
+        records: &ee_sim::tech::area_records::AreaRecords,
+        p: P,
+        kind: i32,
+    ) {
+        ee_screens_ael_remove(owner, records, p, kind);
     }
 
     /// `CombatFindDrop`.
@@ -1374,9 +1386,13 @@ mod imp {
 
     /// `PlDeselect`.
     #[allow(unused_variables)]
-    pub(crate) fn pl_deselect(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn pl_deselect(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_sim::units::selection::deselect_unit(&mut ee_sim::units::group_host::GameGroups, p as u64, a[0] as u64);
+        ee_sim::units::selection::deselect_unit(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            p as u64,
+            a[0] as u64,
+        );
         0
     }
 

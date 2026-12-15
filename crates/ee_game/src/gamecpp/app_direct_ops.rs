@@ -52,7 +52,7 @@ mod stubs {
         _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
     }
-    pub(crate) fn preload_delete() {}
+    pub(crate) fn preload_delete(_: &ee_sim::world::preload::PreloadQueue) {}
     pub(crate) fn new_user_interface(
         _: &'static crate::sim_world::WorldCell,
         _: ee_sim::rmap::object::GeneratorCatalog,
@@ -78,7 +78,7 @@ mod stubs {
     pub(crate) fn screen_release_window() {}
     pub(crate) fn st_delete_scenario(_: P) {}
     pub(crate) fn w_delete_scenario(_: P) {}
-    pub(crate) fn w_create_minimap(_: P) {}
+    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
     }
@@ -162,7 +162,7 @@ mod imp {
         MousePointerPostSurface,
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        PreloadDelete,
+        PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
         WDeleteInfluence(P),
         WCreateInfluenceTable(P, P),
         StDeleteEffects(P),
@@ -175,7 +175,7 @@ mod imp {
         ScreenReleaseWindow(u32),
         StDeleteScenario(P),
         WDeleteScenario(P),
-        WCreateMiniMap(P),
+        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -271,9 +271,9 @@ mod imp {
                     }
                     0
                 }
-                AppCmd::PreloadDelete => {
+                AppCmd::PreloadDelete(preload) => {
                     let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
-                    crate::preload::ee_preload_destruct(ptr);
+                    crate::preload::ee_preload_destruct(preload, ptr);
                     0
                 }
                 AppCmd::WDeleteInfluence(w) => {
@@ -404,9 +404,9 @@ mod imp {
                     }
                     0
                 }
-                AppCmd::WCreateMiniMap(w) => {
+                AppCmd::WCreateMiniMap(minimap, w) => {
                     let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
-                    crate::rts::minimap::install();
+                    crate::rts::minimap::install(minimap);
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
@@ -510,8 +510,8 @@ mod imp {
     ) {
         g::set!(gDataPreLoading, crate::preload::ee_preload_construct(owner, shared, 0));
     }
-    pub(crate) fn preload_delete() {
-        exec(AppCmd::PreloadDelete);
+    pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue) {
+        exec(AppCmd::PreloadDelete(preload));
     }
     pub(crate) fn new_user_interface(
         owner: &'static crate::sim_world::WorldCell,
@@ -566,8 +566,8 @@ mod imp {
     pub(crate) fn w_delete_scenario(w: P) {
         exec(AppCmd::WDeleteScenario(w));
     }
-    pub(crate) fn w_create_minimap(w: P) {
-        exec(AppCmd::WCreateMiniMap(w));
+    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
+        exec(AppCmd::WCreateMiniMap(minimap, w));
     }
     pub(crate) fn ge_initialize() -> i64 {
         exec(AppCmd::GeInitialize)

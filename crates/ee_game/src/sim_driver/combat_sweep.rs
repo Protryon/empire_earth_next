@@ -14,7 +14,7 @@ use ee_sim::combat::captured::CaptureBytes;
 use ee_sim::combat::*;
 use ee_sim::world::{UnitView, WorldView};
 
-use crate::gamecpp::records::{read_unit, UnitKey};
+use crate::gamecpp::records::{read_unit_in, UnitKey};
 
 /// Physics timing, rules and conversion cost for this sweep.
 #[derive(Clone, Copy)]
@@ -57,11 +57,19 @@ pub fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// The formulas over two complex units. Resolve both classes before invoking
 /// the heal checks. Each check emits its own capture record.
-fn pair(i: &EeSimDriverCombatSweep<'_>, a: UnitView, b: UnitView, other: Option<u64>) {
+fn pair(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    i: &EeSimDriverCombatSweep<'_>,
+    a: UnitView,
+    b: UnitView,
+    other: Option<u64>,
+) {
     use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
     let Some(id) = a.unit_id() else { return };
-    let Some((ac, bc)) = read_unit(UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?))) else { return };
+    let Some((ac, bc)) = read_unit_in(owner, UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?))) else {
+        return;
+    };
     ee_units_lf_can_heal(a.handle(), b.handle());
     ee_units_lf_can_heal(b.handle(), a.handle());
     ee_units_lf_can_heal(a.handle(), a.handle());
@@ -173,7 +181,7 @@ fn pair(i: &EeSimDriverCombatSweep<'_>, a: UnitView, b: UnitView, other: Option<
     }
     // The shot is linked through the upgrade, which need not name the same
     // class as the unit itself. Both locations are the complex transforms.
-    let shot = read_unit(UnitKey::Id(id), |world, _| {
+    let shot = read_unit_in(owner, UnitKey::Id(id), |world, _| {
         let (_, projectile) = world.upgrade(s.handle())?.linked_classes(world.unit_classes());
         Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
     });
@@ -198,6 +206,7 @@ fn pair(i: &EeSimDriverCombatSweep<'_>, a: UnitView, b: UnitView, other: Option<
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
 pub fn ee_sim_driver_combat_sweep(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     input: &EeSimDriverCombatSweep<'_>,
     token: &ee_sim::world::WorldRead,
     world: WorldView<'_>,
@@ -210,14 +219,14 @@ pub fn ee_sim_driver_combat_sweep(
         let Some(player) = world.player(p) else { continue };
         // Preserve list order and release the arena before invoking combat callbacks.
         let mut ids = Vec::new();
-        crate::gamecpp::records::visit_player_units(&player, |_, unit| {
+        crate::gamecpp::records::visit_player_units_in(owner, &player, |_, unit| {
             if unit.hit_points() > 0 && unit.stats().is_some() {
                 ids.extend(unit.complex_unit().and_then(|u| u.unit_id()));
             }
         });
         let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of(token, id)).collect();
         for adjacent in all.windows(2) {
-            pair(input, adjacent[0], adjacent[1], other);
+            pair(owner, input, adjacent[0], adjacent[1], other);
         }
         if let Some(last) = all.last() {
             other = Some(last.handle());

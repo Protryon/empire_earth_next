@@ -412,14 +412,19 @@ fn active_push(index: &Calamities, c: P) {
 #[derive(Debug)]
 struct GameClass {
     handle: P,
+    owner: &'static crate::sim_world::WorldCell,
     table: Arc<ee_sim::world::graphic_effects::GraphicEffects>,
 }
 
 impl GameClass {
-    fn load(data: &EeCalamityData, table: Arc<ee_sim::world::graphic_effects::GraphicEffects>) -> Self {
+    fn load(
+        owner: &'static crate::sim_world::WorldCell,
+        data: &EeCalamityData,
+        table: Arc<ee_sim::world::graphic_effects::GraphicEffects>,
+    ) -> Self {
         let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
         calamity_class_initialize(&table, handle, data);
-        Self { handle, table }
+        Self { handle, owner, table }
     }
 }
 
@@ -457,12 +462,12 @@ fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) ->
 }
 
 /// `DestroyCalamities`: every active calamity stopped (CALT) and deleted (asserting that all were).
-pub fn calamity_destroy_all(env: &ee_sim::world::environment::Environment) {
+pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
     let index = &env.calamities;
     let n = index.active_count();
     for i in 0..n {
         let c = index.active_handle(i).expect("active calamity");
-        cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, true);
+        cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
         // CALT (TEST ONLY): Stop
     }
     // DeleteVectorContents: each deleted, the list emptied (its storage freed: a std::vector's clear kept it)
@@ -476,7 +481,11 @@ pub fn calamity_destroy_all(env: &ee_sim::world::environment::Environment) {
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
 /// initialized; the record count's read result.
-pub fn calamity_load_classes(env: &ee_sim::world::environment::Environment, file: P) -> i32 {
+pub fn calamity_load_classes(
+    owner: &'static crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    file: P,
+) -> i32 {
     if !env.calamities.loaded() {
         env.calamities.replace_classes(Vec::new());
     }
@@ -492,7 +501,9 @@ pub fn calamity_load_classes(env: &ee_sim::world::environment::Environment, file
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
-            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data, Arc::clone(env.graphic_effects())))));
+            rows.push(
+                supported.then(|| LoadedClass::new(GameClass::load(owner, &data, Arc::clone(env.graphic_effects())))),
+            );
         }
         env.calamities.replace_classes(rows);
     }
@@ -513,7 +524,7 @@ impl CalamityClass for GameClass {
         };
         let c = new_calamity(self.handle, request.caster as P, at, target);
         cal(c).mPlayerNumber = request.player;
-        calamity_add(env, c);
+        calamity_add(self.owner, env, c);
     }
 }
 
@@ -544,9 +555,15 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
 
 /// `Restore`: the loaded calamities (`list`, the calamity chunk's; nulls skipped) replace the active ones; saves
 /// before 0.30 drop kinds 7, 8 and 10 (not deleted).
-pub fn calamity_restore(env: &ee_sim::world::environment::Environment, major: u32, minor: u32, list: &[P]) {
+pub fn calamity_restore(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    major: u32,
+    minor: u32,
+    list: &[P],
+) {
     let index = &env.calamities;
-    calamity_destroy_all(env);
+    calamity_destroy_all(owner, env);
     for &c in list {
         if c != 0 {
             let e = klass(class_of(c)).mClassEnum;
@@ -559,9 +576,10 @@ pub fn calamity_restore(env: &ee_sim::world::environment::Environment, major: u3
 
 /// `AddCalamity`: the calamity started (CALT, CALS) and kept active, or deleted when it does not start (CALK on
 /// its start).
-fn calamity_add(env: &ee_sim::world::environment::Environment, c: P) {
+fn calamity_add(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment, c: P) {
     let index = &env.calamities;
-    let started = cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
+    let started =
+        cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
     if index.recording.active() {
         // TEST ONLY (ee/EETechCapture.h)
         let mut r = cap::Record::default();
@@ -581,10 +599,10 @@ fn calamity_add(env: &ee_sim::world::environment::Environment, c: P) {
 }
 
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
-pub fn calamity_destroy_classes(env: &ee_sim::world::environment::Environment) {
+pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
     let index = &env.calamities;
     let n = index.class_count();
-    calamity_destroy_all(env);
+    calamity_destroy_all(owner, env);
     let released = index.unload();
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
@@ -625,7 +643,7 @@ pub fn calamity_update_all(
         cap::ee_gamecpp_capture_calamity_aged(index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
         if update == 7 {
             let c = index.active_handle(i).expect("active calamity");
-            cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
+            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
             calamity_delete(c);
             index.remove_active(i);
         } else {
@@ -808,7 +826,7 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
 
 /// Build the class parameters and sounds for this phase.
 pub fn run_class(
-    update_owner: Option<&crate::sim_world::WorldCell>,
+    owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     kl: P,
     c: P,
@@ -827,7 +845,7 @@ pub fn run_class(
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(update_owner, env, phase, kl, c, &run.params, [sound, secondary])
+    super::calamity_io::class_run(owner, env, phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).

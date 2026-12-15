@@ -719,8 +719,8 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 }
 
 /// Quits the data preloading thread.
-pub(crate) fn preload_shutdown() {
-    crate::preload::shutdown();
+pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
+    crate::preload::shutdown(preload);
 }
 
 /// Write the same prefix as fputs, bounded by the borrowed string.

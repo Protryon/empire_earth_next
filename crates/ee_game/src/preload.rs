@@ -21,8 +21,8 @@ struct Dispatch<'a> {
     queue: &'a PreloadQueue,
 }
 
-pub(crate) fn shutdown() {
-    if let Some(loader) = crate::sim_world::shared().preload.shutdown() {
+pub(crate) fn shutdown(preload: &PreloadQueue) {
+    if let Some(loader) = preload.shutdown() {
         loader.done.wait(&PlatHost, WAIT_INFINITE);
     }
 }
@@ -369,8 +369,8 @@ pub fn ee_preload_construct(
 }
 
 /// Unregister only the preloader that was shut down.
-pub fn ee_preload_destruct(p: *mut c_void) {
-    let old = crate::sim_world::shared().preload.remove(p as usize);
+pub fn ee_preload_destruct(preload: &PreloadQueue, p: *mut c_void) {
+    let old = preload.remove(p as usize);
     if let Some(loader) = old {
         ee_preload_reset();
         SCHEDULER.destroy_thread(&PlatHost, Arc::as_ptr(&loader.thread).cast_mut());

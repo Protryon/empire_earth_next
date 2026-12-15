@@ -9,7 +9,7 @@ use crate::screens::uit_globals::sound_manager;
 use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
-use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
+use crate::gamecpp::records::{read_unit, read_unit_in, try_with_unit, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -129,12 +129,13 @@ pub(crate) fn aec_cloaked(unit: usize) -> bool {
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
 pub(crate) fn civh_first_unit(player: i32) -> usize {
     dispatch(|screen| {
+        let Some(owner) = screen.owner else { return 0 };
         screen
             .live
             .and_then(|w| w.player(player as usize))
             .and_then(|p| {
                 let head = p.player().objects.mFirstUnit.raw();
-                read_unit(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
+                read_unit_in(owner, UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
             })
             .unwrap_or_default()
     })
@@ -300,8 +301,11 @@ pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
 }
 
 /// `gAEManager.ClearEffects()`.
-pub(crate) fn aes_clear_effects(records: &AreaRecords) {
-    crate::screens::area_effect_obj::clear_effects(&mut AreaFfi { records }, super::ae_direct::aem_manager(records));
+pub(crate) fn aes_clear_effects(owner: Option<&crate::sim_world::WorldCell>, records: &AreaRecords) {
+    crate::screens::area_effect_obj::clear_effects(
+        &mut AreaFfi { owner, records },
+        super::ae_direct::aem_manager(records),
+    );
 }
 
 /// `gAEManager.mEffects.Add(effect)`.
@@ -535,22 +539,28 @@ pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
 
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.
 pub(crate) fn civh_pulse_sight(player: i32, radius: f32, kind: i64) {
-    ee_sim::units::player_body::pulse_sight(
-        &mut ee_sim::units::group_host::GameGroups,
-        player_handle(player as i64) as u64,
-        false,
-        radius,
-        kind as i32,
-    );
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        ee_sim::units::player_body::pulse_sight(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            player_handle(player as i64) as u64,
+            false,
+            radius,
+            kind as i32,
+        );
+    });
 }
 
 /// `gWorld.mPlayers[player]->EnableCamouflagePower()`.
 pub(crate) fn civh_camouflage(player: i32) {
-    ee_sim::units::player_body::camouflage(
-        &mut ee_sim::units::group_host::GameGroups,
-        player_handle(player as i64) as u64,
-        true,
-    );
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        ee_sim::units::player_body::camouflage(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            player_handle(player as i64) as u64,
+            true,
+        );
+    });
 }
 
 /// `gWorld.PauseGame()`.

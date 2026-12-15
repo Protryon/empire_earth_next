@@ -174,6 +174,7 @@ pub(crate) fn cursor_selection(t: &WorldScope) -> Option<super::hud_direct::EeSc
     let group = selected.handle() as *mut _;
     let first = selected.first_unit_handle() as *mut _;
     Some(super::hud_direct::EeScreensCursorRead {
+        owner: t.owner,
         token: t.token(),
         player,
         group,
@@ -253,18 +254,22 @@ pub(crate) fn main_group(t: &WorldScope, op: u32, a: i64, b: i64, c: i64) -> Opt
         EE_SCREENS_MGR_OP_UNIT_ID => unit(t, a).map_or(0, |u| u.id() as i64),
         EE_SCREENS_MGR_OP_UNIT_KIND => {
             let local = current_handle(t);
-            crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(a as usize), |world, u| {
-                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                let citizen = class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN);
-                let market = class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP);
-                Some(
-                    (world.units().handle_of_opt(u.unit.mComplexUnit) != 0) as i64
-                        | ((owner == local) as i64) << 1
-                        | (citizen as i64) << 2
-                        | (market as i64) << 3,
-                )
-            })?
+            crate::gamecpp::records::read_unit_in(
+                t.owner?,
+                crate::gamecpp::records::UnitKey::Handle(a as usize),
+                |world, u| {
+                    let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                    let citizen = class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN);
+                    let market = class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP);
+                    Some(
+                        (world.units().handle_of_opt(u.unit.mComplexUnit) != 0) as i64
+                            | ((owner == local) as i64) << 1
+                            | (citizen as i64) << 2
+                            | (market as i64) << 3,
+                    )
+                },
+            )?
         }
         EE_SCREENS_MGR_OP_UNIT_L294 => {
             unit(t, a).and_then(|u| u.class()).map_or(0, |cl| cl.unit_class().fields.mL294 as i64)
@@ -415,8 +420,9 @@ pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
 
 pub(crate) fn selection_takes_facing() -> bool {
     WorldScope::with_current(|t| {
+        let Some(owner) = t.owner else { return false };
         let Some(player) = current(t) else { return false };
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(owner).inspect(|world, _| {
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
                 groups
                     .selected_units()
@@ -466,16 +472,17 @@ pub(crate) fn hot_key_units(
     target: [f32; 2],
     complexes: &mut Vec<Option<ee_sim::ids::UnitId>>,
 ) -> Vec<EeScreensHotKeyUnit> {
-    use crate::gamecpp::records::{read_unit, UnitKey};
+    use crate::gamecpp::records::{read_unit_in, UnitKey};
     complexes.clear();
     WorldScope::with_current(|t| {
+        let Some(owner) = t.owner else { return Vec::new() };
         let Some(player) = current(t) else { return Vec::new() };
         let first = player.player().objects.mFirstUnit.raw();
         let group = player.selected_group_handle();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
         // The selection, unit chain and all related views belong to one world.
         // No host calls or world reacquisition during the walk.
-        read_unit(UnitKey::Handle(first), |world, head| {
+        read_unit_in(owner, UnitKey::Handle(first), |world, head| {
             let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
             let mut out = Vec::new();
             let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
@@ -619,14 +626,15 @@ impl ScreenWorld<'_> {
             v.observer = p.observer();
             v.chat_type = p.player().saved.mChatType;
             v.colour = p.color();
-            v.airport_selected = airport_selected(p);
+            v.airport_selected = airport_selected(self.owner, p);
         }
     }
 }
 
 /// Inspect the selection of the player already resolved by the game view.
-fn airport_selected(player: PlayerView<'_>) -> bool {
-    GameGroups.inspect(|world, _| {
+fn airport_selected(owner: Option<&crate::sim_world::WorldCell>, player: PlayerView<'_>) -> bool {
+    let Some(owner) = owner else { return false };
+    GameGroups::for_owner(owner).inspect(|world, _| {
         PlayerGroups::in_world(world, player.handle())
             .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
     })
@@ -844,10 +852,11 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
 pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScreensHudUnit {
-    use crate::gamecpp::records::{read_unit, UnitKey};
+    use crate::gamecpp::records::{read_unit_in, UnitKey};
     WorldScope::with_current(|t| {
+        let Some(owner) = t.owner else { return EeScreensHudUnit::default() };
         let published = ScreenWorld::new(t).hud();
-        read_unit(UnitKey::Handle(handle as usize), |world, u| {
+        read_unit_in(owner, UnitKey::Handle(handle as usize), |world, u| {
             let class = world.class(u.unit.mUnitClass?)?;
             let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;
             let sc = stats.class_id().and_then(|id| world.class(id));

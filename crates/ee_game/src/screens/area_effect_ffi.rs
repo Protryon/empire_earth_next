@@ -11,17 +11,22 @@ use crate::screens::area_effect_obj as obj;
 use crate::screens::game_cpp::AreaFfi;
 use ee_sim::tech::area_records::AreaRecords;
 
-pub fn ee_screens_ael_add(records: &AreaRecords, unit: usize, effect: AreaEffectHandle) {
-    ae_direct::ael_add(records, EffectList(unit, UnitEffectList::Generated), effect)
+pub(crate) fn ee_screens_ael_add(
+    owner: &crate::sim_world::WorldCell,
+    records: &AreaRecords,
+    unit: usize,
+    effect: AreaEffectHandle,
+) {
+    ae_direct::ael_add(Some(owner), records, EffectList(unit, UnitEffectList::Generated), effect)
 }
 
 /// `GetStrength` (`ael_strength`).
 pub fn ee_screens_ae_strength(records: &AreaRecords, effect: usize) -> i64 {
-    obj::strength(&mut AreaFfi { records }, effect) as i64
+    obj::strength(&mut AreaFfi { owner: None, records }, effect) as i64
 }
 
 pub fn ee_screens_ae_radius(records: &AreaRecords, effect: usize) -> f32 {
-    obj::radius(&mut AreaFfi { records }, effect)
+    obj::radius(&mut AreaFfi { owner: None, records }, effect)
 }
 
 /// `Recount(arg)` (`ael_recount`; the argument unread).
@@ -30,8 +35,14 @@ pub fn ee_screens_ae_recount(records: &AreaRecords, effect: usize, _value: f32) 
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).
-pub fn ee_screens_ae_tick(records: &AreaRecords, effect: usize, unit: usize, elapsed: f32) {
-    obj::tick(&mut AreaFfi { records }, effect, unit, elapsed)
+pub(crate) fn ee_screens_ae_tick(
+    owner: Option<&crate::sim_world::WorldCell>,
+    records: &AreaRecords,
+    effect: usize,
+    unit: usize,
+    elapsed: f32,
+) {
+    obj::tick(&mut AreaFfi { owner, records }, effect, unit, elapsed)
 }
 
 pub(crate) fn ee_screens_aem_tick(
@@ -39,7 +50,7 @@ pub(crate) fn ee_screens_aem_tick(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     elapsed: f32,
 ) {
-    let mut host = AreaFfi { records: &shared.areas };
+    let mut host = AreaFfi { owner: Some(world), records: &shared.areas };
     obj::manager_tick(&mut host, ae_direct::aem_manager(&shared.areas), elapsed);
     let owner = &shared.recording;
     super::area_effect_capture::tick(world, &mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
@@ -47,10 +58,10 @@ pub(crate) fn ee_screens_aem_tick(
     });
 }
 
-pub fn ee_screens_aem_clear(records: &AreaRecords, manager: usize) {
-    obj::manager_clear(&mut AreaFfi { records }, manager)
+pub(crate) fn ee_screens_aem_clear(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
+    obj::manager_clear(&mut AreaFfi { owner: Some(owner), records }, manager)
 }
 
-pub fn ee_screens_aem_clear_effects(records: &AreaRecords, manager: usize) {
-    obj::clear_effects(&mut AreaFfi { records }, manager)
+pub(crate) fn ee_screens_aem_clear_effects(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
+    obj::clear_effects(&mut AreaFfi { owner: Some(owner), records }, manager)
 }

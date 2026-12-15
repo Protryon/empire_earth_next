@@ -267,8 +267,14 @@ pub(crate) fn orthographic() -> bool {
 }
 
 /// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
-fn picker_add(unit: P, t: &GeTransformation, size: f32) {
-    super::picker::add_unit(unit, t, size);
+fn picker_add(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    unit: P,
+    t: &GeTransformation,
+    size: f32,
+) {
+    super::picker::add_unit(owner, camera, unit, t, size);
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -976,12 +982,13 @@ fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &Fram
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
 fn unit_opacity(
+    owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     candidate: &DrawnUnit,
     opacity: &mut f32,
 ) -> bool {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(camera, candidate.unit, candidate.scale, show_hidden, opacity)
+    super::ro_units::unit_opacity(owner, camera, candidate.unit, candidate.scale, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -1006,11 +1013,11 @@ fn fill_live(
     let (pool_index, out, map) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(camera, candidate, &mut fill_object_at(out).opacity)))
+        (index, out, i64::from(unit_opacity(owner, camera, candidate, &mut fill_object_at(out).opacity)))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(camera, candidate, &mut list_unit_at(out).head.opacity)))
+        (index, out, i64::from(unit_opacity(owner, camera, candidate, &mut list_unit_at(out).head.opacity)))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
@@ -1079,7 +1086,7 @@ fn fill_live(
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
             insert(true, map, ee_render::gfx::effect_reads::Gobj(source).texture(index as usize), out);
-            picker_add(unit, &transformation, opacity);
+            picker_add(owner, camera, unit, &transformation, opacity);
             insert(true, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
             set_object_count(pool_index + 1);
         }
@@ -1094,7 +1101,7 @@ fn fill_live(
             if source2 != 0 {
                 super::media_load(source2, true);
             }
-            picker_add(unit, &transformation, opacity);
+            picker_add(owner, camera, unit, &transformation, opacity);
             insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(animation as usize), out);
             if complex != 0 && !is_foundation {
                 insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
@@ -1111,8 +1118,10 @@ fn tile_has_tree(tile: P) -> bool {
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
 /// cannot see, when the pool has room and the model is in the view.
+#[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_object(
     owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
     d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
@@ -1172,7 +1181,7 @@ fn fill_doppelganger_object(
         super::ambient_io::game_count_tree(unit);
     }
     insert(true, 0, ee_render::gfx::effect_reads::Gobj(object).texture(0), out);
-    picker_add(unit, &t, 1.0);
+    picker_add(owner, camera, unit, &t, 1.0);
     insert(true, 2, ee_render::gfx::effect_reads::Gobj(object).shadow_texture(), out);
     set_object_count(object_count() + 1);
 }
@@ -1184,6 +1193,7 @@ fn fill_doppelganger_object(
 #[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_unit(
     owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
     d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
@@ -1276,7 +1286,7 @@ fn fill_doppelganger_unit(
         head.animation = animation;
         head.command_type = 0;
     }
-    picker_add(unit, &t, 1.0);
+    picker_add(owner, camera, unit, &t, 1.0);
     insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(0), out);
     insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
     set_unit_count(unit_count() + 1);
@@ -1561,10 +1571,10 @@ pub fn ee_gamecpp_ro_fill_render_lists(
                     if !tree {
                         let out = unit_at(unit_count() as usize) as P;
                         let map = i64::from(obstacle);
-                        fill_doppelganger_unit(owner, d, &image, out, map, x, y, &info);
+                        fill_doppelganger_unit(owner, camera, d, &image, out, map, x, y, &info);
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(owner, d, &image, out, x, y, &info);
+                        fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info);
                     }
                 }
             }
@@ -1588,7 +1598,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
         list_unit_at(out).head.second_full_opacity = second;
     }
     // RFIL (TEST ONLY)
-    super::ro_views::rc_fill(camera, &info, SWAY_CLOCK.load(Relaxed), count);
+    super::ro_views::rc_fill(owner, camera, &info, SWAY_CLOCK.load(Relaxed), count);
     super::globals::set!(gB529068, true);
     let music_due = {
         let last = *MUSIC_LAST.lock().unwrap();

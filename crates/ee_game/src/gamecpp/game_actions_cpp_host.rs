@@ -318,9 +318,10 @@ pub(crate) fn ga(
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_PROTECTED) => {
-            let handle = if i[1] != 0 { p } else { rec::complex_of(p) };
+            let Some(owner) = owner else { return 0 };
+            let handle = if i[1] != 0 { p } else { rec::complex_of_in(owner, p) };
             i64::from(
-                rec::try_with_unit(handle, |u| {
+                rec::try_with_unit_in(owner, handle, |u| {
                     u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
                 })
                 .unwrap_or(false),
@@ -335,7 +336,8 @@ pub(crate) fn ga(
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_IMPROVEMENT_LEVEL) => {
-            rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+            let Some(owner) = owner else { return 0 };
+            rec::read_unit_in(owner, rec::UnitKey::Handle(p), |world, unit| {
                 let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
                 world.upgrade(stats)?.levels().get(i[2] as usize).copied()
             })
@@ -536,6 +538,7 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => {
             crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
+                owner.expect("editor save requires world owner"),
                 &r.data.file_name,
                 ee_time_get() as u32,
                 r.mFlag,

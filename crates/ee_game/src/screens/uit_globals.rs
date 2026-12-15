@@ -56,8 +56,11 @@ pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
 }
 /// `ee_gamecpp_order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32) {
+    let Some(ui) = super::ui_objects::ui() else { return };
     let point = ee_base::math::types::Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(
+        ui.owner,
+        &ui.session,
         core::ptr::from_ref(&point).cast::<c_void>(),
         core::ptr::null_mut(),
     );

@@ -65,7 +65,7 @@ fn convert(
     super::camera_io::CameraIoHost::new(owner, &session.camera).set_changed();
     super::camera_host::update(owner, session, 1.);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::persist_save::ee_gamecpp_ps_save_game(new_file, ee_time_get() as u32, false, directory) as i64
+    super::persist_save::ee_gamecpp_ps_save_game(owner, new_file, ee_time_get() as u32, false, directory) as i64
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.

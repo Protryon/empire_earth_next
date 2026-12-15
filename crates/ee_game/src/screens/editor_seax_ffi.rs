@@ -6,7 +6,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{
     complex_of, complex_of_in, g_fields, try_with_class, try_with_class_in, try_with_unit, try_with_unit_in,
-    unit_handle_opt, unit_handle_opt_in, with_unit_mut, with_unit_mut_in,
+    unit_handle_opt, unit_handle_opt_in, with_unit_mut_in,
 };
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -147,10 +147,7 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
         .unwrap_or(0),
         EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(owner, op, p as u64),
         EE_SCREENS_SEAX_SET_FACING => {
-            match owner {
-                Some(owner) => with_unit_mut_in(owner, p, |u| set_facing(u, i0)),
-                None => with_unit_mut(p, |u| set_facing(u, i0)),
-            };
+            with_unit_mut_in(owner.expect("placing editor airport"), p, |u| set_facing(u, i0));
             0
         }
         _ => return None,

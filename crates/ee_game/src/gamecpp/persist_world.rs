@@ -351,13 +351,14 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: Worl
     {
         if load {
             return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(
+                ctx.owner(),
                 ctx.areas.clone().expect("loaded world owner"),
                 file,
                 ctx.fixups(),
             ) as i64);
         }
         let areas = ctx.areas.as_ref().expect("live save owner");
-        crate::screens::civ_whole_ffi::ee_screens_aes_save(areas, file);
+        crate::screens::civ_whole_ffi::ee_screens_aes_save(ctx.owner(), areas, file);
     }
     #[cfg(test)]
     let _ = (ctx.areas.as_ref(), file, load);

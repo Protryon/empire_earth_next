@@ -447,18 +447,7 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         v,
     );
     let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    let Some(owner) = run.update_owner else {
-        // Leprosy start displays the whole footprint. Only ApplyEffect
-        // (an update operation) runs immunity searches.
-        debug_assert!(player.is_none());
-        let map = super::map::world_map();
-        return v
-            .iter()
-            .copied()
-            .filter(|[x, y]| super::map::map_tile(map, i64::from(*x), i64::from(*y)) != 0)
-            .collect();
-    };
-    let Some((mut tiles, protected)) = owner.inspect(std::panic::Location::caller(), |world| {
+    let Some((mut tiles, protected)) = run.owner.inspect(std::panic::Location::caller(), |world| {
         let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
         let map = world.map_by_handle(published as u64)?;
         let tiles: Vec<_> =
@@ -1000,7 +989,7 @@ fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
 
 /// The run's objects.
 struct Run<'a> {
-    update_owner: Option<&'a crate::sim_world::WorldCell>,
+    owner: &'a crate::sim_world::WorldCell,
     recording: &'a ee_sim::app::capture::Recording,
     random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
@@ -1162,16 +1151,17 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         // group
         // Resolve the caster and its variant together. A modified template
         // can use the morale bonus, and loading media can re-enter the game.
-        let (cx, variant) = super::records::read_unit(super::records::UnitKey::Handle(caster_unit), |world, unit| {
-            use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-            let kind = unit.rts.mObjectKind.mValue as usize;
-            let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
-            Some((cx, ee_sim::world::view::game_variant_id(world)))
-        })
-        .unwrap_or_default();
+        let (cx, variant) =
+            super::records::read_unit_in(r.owner, super::records::UnitKey::Handle(caster_unit), |world, unit| {
+                use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
+                let kind = unit.rts.mObjectKind.mValue as usize;
+                let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
+                Some((cx, ee_sim::world::view::game_variant_id(world)))
+            })
+            .unwrap_or_default();
         let area_effect =
             r.areas.create(0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant).expect("live area effect");
-        crate::gamecpp::gameops_direct::cx_area_effects_add(r.areas, cx, area_effect);
+        crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
         r.areas.release(area_effect);
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
@@ -1187,6 +1177,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_CLOAKING, 4) {
         crate::gamecpp::gameops_direct::cx_area_effects_remove(
+            r.owner,
             r.areas,
             crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize,
             8,
@@ -1374,7 +1365,12 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::KillTarget => {
             let u = target(c);
             crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
-            crate::gamecpp::gameops_direct::pl_deselect(unit_player(u), &[pa(u)], &[]);
+            crate::gamecpp::gameops_direct::pl_deselect(
+                r.owner,
+                super::records::unit_player_in(r.owner, u),
+                &[pa(u)],
+                &[],
+            );
             set_target(c, 0);
         }
         C::CasterSightOff => {
@@ -1576,7 +1572,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 /// The host of the classes' Rust runs (`EeCalamityHostFfi::call`, set by EECalamityUpdate.cpp's runs): the calamity
 /// as the Rust update has it for the world step, and back after it.
 pub fn calamity_call(
-    update_owner: Option<&crate::sim_world::WorldCell>,
+    owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     host: &mut super::calamity_io::CalHost,
     state: &mut EeCalamityState,
@@ -1584,7 +1580,7 @@ pub fn calamity_call(
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
     let r = Run {
-        update_owner,
+        owner,
         recording: &env.calamities.recording,
         random: &env.random,
         table: env.graphic_effects(),

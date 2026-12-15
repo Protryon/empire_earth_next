@@ -103,10 +103,17 @@ impl MsgHost for Network<'_> {
         super::msg_direct::saved_group(player as P, index) as u64
     }
     fn group_add(&mut self, handle: u64, unit: u64) {
-        ee_sim::units::group_obj::add(&mut ee_sim::units::group_host::GameGroups, group(handle as P), unit);
+        ee_sim::units::group_obj::add(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
+            group(handle as P),
+            unit,
+        );
     }
     fn group_clear(&mut self, handle: u64) {
-        ee_sim::units::group_obj::clear(&mut ee_sim::units::group_host::GameGroups, group(handle as P));
+        ee_sim::units::group_obj::clear(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
+            group(handle as P),
+        );
     }
     fn kill(&mut self, unit: u64) {
         crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
@@ -127,10 +134,10 @@ impl MsgHost for Network<'_> {
         msg_body(self.owner, body, message as P, self.shared);
     }
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
-        msg_select_list(player as P, how, ids);
+        msg_select_list(self.owner, player as P, how, ids);
     }
     fn select(&mut self, player: u64, how: SingleSelection, id: i64) {
-        msg_select(player as P, how, id);
+        msg_select(self.owner, player as P, how, id);
     }
     fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
         msg_resource(player as P, change, resource, amount);
@@ -145,7 +152,7 @@ impl MsgHost for Network<'_> {
         msg_unit_act(command, unit as P);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
-        msg_player_act(command, player as P, &self.shared.recording);
+        msg_player_act(self.owner, command, player as P, &self.shared.recording);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
         msg_world_act(message as P, command, self.shared, self.owner);
@@ -176,10 +183,10 @@ impl MsgHost for Network<'_> {
         with_selection_ids(|_, ids| ids[index] = id);
     }
     fn copy_selection(&mut self, player: u64) {
-        copy_local_selection(player as P);
+        copy_local_selection(self.owner, player as P);
     }
     fn reset_selection(&mut self, player: u64) {
-        reset_local_selection(player as P);
+        reset_local_selection(self.owner, player as P);
     }
     fn disable_jit(&mut self, player: u64) {
         disable_player_jit(player as P);

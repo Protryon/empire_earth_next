@@ -852,7 +852,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let dump = GameGroups.inspect(|world, _| {
+        let dump = GameGroups::for_owner(frame.owner).inspect(|world, _| {
             PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump()
         });
         if let Some(ids) = dump.selected {
@@ -960,7 +960,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     };
     let include_groups = flags & (0x200 | 0x40) != 0;
     let (mut sum, mut unit) = if flags & (3 | 8 | 0x20) != 0 || include_groups {
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(frame.owner).inspect(|world, _| {
             let (mut sum, first) = world.checksum_inputs(flags);
             if first == 0 && include_groups {
                 sum = sum.wrapping_add(groups(world));
@@ -979,7 +979,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
         }
         // A unit or goal callback may change the player lists or group members.
         if include_groups {
-            sum = sum.wrapping_add(GameGroups.inspect(|world, _| groups(world)));
+            sum = sum.wrapping_add(GameGroups::for_owner(frame.owner).inspect(|world, _| groups(world)));
         }
     }
     let r = p;
@@ -1643,7 +1643,8 @@ fn serve_load_save_requests(p: P, frame: PhysicsFrame<'_>) {
             let mut result = 0;
             let mut i = 0;
             while i < h(O::LoadSaveCount, p, &[]) {
-                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i])) as i64;
+                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(frame.owner, hp(O::LoadSaveAt, p, &[i]))
+                    as i64;
                 crate::lle::nemsg::release(hp(O::LoadSaveAt, p, &[i]));
                 h(O::LoadSaveSetNull, p, &[i]);
                 i += 1;

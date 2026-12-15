@@ -364,6 +364,7 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
 /// Local player, selection and target for one cursor update.
 pub struct EeScreensCursorRead<'a> {
     // The frame owns the world throughout one cursor update, including pick and release.
+    pub(super) owner: Option<&'a crate::sim_world::WorldCell>,
     pub(super) token: &'a ee_sim::world::WorldRead,
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,
@@ -375,7 +376,7 @@ pub struct EeScreensCursorRead<'a> {
 impl<'a> EeScreensCursorRead<'a> {
     pub(crate) fn empty(token: &'a ee_sim::world::WorldRead) -> Self {
         let null = core::ptr::null_mut();
-        Self { token, player: null, group: null, first: null, target: null }
+        Self { owner: None, token, player: null, group: null, first: null, target: null }
     }
 }
 
@@ -386,7 +387,7 @@ impl<'a> EeScreensCursorRead<'a> {
 pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> Option<i32> {
     use crate::screens::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView};
-    let EeScreensCursorRead { token: t, player, group, first, target } = *read;
+    let EeScreensCursorRead { owner: _, token: t, player, group, first, target } = *read;
     let unit = |h: *mut c_void| ee_sim::world::UnitView::of(t, h as u64);
     let selected = || {
         let g = GroupView::of(t, group as u64)?;

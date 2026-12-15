@@ -37,7 +37,13 @@ pub(crate) fn civh_show_selection_areas(player: i32) {
     else {
         return;
     };
-    ee_sim::units::group_obj::show_selection_areas(&mut ee_sim::units::group_host::GameGroups, group as *mut _);
+    super::hud_views::dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        ee_sim::units::group_obj::show_selection_areas(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            group as *mut _,
+        );
+    });
 }
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)

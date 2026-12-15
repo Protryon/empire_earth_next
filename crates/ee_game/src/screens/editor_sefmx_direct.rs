@@ -75,7 +75,15 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         // ---- the world, the camera and the view
         EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SEFMX_REFRESH_UNITS => {
-            crate::gamecpp::world::ee_gamecpp_world_sight_all(crate::gamecpp::records::g_world() as *mut c_void, false)
+            if let Some(owner) =
+                super::editor_form_ffi::editor_owner(p[1]).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))
+            {
+                crate::gamecpp::world::ee_gamecpp_world_sight_all(
+                    owner,
+                    crate::gamecpp::records::g_world() as *mut c_void,
+                    false,
+                );
+            }
         }
         EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
         EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {

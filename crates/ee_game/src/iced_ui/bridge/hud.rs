@@ -204,7 +204,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
         }
         hud::Action::SelectIdle { unit, shift } => {
             let Some(manager) = crate::screens::ui_objects::manager() else { return };
-            crate::screens::hot_keys_ffi::select_idle(unit, shift, &manager.session.camera);
+            crate::screens::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.session.camera);
         }
         hud::Action::SavedGroup { group, click } => {
             let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };

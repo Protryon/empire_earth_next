@@ -53,6 +53,12 @@ use super::P;
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
+static EFFECT_OWNER: std::sync::OnceLock<&'static crate::sim_world::WorldCell> = std::sync::OnceLock::new();
+
+pub(super) fn effect_owner() -> &'static crate::sim_world::WorldCell {
+    EFFECT_OWNER.get().copied().expect("effect world registered with world owner")
+}
+
 /// The simulation asks for effects synchronously on the current game
 /// thread. Creation may call back into the simulation between unit reads.
 #[cfg(not(test))]
@@ -62,11 +68,9 @@ pub(crate) struct GameEffects;
 impl ee_sim::world::effects::Effects for GameEffects {
     fn create(&self, request: &EffectRequest) -> EffectCreated {
         crate::sim_world::WorldScope::with_current(|scope| {
+            let session = scope.owner.expect("installed game world").shared();
             RenderEffects::create(
-                ee_render::gfx::effect_reads::EffectScope {
-                    world: scope.token(),
-                    session: &crate::sim_world::shared(),
-                },
+                ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session: &session },
                 request,
             )
         })
@@ -136,7 +140,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn unit_damaged(u: u64) {
-    let roll = super::records::read_unit(super::records::UnitKey::Handle(u as P), |world, unit| {
+    let roll = super::records::read_unit_in(effect_owner(), super::records::UnitKey::Handle(u as P), |world, unit| {
         Some(ee_sim::units::cls_status::DamageRoll::prepare(world, unit))
     })
     .expect("live effect unit");
@@ -217,7 +221,8 @@ fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
-    super::records::edit_unit(
+    super::records::edit_unit_in(
+        effect_owner(),
         unit as P,
         |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
         |target, value| target.complex.mCloaked = value,
@@ -225,9 +230,9 @@ fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
-    use super::records::{read_unit, UnitKey};
+    use super::records::{read_unit_in, UnitKey};
     let handle = ask_effect_unit(ask);
-    read_unit(UnitKey::Handle(handle as P), |world, unit| {
+    read_unit_in(effect_owner(), UnitKey::Handle(handle as P), |world, unit| {
         let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
         Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
     })
@@ -236,9 +241,10 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
 /// Fetch the collision registry alongside the farm's complex unit. Both the
 /// renderer lookup and SetScaledModel run after releasing the World borrow.
 fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
-    use super::records::{read_unit, UnitKey};
+    use super::records::{read_unit_in, UnitKey};
+    let owner = effect_owner();
     let unit = ask_effect_unit(ask);
-    let Some((complex, store)) = read_unit(UnitKey::Handle(unit as P), |w, u| {
+    let Some((complex, store)) = read_unit_in(owner, UnitKey::Handle(unit as P), |w, u| {
         Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
     }) else {
         return;
@@ -246,7 +252,7 @@ fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
     let volumes = ee_render::gfx::raster_direct::farm_volumes(ground, &store);
     crate::gamecpp::sim_calls::cu_set_scaled_model(complex, 0);
     if volumes.is_some() {
-        super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
+        super::records::with_unit_mut_in(owner, complex, |u| u.physical_model.built_volumes = volumes);
     }
 }
 fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
@@ -261,7 +267,7 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
 }
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     let unit = ask_effect_unit(ask);
-    super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
+    super::records::read_unit_in(effect_owner(), super::records::UnitKey::Handle(unit as P), |world, u| {
         Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
     .expect("live complex unit")
@@ -385,7 +391,8 @@ fn manager_world() -> EeGfxManagerWorld {
 
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
-pub(crate) fn register_gfx_layout() {
+pub(crate) fn register_gfx_layout(owner: &'static crate::sim_world::WorldCell) {
+    let _ = EFFECT_OWNER.set(owner);
     use crate::preload_media::EeGameGraphicObject as Go;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit::Unit;

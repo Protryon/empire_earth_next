@@ -84,7 +84,11 @@ pub fn ug_prepare_save() {
 
 /// `gWorld.RestartUnits()`.
 pub fn ug_restart_units() {
-    crate::gamecpp::world::ee_gamecpp_world_sight_all(world(), true);
+    super::hud_views::dispatch(|screen| {
+        if let Some(owner) = screen.owner {
+            crate::gamecpp::world::ee_gamecpp_world_sight_all(owner, world(), true);
+        }
+    });
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).

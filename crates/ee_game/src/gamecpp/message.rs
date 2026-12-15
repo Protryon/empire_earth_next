@@ -426,10 +426,10 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
 
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
-fn immediate_cargo_unload(m: P) {
+fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
     let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
-    let Some((transport, (carrier, passenger))) = super::records::read_unit(transport, |world, unit| {
+    let Some((transport, (carrier, passenger))) = super::records::read_unit_in(owner, transport, |world, unit| {
         let handle = unit.as_handle() as P;
         let cargo = cargo.resolve(world)?.as_handle() as P;
         Some((handle, unload_pair(world.units(), handle, cargo)?))
@@ -613,13 +613,14 @@ fn saved_group_select(
     let main_group = crate::screens::main_form_fields::main_group_key(form);
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
+    let mut groups = gh::GameGroups::for_owner(owner);
     group_obj::select_saved_group(
-        &mut gh::GameGroups,
+        &mut groups,
         group(pobj(pl).mActiveGroup.raw()),
         group(md::saved_group(pl, get_byte(m, 1) as i64)),
         true,
     );
-    if slot == local_slot && gh::GameGroups.inspect(|world, _| world.executing_local_selection) {
+    if slot == local_slot && groups.inspect(|world, _| world.executing_local_selection) {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
@@ -721,10 +722,10 @@ pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) 
 
 /// The improvement queued for the unit's type if its owner can buy it; otherwise the local owner hears an error
 /// click and sees the reason in the chat log.
-fn improve_unit(m: P) {
+fn improve_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let mut text = new_str();
     let Some(key) = UnitKey::message(get_i32(m, 1) as u32) else { return };
-    if let Some((owner, ty)) = super::records::read_unit(key, |world, unit| {
+    if let Some((owner, ty)) = super::records::read_unit_in(owner, key, |world, unit| {
         if unit.unit.mHitPoints <= 0 {
             return None;
         }
@@ -758,8 +759,8 @@ pub fn msg_body(
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
-        GameMessage::ImmediateCargoUnload => immediate_cargo_unload(m),
-        GameMessage::ImproveUnit => improve_unit(m),
+        GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
+        GameMessage::ImproveUnit => improve_unit(owner, m),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
@@ -778,11 +779,11 @@ pub fn msg_body(
 /// The saved game's request (the old EEMLoadOrSaveGame::LoadOrSave; EEPhysics::ServeLoadSaveRequests): the game
 /// saved under the requested name, the auto-saves rotated for an auto-save, the mouse restored and an error box
 /// shown on failure; the request's tick.
-pub fn ee_gamecpp_msg_load_or_save(m: P) -> i32 {
+pub fn ee_gamecpp_msg_load_or_save(owner: &crate::sim_world::WorldCell, m: P) -> i32 {
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::ee_gamecpp_ps_save_game(name, get_i32(m, 4) as u32, get_bool(m, 2), directory)
+        super::persist_save::ee_gamecpp_ps_save_game(owner, name, get_i32(m, 4) as u32, get_bool(m, 2), directory)
     }) as i64;
     if get_byte(m, 5) == 1 {
         super::persist_save::trim_auto_saves_now();
@@ -1035,25 +1036,23 @@ pub fn msg_sound(cue: MessageSound) {
 }
 
 /// EE_NETMSG_OP_SELECT_LIST: the ids added to and removed from (0), added to (1) or made (2) the player's selection.
-pub fn msg_select_list(pl: P, how: SelectionList, ids: &[i32]) {
+pub fn msg_select_list(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: SelectionList, ids: &[i32]) {
+    let mut groups = gh::GameGroups::for_owner(owner);
     match how {
-        SelectionList::Toggle => selection::add_units(&mut gh::GameGroups, pl as u64, ids, true),
-        SelectionList::Add => selection::add_units(&mut gh::GameGroups, pl as u64, ids, false),
-        SelectionList::Replace => selection::select_units(&mut gh::GameGroups, pl as u64, ids),
+        SelectionList::Toggle => selection::add_units(&mut groups, pl as u64, ids, true),
+        SelectionList::Add => selection::add_units(&mut groups, pl as u64, ids, false),
+        SelectionList::Replace => selection::select_units(&mut groups, pl as u64, ids),
     }
 }
 
 /// The network message uses a signed ID for removal and an unsigned ID for addition.
-pub fn msg_select(pl: P, how: SingleSelection, id: i64) {
+pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: SingleSelection, id: i64) {
+    let mut groups = gh::GameGroups::for_owner(owner);
     match how {
-        SingleSelection::Remove => {
-            selection::remove_unit_from_selected(&mut gh::GameGroups, pl as u64, id as i32 as i64)
-        }
-        SingleSelection::Add => selection::add_unit_to_selected(&mut gh::GameGroups, pl as u64, id as u32 as i64, true),
-        SingleSelection::Replace => {
-            selection::select_unit(&mut gh::GameGroups, pl as u64, id as u32 as i64, true, true)
-        }
-        SingleSelection::Clear => unselect_all(pl),
+        SingleSelection::Remove => selection::remove_unit_from_selected(&mut groups, pl as u64, id as i32 as i64),
+        SingleSelection::Add => selection::add_unit_to_selected(&mut groups, pl as u64, id as u32 as i64, true),
+        SingleSelection::Replace => selection::select_unit(&mut groups, pl as u64, id as u32 as i64, true, true),
+        SingleSelection::Clear => unselect_all(owner, pl),
     }
 }
 
@@ -1064,8 +1063,11 @@ fn set_game_result(pl: P, state: i64) {
 }
 
 /// EEPlayer::UnselectAllUnits.
-fn unselect_all(pl: P) {
-    ee_sim::units::player_body::unselect_all_units(&mut ee_sim::units::group_host::GameGroups, pl as u64);
+fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
+    ee_sim::units::player_body::unselect_all_units(
+        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+        pl as u64,
+    );
 }
 
 /// a resource added (0), taken (1), traded (2) or a tribute recorded.
@@ -1238,7 +1240,12 @@ pub fn msg_unit_act(command: UnitCommand, u: P) {
 }
 
 /// a player's one action.
-pub fn msg_player_act(command: PlayerCommand, pl: P, recording: &ee_sim::app::capture::Recording) {
+pub fn msg_player_act(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    command: PlayerCommand,
+    pl: P,
+    recording: &ee_sim::app::capture::Recording,
+) {
     match command {
         PlayerCommand::ShiftMode { enabled } => {
             pfields(pl).mShiftMode = enabled;
@@ -1287,20 +1294,20 @@ pub fn msg_player_act(command: PlayerCommand, pl: P, recording: &ee_sim::app::ca
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)
             ee_sim::units::player_body::clear_saved_group(
-                &mut ee_sim::units::group_host::GameGroups,
+                &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
                 pl as u64,
                 index as u8 as i32,
             );
         }
         PlayerCommand::AssignSaved { index } => {
             group_obj::assign(
-                &mut gh::GameGroups,
+                &mut gh::GameGroups::for_owner(owner),
                 group(md::saved_group(pl, index)),
                 group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
             );
         }
         PlayerCommand::Acknowledge { unit } => {
-            selection::play_acknowledgement(&mut gh::GameGroups, pl as u64, unit as u64);
+            selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
         }
         PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
@@ -1323,14 +1330,15 @@ pub fn msg_player_act(command: PlayerCommand, pl: P, recording: &ee_sim::app::ca
                 &[],
             ) as usize;
             if unit != 0 {
-                use super::records::{read_unit, UnitKey};
+                use super::records::{read_unit_in, UnitKey};
                 // Selection can change the group. Visit the original points in order.
-                let points = read_unit(UnitKey::Handle(unit), |world, unit| {
+                let points = read_unit_in(owner, UnitKey::Handle(unit), |world, unit| {
                     Some(world.patrol_groups().get_raw(unit.complex.mPatrolGroup?.to_raw())?.points().to_vec())
                 })
                 .unwrap_or_default();
+                let mut groups = gh::GameGroups::for_owner(owner);
                 for point in points {
-                    if !selection::try_select_unit(&mut gh::GameGroups, pl as u64, point, true) {
+                    if !selection::try_select_unit(&mut groups, pl as u64, point, true) {
                         break;
                     }
                 }
@@ -1344,20 +1352,17 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
     with_server_tail(super::globals::get!(gCommunications) as P, f)
 }
 
-pub(super) fn copy_local_selection(pl: P) {
+pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     let (selection, viewed) = selected_group_and_viewed(pl);
-    group_obj::copy_selection(
-        &mut gh::GameGroups,
-        group(selection),
-        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-    );
-    ee_sim::units::player_body::set_selected_viewed_unit(&mut ee_sim::units::group_host::GameGroups, pl as u64, viewed);
+    let mut groups = gh::GameGroups::for_owner(owner);
+    group_obj::copy_selection(&mut groups, group(selection), group(crate::gamecpp::pobj(pl).mActiveGroup.raw()));
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
 }
 
-pub(super) fn reset_local_selection(pl: P) {
-    unselect_all(pl);
+pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
+    unselect_all(owner, pl);
     group_obj::copy_selection(
-        &mut gh::GameGroups,
+        &mut gh::GameGroups::for_owner(owner),
         group(selected_group(pl)),
         group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
     );

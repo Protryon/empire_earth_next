@@ -4,7 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::gamecpp::records::{self, read_unit, UnitKey};
+use crate::gamecpp::records::{self, read_unit, read_unit_in, UnitKey};
 
 type Cpp = *mut core::ffi::c_void;
 
@@ -162,16 +162,19 @@ pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
     records::try_with_unit_class(unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead) -> bool {
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
     rec.o
         .mPicked
-        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall)))
+        .and_then(|id| read_unit_in(owner, UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall)))
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64))).unwrap_or(0)
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return 0 };
+    rec.o.mPicked.and_then(|id| read_unit_in(owner, UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64))).unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return 0 };
+    rec.o.mPicked.and_then(|id| read_unit_in(owner, UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: usize) -> bool {
     records::try_with_unit(complex, |u| u.complex.mIsBuilt).unwrap_or(false)
@@ -306,8 +309,9 @@ pub(crate) fn cur_flags(ctx: &CursorRead) -> i32 {
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
+    let Some(owner) = ctx.owner else { return false };
     let target = ctx.target as usize;
-    read_unit(UnitKey::Handle(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled))
+    read_unit_in(owner, UnitKey::Handle(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled))
         .unwrap_or(false)
 }
 

@@ -168,18 +168,23 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_KIND_FLAGS) => {
             current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.kind_flags()) as u32 as i64
         }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => {
-            i64::from(group_obj::count_units_of_kind(&mut GameGroups, group(selection()), i[1] as i32 as i64))
-        }
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => i64::from(group_obj::count_units_of_kind(
+            &mut GameGroups::for_owner(screen.owner?),
+            group(selection()),
+            i[1] as i32 as i64,
+        )),
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(selection(), i[1] as i32) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_TYPE_COUNT) => {
             i64::from(current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.unit_type_count(i[1] as i32)))
         }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => {
-            group_obj::find_unit_of_category(&mut GameGroups, group(selection()), i[1] as i32 as i64) as i64
-        }
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => group_obj::find_unit_of_category(
+            &mut GameGroups::for_owner(screen.owner?),
+            group(selection()),
+            i[1] as i32 as i64,
+        ) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => {
-            group_obj::find_unit_with_flags(&mut GameGroups, group(selection()), i[1] as u32) as i64
+            group_obj::find_unit_with_flags(&mut GameGroups::for_owner(screen.owner?), group(selection()), i[1] as u32)
+                as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
@@ -240,7 +245,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         }
         _ if key == EE_SCREENS_GAH_N_ACTIVE_CLEAR => {
             ee_sim::units::group_obj::clear(
-                &mut ee_sim::units::group_host::GameGroups,
+                &mut GameGroups::for_owner(screen.owner?),
                 crate::gamecpp::message::group(world.player(i[1] as usize)?.active_group_handle() as usize),
             );
             0
@@ -248,7 +253,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         _ if key == EE_SCREENS_GAH_N_COPY_SELECTION => {
             let pl = current()?;
             group_obj::copy_selection(
-                &mut GameGroups,
+                &mut GameGroups::for_owner(screen.owner?),
                 group(pl.selected_group_handle() as usize),
                 group(pl.active_group_handle() as usize),
             );
@@ -734,7 +739,18 @@ fn direct_case(
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
                 let pt = [f[0], f[1]];
+                let owner = screen.action_owner();
+                let owned_session;
+                let session = match screen.queued_session {
+                    Some(session) => session,
+                    None => {
+                        owned_session = owner.shared();
+                        &owned_session
+                    }
+                };
                 sys::ee_gamecpp_order_at_cursor(
+                    owner,
+                    session,
                     pt.as_ptr().cast(),
                     core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize),
                 );
@@ -742,10 +758,12 @@ fn direct_case(
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {
                 let pt = [f[0], f[1], f[2]];
-                use crate::gamecpp::records::{read_unit, UnitKey};
+                use crate::gamecpp::records::{read_unit_in, UnitKey};
                 use ee_sim::tech::calamity_cast_world::Cast;
-                let request = read_unit(UnitKey::Handle(i[1] as usize), |world, caster| {
-                    Cast::prepare(world, [p as u64, caster.as_handle(), i[5] as u64])
+                let request = screen.owner.and_then(|owner| {
+                    read_unit_in(owner, UnitKey::Handle(i[1] as usize), |world, caster| {
+                        Cast::prepare(world, [p as u64, caster.as_handle(), i[5] as u64])
+                    })
                 });
                 i64::from(request.map_or(1, |cast| cast.check(&pt, [i[2] as u32, i[3] as u32], i[4] != 0)))
             }

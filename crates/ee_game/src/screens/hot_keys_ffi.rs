@@ -5,6 +5,7 @@ use crate::screens::menus_ffi::Form;
 use ee_sim::{ids::UnitId, world::camera_targets::CameraTargets};
 
 struct Shortcut<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     host: &'a mut Form,
     camera: &'a CameraTargets,
     complexes: Vec<Option<UnitId>>,
@@ -16,13 +17,13 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
         return None;
     }
     let Some(manager) = super::ui_objects::manager() else { return Some(0) };
-    let mut shortcut = Shortcut { host, camera: &manager.session.camera, complexes: Vec::new() };
+    let mut shortcut = Shortcut { owner: manager.owner, host, camera: &manager.session.camera, complexes: Vec::new() };
     hot_keys::dispatch(&mut shortcut, event)
 }
 
-pub(crate) fn select_idle(unit: IdleUnit, shift: bool, camera: &CameraTargets) {
+pub(crate) fn select_idle(owner: &crate::sim_world::WorldCell, unit: IdleUnit, shift: bool, camera: &CameraTargets) {
     let mut host = Form::model();
-    unit.select(&mut Shortcut { host: &mut host, camera, complexes: Vec::new() }, shift);
+    unit.select(&mut Shortcut { owner, host: &mut host, camera, complexes: Vec::new() }, shift);
 }
 
 impl HotKeyHost for Shortcut<'_> {
@@ -42,14 +43,15 @@ impl HotKeyHost for Shortcut<'_> {
     fn center(&mut self, index: usize) {
         // Read the position after the selection callback. A stale generation
         // resolves to the original zero location, never to a replacement unit.
-        use crate::gamecpp::records::{read_unit, UnitKey};
+        use crate::gamecpp::records::{read_unit_in, UnitKey};
+        let owner = self.owner;
         let at = self
             .complexes
             .get(index)
             .copied()
             .flatten()
             .and_then(|id| {
-                read_unit(UnitKey::Id(id), |_, unit| {
+                read_unit_in(owner, UnitKey::Id(id), |_, unit| {
                     let m = unit.physical_model.location.m;
                     Some([m[0][3], m[1][3], m[2][3]])
                 })
