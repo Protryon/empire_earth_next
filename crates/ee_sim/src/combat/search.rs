@@ -5,7 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::combat::walks::EeCombatHandle;
+use crate::combat::walks::{EeCombatHandle, TargetCheck};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -121,10 +121,8 @@ pub trait SearchHost {
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's goal attacks the unit.
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is the unit's player or not its enemy.
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate class's technology in its owner's tree is of kind 6.
-    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    /// Check enemy status and technology in the candidate's tree.
+    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
     /// The candidate's hit points are positive.
     fn alive(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
@@ -516,10 +514,8 @@ impl Search {
         row: &[i32],
     ) -> bool {
         // the technology's kind is read before the tests, as the original did
-        let kind_6 = host.tech_kind_6(unit);
-        let passes = !host.not_enemy(unit)
-            && (!host.nature(unit) || host.attacked_by(unit))
-            && !kind_6
+        let check = host.list_target(unit);
+        let passes = check.acceptable(|| host.attacked_by(unit))
             && host.can_target_class(unit)
             && !host.foundation(unit)
             && host.alive(unit)

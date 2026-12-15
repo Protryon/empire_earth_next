@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::combat::pursuer::pursuer_of;
 use crate::combat::search::*;
-use crate::combat::walks::EeCombatHandle;
+use crate::combat::walks::{EeCombatHandle, TargetCheck};
 
 #[test]
 fn permute_is_the_original_shuffle() {
@@ -141,11 +141,11 @@ impl SearchHost for World {
     fn attacks_unit(&mut self, t: u64) -> bool {
         self.check("attacks_unit", t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.check("not_enemy", t)
-    }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.check("tech_kind_6", t)
+    fn list_target(&mut self, t: u64) -> TargetCheck {
+        let kind_six = self.check("tech_kind_6", t);
+        let enemy = !self.check("not_enemy", t);
+        let nature = enemy && self.check("nature", t);
+        TargetCheck { kind_six, enemy, nature }
     }
     fn alive(&mut self, t: u64) -> bool {
         self.check("alive", t)

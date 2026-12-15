@@ -34,9 +34,14 @@ impl SrHost for Mock {
     fn stats(&mut self, _unit: u64, _include_position: bool) -> EeCombatSearchIn {
         self.stats
     }
-    fn candidate(&mut self, _uni_t: u64, _t: u64) -> Candidate {
+    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
         self.candidate_reads += 1;
-        self.candidate
+        let kind_six = match technology {
+            TechnologyOwner::Skip => false,
+            TechnologyOwner::Target => self.kind_six == Some((t, t)),
+            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
+        };
+        Candidate { kind_six, ..self.candidate }
     }
     fn tick_random(&mut self) -> i32 {
         self.tick
@@ -98,9 +103,6 @@ impl SrHost for Mock {
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
         self.gather == Some((t, unit)) && include_gather
     }
-    fn kind_six(&mut self, owner: u64, t: u64) -> bool {
-        self.kind_six == Some((owner, t))
-    }
     fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
         self.log.push(Event::Retarget(unit, goal, t))
     }
@@ -127,7 +129,8 @@ impl SrHost for Mock {
         self.log.push(Event::Screen(unit, screen, candidate));
         false
     }
-    fn targetable(&mut self, unit: u64, class: u64) -> bool {
+    fn can_target(&mut self, unit: u64, target: u64) -> bool {
+        let class = self.class(target);
         self.targetable.push((unit, class));
         true
     }
@@ -161,7 +164,7 @@ fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
     for (enemy, hp, disabled, expected) in
         [(true, 10, true, false), (false, 10, false, false), (true, 0, false, false), (true, 10, false, true)]
     {
-        let mut m = Mock { candidate: Candidate { enemy, hp, disabled }, ..Default::default() };
+        let mut m = Mock { candidate: Candidate { enemy, hp, disabled, ..Default::default() }, ..Default::default() };
         assert_eq!(search(&mut m, Kind::Regions, UNIT).candidate(5), expected);
     }
 }
@@ -175,11 +178,11 @@ fn protected_disabled_units_and_sight_without_stats() {
     target.complex.mDisabledReason = 0x1a;
     let (id, t) = world.units_mut().insert(target, true);
     assert_eq!(search_stats(&world, world.units().get(id).unwrap(), None).reach, 1.25);
-    assert!(!candidate(&world, world.units().get(id).unwrap(), t).disabled);
+    assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
     world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0x1c;
-    assert!(!candidate(&world, world.units().get(id).unwrap(), t).disabled);
+    assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
     world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0;
-    assert!(candidate(&world, world.units().get(id).unwrap(), t).disabled);
+    assert!(candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
 }
 
 #[test]
@@ -214,13 +217,16 @@ fn list_tech_kind_and_pursues() {
     let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(s.tech_kind_6(5));
-    assert!(!s.tech_kind_6(6));
+    assert!(s.list_target(5).kind_six);
+    assert!(!s.list_target(6).kind_six);
     let mut s = search(&mut m, Kind::Pursuer, UNIT);
     assert!(!s.attacks_unit(5));
     assert!(s.pursues(5));
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-    assert!(!t.tech_kind_6(5));
+    assert!(!t.check_target(5, false).kind_six);
+    t.h.kind_six = Some((UNIT, 5));
+    assert!(t.check_target(5, false).kind_six);
+    assert!(!t.check_target(5, true).kind_six);
 }
 
 #[test]
@@ -311,7 +317,7 @@ fn find_new_target_retargets_the_choice() {
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(!calls.enabled_enemy(2));
+        assert!(!calls.check_target(2, false).enemy);
         assert!(!calls.screen(5));
         (vec![1, 2], Some(1))
     });
@@ -336,9 +342,9 @@ fn new_target_ignored_passes_the_argument() {
 #[test]
 fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
-        let mut m = Mock { candidate: Candidate { enemy, disabled, hp: 0 }, ..Default::default() };
+        let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
         let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-        assert_eq!(t.enabled_enemy(5), expected);
+        assert_eq!(t.check_target(5, false).enemy, expected);
         assert_eq!(m.candidate_reads, 1);
     }
 }
