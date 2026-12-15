@@ -350,20 +350,15 @@ fn release_classes(table: &mut crate::world::UnitClassTable) {
     }
 }
 
-fn record_removal(fields: &mut crate::world::unit_class_fields::EeUnitsUnitClassFields, now: impl FnOnce() -> i32) {
-    fields.mNumUnits -= 1;
-    if fields.mNumUnits == 0 {
-        fields.mLastUnitGoneTime = now();
+/// Resolve the current class from the unit in this lifecycle transaction.
+/// A missing unit or empty class slot leaves the counters unchanged.
+pub(crate) fn unit_removed(world: &mut crate::World, unit: u64, now: impl FnOnce() -> i32) {
+    let Some(id) = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass) else { return };
+    let Some(class) = world.class_mut(id) else { return };
+    class.fields.mNumUnits -= 1;
+    if class.fields.mNumUnits == 0 {
+        class.fields.mLastUnitGoneTime = now();
     }
-}
-
-#[cfg(not(test))]
-pub(crate) fn unit_removed(class: u64) {
-    crate::world::game_hooks::with_world_mut(|world| {
-        if let Some(class) = world.unit_classes_mut().by_handle_mut(class) {
-            record_removal(&mut class.fields, || ee_base::time::ee_time_get() as i32);
-        }
-    });
 }
 
 /// `EEComplexUnit::GetInverseMaxVelocity()`: the active group's, or the unit's stats'.

@@ -397,7 +397,9 @@ pub mod game {
             self.retire_unit(id)
         }
         fn removed(&mut self, unit: u64) {
-            crate::units::uc_rest::unit_removed(fwd::class(unit));
+            self.records(|world| {
+                crate::units::uc_rest::unit_removed(world, unit, || ee_base::time::ee_time_get() as i32)
+            });
         }
         fn shutting_down(&self) -> bool {
             ee_base::util::system::ee_util_shutdown_in_progress()
