@@ -787,7 +787,16 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    crate::sim_world::with_world_mut(|world| world.area_ids = ids);
+    // Take the pending continent block with the IDs it belongs to. The
+    // owned bytes survive map initialization without holding a World borrow.
+    let saved_regions = crate::sim_world::with_world_mut(|world| {
+        world.area_ids = ids;
+        if loaded {
+            ee_sim::astar::cm_file::take_regions(world)
+        } else {
+            None
+        }
+    });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
@@ -812,9 +821,6 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
     progress(18);
     super::app_direct::continents_clear(map(w));
-    // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
-    // below)
-    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
