@@ -225,7 +225,6 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn part_owner(&mut self, unit: u64, part: u64) -> u64;
     fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64;
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
@@ -328,7 +327,7 @@ pub trait UnitActions {
     fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i32);
-    fn post_production_update(&mut self, unit: u64);
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
