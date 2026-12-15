@@ -639,15 +639,9 @@ fn saved_group_select(m: P) {
                 crate::sim_world::shared().camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            let stats = gh::GameGroups.inspect(|world, _| {
-                if !world.executing_local_selection {
-                    return None;
-                }
-                Some(ee_sim::ids::StatsHandle::opt_u64(world.units().get_by_handle(unit as u64)?.unit.mStats))
-            });
-            if let Some(stats) = stats {
-                let sound = ee_sim::units::upgrade_media::game::sound(stats, true, -1) as *mut c_void;
-                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
+            use ee_sim::units::upgrade_media::{game::sound, GroupCue};
+            if let Some(sound) = sound(GroupCue::SavedSelection(unit as u64)) {
+                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound as *mut c_void);
             }
         }
     }
