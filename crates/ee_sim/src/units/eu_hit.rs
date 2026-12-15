@@ -147,16 +147,16 @@ pub mod game {
     fn react_if_idle(unit: u64) {
         const IDLE: u32 = 5000;
         const UNDER_ATTACK: i32 = 2018;
-        let script = rec::with_unit_and_class(unit, |w, u, _| {
+        let reaction = rec::with_unit_and_class(unit, |w, u, _| {
             let cx = w.units().get(u.unit.mComplexUnit?)?;
             let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
             if crate::units::script::action_kind_in(&w.scripts, action) != Some(IDLE) {
                 return None;
             }
-            Some(w.class(cx.unit.mUnitClass?)?.links.mAIScript.raw() as u64)
+            Some(crate::units::script::class_action(w, w.class(cx.unit.mUnitClass?)?, UNDER_ATTACK))
         })
         .flatten();
-        if !script.is_some_and(|s| crate::units::script::ee_units_script_find(s, UNDER_ATTACK) != 0) {
+        if reaction.unwrap_or(0) == 0 {
             return;
         }
         crate::units::cu_body::start_action(

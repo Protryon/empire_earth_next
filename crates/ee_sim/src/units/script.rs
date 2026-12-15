@@ -377,15 +377,17 @@ pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized))
     crate::world::game_hooks::with_world_mut(|w| std::ptr::from_ref(prepared.publish(&mut w.scripts)) as u64)
 }
 
-/// `EEUnitClass::FindAction`'s lookup: the script's action of an id (0: none).
-pub fn find_action(script: u64, id: i32) -> u64 {
-    if script == 0 {
-        return 0;
-    }
+/// Read the script of a class already resolved in this world.
+pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i32) -> u64 {
+    find_action_in(&world.scripts, class.links.mAIScript.raw() as u64, id)
+}
+
+#[cfg(test)]
+pub(super) fn find_action(script: u64, id: i32) -> u64 {
     crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
 }
 
-pub(crate) fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
+fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
@@ -473,11 +475,6 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
     };
     file.close();
     bytes
-}
-
-/// The script's action of an id (0: none).
-pub fn ee_units_script_find(script: u64, id: i32) -> u64 {
-    find_action(script, id)
 }
 
 #[cfg(test)]
@@ -617,6 +614,19 @@ mod tests {
         assert_eq!(std::ptr::from_ref(second.publish(&mut scripts)), registered);
         assert_eq!(scripts.by_action.len(), 1);
         assert_ne!(find_action_in(&scripts, registered as u64, ACTION_IDLE), 0);
+    }
+
+    #[test]
+    fn class_script_is_resolved_only_in_the_supplied_world() {
+        use crate::world::unit_class_fields::AiScriptHandle;
+        let mut owner = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        assert_eq!(class_action(&owner, &class, ACTION_IDLE), 0);
+        let script = prepare_script(b"world-owned action", &mut Files(vec![])).publish(&mut owner.scripts);
+        class.links.mAIScript = AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+        let idle = action_addr(&script.actions[&ACTION_IDLE]);
+        assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
+        assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), 0);
     }
 
     #[test]

@@ -114,7 +114,13 @@ pub(super) fn retaliate(object: u64, target: u64, location: bool) -> u64 {
 }
 pub(super) fn assist(helper: u64, goal: u64) {
     let clone = crate::units::goal_obj::clone_goal(goal);
-    if crate::units::script::ee_units_script_find(class_script(helper), start_action(clone)) == 0 {
+    // GetStartAction only queries the cloned goal. Resolve it outside the
+    // helper's borrow, then check the script and class together.
+    let action = start_action(clone);
+    if unit(helper, |world, u| Some(crate::units::script::class_action(world, u.class_in(world)?.unit_class(), action)))
+        .unwrap_or(0)
+        == 0
+    {
         return;
     }
     crate::units::goals::ee_units_unit_set_goal(helper, clone, true, 0);
@@ -127,11 +133,6 @@ pub(super) fn assist(helper: u64, goal: u64) {
     if let Some(class) = unit(helper, |w, u| Some(u.class_in(w)?.handle())) {
         crate::units::uck_kinds::game::action_changed(class, helper);
     }
-}
-
-/// `object->GetClass()->mAIScript`
-fn class_script(object: u64) -> u64 {
-    unit(object, |w, u| Some(u.class_in(w)?.links().mAIScript.raw() as u64)).unwrap_or(0)
 }
 
 /// `mHelpGoal->GetStartAction()`
