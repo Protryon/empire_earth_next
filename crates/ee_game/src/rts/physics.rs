@@ -767,8 +767,9 @@ impl PhysicsPlat for Plat {
     }
     fn sim_after_tick(&mut self, physics: usize) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {
-            let shared = crate::gamecpp::records::physics_obj(physics).shared.clone();
-            crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, &shared);
+            let physics = crate::gamecpp::records::physics_obj(physics);
+            let (owner, shared) = (physics.owner, physics.shared.clone());
+            crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, &shared);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {

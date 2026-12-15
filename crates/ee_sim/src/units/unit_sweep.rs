@@ -20,10 +20,11 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{game_hooks::GameWorld, PlayerView, UnitView, WorldView};
+use std::panic::Location;
 
 pub trait PlacementHost {
-    fn create_unit(&mut self, class: u64, player: u64, tile: (i64, i64)) -> u64;
+    fn create_unit(&mut self, class: u64, player_id: i32, tile: (i64, i64)) -> u64;
     fn add_pending(&mut self, player: u64);
     fn flush_placements(&mut self);
     fn place_on_ground(&mut self, unit: u64);
@@ -37,9 +38,26 @@ pub struct ClassInfo {
     pub model: Option<u8>,
 }
 
+/// The producing unit and its class, resolved together before issuing the order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Producer {
+    pub unit: u64,
+    pub class: u64,
+}
+
+pub enum Order {
+    Attack(u64),
+    Move([f32; 3]),
+}
+
+enum Command {
+    Produce(Production),
+    Issue(u64, Order),
+}
+
 pub trait UnitOrders: PlacementHost {
-    fn produce(&mut self, from: u64, class: u64) -> bool;
-    fn order(&mut self, unit: u64, target: u64, attack: bool);
+    fn produce(&mut self, producer: Producer, class: u64) -> bool;
+    fn order(&mut self, unit: u64, order: Order);
 }
 
 // ee/EEUnitClassIDs.h
@@ -141,13 +159,20 @@ pub fn target_of(domains: u8, class_index: usize, space: u64, carrier: u64, dock
 /// on the ground -> its id (0: none).
 fn create(
     h: &mut dyn PlacementHost,
-    t: &WorldRead,
+    owner: &dyn GameWorld,
     class: u64,
     player: u64,
     (x, y): (i64, i64),
     finish: &mut impl FnMut(u64),
 ) -> i64 {
-    let unit = h.create_unit(class, player, (x, y));
+    let mut player_id = 0;
+    owner.read(Location::caller(), &mut |world| {
+        player_id = world
+            .player_id_of_addr(player as usize)
+            .and_then(|slot| world.player(slot))
+            .map_or(0, |pl| pl.rts.mPlayerID as i32);
+    });
+    let unit = h.create_unit(class, player_id, (x, y));
     if unit == 0 {
         return 0;
     }
@@ -155,21 +180,43 @@ fn create(
     h.flush_placements();
     // Placement and completion can both change the arena. Resolve the unit
     // after the flush, release the borrow, then finish it before grounding it.
-    let placed = crate::units::rec::unit_view(t, unit).filter(UnitView::has_tile_node);
+    let mut placed = None;
+    owner.read(Location::caller(), &mut |world| {
+        placed = UnitView::from_world_handle(world, unit)
+            .filter(UnitView::has_tile_node)
+            .map(|u| u.complex_unit_handle_in(world));
+    });
     if let Some(producer) = placed {
-        finish(producer.complex_unit_handle());
+        finish(producer);
     }
     h.place_on_ground(unit);
-    crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.id()))
+    let mut id = 0;
+    owner.read(Location::caller(), &mut |world| {
+        id = world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID));
+    });
+    id
 }
 
-/// Producer `from` produces class `class`, its player's pending units added, the queued placements flushed -> done.
-fn produce(h: &mut dyn UnitOrders, from: u64, class: u64) -> bool {
-    let done = h.produce(from, class);
-    let player = crate::units::rec::unit_player_handle(from);
+/// Production can transfer or remove the producer before the pending list is flushed.
+fn produce(h: &mut dyn UnitOrders, owner: &dyn GameWorld, request: &Production) -> bool {
+    let done = h.produce(request.producer, request.class);
+    let mut player = 0;
+    owner.read(Location::caller(), &mut |world| {
+        let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.mPlayer);
+        player = crate::units::rec::player_handle_in(world, id);
+    });
     h.add_pending(player);
     h.flush_placements();
     done
+}
+
+fn position(world: &crate::World, target: u64) -> [f32; 3] {
+    let Some(u) = UnitView::from_world_handle(world, target) else { return [0.0; 3] };
+    if u.is_complex() {
+        return u.location_in(world);
+    }
+    let (x, y) = u.tile_xy();
+    [x as f32 + 0.5, y as f32 + 0.5, u.tile_in(world).map_or(0.0, |tile| tile.height())]
 }
 
 fn anchor(world: &crate::World, player: PlayerView<'_>) -> u64 {
@@ -236,7 +283,7 @@ fn find_spot(world: WorldView<'_>, player: u64, ty: i64, (cx, cy): (i64, i64)) -
 
 fn make_producers(
     h: &mut dyn UnitOrders,
-    t: &WorldRead,
+    owner: &dyn GameWorld,
     world: WorldView<'_>,
     producers: &mut [u32; 5],
     player: PlayerView<'_>,
@@ -246,16 +293,19 @@ fn make_producers(
     // remove it, so revalidate it before planning another producer.
     let mut selected = None;
     let mut pending = PRODUCER_TYPES.into_iter().enumerate();
-    while let Some((i, ty, class, origin)) = crate::world::game_hooks::with_world(|w| {
-        let handle = *selected.get_or_insert_with(|| anchor(w, player));
-        let unit = w.units().get_by_handle(handle)?;
-        pending.find_map(|(i, ty)| {
-            let (class, origin) = producer_plan(w, unit, producers[i], ty as usize)?;
-            Some((i, ty, class, origin))
-        })
-    }) {
+    loop {
+        let mut plan = None;
+        owner.read(Location::caller(), &mut |w| {
+            let handle = *selected.get_or_insert_with(|| anchor(w, player));
+            let Some(unit) = w.units().get_by_handle(handle) else { return };
+            plan = pending.find_map(|(i, ty)| {
+                let (class, origin) = producer_plan(w, unit, producers[i], ty as usize)?;
+                Some((i, ty, class, origin))
+            });
+        });
+        let Some((i, ty, class, origin)) = plan else { break };
         let Some((x, y)) = find_spot(world, player.handle(), ty, origin) else { continue };
-        let id = create(h, t, class, player.handle(), (x, y), finish);
+        let id = create(h, owner, class, player.handle(), (x, y), finish);
         if id != 0 {
             producers[i] = id as u32;
         }
@@ -270,7 +320,7 @@ struct Production {
     class: u64,
     index: usize,
     domains: u8,
-    from: u64,
+    producer: Producer,
     before: u32,
 }
 
@@ -337,7 +387,14 @@ fn next_production(
             class: class.as_handle(),
             index,
             domains: f.mDomains,
-            from,
+            producer: Producer {
+                unit: from,
+                class: world
+                    .units()
+                    .get_by_handle(from)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, |c| c.as_handle()),
+            },
             before,
         }));
     }
@@ -373,10 +430,10 @@ pub struct UnitSweep {
 impl UnitSweep {
     /// Finish each placed producer synchronously on the invoking driver's input stream.
     #[cfg(not(test))]
-    pub fn run(&mut self, token: &WorldRead, world: Option<WorldView<'_>>, finish: impl FnMut(u64)) {
+    pub fn run(&mut self, owner: &dyn GameWorld, world: Option<WorldView<'_>>, finish: impl FnMut(u64)) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, token, world, finish);
+        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, owner, world, finish);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 
@@ -385,7 +442,7 @@ impl UnitSweep {
         &mut self,
         h: &mut dyn UnitOrders,
         call: i64,
-        t: &WorldRead,
+        owner: &dyn GameWorld,
         world: Option<WorldView<'_>>,
         mut finish: impl FnMut(u64),
     ) -> (i64, i64) {
@@ -398,7 +455,7 @@ impl UnitSweep {
         let mut anchors = vec![0u64; n];
         for (p, a) in anchors.iter_mut().enumerate().skip(1) {
             let Some(player) = world.player(p) else { continue };
-            *a = make_producers(h, t, world, &mut producers[p], player, &mut finish);
+            *a = make_producers(h, owner, world, &mut producers[p], player, &mut finish);
         }
         let (mut made, mut failed) = (0, 0);
         let mut class_count = None;
@@ -423,28 +480,41 @@ impl UnitSweep {
             // still resolve each class and producer afresh after every order.
             let mut scan = None;
             let mut pending = None;
-            while let Some((step, [carrier, dock, space])) = crate::world::game_hooks::with_world(|w| {
-                let (candidates, targets) = scan.get_or_insert_with(|| {
-                    let end = *class_count.get_or_insert_with(|| w.class_count());
-                    let candidates = (((p + call as usize) & 1)..end).step_by(2);
-                    let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
-                    (candidates, targets)
+            loop {
+                let mut step = None;
+                owner.read(Location::caller(), &mut |w| {
+                    let (candidates, targets) = scan.get_or_insert_with(|| {
+                        let end = *class_count.get_or_insert_with(|| w.class_count());
+                        let candidates = (((p + call as usize) & 1)..end).step_by(2);
+                        let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
+                        (candidates, targets)
+                    });
+                    step =
+                        next_production(w, player, anchors[p], &producers[p], candidates, pending.take(), &mut failed)
+                            .map(|production| match production {
+                                ProductionStep::Produce(request) => Command::Produce(request),
+                                ProductionStep::Order { request, unit, attack } => {
+                                    let [carrier, dock, space] = *targets;
+                                    let target = target_of(request.domains, request.index, space, carrier, dock, town);
+                                    Command::Issue(
+                                        unit,
+                                        if attack { Order::Attack(target) } else { Order::Move(position(w, target)) },
+                                    )
+                                }
+                            });
                 });
-                next_production(w, player, anchors[p], &producers[p], candidates, pending.take(), &mut failed)
-                    .map(|production| (production, *targets))
-            }) {
                 match step {
-                    ProductionStep::Produce(request) => {
-                        if produce(h, request.from, request.class) {
+                    None => break,
+                    Some(Command::Produce(request)) => {
+                        if produce(h, owner, &request) {
                             pending = Some(request);
                         } else {
                             failed += 1;
                         }
                     }
-                    ProductionStep::Order { request, unit, attack } => {
+                    Some(Command::Issue(unit, order)) => {
                         made += 1;
-                        let target = target_of(request.domains, request.index, space, carrier, dock, town);
-                        h.order(unit, target, attack);
+                        h.order(unit, order);
                     }
                 }
             }
