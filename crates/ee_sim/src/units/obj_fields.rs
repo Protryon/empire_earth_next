@@ -228,24 +228,45 @@ pub struct GhostSnapshot {
     pub class: super::ghost_body::Class,
 }
 
+/// A single generation check and class lookup serve both drawing and placement.
+/// Keep the large footprint borrowed unless the caller needs the display fields.
+pub(super) struct GhostView<'w> {
+    pub world: &'w crate::World,
+    pub ghost: &'w GhostObj,
+    pub class: Option<super::ghost_body::Class>,
+}
+
+impl GhostView<'_> {
+    pub(super) fn snapshot(self) -> GhostSnapshot {
+        GhostSnapshot {
+            fields: self.ghost.fields,
+            transformation: self.ghost.transformation,
+            class: self.class.unwrap_or_default(),
+        }
+    }
+}
+
 impl GhostKey {
-    pub(super) fn read(&self, world: &crate::World) -> Option<GhostSnapshot> {
-        let id = match *self {
+    pub(super) fn read(self, world: &crate::World) -> Option<GhostView<'_>> {
+        let id = match self {
             Self::Index(index) => crate::app::ghosts::at_in(world, index)?,
             Self::Handle(handle) => ghost_id(handle)?,
         };
         let ghost = world.ghost(id)?;
-        let class = ghost.fields.mUnitClass.and_then(|id| world.class(id));
-        Some(GhostSnapshot {
-            fields: ghost.fields,
-            transformation: ghost.transformation,
-            class: class
-                .map_or_else(Default::default, |c| super::ghost_body::Class::from_fields(c.as_handle(), &c.fields)),
-        })
+        let class = ghost
+            .fields
+            .mUnitClass
+            .and_then(|id| world.class(id))
+            .map(|c| super::ghost_body::Class::from_fields(c.as_handle(), &c.fields));
+        Some(GhostView { world, ghost, class })
+    }
+
+    pub(super) fn resolve<T>(self, project: impl FnOnce(GhostView<'_>) -> T) -> Option<T> {
+        crate::world::game_hooks::with_world(|w| self.read(w).map(project))
     }
 
     pub fn snapshot(self) -> Option<GhostSnapshot> {
-        crate::world::game_hooks::with_world(|world| self.read(world))
+        self.resolve(|view| view.snapshot())
     }
 }
 

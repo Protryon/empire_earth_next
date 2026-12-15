@@ -38,7 +38,9 @@ pub struct HerdTick {
 /// Snapshot only one phase at a time. Events and improvements may change
 /// the queue, the active unit list, or the next operation's inputs.
 pub trait PlayerTickHost {
-    fn viewed_alone(&self) -> (bool, bool);
+    /// Record the pre-update player and inspect both view references.
+    fn begin_tick(&self) -> (bool, bool);
+    fn selected_view_alone(&self) -> bool;
     fn unview(&mut self);
     fn unselect_viewed(&mut self);
     fn validate_groups(&mut self);
@@ -150,11 +152,11 @@ fn tick_heal<H: PlayerTickHost + ?Sized>(h: &mut H) {
 
 /// `UpdatePlayer` over the host.
 pub fn update_player<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    let (viewed, mut selected) = h.viewed_alone();
+    let (viewed, mut selected) = h.begin_tick();
     if viewed {
         h.unview();
         // Unview can release references to the selected unit.
-        selected = h.viewed_alone().1;
+        selected = h.selected_view_alone();
     }
     if selected {
         h.unselect_viewed();
@@ -273,14 +275,19 @@ impl super::player::PlayerQuery for NextHealed {
     }
 }
 
-#[cfg(not(test))]
-struct ViewedUnits;
+pub(crate) enum ViewedUnits {
+    Begin(u32),
+    AfterUnview,
+}
 
-#[cfg(not(test))]
 impl super::player::PlayerQuery for ViewedUnits {
     type Output = (bool, bool);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let Some(p) = world.player_by_handle(player) else { return (false, false) };
+        let player = world.player_by_handle(player);
+        if let Self::Begin(time) = self {
+            crate::app::player_capture::capture_player_state(&world.recording, player, time);
+        }
+        let Some(p) = player else { return (false, false) };
         let alone = |unit: usize| {
             crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id)) == Some(1)
         };
@@ -367,9 +374,13 @@ impl PlayerTickHost for LivePlayer {
             q.map.remove(&key);
         });
     }
-    fn viewed_alone(&self) -> (bool, bool) {
+    fn begin_tick(&self) -> (bool, bool) {
         use super::player::PlayerQuery;
-        ViewedUnits.query(self.player)
+        ViewedUnits::Begin(self.tick.game_time).query(self.player)
+    }
+    fn selected_view_alone(&self) -> bool {
+        use super::player::PlayerQuery;
+        ViewedUnits::AfterUnview.query(self.player).1
     }
     fn unview(&mut self) {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
