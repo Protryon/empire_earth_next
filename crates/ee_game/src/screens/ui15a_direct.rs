@@ -261,7 +261,12 @@ pub(crate) fn uim_delete_form(form: usize) {
 }
 
 /// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
-pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32) {
+pub(crate) fn preview_wall_rust(
+    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    tiles: &[[i32; 2]],
+    technology: i32,
+    player: i32,
+) {
     let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
@@ -271,7 +276,7 @@ pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32
     let world_player = world.mPlayers[player as usize];
     sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, &long_tiles, &mut corners);
     ee_sim::units::ghost_make::build_wall_ghosts(
-        &mut crate::gamecpp::ghost_preview::footprint(),
+        &mut crate::gamecpp::ghost_preview::footprint(session),
         &long_tiles,
         &corners,
         i64::from(technology),
@@ -322,14 +327,14 @@ pub(crate) fn mf_tiles_add() {
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead) {
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(None, &tiles, wall.technology as i32, wall.player as i32);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead) {
     let form = rec.o.mForm;
     let Some(wall) = super::main_form_fields::wall(form as usize).map(|p| p.snapshot()) else { return };
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(None, &tiles, wall.technology as i32, wall.player as i32);
 }
 
 fn copy_intro_media(media: [Vec<u8>; 7]) {
@@ -1095,7 +1100,7 @@ pub(crate) fn mf_start_command(call: &FormCallHead) {
 }
 
 pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
-    sys::preview_gate_at(Ge2DPoint { x, y }, direction.0);
+    sys::preview_gate_at(None, Ge2DPoint { x, y }, direction.0);
 }
 
 pub(crate) fn mf_wall_update(call: &FormCallHead) {
@@ -1125,7 +1130,7 @@ pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
 }
 
 pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
-    sys::preview_gate_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
+    sys::preview_gate_at(None, ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
@@ -1200,7 +1205,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 }
 
 pub(crate) fn mf_preview_placement_mouse() {
-    sys::preview_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default());
+    sys::preview_at(None, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
 }
 
 pub(crate) fn mf_population_limit() -> i64 {
@@ -1339,7 +1344,7 @@ pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
 
 pub(crate) fn md_preview(call: &FormCallHead) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(call.o.mForm);
-    sys::preview_at(Ge2DPoint { x, y });
+    sys::preview_at(None, Ge2DPoint { x, y });
 }
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox

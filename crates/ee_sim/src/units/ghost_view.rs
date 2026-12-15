@@ -62,7 +62,7 @@ mod live {
         obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
-    impl<C: PlacementQueries> Preview<C> {
+    impl<C: PlacementQueries> Preview<'_, C> {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
@@ -81,10 +81,13 @@ mod live {
             });
         }
     }
-    impl<C: PlacementQueries> GhostHost for Preview<C> {
+    impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
         type Guard = ee_base::ts::safe::SectionGuard;
         fn lock(&self) -> Self::Guard {
-            crate::world::game_hooks::shared().ghost_units.lock()
+            match self.session {
+                Some(session) => session.ghost_units.lock(),
+                None => crate::world::game_hooks::shared().ghost_units.lock(),
+            }
         }
         fn changed(&mut self, on: bool) {
             ghosts::set_changed(on);
