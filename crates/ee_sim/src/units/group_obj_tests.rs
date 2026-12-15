@@ -633,13 +633,11 @@ fn active_groups_save_load_and_restore() {
     {
         add_member(&mut w, g, a, false);
         base_add(&mut w, g, b);
-        with_fields_mut(g as usize as u64, |f| {
-            f.mAction = 77;
-            f.mSpeed = 2.5;
-            f.mIsQueued = true;
-        });
+        use super::player::PlayerMutation;
+        GroupOrder { group: g as u64, action: Some(77), queued: Some(true), ..Default::default() }.apply();
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
         crate::world::game_hooks::with_world_mut(|world| {
+            world.groups_mut().get_raw_mut(g as u64).unwrap().fields.mSpeed = 2.5;
             let id = formation_of_in(world, g as u64);
             let f = crate::formations::units::formation_fields_mut_in(world, id);
             f.mHeading = 1.5;

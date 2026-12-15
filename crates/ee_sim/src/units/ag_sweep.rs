@@ -29,7 +29,7 @@ mod ag_host {
     pub fn ee_units_ag_keep_attackers(_g: u64) {}
     pub fn ee_units_ag_keep_mobile(_g: u64) {}
 }
-use crate::units::ag_fields::EeUnitsActiveGroupFields;
+use super::{group_obj::GroupOrder, player::PlayerMutation};
 use crate::units::unit_geom::position;
 use crate::world::{RecordRead, UnitView, WorldView};
 
@@ -105,12 +105,12 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     /// `mIsSpecialAttack` first
     fn run(&mut self, g: u64, goal: u64, action: i64, queued: bool, special: bool) {
         if special {
-            group_fields(g, |f| f.mIsSpecialAttack = true);
+            GroupOrder { group: g, special_attack: true, ..Default::default() }.apply();
         }
         self.h.set_goal(g, goal, queued);
         if action >= 0 {
             // the commands' way: the action, into the pending groups, Plan
-            group_fields(g, |f| f.mAction = action as i32);
+            GroupOrder { group: g, action: Some(action as i32), ..Default::default() }.apply();
             self.h.enqueue_and_plan(g, self.markers);
         }
     }
@@ -313,11 +313,6 @@ pub fn sweep(
 fn view<'t>(t: &'t RecordRead, u: u64) -> Option<UnitView<'t>> {
     // SAFETY: a live unit the sweep handed out
     crate::units::rec::unit_view(t, u)
-}
-
-/// A store on group `g`'s record (`EeUnitsActiveGroupFields`).
-fn group_fields(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields)) {
-    crate::units::group_obj::with_fields_mut(g, f);
 }
 
 /// The record's goal: its kind (-1: none), id and location.

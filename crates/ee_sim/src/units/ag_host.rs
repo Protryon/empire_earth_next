@@ -5,6 +5,7 @@
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use std::ffi::c_void;
 
+use super::player::PlayerMutation;
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -56,7 +57,7 @@ impl AgHost for AgGame {
         go::finish(&mut GameGroups, g as go::G)
     }
     fn set_moves_together(&mut self, g: u64) {
-        with_group_fields(g, |f| f.mMovesTogether = true);
+        go::GroupOrder { group: g, together: Some(true), ..Default::default() }.apply();
     }
     fn request_all_paths(&mut self, g: u64) {
         go::request_all_paths(&mut GameGroups, g as go::G)
@@ -72,7 +73,6 @@ impl AgHost for AgGame {
         }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
-        use super::player::PlayerMutation;
         go::Arrange { group, center, facing }.apply()
     }
     fn new_group(&mut self, g: u64) -> u64 {
@@ -88,8 +88,7 @@ impl AgHost for AgGame {
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
         let player = go::player_of(g);
-        go::set_goal(&mut GameGroups, ng as go::G, goal, queued);
-        with_group_fields(ng, |f| f.mAction = action);
+        go::order_goal(&mut GameGroups, ng as go::G, goal, queued, Some(action));
         GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
@@ -429,16 +428,6 @@ pub fn ee_units_ag_spread_around_tile(send: ag::MarkerSender, group: u64, x: i32
 const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
-
-/// The fields of a unit the group bodies read over the views: the unit's, its
-/// complex unit's (`mComplexUnit`), its class's and its stats'.
-// ---- the records in place (the units' state lane, round 1)
-use crate::units::ag_fields::EeUnitsActiveGroupFields;
-
-/// An active group's record (`EeUnitsActiveGroupFields`), for one access.
-fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
-    go::with_fields_mut(g, f)
-}
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]

@@ -143,7 +143,7 @@ pub fn goal_of(g: u64) -> u64 {
 
 #[cfg(test)]
 pub(crate) fn set_goal_raw(g: u64, goal: u64) {
-    try_group_mut(g, |gr| gr.goal = goal);
+    GroupOrder { group: g, goal: Some(goal), ..Default::default() }.apply();
 }
 
 /// Returns a selection's saved-group handle (0 if none/stale).
@@ -171,9 +171,37 @@ pub fn active_group_fields(g: u64) -> EeUnitsActiveGroupFields {
     try_group(g, |gr, _| gr.fields).unwrap_or_default()
 }
 
-/// Mutates an active group's plain fields (`EeUnitsActiveGroupFields`).
-pub fn with_fields_mut<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
-    try_group_mut(g, |gr| f(&mut gr.fields)).unwrap_or_default()
+/// Install the portions of an order furnished by the caller. In particular,
+/// a goal without an explicit action keeps the previous action.
+#[derive(Default)]
+pub(crate) struct GroupOrder {
+    pub group: u64,
+    pub action: Option<i32>,
+    pub queued: Option<bool>,
+    pub together: Option<bool>,
+    pub special_attack: bool,
+    pub goal: Option<u64>,
+}
+
+impl PlayerMutation for GroupOrder {
+    type Output = Option<u64>;
+    fn apply_in(self, world: &mut World) -> Self::Output {
+        let gr = world.groups_mut().get_raw_mut(self.group)?;
+        if let Some(goal) = self.goal {
+            gr.goal = goal;
+        }
+        if let Some(queued) = self.queued {
+            gr.fields.mIsQueued = queued;
+        }
+        if let Some(together) = self.together {
+            gr.fields.mMovesTogether = together;
+        }
+        if let Some(action) = self.action {
+            gr.fields.mAction = action;
+        }
+        gr.fields.mIsSpecialAttack |= self.special_attack;
+        Some(gr.player)
+    }
 }
 
 /// What the bodies read of a unit (an `EEComplexUnit`, its class and its stats; zeros for 0).
@@ -1861,27 +1889,39 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
 
 /// `ClearGoal()`.
 pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
-    let goal = with_group(g, |gr| gr.goal);
+    drop_goal(h, g);
+}
+
+fn drop_goal<H: GroupHost>(h: &mut H, g: G) -> u64 {
+    let goal = with_group_ref(g, |gr| gr.goal);
     if goal != 0 {
         h.delete_goal(goal);
     }
-    with_group(g, |gr| gr.goal = 0);
+    GroupOrder { group: raw_of(g), goal: Some(0), ..Default::default() }.apply().expect("live group handle")
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
 pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
+    order_goal(h, g, goal, queued, None);
+}
+
+pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool, action: Option<i32>) {
     let together = h.goal_moves_together(goal);
-    with_group(g, |gr| {
-        gr.goal = goal;
-        gr.fields.mIsQueued = queued;
-        gr.fields.mMovesTogether = together;
-    });
+    GroupOrder {
+        group: raw_of(g),
+        goal: Some(goal),
+        queued: Some(queued),
+        together: Some(together),
+        action,
+        ..Default::default()
+    }
+    .apply()
+    .expect("live group handle");
 }
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    clear_goal(h, g);
-    let player = with_group(g, |gr| gr.player);
+    let player = drop_goal(h, g);
     h.player_groups_push(player, GroupList::Finished, g as u64);
     with_group(g, |gr| {
         gr.references = gr.references.wrapping_add(1);
@@ -1939,7 +1979,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
 /// `RequestPaths(units)`: a path to the goal's tile for each cluster of the units (from its first unit's tile, the
 /// last cluster first); whether there was a cluster.
 pub fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
-    let goal = with_group(g, |gr| gr.goal);
+    let goal = with_group_ref(g, |gr| gr.goal);
     let location = h.goal_location(goal);
     let to = (um_floor(location[0]) as i64, um_floor(location[1]) as i64);
     if units.is_empty() {

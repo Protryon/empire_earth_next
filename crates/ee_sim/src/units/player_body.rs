@@ -353,8 +353,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         h.keep_mobile(g as u64);
         let goal = h.new_patrol_goal(point, point_patrol);
         go::clear_goal(h, g);
-        go::set_goal(h, g, goal, false);
-        go::with_fields_mut(g as usize as u64, |f| f.mAction = ACTION_MOVE_TO_NEXT_PATROL_POINT);
+        go::order_goal(h, g, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
         h.plan_patrol(g as u64);
     }
     h.list_clear(p, PlayerList::Repatrol, true);
