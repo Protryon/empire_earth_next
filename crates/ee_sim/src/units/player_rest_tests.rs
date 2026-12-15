@@ -369,10 +369,10 @@ impl RestHost for World {
     fn pg_points(&mut self, _: u64) -> Vec<u64> {
         self.points.clone()
     }
-    fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
+    fn footprint(&mut self, building: u64) -> Option<Footprint> {
         let (x, y) = self.tile(building);
         self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
-        Some((x, y, 2))
+        Some(Footprint { x, y, size: 2, recording: Default::default() })
     }
     fn complex_of(&mut self, u: u64) -> u64 {
         u
@@ -386,11 +386,11 @@ impl RestHost for World {
     fn location_z(&mut self, _: u64) -> f32 {
         1.0
     }
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+    fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
         self.refs.push(('r', bounds[2] as u64));
         units.extend_from_slice(&self.rect_units);
     }
-    fn block_ring(&mut self, _: i32, _: i32, _: i32, tiles: &mut Vec<[i32; 2]>) {
+    fn block_ring(&mut self, _: &Footprint, tiles: &mut Vec<[i32; 2]>) {
         self.refs.push(('b', 0));
         tiles.clone_from(&self.ring);
     }

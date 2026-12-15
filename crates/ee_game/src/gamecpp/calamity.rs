@@ -434,10 +434,18 @@ fn create_storm(kl: P, c: P) -> bool {
 
 /// The map tiles within the class's radius of the target (EECCAreaEffect 0xaf411: minus those an area effect makes
 /// immune when immunity blocks it; EECCLeprosy 0xb1a97: all).
-fn affected_tiles(areas: &AreaRecords, host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
+fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
+    let (areas, host, kl, c) = (run.areas, run.host, run.kl, run.c);
     let at = target_location(c);
     let v = host_tiles(host);
-    ee_sim::units::uu_ffi::tiles_in_radius(floor(at.x), floor(at.y), klass(kl).mRadiusTiles as u32, true, v);
+    ee_sim::units::uu_ffi::tiles_in_radius(
+        Some(run.recording),
+        floor(at.x),
+        floor(at.y),
+        klass(kl).mRadiusTiles as u32,
+        true,
+        v,
+    );
     let tiles = v.clone();
     let mut out = Vec::new();
     for t in tiles {
@@ -465,10 +473,11 @@ fn affected_tiles(areas: &AreaRecords, host: P, kl: P, c: P, immunity: bool) -> 
 /// own units too) and EECCLeprosy::ApplyEffect 0xb1dd3: the units in range whose type is in the unit set handed to
 /// the contagion helper; the area effects take enemies of the caster (of nature without one), the leprosy every unit
 /// but an immune one (which shows its immunity when immunity blocks the leprosy).
-fn apply_effect(areas: &AreaRecords, host: P, kl: P, c: P) {
+fn apply_effect(run: &Run<'_>) {
+    let (host, kl, c) = (run.host, run.kl, run.c);
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
     let at = target_location(c);
-    affected_tiles(areas, host, kl, c, !leprosy);
+    affected_tiles(run, !leprosy);
     let units = ee_sim::units::uu_ffi::units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32);
     *host_scratch(host) = units.clone();
     let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
@@ -508,8 +517,9 @@ fn apply_effect(areas: &AreaRecords, host: P, kl: P, c: P) {
 
 /// EECCLeprosy::ShowEffects 0xb1cca: the leprosy effect from the caster (or the target without one; 0xb1a52) to a
 /// random point on every affected tile.
-fn leprosy_effects(random: &ee_base::random::RandomStream, areas: &AreaRecords, host: P, kl: P, c: P) {
-    let tiles = affected_tiles(areas, host, kl, c, false);
+fn leprosy_effects(run: &Run<'_>) {
+    let (random, kl, c) = (run.random, run.kl, run.c);
+    let tiles = affected_tiles(run, false);
     let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
     for t in tiles {
         let x = t[0] as f32 + (random.generate() - 0.5) + 0.5;
@@ -525,7 +535,8 @@ fn leprosy_effects(random: &ee_base::random::RandomStream, areas: &AreaRecords, 
 
 /// EECCVolcano::ClearArea 0xb46bc: movable units off the volcano's footprint, to their next waypoint outside it, else
 /// onto the first free ring tile (nearest the sort corner), their path dropped.
-fn volcano_clear_area(host: P, uc: P, x: i32, y: i32) {
+fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
+    let host = run.host;
     let size = ucf(uc).mTileSize;
     let half = size / 2;
     let left = x.wrapping_sub(half);
@@ -538,7 +549,7 @@ fn volcano_clear_area(host: P, uc: P, x: i32, y: i32) {
         top: top as f32,
     };
     let v = host_scratch(host);
-    ee_sim::units::uu_ffi::units_in_rectangle(area.left, area.top, area.right, area.bottom, v);
+    ee_sim::units::uu_ffi::units_in_rectangle(run.recording, area.left, area.top, area.right, area.bottom, v);
     let units = v.clone();
     for &u in &units {
         let cx = complex(u as P);
@@ -572,7 +583,17 @@ fn volcano_clear_area(host: P, uc: P, x: i32, y: i32) {
         // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort
         // (EETileDistanceLess: the order of tiles at one distance is the introsort's)
         let tv = &mut ch(host).tiles;
-        ee_sim::units::uu_ffi::block_ring(0, left as i32, top as i32, size as i32, size as i32, tv, false, true);
+        ee_sim::units::uu_ffi::block_ring(
+            Some(run.recording),
+            0,
+            left as i32,
+            top as i32,
+            size as i32,
+            size as i32,
+            tv,
+            false,
+            true,
+        );
         let (cx0, cy0) = (left.wrapping_add(size).wrapping_sub(1), top);
         let d = |t: &ee_sim::units::uu_tiles::Tile| {
             let (dy, dx) = (cy0.wrapping_sub(t[1] as i32), cx0.wrapping_sub(t[0] as i32));
@@ -641,7 +662,8 @@ fn volcano_maximum_height(at: &Ge3DPoint) -> f32 {
 
 /// EECCVolcano::CreateVolcano 0xb4d19: the volcano unit for the calamity's player centred on the target, units cleared
 /// off its footprint, as the calamity's target.
-fn create_volcano(host: P, kl: P, c: P) {
+fn create_volcano(run: &Run<'_>) {
+    let (kl, c) = (run.kl, run.c);
     let mut t = GeTransformation::IDENTITY;
     let at = target_location(c);
     let index = klass(kl).mUnitClassIndex as i64;
@@ -651,7 +673,7 @@ fn create_volcano(host: P, kl: P, c: P) {
     let u = super::calamity_objects::create_unit(c, index as i32, t.m, cal(c).mPlayerNumber as i32);
     if u != 0 {
         crate::gamecpp::gameops_direct::cx_set_built(complex(u), &[1, 0, 1], &[]);
-        volcano_clear_area(host, uc, floor(at.x - 0.5) as i32, floor(at.y - 0.5) as i32);
+        volcano_clear_area(run, uc, floor(at.x - 0.5) as i32, floor(at.y - 0.5) as i32);
         set_target(c, u);
     }
 }
@@ -1024,7 +1046,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             }
         }
     } else if is(kind::CAL_K_LEPROSY, 1) {
-        leprosy_effects(r.random, r.areas, r.host, kl, c);
+        leprosy_effects(r);
     } else if is(kind::CAL_K_VOLCANO, 1) {
         // the placed effect at the volcano, then the highest ground around it
         let at = Ge3DPoint::new(call.x, call.y, call.z);
@@ -1420,7 +1442,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             launch_meteor(r.random, kl, c);
         }
         C::CreateVolcano => {
-            create_volcano(host, kl, c);
+            create_volcano(r);
             let volcano = target(c);
             eff_unit(volcano, effect(kl, 3), None);
             let result = eff_unit(volcano, effect(kl, 2), None);
@@ -1489,7 +1511,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::ApplyEffect => {
             capture(cap::CAL_W_APPLY_EFFECT, 0, 0, 0.0, 0.0);
-            apply_effect(r.areas, host, kl, c);
+            apply_effect(r);
         }
         C::PlacedEffect => {
             let at = Ge3DPoint::new(call.x, call.y, call.z);

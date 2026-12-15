@@ -30,6 +30,15 @@ impl ChecksumTarget for ee_base::error::checksum::EeErrorChecksum {
 use ee_base::error::checksum::EeErrorChecksum;
 use ee_base::fs::spec::EeFsMemFileObj;
 
+/// Retain the session while clearing each occupant. Placement callbacks can
+/// replace the building, so the ring must keep the original dimensions.
+pub struct Footprint {
+    pub x: i32,
+    pub y: i32,
+    pub size: i32,
+    pub recording: std::sync::Arc<crate::app::capture::Recording>,
+}
+
 pub trait RestHost {
     fn register_area(&mut self, area: u64);
     fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool;
@@ -124,15 +133,20 @@ pub trait RestHost {
     fn pg_is_town_patrol(&mut self, g: u64) -> bool;
     fn pg_points(&mut self, g: u64) -> Vec<u64>;
     /// The building tile and extent, unless its class needs no footprint clearance.
-    fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)>;
+    fn footprint(&mut self, building: u64) -> Option<Footprint>;
     fn complex_of(&mut self, u: u64) -> u64;
     fn location_z(&mut self, u: u64) -> f32;
     fn mesh_height(&mut self, x: f32, y: f32) -> f32;
     fn move_unit_to(&mut self, unit: u64, point: [f32; 3]);
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
-    fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>);
+    fn units_in_rectangle(
+        &mut self,
+        recording: &crate::app::capture::Recording,
+        bounds: [f32; 4],
+        units: &mut Vec<u64>,
+    );
+    fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
     fn movable(&mut self, unit: u64) -> bool;
     /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
     /// epoch range
@@ -475,13 +489,14 @@ const SET_NO_FOOTPRINT: i64 = 0x4c;
 /// waypoint of its path outside them, else to every free tile of the ring around the building it can stand on, the
 /// nearest to the building's top right first (the last one taken wins), its path dropped and idle there.
 pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
-    let Some((x, y, size)) = h.footprint(building) else { return };
+    let Some(footprint) = h.footprint(building) else { return };
+    let Footprint { x, y, size, .. } = footprint;
     let right = (size - 1).wrapping_add(x);
     // the GERectangle: bottom, left, right, top
     let (bottom, top, left, right_f) = ((size - 1).wrapping_add(y) as f32, y as f32, x as f32, right as f32);
     let mut units = Vec::new();
     let mut tiles = Vec::new();
-    h.units_in_rectangle([left, top, right_f, bottom], &mut units);
+    h.units_in_rectangle(&footprint.recording, [left, top, right_f, bottom], &mut units);
     for u in units {
         let unit = h.complex_of(u);
         if unit == 0 || unit == building || !h.movable(unit) {
@@ -505,7 +520,7 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
         if moved {
             continue;
         }
-        h.block_ring(x, y, size, &mut tiles);
+        h.block_ring(&footprint, &mut tiles);
         // std::sort by EETileDistanceLess(right, y) (MSVC's: the ties' order is its)
         let d = |t: &[i32; 2]| {
             let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
@@ -1139,7 +1154,7 @@ pub mod game {
             // SAFETY: as above
             group_points(group)
         }
-        fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
+        fn footprint(&mut self, building: u64) -> Option<Footprint> {
             rec::with_unit_and_class(building, |world, unit, class| {
                 let class = class?;
                 let kind = class.fields.mUnitType;
@@ -1148,7 +1163,12 @@ pub mod game {
                 {
                     return None;
                 }
-                Some((unit.rts.mTileX as i32, unit.rts.mTileY as i32, class.fields.mTileSize as i32))
+                Some(Footprint {
+                    x: unit.rts.mTileX,
+                    y: unit.rts.mTileY,
+                    size: class.fields.mTileSize,
+                    recording: world.shared.recording.clone(),
+                })
             })?
         }
         fn complex_of(&mut self, u: u64) -> u64 {
@@ -1168,12 +1188,17 @@ pub mod game {
         fn location_z(&mut self, u: u64) -> f32 {
             crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)
         }
-        fn units_in_rectangle(&mut self, b: [f32; 4], units: &mut Vec<u64>) {
-            crate::units::uu_ffi::units_in_rectangle(b[0], b[1], b[2], b[3], units);
+        fn units_in_rectangle(
+            &mut self,
+            recording: &crate::app::capture::Recording,
+            b: [f32; 4],
+            units: &mut Vec<u64>,
+        ) {
+            crate::units::uu_ffi::units_in_rectangle(recording, b[0], b[1], b[2], b[3], units);
         }
-        fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>) {
-            let (x, y, size) = (x as i32, y as i32, size as i32);
-            crate::units::uu_ffi::block_ring(0, x, y, size, size, tiles, false, true);
+        fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
+            let Footprint { x, y, size, .. } = *footprint;
+            crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
         }
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0

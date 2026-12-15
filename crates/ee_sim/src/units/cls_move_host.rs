@@ -36,11 +36,9 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 }
 
 impl MoveHost for ClsGame {
-    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<ee_base::random::RandomStream>) {
+    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
-        super::uu_cases::read_records(|records| {
-            (records.placed(unit, None).0.player_id, records.0.shared.random.clone())
-        })
+        super::uu_cases::read_records(|records| (records.placed(unit, None).0.player_id, records.0.shared.clone()))
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
@@ -117,20 +115,29 @@ impl MoveHost for ClsGame {
     fn tile_line(&mut self, from: Tile, to: Tile, ends: bool, thin: bool) -> Vec<Tile> {
         self.0.tile_line(from[0], from[1], to[0], to[1], ends, thin)
     }
-    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
-        uu_ffi::move_in_direction(x, y, direction, distance)
+    fn move_in_direction(
+        &mut self,
+        recording: &crate::app::capture::Recording,
+        x: f32,
+        y: f32,
+        direction: i32,
+        distance: i32,
+    ) -> [f32; 2] {
+        uu_ffi::move_in_direction(recording, x, y, direction, distance)
     }
-    fn turn_away(&mut self, random: &ee_base::random::RandomStream, direction: i32, spread: bool) -> i32 {
-        uu_ffi::ee_units_uu_turn_away(random, direction, i32::from(spread))
+    fn turn_away(&mut self, shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
+        uu_ffi::ee_units_uu_turn_away(shared, direction, i32::from(spread))
     }
     fn pursuer_of(&mut self, unit: u64) -> u64 {
         crate::units::uu_search::game::ee_units_sr_pursuer_of(unit)
     }
-    fn direction_to(&mut self, from: u64, to: u64) -> i32 {
+    fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32 {
         // `EEGetDirectionTo` of the two units' tiles (its UUNT note)
-        let tile = tile_of;
-        let (a, b) = (tile(from), tile(to));
-        uu_ffi::ee_units_uu_tile_direction(a.0, a.1, b.0, b.1)
+        let (a, b) = super::uu_cases::read_records(|reader| {
+            let tile = |unit| rec::unit_in(reader.0, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            (tile(from), tile(to))
+        });
+        uu_ffi::tile_direction(Some(recording), a, b)
     }
     fn line_of_sight(&mut self, unit: u64) -> f32 {
         crate::units::unit_geom::with_unit(unit, crate::units::unit_geom::line_of_sight).expect("a live unit")

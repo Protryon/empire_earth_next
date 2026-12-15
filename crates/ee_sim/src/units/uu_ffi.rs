@@ -64,8 +64,15 @@ pub(crate) fn square_ring_tiles(
 }
 
 /// `EEGetTilesInRadius` (35): appended to `tiles`.
-pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(35);
+pub fn tiles_in_radius(
+    recording: Option<&crate::app::capture::Recording>,
+    x: i32,
+    y: i32,
+    radius: u32,
+    inclusive: bool,
+    tiles: &mut Vec<Tile>,
+) {
+    let n = Note::for_recording(35, recording);
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
     uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
     n.t(tiles);
@@ -89,8 +96,14 @@ pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> [i32;
 }
 
 /// `EEMoveInDirection` (31).
-pub fn move_in_direction(x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
-    let n = Note::begin(31);
+pub fn move_in_direction(
+    recording: &crate::app::capture::Recording,
+    x: f32,
+    y: f32,
+    direction: i32,
+    distance: i32,
+) -> [f32; 2] {
+    let n = Note::for_recording(31, Some(recording));
     n.f(x).f(y).i(direction.into()).i(distance.into());
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
@@ -99,7 +112,14 @@ pub fn move_in_direction(x: f32, y: f32, direction: i32, distance: i32) -> [f32;
 
 /// `EEGetTileDirection` (14).
 pub fn ee_units_uu_tile_direction(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
-    let n = Note::begin(14);
+    tile_direction(None, (x1, y1), (x2, y2))
+}
+pub(super) fn tile_direction(
+    recording: Option<&crate::app::capture::Recording>,
+    (x1, y1): (i32, i32),
+    (x2, y2): (i32, i32),
+) -> i32 {
+    let n = Note::for_recording(14, recording);
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu_tiles::tile_direction(x1, y1, x2, y2);
     n.i(r.into());
@@ -137,6 +157,7 @@ pub fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> u8 {
 /// `EEGetBlockRing` (21; `square`: `EEGetSquareBlockRing`, 22) on `tiles` (cleared unless `append`).
 #[allow(clippy::too_many_arguments)]
 pub fn block_ring(
+    recording: Option<&crate::app::capture::Recording>,
     corners: i32,
     x: i32,
     y: i32,
@@ -146,7 +167,7 @@ pub fn block_ring(
     append: bool,
     square: bool,
 ) {
-    let n = Note::begin(if square { 22 } else { 21 });
+    let n = Note::for_recording(if square { 22 } else { 21 }, recording);
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -214,8 +235,15 @@ pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
 }
 
 /// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
-pub fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &mut Vec<u64>) -> i32 {
-    let n = Note::begin(38);
+pub fn units_in_rectangle(
+    recording: &crate::app::capture::Recording,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    units: &mut Vec<u64>,
+) -> i32 {
+    let n = Note::for_recording(38, Some(recording));
     n.f(left).f(top).f(right).f(bottom).us(units);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
@@ -495,10 +523,10 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 }
 
 /// `EETurnAway` (32).
-pub fn ee_units_uu_turn_away(random: &ee_base::random::RandomStream, direction: i32, spread: i32) -> i32 {
-    let n = Note::begin(32);
+pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
+    let n = Note::for_recording(32, Some(&shared.recording));
     n.i(direction.into()).i(spread.into());
-    let r = uu::turn_away(random, direction, spread);
+    let r = uu::turn_away(&shared.random, direction, spread);
     n.i(r.into());
     r
 }

@@ -860,7 +860,7 @@ pub mod game {
             crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);
+            crate::units::uu_ffi::block_ring(None, corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);
         }
     }
 

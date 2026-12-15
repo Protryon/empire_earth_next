@@ -118,7 +118,7 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
-    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<ee_base::random::RandomStream>) {
+    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         (self.unit(unit).player_id, Default::default())
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
@@ -224,17 +224,24 @@ impl MoveHost for Mock {
     fn tile_line(&mut self, from: Tile, to: Tile, _ends: bool, _thin: bool) -> Vec<Tile> {
         vec![from, to]
     }
-    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
+    fn move_in_direction(
+        &mut self,
+        _: &crate::app::capture::Recording,
+        x: f32,
+        y: f32,
+        direction: i32,
+        distance: i32,
+    ) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn turn_away(&mut self, _: &ee_base::random::RandomStream, direction: i32, spread: bool) -> i32 {
+    fn turn_away(&mut self, _: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
         self.say(format!("turn_away {direction} {spread}"));
         (direction + 4) % 8
     }
     fn pursuer_of(&mut self, _unit: u64) -> u64 {
         self.pursuer
     }
-    fn direction_to(&mut self, _from: u64, _to: u64) -> i32 {
+    fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
         6
     }
     fn line_of_sight(&mut self, _unit: u64) -> f32 {
