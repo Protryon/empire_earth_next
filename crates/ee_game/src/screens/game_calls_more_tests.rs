@@ -18,11 +18,11 @@ fn not_here() {
 #[test]
 fn the_hot_keys_and_chat() {
     let mut f = Fake::default();
-    f.answer("hot_key_unit_x", &[0]).answer("hot_key_unit_y", &[2]).answer("hot_key_unit_z", &[3]);
+    f.out("hot_key_location", 0).out("hot_key_location", 2).out("hot_key_location", 3);
     run(&mut f, EE_SCREENS_GAME_HK_CENTER, 4, 0, 0, 0);
     assert_eq!(
         f.calls(),
-        "hot_key_unit_x(4)\nhot_key_unit_y(4)\nhot_key_unit_z(4)\ncamera_set_changed()\n\
+        "hot_key_location(4, [0.0, 0.0, 0.0])\ncamera_set_changed()\n\
          camera_set_location(0.0, 2.0, 3.0, false, true)\nmini_map_refresh()\nset_camera_following(false)"
     );
     let mut f = Fake::default();
