@@ -1246,12 +1246,18 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time, &view);
     #[cfg(not(test))]
-    if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
-    {
-        if let Some(sample) = hash {
-            let physics = object(p);
-            sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
-        }
+    let ai_tick = {
+        let log = crate::game_log::ee_game_log_on();
+        let physics = object(p);
+        ee_sim::ai::next_game::schedule::Tick::begin(
+            ai_time,
+            log,
+            &physics.random.seed,
+            &physics.members.mInputMessagesProcessed,
+        )
+    };
+    #[cfg(not(test))]
+    if let Some(tick) = ai_tick {
         let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),

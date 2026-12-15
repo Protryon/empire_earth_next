@@ -168,16 +168,42 @@ fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::
     unlink_unit(w.units_mut(), id)
 }
 
-fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
-    let Some(unit) = h.records(|w| {
-        let record = w.units_mut().get_mut(id)?;
+/// The base destructor installs the simple-unit kind before dispatching
+/// FreeNode. The callback may retire this generation or reuse its slot.
+pub(super) struct BaseDestruction {
+    id: crate::ids::UnitId,
+    handle: u64,
+}
+
+impl BaseDestruction {
+    #[cfg(test)]
+    pub(super) fn target(&self) -> (crate::ids::UnitId, u64) {
+        (self.id, self.handle)
+    }
+
+    pub(super) fn begin(units: &mut crate::world::Units, id: crate::ids::UnitId) -> Option<Self> {
+        let record = units.get_mut(id)?;
         record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-        Some(record.as_handle())
-    }) else {
-        return;
-    };
-    h.free_node(unit);
-    finish_destruction(h, id);
+        Some(Self { id, handle: record.as_handle() })
+    }
+
+    fn finish(self, h: &mut impl Lifecycle) {
+        h.free_node(self.handle);
+        finish_destruction(h, self.id);
+    }
+
+    pub(super) fn retire(self, lifecycle: &mut Game) {
+        #[cfg(not(test))]
+        self.finish(lifecycle);
+        #[cfg(test)]
+        finish_destruction(lifecycle, self.id);
+    }
+}
+
+fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
+    if let Some(base) = h.records(|w| BaseDestruction::begin(w.units_mut(), id)) {
+        base.finish(h);
+    }
 }
 
 fn finish_destruction(h: &mut impl UnitRecords, id: crate::ids::UnitId) {
@@ -320,14 +346,16 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     handle
 }
 
-/// Keep the original generation visible through the last FreeNode callback.
-/// Headless tests skip the game callback but use the same validity check,
-/// store cleanup and arena retirement.
-pub(super) fn retire_unit(id: crate::ids::UnitId) {
-    #[cfg(not(test))]
-    destroy(&mut Game, id);
-    #[cfg(test)]
-    finish_destruction(&mut Game, id);
+impl Game {
+    /// Keep the original generation visible through the last FreeNode callback.
+    /// Headless tests skip the game callback but use the same validity check,
+    /// store cleanup and arena retirement.
+    pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
+        #[cfg(not(test))]
+        destroy(self, id);
+        #[cfg(test)]
+        finish_destruction(self, id);
+    }
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
@@ -366,7 +394,7 @@ pub mod game {
             crate::units::unit_calls::game::free_node(unit)
         }
         fn retire(&mut self, id: crate::ids::UnitId) {
-            retire_unit(id)
+            self.retire_unit(id)
         }
         fn removed(&mut self, unit: u64) {
             crate::units::uc_rest::unit_removed(fwd::class(unit));

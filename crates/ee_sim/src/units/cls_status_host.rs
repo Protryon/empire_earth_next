@@ -90,19 +90,22 @@ impl StatusHost for ClsGame {
             st::CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events }
         })
     }
-    fn fade_state(&mut self, unit: u64) -> (st::StatusFields, i32, Clock) {
-        crate::units::rec::with_world_unit(unit, |world, _, unit| {
-            let status = st::StatusFields::from(&unit.complex);
-            let power =
-                world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)).map_or(0, |s| s.fields.mPower);
-            let clock = clock_in(crate::world::WorldView::from_world(world).expect("the world"));
-            (status, power, clock)
-        })
-        .unwrap_or_default()
+    fn fade_state(&mut self, unit: u64, capitol: bool) -> (st::StatusFields, bool, Clock) {
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, handle| {
+                let unit = world.units().get_by_handle(handle)?;
+                let status = st::StatusFields::from(&unit.complex);
+                let power =
+                    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)).map_or(0, |s| s.fields.mPower);
+                let clock = clock_in(crate::world::WorldView::from_world(world).expect("the world"));
+                let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, unit);
+                Some((status, visible, clock))
+            })
+            .flatten()
+            .unwrap_or_default()
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::cu_view::current_player()
-            .is_some_and(|player| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, player) != 0)
+        crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};

@@ -320,9 +320,10 @@ fn restore_cloak(unit: u64) {
     {
         return;
     }
-    let current = crate::units::cu_view::current_player().unwrap_or(0);
-    let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
-    let cloakable = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsCloakable).unwrap_or(false);
+    let (visible, cloakable) = crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+        (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
+    })
+    .unwrap_or_default();
     crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
     if visible {
         move_unit(unit, Movement::Show);
@@ -379,11 +380,6 @@ fn continent_by_id(id: u16) -> u64 {
     crate::astar::world_view::cm().map_or(0, |r| {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
     })
-}
-
-/// `gWorld.GetResourceUsers(unit)` creates a zero count on first access.
-pub(crate) fn resource_users(unit: u64) -> i32 {
-    crate::units::rec::with_units_mut(|units| units.resource_users(unit) as i32)
 }
 
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
@@ -764,8 +760,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(unit, Movement::Show);
     }
-    fn start_gathering(&mut self, unit: u64) {
-        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, true));
+    fn start_gathering(&mut self, unit: u64, resource: u64) {
+        super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);

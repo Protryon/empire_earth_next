@@ -22,15 +22,16 @@ impl UpdateTarget {
 
 #[cfg(not(test))]
 impl UpdateTarget {
-    fn record(self) -> Option<crate::units::store::EeUnitRecord> {
-        crate::units::store::live_record(self.id).filter(|record| record.object == self.unit)
+    fn record(self, queries: crate::units::unit_queries::UnitQueries) -> Option<crate::units::store::EeUnitRecord> {
+        queries.inspect_link(|world, _| world.update_record(self.id, self.unit))
     }
 
     /// Record reads validate the original unit identity after each callback.
     pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
-        let mut run = LiveUpdate { queries: UnitQueries { unit: self.unit, class }, conversion_due: false };
-        sequence.run(self.frame, &mut run, &mut || self.record());
+        let queries = UnitQueries { unit: self.unit, class };
+        let mut run = LiveUpdate { queries, conversion_due: false };
+        sequence.run(self.frame, &mut run, &mut || self.record(queries));
         run.conversion_due
     }
 
@@ -40,7 +41,7 @@ impl UpdateTarget {
             crate::units::notes::ee_units_note_action_begin,
             |target| {
                 let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
-                sequence.run(host, &mut || target.record());
+                sequence.run(host, &mut || target.record(host));
             },
             crate::units::notes::ee_units_note_action_end,
         );

@@ -34,6 +34,7 @@ struct Fake {
     units: BTreeMap<u64, (u64, bool, u64)>,
     unit_reads: Vec<u64>,
     capture: bool,
+    player_edits: usize,
     enabled: bool,
     names: Vec<(Option<StatsHandle>, f32)>,
 
@@ -227,15 +228,17 @@ impl EvHost for Fake {
         self.visited_classes.push(class);
         *self.class
     }
-    fn with_player_fields<R: Default>(&mut self, _player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
-        f(&mut self.player)
-    }
-    type Upgrades = Self;
-    fn edit_upgrades<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+    type Records = Self;
+    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
         edit(self)
     }
 }
-impl UpgradeEdits for Fake {
+impl EventEdits for Fake {
+    fn player_fields(&mut self, _player: u64) -> Option<&mut EeUnitsPlayerFields> {
+        self.player_edits += 1;
+        Some(&mut self.player)
+    }
+
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
         if walk.start.take().is_some() {
             walk.class = CLASS;
@@ -353,6 +356,24 @@ fn a_missing_upgrade_records_both_empty_blocks_without_mutating_stats() {
 }
 
 #[test]
+fn tribute_fee_capture_contains_both_sides_of_one_player_edit() {
+    let mut h = Fake::new();
+    h.capture = true;
+    h.player.mPopulationLimitBonus = 7;
+    h.player.mTributeFee = 0.5;
+    h.player.mBB44 = true;
+    h.effects = vec![EeScenarioEvEffect { mFactor: 0.25, ..effect(2, 38) }];
+    h.events = vec![vec![0]];
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(h.player_edits, 1);
+    assert_eq!(h.records[0].tag, tag(b"EVAT"));
+    let words = [0, 0, 38, 2, 2, 7, 0.5f32.to_bits(), 1, 0, 0, 2, 7, 0.25f32.to_bits(), 1];
+    let expected: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(h.records[0].data, expected);
+    assert_eq!(h.records[1].tag, tag(b"EVRN"));
+}
+
+#[test]
 fn without_capture_no_record_and_the_player_attributes_apply_once() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mFactor: 0.25, ..effect(2, 38) }];
@@ -433,6 +454,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     let class_id = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     unit.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: 0, unit, set: 0 };

@@ -23,8 +23,8 @@ pub(super) struct WorldRecords;
 
 impl Records for WorldRecords {
     fn class(&mut self, handle: usize, read: impl FnOnce(&EeUnitsUnitClassUpgradeFields, &EeUnitsUnitClassFields)) {
-        ee_sim::world::unit_class_upgrade::with_upgrade_class(handle as u64, |upgrade, class| {
-            if let Some(class) = class {
+        ee_sim::world::unit_class_upgrade::with_upgrade(handle as u64, |upgrade, world| {
+            if let Some(class) = upgrade.class_id().and_then(|id| world.class(id)) {
                 read(&upgrade.fields, &class.fields);
             }
         });

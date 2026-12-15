@@ -596,13 +596,13 @@ pub enum Change {
     Link(Link, u64),
     PreviousNext(bool),
     Stop,
+    PatrolGroup(u64),
     Field(Field),
 }
 
 /// Local edits require only the unit, including contact and queue changes.
 pub enum Field {
     Sound(Option<SoundInstanceHandle>),
-    PatrolGroup(Option<PatrolGroupId>),
     TimeWarp,
     ClearHeal,
     ClearConversion,
@@ -677,10 +677,20 @@ impl Change {
     }
 
     pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
+        let id = rec::unit_id_in(world, handle);
+        if let Self::PatrolGroup(route) = self {
+            if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
+                unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
+            }
+            if route != 0 {
+                world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
+            }
+            return false;
+        }
         let retained = |cargo| {
             rec::unit_id_in(world, cargo).and_then(|id| world.units().holders(id)).is_some_and(|count| count > 1)
         };
-        let Some(id) = rec::unit_id_in(world, handle) else {
+        let Some(id) = id else {
             return matches!(self, Self::UnloadCargo { cargo, .. } if retained(cargo));
         };
         // Resolve links and stats before taking the mutable unit reference.
@@ -822,6 +832,7 @@ impl Change {
                     crate::units::cu_inline::set_velocity(&mut x.complex, bc, 0.0);
                 }
             }
+            Self::PatrolGroup(_) => unreachable!(),
             Self::Field(field) => {
                 if let Some(record) = world.units_mut().get_mut(id) {
                     return field.apply(record);
@@ -837,7 +848,6 @@ impl Field {
         let cx = &mut record.complex;
         match self {
             Self::Sound(value) => cx.mSound = value,
-            Self::PatrolGroup(value) => cx.mPatrolGroup = value,
             Self::TimeWarp => cx.mColor = ee_base::math::types::GeColor { red: 0.2, green: 0.2, blue: 1.0 },
             Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
             Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
@@ -1509,9 +1519,9 @@ mod recording {
                 Self::Link(key, value) => {
                     (if peer.is_some() { Trace::PeerLink(key) } else { Trace::Link(key) }, value, 0, 0)
                 }
+                Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x, 0, 0),
                 Self::Field(field) => match field {
                     Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x) as u64, 0, 0),
-                    Field::PatrolGroup(x) => (Trace::SetPatrolGroup, x.map_or(0, PatrolGroupId::to_raw), 0, 0),
                     Field::TimeWarp => (Trace::SetTimeWarp, 0, 0, 0),
                     Field::ClearHeal => (Trace::SetClearHeal, 0, 0, 0),
                     Field::ClearConversion => (Trace::SetClearConversion, 0, 0, 0),

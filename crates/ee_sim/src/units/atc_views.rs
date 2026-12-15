@@ -239,7 +239,18 @@ mod tests {
         assert_eq!(with_atc(p, |a| a.used_cargo), Some(0));
         ee_units_atc_remove_airport(p, airport);
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
-        delete(p);
+        let player = crate::world::game_hooks::with_world_mut(|world| {
+            let mut owner = Box::new(crate::world::Player::new());
+            owner.objects.mAirTraffic[0] = Some(p);
+            world.register_unplaced_player(owner)
+        });
+        host_add_airport(p, airport);
+        assert_eq!(holders(), Some(2));
+        delete(player, 0);
+        crate::world::game_hooks::with_world_mut(|world| {
+            let owner = world.take_player_by_addr(player as usize).unwrap();
+            assert_eq!(owner.objects.mAirTraffic[0], None);
+        });
         assert_eq!(with_atc(p, |a| a.slot_count()), None);
         // the airport's reference was taken and given back
         assert_eq!(holders(), Some(1));

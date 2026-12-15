@@ -104,25 +104,23 @@ pub struct Tick {
 impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
-    pub fn begin(time: u32, log: bool) -> Option<(Self, Option<trace::TraceSample>)> {
-        crate::world::game_hooks::with_world(|w| {
-            let scheduled = !w.ai_schedule.players.is_empty();
-            let session = &w.ai_session;
-            if log {
-                crate::ai::personality::set_trace_on(session);
-            }
-            if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
-                return None;
-            }
-            // Sample the unit chain and tick here. Physics reads its counters
-            // after the borrow ends, before the separate AI checksum.
-            let hash = if scheduled && crate::ai::personality::trace_hash_on(session) {
-                trace::unit_hash(w, time)
-            } else {
-                None
-            };
-            Some((Self { time, session: session.clone() }, hash))
-        })
+    pub fn begin(time: u32, log: bool, seed: &u32, inputs: &i32) -> Option<Self> {
+        trace::SyncRequest::Tick { time, log, seed, inputs }.sample().tick
+    }
+
+    /// A scheduled player can be temporarily absent from the live slots.
+    /// Conversely a restored micro script may need work before collection.
+    pub(super) fn start_in(w: &crate::World, time: u32, log: bool) -> Option<(Self, bool)> {
+        let session = &w.ai_session;
+        if log {
+            crate::ai::personality::set_trace_on(session);
+        }
+        let scheduled = !w.ai_schedule.players.is_empty();
+        if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
+            return None;
+        }
+        let trace_hash = scheduled && crate::ai::personality::trace_hash_on(session);
+        Some((Self { time, session: session.clone() }, trace_hash))
     }
 
     /// Advance micro scripts, then prepare this interval's player, if due.

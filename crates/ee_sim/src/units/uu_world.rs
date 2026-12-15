@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
 use crate::units::uu::{
-    extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line,
+    extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
     UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::can_place_unit_on_tile;
@@ -860,9 +860,10 @@ pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, 
             continue;
         }
         let p = h.position(u);
-        let other = view(h, u).class();
+        let (record, overlap) = h.inspect_unit(u, Some(Overlap::Set(class.overlap_unit_set())));
+        let other = UuView(record).class();
         let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
-        if near && !h.unit_set_contains(other.unit_type(), class.overlap_unit_set()) {
+        if near && !overlap {
             return false;
         }
     }

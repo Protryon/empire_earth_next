@@ -112,6 +112,11 @@ impl AreaHost for World {
         EeHerdPoint { mX: 5, mY: 6 }
     }
 }
+impl World {
+    fn lookup(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
+}
 impl HerdHost for World {
     fn this(&self) -> u64 {
         HERD
@@ -119,8 +124,15 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, members: HerdMembers<'_>) {
-        members.fill(|_| &self.prey, |id| self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p));
+    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
+        let ids = match members {
+            HerdMembers::Draft(ids) => ids,
+            HerdMembers::Prey(_) => &self.prey,
+        };
+        ids.iter().map(|&id| self.lookup(id)).collect()
+    }
+    fn resolve(&mut self, id: u32) -> u64 {
+        self.lookup(id)
     }
     fn reference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() += 1;
@@ -186,11 +198,23 @@ impl HerdHost for World {
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
     }
-    fn formation(&mut self, _: Formation, center: Ge3DPoint, _: &[u64]) -> Vec<Slot> {
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+        let units = if matches!(plan, Formation::MoveTo { place: false, .. }) {
+            Vec::new()
+        } else {
+            self.resolve_members(HerdMembers::Draft(ids))
+        };
+        let center = match plan {
+            Formation::MoveTo { center, .. } => center,
+            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
+            Formation::Surround { target } => self.position(target),
+        };
         self.formation_center = [center.x, center.y, center.z];
-        self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect()
+        let slots =
+            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
+        (units, slots)
     }
-    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u64]) -> bool {
+    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
     }
     fn media(&mut self, media: u64, load: bool) {

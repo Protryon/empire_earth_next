@@ -804,13 +804,11 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::PatrolGroup) as u64 != 0 {
-        s.h.patrol_dereference(s.unit);
+    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
+    if old != 0 {
+        s.h.patrol_dereference(s.unit, old);
     }
-    s.h.write_record(s.unit, Change::Field(Field::PatrolGroup(crate::ids::PatrolGroupId::from_raw(group))));
-    if group != 0 {
-        s.h.patrol_reference(s.unit, group);
-    }
+    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.

@@ -81,7 +81,7 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
     assert_eq!(unit_influence(handle).map(|(owner, _)| owner), Some(1));
     assert_eq!(unit_influence(f.tree_addr as u64), None, "no class");
     assert_eq!(unit_influence(0), None);
-    let (new_id, reused) = crate::cp::cp_world_mut(|w| {
+    let (new_id, reused) = crate::world::game_hooks::with_world_mut(|w| {
         let mut unit = w.units_mut().remove(old_id).unwrap().unit;
         unit.rts.mPlayer = None;
         w.units_mut().insert(unit, false)

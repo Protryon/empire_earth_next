@@ -208,13 +208,9 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         plan_group(state, Action::kActionDropoffResource as i32);
     }
     fn acknowledge_group(&mut self, player: u32) {
-        if self.group_first().is_none() {
-            return;
-        }
+        use crate::units::upgrade_media::{game::sound, GroupCue};
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        let first = group_obj::unit_at(group, 0);
-        let Some(stats) = views::read_unit(first, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)) else { return };
-        let sound = crate::units::upgrade_media::game::sound(stats, false, -1);
+        let Some(sound) = sound(GroupCue::ScenarioOrder(group as u64)) else { return };
         G::acknowledge(self.scene.player(player as usize).unwrap_or(0), sound);
     }
     fn group_patrol_point(&mut self, target: u32) {

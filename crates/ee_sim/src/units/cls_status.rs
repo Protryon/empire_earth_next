@@ -106,7 +106,7 @@ pub trait StatusHost {
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     /// Snapshot the unit again after cloak detection has run its callbacks.
-    fn fade_state(&mut self, unit: u64) -> (StatusFields, i32, Clock);
+    fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock);
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -191,10 +191,10 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
         return;
     }
     h.cloak_detection(class, unit);
-    let (status, power, clock) = h.fade_state(unit);
+    let (status, visible_capitol, clock) = h.fade_state(unit, unit_type == T_CAPITOL);
     let before = status.opacity;
     let cloaked = status.cloakable && status.cloaked;
-    let pulse = unit_type == T_CAPITOL && power > 0 && !h.cloaked_enemy(unit) && status.pulse;
+    let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
     if h.noting() {
         let words = [
@@ -442,8 +442,8 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade_state(&mut self, unit: u64) -> (StatusFields, i32, Clock) {
-            (self.status(unit), self.stats.mPower, TEST_CLOCK)
+        fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock) {
+            (self.status(unit), capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit), TEST_CLOCK)
         }
         fn cloaked_enemy(&mut self, _unit: u64) -> bool {
             self.enemy

@@ -10,6 +10,7 @@
 
 use super::next_scan::Scan;
 use super::units_bind::{BindingWorld, Game};
+use crate::cp::Selection;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 
@@ -615,11 +616,11 @@ pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let users = crate::units::host_fwd::resource_users(resource.handle());
+    let (users, kind) = crate::units::gather_world::workers_and_type(resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }
-    if resource.class().map(|c| c.unit_type()) != Some(TYPE_FORAGE_BUSH) {
+    if kind != Some(TYPE_FORAGE_BUSH) {
         return true;
     }
     // the resource centre holding it

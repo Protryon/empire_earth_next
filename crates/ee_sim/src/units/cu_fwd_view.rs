@@ -215,8 +215,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle> {
         crate::ids::ActionHandle::from_u64(find_action(unit, action))
     }
-    fn land_continent(&mut self, unit: u64) -> u16 {
-        crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game, unit)
+    fn set_land_planet(&mut self, unit: u64) {
+        crate::units::uu_cloak::game::set_land_planet(unit);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
@@ -649,8 +649,7 @@ impl LiveUnit {
         crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
-        crate::units::cu_view::current_player()
-            .is_some_and(|p| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(self.0, p) != 0)
+        crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
         crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))

@@ -293,9 +293,9 @@ pub struct MapSize {
 }
 
 pub enum Formation {
-    Chase,
-    MoveTo { radius: f32, place: bool },
-    Surround,
+    Chase { target_id: u32 },
+    MoveTo { center: Ge3DPoint, radius: f32, place: bool },
+    Surround { target: u64 },
 }
 
 pub struct MoveGoal {
@@ -318,21 +318,8 @@ const OFF_MAP: i32 = -10000;
 /// The editing herd owns its draft. A prey herd must be read from the
 /// live table after releasing the previous target (which can reenter).
 pub enum HerdMembers<'a> {
-    Draft(&'a [u32], &'a mut [u64]),
-    Prey(u64, &'a mut Vec<u64>),
-}
-
-impl HerdMembers<'_> {
-    pub(super) fn fill<'w>(self, members: impl FnOnce(u64) -> &'w [u32], resolve: impl Fn(u32) -> u64) {
-        match self {
-            Self::Draft(ids, out) => {
-                for (&id, handle) in ids.iter().zip(out) {
-                    *handle = resolve(id);
-                }
-            }
-            Self::Prey(herd, out) => out.extend(members(herd).iter().copied().map(resolve)),
-        }
-    }
+    Draft(&'a [u32]),
+    Prey(u64),
 }
 
 /// Non-owning hunting candidate. Only the winner needs its unit roster.
@@ -348,15 +335,16 @@ pub trait HerdHost: AreaHost {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve_members(&mut self, members: HerdMembers<'_>);
-    fn resolve(&mut self, id: u32) -> u64 {
-        let mut handle = [0];
-        self.resolve_members(HerdMembers::Draft(&[id], &mut handle));
-        handle[0]
-    }
+    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64>;
+    fn resolve(&mut self, id: u32) -> u64;
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
+    fn join(&mut self, unit: u64, herd: u64) -> (bool, u32) {
+        self.set_herd(unit, herd);
+        let animal = self.unit(unit);
+        (animal.initialized, animal.graze_time)
+    }
     fn set_graze(&mut self, u: u64, t: u32);
     fn set_grow_time(&mut self, u: u64, t: u32);
     fn set_growth(&mut self, u: u64, growth: f32);
@@ -374,8 +362,8 @@ pub trait HerdHost: AreaHost {
     fn hull_distance(&mut self, a: u64, b: u64) -> f32;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
-    fn formation(&mut self, plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot>;
-    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u64]) -> bool;
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
+    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
     fn animal_media(&mut self, animal: u64) -> u64;
@@ -453,17 +441,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
     /// `mUnits` as a list of units (`assign(mUnits.begin(), mUnits.end())`).
     fn units(&mut self) -> Vec<u64> {
-        let ids = &self.f.mLists.units;
-        let mut handles = vec![0; ids.len()];
-        self.h.resolve_members(HerdMembers::Draft(ids, &mut handles));
-        handles
+        self.h.resolve_members(HerdMembers::Draft(&self.f.mLists.units))
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min
     }
     fn stand(&mut self, u: u64, x: i32, y: i32) -> bool {
-        let members = self.units();
-        self.h.stand(u, x, y, &members)
+        self.h.stand(u, x, y, &self.f.mLists.units)
     }
 
     // ---- the record's own steps
@@ -582,17 +566,16 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             self.f().mContinent = continent;
             self.h.reference(unit);
             let this = self.h.this();
-            self.h.set_herd(unit, this);
+            let (initialized, graze_time) = self.h.join(unit, this);
             self.lists().units.push(u.handle);
-            let u = self.h.unit(unit);
-            self.f().mIsActive = u.initialized;
+            self.f().mIsActive = initialized;
             let a = self.animal();
             let now = self.h.game_time();
             if now >= 0 {
                 let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
                 self.h.set_graze(unit, (now as i32).wrapping_add(r) as u32);
             } else {
-                self.h.set_graze(unit, u.graze_time.wrapping_add(a.mMinGrazeTime as u32));
+                self.h.set_graze(unit, graze_time.wrapping_add(a.mMinGrazeTime as u32));
             }
             for i in (0..self.unit_count()).rev() {
                 let p = self.unit_at(i);
@@ -679,11 +662,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         if self.target_moving() {
-            let units = self.units();
-            let target = self.target();
-            let position = self.h.position(target);
-            let slots = self.h.formation(Formation::Chase, position, &units);
-            let mut units = units;
+            let plan = Formation::Chase { target_id: self.f.mTarget };
+            let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
             while let Some(&u) = units.last() {
                 let info = self.h.unit(u);
                 if info.tile_x != OFF_MAP && !info.disabled {
@@ -732,9 +712,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let dims = self.h.map_size();
         let on_map = (x as u32) < dims.width && (y as u32) < dims.height;
         let place = on_map && self.h.continent_at(x, y) == self.f().mContinent;
-        let units = if place { self.units() } else { Vec::new() };
-        let slots = self.h.formation(Formation::MoveTo { radius: radius as f32, place }, center, &units);
-        let mut units = units;
+        let plan = Formation::MoveTo { center, radius: radius as f32, place };
+        let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
         if place {
             while let Some(&u) = units.last() {
                 let info = self.h.unit(u);
@@ -1060,8 +1039,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         if best_herd != 0 {
-            let mut others = Vec::new();
-            self.h.resolve_members(HerdMembers::Prey(best_herd, &mut others));
+            let others = self.h.resolve_members(HerdMembers::Prey(best_herd));
             let mut target = 0u64;
             let mut nearest = 0.0f32;
             for &u in others.iter().rev() {
@@ -1239,10 +1217,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `Surround`: the herd on a ring round the target (the nearest animal to each slot, from the last); it becomes
     /// the target.
     fn surround(&mut self, target: u64) {
-        let position = self.h.position(target);
-        let units = self.units();
-        let mut slots = self.h.formation(Formation::Surround, position, &units);
-        let mut units = units;
+        let (mut units, mut slots) = self.h.formation(Formation::Surround { target }, &self.f.mLists.units);
         while !units.is_empty() && !slots.is_empty() {
             let mut best = 0u64;
             let mut best_index = 0usize;
