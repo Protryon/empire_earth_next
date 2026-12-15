@@ -284,9 +284,8 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
+pub fn ee_gamecpp_state_repair_restorables(shared: &ee_sim::world::game_hooks::SharedWorld) {
     let mut i = 0;
-    let shared = crate::sim_world::shared();
     while let Some(r) = shared.restorables.at(i) {
         match r {
             Restorable::Effects(m) => {
@@ -304,7 +303,7 @@ pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers(r.to_raw(), &shared);
+                ee_sim::units::dop_calls::repair_pointers(r.to_raw(), shared);
             }
         }
         i += 1;
@@ -708,7 +707,12 @@ struct Locals {
 
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
 /// the players, teams, managers and random map of a new game made; whether it succeeded.
-pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_void) -> bool {
+pub fn ee_gamecpp_state_create(
+    owner: &crate::sim_world::WorldCell,
+    st: *mut c_void,
+    opt: *mut c_void,
+    err: *mut c_void,
+) -> bool {
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
@@ -723,7 +727,7 @@ pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_vo
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        crate::sim_world::with_world_mut(|world| world.units_mut().set_pool_size(500, 40));
+        owner.update(std::panic::Location::caller(), |world| world.units_mut().set_pool_size(500, 40));
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

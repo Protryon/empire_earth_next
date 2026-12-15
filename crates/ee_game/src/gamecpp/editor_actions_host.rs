@@ -26,8 +26,10 @@ fn kept_long(index: usize) -> i32 {
 }
 
 #[cfg(not(test))]
-fn sep_unit(id: i32) -> usize {
-    ee_sim::units::ffi::UnitLookup::Live.resolve(id as u32)
+fn sep_unit(owner: Option<&crate::sim_world::WorldCell>, id: i32) -> usize {
+    owner.map_or(0, |owner| {
+        owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id as u32))
+    })
 }
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
@@ -73,6 +75,7 @@ pub(crate) fn sea_new_with_payload(
 /// cbindgen:ignore
 #[allow(unused_variables)]
 pub(crate) fn seax(
+    owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
     p: *mut c_void,
     q: *mut c_void,
@@ -134,7 +137,7 @@ pub(crate) fn seax(
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_LIFT => {
             #[cfg(not(test))]
             {
-                let u = sep_unit(iv(0));
+                let u = sep_unit(owner, iv(0));
                 ee_sim::units::eu_body::game::move_to(u as u64, (-10000, -10000), true);
             }
             0

@@ -545,6 +545,15 @@ pub(super) fn selected_unit(index: u32) -> usize {
     editor.owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
 }
 
+pub(crate) fn editor_owner(shell: usize) -> Option<&'static crate::sim_world::WorldCell> {
+    if shell != 0 {
+        if let Some(owner) = read_editor(shell, |form| form.owner) {
+            return Some(owner);
+        }
+    }
+    EDITORS.current().map(|editor| editor.owner)
+}
+
 /// Hold the active editor through callbacks that can synchronously change tabs.
 pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) -> i32 {
     let Some(f) = EDITORS.current() else { return 0 };

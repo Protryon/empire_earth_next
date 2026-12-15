@@ -742,7 +742,10 @@ pub fn ee_gamecpp_startup_part2(
 }
 
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
-pub fn ee_gamecpp_startup_menu_screen(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ee_gamecpp_startup_menu_screen(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let screen = screen();
     super::window_os_op(1);
     ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
@@ -752,7 +755,7 @@ pub fn ee_gamecpp_startup_menu_screen(camera: &ee_sim::world::camera_targets::Ca
     r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
-    ee_gamecpp_startup_change_screen(camera, w as u32, hgt as u32, false);
+    ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false);
     ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
     ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
     r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
@@ -837,6 +840,7 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
 /// the render states and the camera reset, the mouse, textures, buttons and icons reloaded and the mouse pointer
 /// thread restarted.
 pub fn ee_gamecpp_startup_change_screen(
+    owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     width: u32,
     height: u32,
@@ -886,7 +890,7 @@ pub fn ee_gamecpp_startup_change_screen(
             crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
         }
     }
-    let mut host = super::camera_io::CameraIoHost(camera);
+    let mut host = super::camera_io::CameraIoHost::new(owner, camera);
     host.set_zoom(1.);
     host.set_changed();
     set_game_view(camera, START_VIEW);

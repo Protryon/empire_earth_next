@@ -107,8 +107,9 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
     }
 }
 
-pub(crate) fn cancel_hud(id: u32, top: bool) {
-    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
+pub(crate) fn cancel_hud(owner: &crate::sim_world::WorldCell, id: u32, top: bool) {
+    let unit =
+        owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id));
     if unit == 0 {
         return;
     }

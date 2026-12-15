@@ -29,7 +29,8 @@ mod tests {
 
     #[test]
     fn the_no_id_value_resolves_to_nothing() {
-        assert_eq!(ee_sim::units::ffi::UnitLookup::Live.resolve(NO_ID), 0);
+        let world = ee_sim::World::new();
+        assert_eq!(ee_sim::units::ffi::UnitLookup::Live.resolve_in(&world, NO_ID), 0);
     }
 
     use super::*;

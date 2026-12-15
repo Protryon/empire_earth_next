@@ -32,6 +32,7 @@ static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::n
 /// A statement answered here, None for the C++'s. `i` and `f` the statement's integers and floats, `p` and `q` its
 /// objects.
 pub(crate) fn native(
+    owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
     p: usize,
     q: usize,
@@ -404,8 +405,15 @@ pub(crate) fn native(
             0
         }
         SEP_LEVEL => {
-            let u = ee_sim::units::ffi::UnitLookup::Live.resolve(i(0) as u32);
-            let cls = crate::gamecpp::records::unit_class(crate::gamecpp::records::complex_of(u)) as u64;
+            let cls = owner
+                .and_then(|owner| {
+                    owner.inspect(std::panic::Location::caller(), |w| {
+                        let unit = ee_sim::units::ffi::resolve_unit_in(w, i(0) as u32)?;
+                        let complex = w.units().get(unit.unit.mComplexUnit?)?;
+                        Some(w.class(complex.unit.mUnitClass?)?.as_handle())
+                    })
+                })
+                .unwrap_or(0);
             // the levelling's terrain handle: the map's
             let m = map() as u64;
             sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, &mut f[0]);
@@ -427,9 +435,11 @@ pub(crate) fn native(
             crate::rts::graphics::request_pause(false);
             0
         }
-        EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => {
-            ee_sim::units::ffi::UnitLookup::Live.resolve(i(0) as u32) as isize
-        }
+        EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => owner.map_or(0, |owner| {
+            owner.inspect(std::panic::Location::caller(), |w| {
+                ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i(0) as u32)
+            })
+        }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
             sys::facing_quarter(r.mTileX as i32, r.mTileY as i32) as isize

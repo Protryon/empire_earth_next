@@ -822,7 +822,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
-    let mut camera = super::camera_io::CameraIoHost(&session.camera);
+    let mut camera = super::camera_io::CameraIoHost::new(owner, &session.camera);
     camera.reset_for_start();
     if moved == true {
         let width = map_size(map(w));
@@ -835,7 +835,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         camera.set_location(center, false, true);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);
+    super::state::ee_gamecpp_state_repair_restorables(&session);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates(true);
     if loaded {
