@@ -202,3 +202,28 @@ fn sector_costs_and_corner_links_use_the_same_area_table() {
     flags[3] = true;
     assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
 }
+
+#[test]
+fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
+    use crate::world::{view_tests::FakeWorld, Player};
+    let mut world = FakeWorld::default();
+    let mut player = Box::new(Player::new());
+    let mut enemy = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.saved.mEnemies[2] = 1;
+    enemy.rts.mPlayerID = 2;
+    world.rts.mPlayers[1] = std::ptr::from_mut(&mut *player).cast();
+    world.rts.mPlayers[2] = std::ptr::from_mut(&mut *enemy).cast();
+    let view = WorldView::fixture(&world);
+    let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
+    let step =
+        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: 0, straight: false, other: true };
+    table.add(1, 20, 19, 19);
+    table.add(2, 30, 36, 18);
+    assert_eq!(step.avoidance_cost(&view, &table, 9, 1), 14);
+    table.add(2, 10, 9, 18);
+    table.add(2, 15, 27, 27);
+    assert_eq!(step.avoidance_cost(&view, &table, 9, 1), 364);
+    assert_eq!(step.avoidance_cost(&view, &table, 0, 1), 14);
+    assert_eq!(step.avoidance_cost(&view, &table, 9, 2), 14);
+}
