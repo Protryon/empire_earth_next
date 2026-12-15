@@ -6,9 +6,7 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use ee_sim::ids::{TechNodeId, TechTreeId};
-use ee_sim::tech::ffi::ee_tech_needs_unit_media;
-use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord};
-use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
+use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::store;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
@@ -31,14 +29,6 @@ pub(crate) fn player_index(tree: P) -> i32 {
 /// The tree's player pointer (`mPlayer`; 0 when none is set).
 pub(crate) fn player_pointer(tree: P) -> P {
     ob::with_tree(tree, |t| t.mPlayer.raw() as P)
-}
-
-pub(crate) fn data_of(node: TechNodeId) -> EeTechNodeDataFields {
-    ob::nd(node)
-}
-
-pub(crate) fn node_record(node: TechNodeId) -> EeTechNodeFields {
-    ob::nf(node)
 }
 
 /// Read the complete entry before borrowing the database. As in the original,
@@ -94,42 +84,6 @@ pub(super) fn load_epoch(tree: TechTreeId, index: usize, file: Pf) -> i64 {
 pub fn ee_gamecpp_tech_node_unload(node: TechNodeId) -> i32 {
     ob::data_delete(node);
     0
-}
-
-/// EETechTreeNode::NeedsUnitMedia (`captured`: TNMT records the answer) and NeedsUnitMediaUncaptured: whether the
-/// node makes a building or mine whose media this game needs (ee_tech tree.rs needs_unit_media).
-pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
-    // the node's class (none for an id 0 or less or an empty table entry) and its family
-    let unit_class = data_of(n).mUnitClass;
-    let family = if unit_class > 0 {
-        crate::gamecpp::records::with_class_at(unit_class as usize, |class| class.family() as i32)
-    } else {
-        None
-    };
-    let f = node_record(n);
-    let tree = ob::tree_of(n);
-    let start = ob::with_tree(tree, |t| t.mStartEpoch);
-    let result = ee_tech_needs_unit_media(
-        family.is_some(),
-        family.unwrap_or(-1),
-        f.mScenEditorObsoleted,
-        f.mObsoleteEpoch as i32,
-        start as i32,
-    );
-    if captured {
-        let nf = ob::nf(n);
-        let nd = store::data_fields(n);
-        ee_tech_capture_node_walk(
-            10,
-            Some(&nf),
-            nd.as_ref(),
-            ob::tree_id(tree),
-            unit_class,
-            family.unwrap_or(-1),
-            result as i32,
-        );
-    }
-    result
 }
 
 #[derive(Default)]

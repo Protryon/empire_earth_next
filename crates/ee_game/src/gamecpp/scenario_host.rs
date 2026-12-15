@@ -267,7 +267,4 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
             0,
         );
     }
-    fn needs_media(node: ee_sim::ids::TechNodeId) -> bool {
-        crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
-    }
 }

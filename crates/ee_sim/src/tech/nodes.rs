@@ -205,7 +205,6 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
-    fn needs_unit_media(&self, node: TechNodeId) -> bool;
     fn media(&self, areas: &crate::tech::area_records::AreaRecords, player: usize, kind: Media, id: i32, load: bool);
 }
 
@@ -1700,7 +1699,7 @@ impl TechHost for TreeWalk<'_> {
         self.game.show_epoch_name(self.t.0, id)
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
-        self.game.needs_unit_media(node)
+        store::with(|_, world| crate::tech::tree_objects::needed_unit_media(world, node).is_some())
     }
     fn media(
         &mut self,
