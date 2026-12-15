@@ -163,7 +163,7 @@ impl UcRestRust for Mock {
     ) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_| ()).is_some());
+        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_, _| ()).is_some());
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 
@@ -443,7 +443,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
     let upgrade = new_upgrade(handles[0]);
     let mut h = Mock::default();
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.total_cost = 79).unwrap();
+    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, _| u.total_cost = 79).unwrap();
     upgrade_init(&mut h, upgrade);
     assert_eq!(
         h.args(-6),

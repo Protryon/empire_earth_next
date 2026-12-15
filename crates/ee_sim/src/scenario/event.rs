@@ -1230,7 +1230,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         upgrade: Option<StatsHandle>,
         f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
     ) -> R {
-        crate::world::unit_class_upgrade::with_upgrade_mut(StatsHandle::opt_u64(upgrade), |u| f(&mut u.fields))
+        crate::world::unit_class_upgrade::with_upgrade_mut(StatsHandle::opt_u64(upgrade), |u, _| f(&mut u.fields))
             .unwrap_or_default()
     }
 }

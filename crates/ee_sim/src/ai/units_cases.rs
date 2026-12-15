@@ -31,7 +31,8 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
-    let scale = crate::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.fields.mCostScale).unwrap_or(0.0);
+    let scale =
+        crate::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u, _| u.fields.mCostScale).unwrap_or(0.0);
     for i in 0..5 {
         let base = data.mCosts[2 + i];
         let value = ee_base::math::um::lrintf(base as f32 * scale * factor);

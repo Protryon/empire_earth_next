@@ -1478,7 +1478,7 @@ fn box_unit(call: &BoxCallHead) -> usize {
 
 /// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
 fn upgrade_name(upgrade: usize) -> Vec<u8> {
-    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.name().bytes_vec()).unwrap_or_default()
+    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u, _| u.name().bytes_vec()).unwrap_or_default()
 }
 
 pub(crate) fn sb_name_empty_fill(call: &BoxCallHead) -> bool {
