@@ -20,6 +20,12 @@ use ee_sim::World;
 /// already held by the same thread. Other threads still wait for the callback.
 type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
+/// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
+/// at once, so AddressSanitizer cannot see a unit released one reference too early).
+fn pool_off(value: Option<&[u8]>) -> bool {
+    value.is_some_and(|v| v.first() == Some(&b'0'))
+}
+
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before the world and AI share their session.
     let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
@@ -34,6 +40,12 @@ fn owned_world() -> WorldStore {
             eprintln!("Could not open simulation capture {path:?}: {error}");
         }
     }
+    let heap = pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes()));
+    let check = std::env::var_os("EE_CHECK_UNIT_LIST").is_some_and(|v| !v.is_empty() && v != "0");
+    if check {
+        eprintln!("EE-UNITLIST: checking the unit chains (EE_CHECK_UNIT_LIST)");
+    }
+    world.units_mut().configure_diagnostics(heap, check);
     WorldStore::new(WorldAccess::new(world))
 }
 
@@ -445,6 +457,12 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn heap_units_require_a_leading_zero() {
+        assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
+        assert!(!pool_off(Some(b"")));
+    }
 
     #[test]
     fn scoped_access_releases_only_its_own_locks_on_unwind() {

@@ -41,19 +41,6 @@ macro_rules! failed {
     };
 }
 
-/// Whether the unit chains are checked (`EE_CHECK_UNIT_LIST` set, not "0"; read once, said once on stderr).
-fn check_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(test)
-        || *ON.get_or_init(|| {
-            let on = std::env::var_os("EE_CHECK_UNIT_LIST").is_some_and(|v| !v.is_empty() && v != "0");
-            if on {
-                eprintln!("EE-UNITLIST: checking the unit chains (EE_CHECK_UNIT_LIST)");
-            }
-            on
-        })
-}
-
 /// `RTSUnitListFailed`: the broken chain reported on stderr (where, what, the unit and its links, the other unit's or
 /// the chain head's), then the process stops (a test panics with `what`).
 fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: usize, other: usize) {
@@ -124,7 +111,7 @@ fn check_neighbours(c: &Units, unit: usize, where_: &core::ffi::CStr) {
 
 /// `RTSCheckUnitList` (debugging, `EE_CHECK_UNIT_LIST`): a whole chain walked.
 fn check_list(c: &Units, where_: &CStr) {
-    if !check_on() {
+    if !c.checks_links() {
         return;
     }
     let mut prev = HEAD;
@@ -153,7 +140,7 @@ fn check_list(c: &Units, where_: &CStr) {
 /// `RTSUnit::Link`: into the tile chain after `after` (a unit, or the chain's head: then first).
 fn link_after(c: &mut Units, unit: usize, after: usize) {
     unlink_in(c, unit);
-    let check = check_on();
+    let check = c.checks_links();
     if check && !fields(c, unit).mIsValid {
         failed!(c, c"RTSUnit::Link", c"linking a removed (invalid) unit", unit, after);
     }
@@ -184,7 +171,7 @@ fn link_after(c: &mut Units, unit: usize, after: usize) {
 
 /// `RTSUnit::Unlink`: out of the tile chain.
 fn unlink_in(c: &mut Units, unit: usize) {
-    if check_on() {
+    if c.checks_links() {
         check_neighbours(c, unit, c"RTSUnit::Unlink (before)");
     }
     let (next, prev) = link_pair(c, unit).unwrap_or((0, 0));

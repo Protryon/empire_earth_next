@@ -473,7 +473,7 @@ mod tests {
         let mut r = Rec::default();
         clear(&mut r, 1);
         assert_eq!(ops(&r), [Trace::ResetComplex, Trace::ResetUnit, Trace::ResetRts, Trace::SetInvalidate]);
-        let unit = crate::units::eu_more::allocate_unit(true, true);
+        let unit = crate::units::eu_more::allocate_unit(true);
         let id = rec::with_units_mut(|units| {
             let id = units.id_of_handle(unit).unwrap();
             let u = units.get_mut(id).unwrap();
