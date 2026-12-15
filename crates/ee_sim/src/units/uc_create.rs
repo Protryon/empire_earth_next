@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
@@ -98,18 +99,20 @@ pub enum CreationEvent {
 }
 
 /// Publish the unlisted record before releasing the temporary creation reference.
-fn count_unit(world: &mut crate::World, class: u64, unlisted: Option<u64>) {
-    if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
-        c.fields.mNumUnits += 1;
-    }
-    if let Some(unit) = unlisted {
-        crate::units::us_fill::insert(world, unit, None);
-    }
+fn count_unit(records: &mut impl UnitRecords, class: u64, unlisted: Option<u64>) {
+    records.records(|world| {
+        if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
+            c.fields.mNumUnits += 1;
+        }
+        if let Some(unit) = unlisted {
+            crate::units::us_fill::insert(world, unit, None);
+        }
+    });
 }
 
 #[cfg(not(test))]
 impl CreationEvent {
-    pub(super) fn apply(self, class: u64) {
+    pub(super) fn apply(self, records: &mut impl UnitRecords, class: u64) {
         use crate::units::{
             cu_fwd_view, uc_host_fwd,
             uck_dispatch::game::{simple_unit_created, unit_created},
@@ -154,9 +157,7 @@ impl CreationEvent {
             Self::Attach { unit, effect, keep } => {
                 uc_host_fwd::unit_effect(unit, effect, keep);
             }
-            Self::Count { unlisted } => crate::world::game_hooks::with_world_mut(|world| {
-                count_unit(world, class, unlisted);
-            }),
+            Self::Count { unlisted } => count_unit(records, class, unlisted),
             Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
         }
     }

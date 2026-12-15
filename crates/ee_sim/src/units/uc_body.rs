@@ -415,16 +415,10 @@ pub enum EditTarget {
     EditorUnit(u32),
 }
 
-impl From<u64> for EditTarget {
-    fn from(unit: u64) -> Self {
-        Self::Direct(unit)
-    }
-}
-
 impl EditTarget {
     /// Update the model and mirror its translation to the owning store entry.
     pub fn set_transform(self, matrix: [[f32; 4]; 4]) -> Option<()> {
-        apply_unit_edit(self, UnitEdit::Transform(matrix))
+        self.edit(&mut crate::units::eu_more::Game, UnitEdit::Transform(matrix))
     }
 
     fn resolve(self, world: &crate::World) -> Option<u64> {
@@ -434,15 +428,14 @@ impl EditTarget {
         };
         world.units().handle_of(parent.unit.mComplexUnit?)
     }
-}
 
-/// Resolve links and edit the target under the same World borrow.
-pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Option<()> {
-    let target = unit.into();
-    if matches!(target, EditTarget::Direct(0)) {
-        return None;
+    /// Resolve editor links against the same arena as the model write.
+    pub(super) fn edit(self, records: &mut impl crate::units::eu_more::UnitRecords, edit: UnitEdit) -> Option<()> {
+        if matches!(self, Self::Direct(0)) {
+            return None;
+        }
+        records.records(|world| edit.apply_in(world, self.resolve(world)?))
     }
-    crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
 /// A dying unit's owner launches the spawn at its container, or at itself.
@@ -1056,10 +1049,10 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected allocation {class} {player} {placement:?}")
     }
+    #[cfg(not(test))]
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
+    #[cfg(test)]
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
-        #[cfg(not(test))]
-        event.apply(class);
-        #[cfg(test)]
         panic!("unexpected creation event {class} {event:?}");
     }
     fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
@@ -1543,9 +1536,7 @@ pub trait UcHost {
         crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Installed(map), location, axis)
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
-        apply_unit_edit(unit, edit);
-    }
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit);
 
     /// Owned unit list for building and gate queries.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
@@ -1715,11 +1706,20 @@ pub(crate) mod game {
 
     #[derive(Default)]
     pub(crate) struct Game {
+        pub(crate) records: crate::units::eu_more::Game,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
         pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     impl UcHost for Game {
+        fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+            event.apply(&mut self.records, class);
+        }
+
+        fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+            EditTarget::Direct(unit).edit(&mut self.records, edit);
+        }
+
         fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
             let (frame, state, paused) = crate::units::rec::with_unit(unit, |u| {
                 (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused)
