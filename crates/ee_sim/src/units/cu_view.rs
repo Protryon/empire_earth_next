@@ -869,9 +869,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::queued_goal(unit, index as u32 as usize)
     }
     fn refresh_goals(&mut self, unit: u64) {
-        goals::refresh_goals(unit);
-    }
-    fn refresh_active_goal(&mut self, unit: u64) {
-        goals::refresh_active_goal(unit);
+        goals::refresh_both(unit);
     }
 }

@@ -307,8 +307,7 @@ impl Repair {
                 self.edit(UnitEdit::AreaEffects(saved));
             }
         }
-        goals::refresh_goals(self.unit);
-        goals::refresh_active_goal(self.unit);
+        goals::refresh_both(self.unit);
         if auto {
             trim_waypoints(goals::queue_len(self.unit, 0).unwrap_or(0), || {
                 let goal = goals::with_queue(self.unit, 0, |q| q.goal(q.len().wrapping_sub(1))).flatten().unwrap_or(0);

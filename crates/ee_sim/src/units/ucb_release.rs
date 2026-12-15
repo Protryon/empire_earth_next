@@ -684,8 +684,7 @@ pub(crate) mod game {
         fn clear_orders(&mut self, cargo: u64, refresh: bool) {
             goals::clear_queue(cargo, 0);
             if refresh {
-                goals::ee_units_unit_refresh_goals(cargo);
-                goals::ee_units_unit_refresh_active_goal(cargo);
+                goals::refresh_both(cargo);
             }
         }
         fn queue_length(&self, unit: u64, queue: usize) -> usize {

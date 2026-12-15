@@ -331,8 +331,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     }
     fn refresh_goals(&mut self, unit: u64) {
         self.record(Trace::RefreshGoals, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn refresh_active_goal(&mut self, unit: u64) {
         self.record(Trace::RefreshActiveGoal, unit, 0, 0, 0, &mut [0.0; 4]);
     }
 }

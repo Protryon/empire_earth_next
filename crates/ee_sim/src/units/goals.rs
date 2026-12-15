@@ -521,7 +521,6 @@ fn is_auto_waypoint(goal: u64) -> bool {
 #[derive(Clone, Copy)]
 enum LinkUpdate {
     Current,
-    Active,
     Both,
     Install { goal: u64, main: bool },
 }
@@ -535,7 +534,6 @@ fn update_links_in(world: &mut crate::World, unit: u64, change: LinkUpdate) -> u
     let active = || queue.iter().copied().find(|&g| !auto_waypoint_in(world.goals(), g)).unwrap_or(0);
     let (current, active) = match change {
         LinkUpdate::Current => (Some(first), None),
-        LinkUpdate::Active => (None, Some(active())),
         LinkUpdate::Both => (Some(first), Some(active())),
         LinkUpdate::Install { goal, main } => {
             (main.then_some(goal), (main && !auto_waypoint_in(world.goals(), goal)).then_some(goal))
@@ -568,13 +566,8 @@ pub fn queued_goal(unit: u64, index: usize) -> u64 {
 }
 
 /// `RefreshGoals()`: the current goal is the main queue's first; it.
-pub fn refresh_goals(unit: u64) -> u64 {
+fn refresh_goals(unit: u64) -> u64 {
     update_links(unit, LinkUpdate::Current)
-}
-
-/// `RefreshActiveGoal()`: the active goal is the main queue's first goal that is no automatic waypoint.
-pub fn refresh_active_goal(unit: u64) {
-    update_links(unit, LinkUpdate::Active);
 }
 
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)` (0x1fa2f5): the goal at the queue's front, the front goal kept
@@ -628,16 +621,6 @@ pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
 /// `GetQueuedGoal(inIndex)`.
 pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
     queued_goal(unit, index as usize)
-}
-
-/// `RefreshGoals()`: the new current goal.
-pub fn ee_units_unit_refresh_goals(unit: u64) -> u64 {
-    refresh_goals(unit)
-}
-
-/// `RefreshActiveGoal()`.
-pub fn ee_units_unit_refresh_active_goal(unit: u64) {
-    refresh_active_goal(unit);
 }
 
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):

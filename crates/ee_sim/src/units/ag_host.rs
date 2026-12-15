@@ -140,8 +140,7 @@ impl AgHost for AgGame {
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
         crate::units::goals::add_goal(u, q as usize, usize::MAX, goal);
-        goals::ee_units_unit_refresh_goals(u);
-        goals::ee_units_unit_refresh_active_goal(u);
+        goals::refresh_both(u);
     }
     fn add_time(&mut self, u: u64) {
         let now = goals::game_time_now();
@@ -585,6 +584,5 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 pub(crate) fn queue_goal(unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
     goals::add_goal(unit, item as usize, usize::MAX, goal);
-    goals::ee_units_unit_refresh_goals(unit);
-    goals::ee_units_unit_refresh_active_goal(unit);
+    goals::refresh_both(unit);
 }
