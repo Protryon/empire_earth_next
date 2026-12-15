@@ -1,5 +1,7 @@
 # Simulation input audit
 
+For the round 56 baseline, remaining World access sites and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
+
 This audit covers production `ee_sim` through round 53. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
