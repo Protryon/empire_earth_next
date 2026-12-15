@@ -7,7 +7,7 @@
 use crate::gamecpp::pobj;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 pub use ee_sim::world::game_log::{text_mode, Kind};
-use ee_sim::world::game_log::{Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
+use ee_sim::world::game_log::{GameLog, Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
 #[cfg(test)]
 use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
 use ee_sim::world::{PlayerView, WorldView};
@@ -302,16 +302,10 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
     }
 }
 
-/// `EEGameLogOn`: a game log is open.
-pub fn ee_game_log_on() -> bool {
-    crate::sim_world::shared().log.is_open()
-}
-
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
+pub fn ee_game_log_tick(log: &GameLog, time: u32, world: &WorldView<'_>) {
     let time = u64::from(time);
-    let shared = crate::sim_world::shared();
-    let mut l = shared.log.writer();
+    let mut l = log.writer();
     let starting = !l.state.started || time + 1000 < l.state.last_time;
     if starting {
         // the first game, or a new one (the clock went back)
@@ -364,9 +358,8 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(player: u32, bytes: &[u8]) {
-    let shared = crate::sim_world::shared();
-    let mut l = shared.log.writer();
+pub fn ee_game_log_chat(log: &GameLog, player: u32, bytes: &[u8]) {
+    let mut l = log.writer();
     if !l.is_open() {
         return;
     }

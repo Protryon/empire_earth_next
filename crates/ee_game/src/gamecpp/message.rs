@@ -531,7 +531,7 @@ fn load_or_save_game(m: P) {
 }
 
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
-fn load_unit_data(m: P) {
+fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let pl = sender(m);
     let class = get_i32(m, 1) as u32;
     if pfields(pl).mHackUnitClass != class {
@@ -540,7 +540,6 @@ fn load_unit_data(m: P) {
                 return;
             }
             let players = super::records::PublishedWorld::capture();
-            let shared = crate::sim_world::shared();
             for i in 1..players.count {
                 shared.preload.post_media(
                     ee_sim::world::preload::MediaPost::class(load),
@@ -607,7 +606,7 @@ fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) 
 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
-fn saved_group_select(m: P) {
+fn saved_group_select(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     use ee_sim::units::group_obj::GroupHost;
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
@@ -636,7 +635,7 @@ fn saved_group_select(m: P) {
                 super::camera_io::set_changed();
                 super::camera_io::set_location(&location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh();
-                crate::sim_world::shared().camera.set_following(false);
+                shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
             ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).play(pl as u64);
@@ -686,11 +685,24 @@ fn set_diplomatic_stance(m: P) {
     wstr::add_chat_player_line(pl, &wstr::bytes(text.0));
 }
 
+/// Seed the game that received the record, including the local interface
+/// when it still belongs to this session. Zero is a valid protocol seed.
+fn apply_start_seed(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    ui: Option<&crate::screens::ui_objects::EeScreensUserInterfaceFields>,
+    seed: u32,
+) {
+    shared.random.set_seed(seed);
+    if let Some(ui) = ui.filter(|ui| std::ptr::eq(ui.session.as_ref(), shared)) {
+        ui.set_seed(seed);
+    }
+}
+
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
 /// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
 /// record (tools/harness/game_session.py SEED_SYMBOL).
 #[inline(never)]
-pub fn msg_start_loading(m: P) {
+pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
@@ -698,8 +710,7 @@ pub fn msg_start_loading(m: P) {
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
-    crate::physics::set_random_seed(super::globals::get!(gPhysics), get_i32(m, 2) as i32 as u32);
-    super::world::set_ui_seed(get_i32(m, 2) as i32);
+    apply_start_seed(shared, crate::screens::ui_objects::ui().as_deref(), get_i32(m, 2) as u32);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
@@ -738,7 +749,7 @@ fn improve_unit(m: P) {
 }
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
-pub fn msg_body(index: GameMessage, m: P) {
+pub fn msg_body(index: GameMessage, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
@@ -746,14 +757,14 @@ pub fn msg_body(index: GameMessage, m: P) {
         GameMessage::ImproveUnit => improve_unit(m),
         GameMessage::LoadMainScreen => load_main_screen(m),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
-        GameMessage::LoadUnitData => load_unit_data(m),
+        GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(m),
-        GameMessage::SavedGroupSelect => saved_group_select(m),
+        GameMessage::SavedGroupSelect => saved_group_select(m, shared),
         GameMessage::SendFlare => send_flare(m),
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(m),
         GameMessage::StartLoading => {
             // Start loading (the legacy harness's seed pin breaks at its entry)
-            msg_start_loading(m);
+            msg_start_loading(m, shared);
         }
         GameMessage::ChangeFormation => change_formation(m),
     }
@@ -789,7 +800,7 @@ pub fn ee_gamecpp_msg_load_or_save(m: P) -> i32 {
 /// the lobby's, the loading's, the chat's and the world's one calls (a the sender, b the
 /// local player where the act names them).
 ///
-pub fn msg_world_act(m: P, command: WorldCommand) {
+pub fn msg_world_act(m: P, command: WorldCommand, shared: &ee_sim::world::game_hooks::SharedWorld) {
     match command {
         WorldCommand::AttackPlayers { unit_id, target } => {
             super::startup::ee_gamecpp_startup_attack_players(unit_id as i32, target as u8);
@@ -929,7 +940,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            crate::game_log::ee_game_log_chat(prts(sender as P).mPlayerID as u32, &text);
+            crate::game_log::ee_game_log_chat(&shared.log, prts(sender as P).mPlayerID as u32, &text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line
@@ -990,7 +1001,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
             chat_game_line(text.0);
         }
         WorldCommand::Flush => {
-            crate::physics::ee_physics_flush_world(super::globals::get!(gPhysics));
+            crate::physics::flush_with_camera(&shared.camera);
         }
     }
 }
@@ -1070,12 +1081,12 @@ pub fn msg_resource(pl: P, how: ResourceChange, r: i64, amount: i64) {
 
 /// the unit's technology refunded at the factor, the disband emitter played and the unit
 /// killed.
-pub fn msg_disband(pl: P, u: P, factor: f32) {
+pub fn msg_disband(pl: P, u: P, factor: f32, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let class = ucf(unit_class(u));
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
     let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
     md::refund_technology(pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
-    let effect = crate::sim_world::shared().graphic_effects.get(EFFECT_DISBAND as u32);
+    let effect = shared.graphic_effects.get(EFFECT_DISBAND as u32);
     crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 1, 0, 0], &[]);
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
 }
@@ -1537,6 +1548,21 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loading_seeds_only_the_receiving_game_and_its_interface() {
+        let physics = crate::physics::EePhysicsObject::default();
+        let ui = crate::screens::ui_objects::construct(None, 5, Default::default(), physics.shared.clone());
+        let other = crate::physics::EePhysicsObject::default();
+        apply_start_seed(&physics.shared, Some(&ui), 0);
+        assert_eq!((physics.shared.random.seed(), ui.seed()), (0, 0));
+        apply_start_seed(&other.shared, Some(&ui), u32::MAX);
+        assert_eq!(other.shared.random.seed(), u32::MAX);
+        assert_eq!((physics.shared.random.seed(), ui.seed()), (0, 0));
+        apply_start_seed(&physics.shared, None, 17);
+        assert_eq!(physics.shared.random.seed(), 17);
+        assert_eq!(other.shared.random.seed(), u32::MAX);
+    }
 
     #[test]
     fn the_tribute_names_and_sounds_are_the_tables() {
