@@ -22,9 +22,9 @@ use crate::units::ag_host;
 /// The group bodies the sweep calls (ag_host.rs; a unit test reaches none of them).
 #[cfg(test)]
 mod ag_host {
-    pub fn ee_units_ag_spread_around_unit(_g: u64, _t: u64, _x: i32, _y: i32) {}
-    pub fn ee_units_ag_spread_around_resource(_g: u64, _t: u64) {}
-    pub fn ee_units_ag_spread_around_tile(_g: u64, _x: i32, _y: i32, _u: u8) {}
+    pub fn ee_units_ag_spread_around_unit(_: crate::units::ag::MarkerSender, _g: u64, _t: u64, _x: i32, _y: i32) {}
+    pub fn ee_units_ag_spread_around_resource(_: crate::units::ag::MarkerSender, _g: u64, _t: u64) {}
+    pub fn ee_units_ag_spread_around_tile(_: crate::units::ag::MarkerSender, _g: u64, _x: i32, _y: i32, _u: u8) {}
     pub fn ee_units_ag_keep_attackers(_g: u64) {}
     pub fn ee_units_ag_keep_mobile(_g: u64) {}
 }
@@ -45,7 +45,7 @@ pub trait ActiveGroups: GroupCapture {
     fn add_member(&mut self, group: u64, unit: u64);
     fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource);
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool);
-    fn enqueue_and_plan(&mut self, group: u64);
+    fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender);
     fn tell(&mut self, group: u64, unit: u64);
     fn attack_unit(&mut self, unit: u64, target: u64) -> u64;
     fn attack_ground(&mut self, target: [f32; 3]) -> u64;
@@ -80,6 +80,7 @@ const TYPE_NAVY_YARD: u64 = 0x41;
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
 struct Sweep<'h, G> {
+    markers: super::ag::MarkerSender,
     groups: &'h G,
     h: &'h mut dyn ActiveGroups,
     player: u64,
@@ -109,7 +110,7 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
         if action >= 0 {
             // the commands' way: the action, into the pending groups, Plan
             group_fields(g, |f| f.mAction = action as i32);
-            self.h.enqueue_and_plan(g);
+            self.h.enqueue_and_plan(g, self.markers);
         }
     }
     fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]]) {
@@ -179,7 +180,11 @@ fn roster(world: &crate::World, index: usize) -> Option<Roster> {
 }
 
 /// Exercise the group commands without retaining a world borrow across any order.
-pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn ActiveGroups) {
+pub fn sweep(
+    markers: super::ag::MarkerSender,
+    groups: &impl crate::units::group_obj::GroupHost,
+    h: &mut dyn ActiveGroups,
+) {
     let Some((resources, newest)) = groups.inspect(|world, _| targets(world)) else { return };
     let n = newest.len();
     crate::world::RecordRead::scope(|t| {
@@ -208,7 +213,7 @@ pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn Activ
             let resource = if resources.is_empty() { 0 } else { resources[p % resources.len()] };
             let storage = buildings.first().copied().unwrap_or(mobile[0]);
             let (tx, ty) = view(target).tile_xy();
-            let mut s = Sweep { groups, h: &mut *h, player, case: 0 };
+            let mut s = Sweep { markers, groups, h: &mut *h, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
@@ -262,25 +267,25 @@ pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn Activ
             let g = s.group(&all, 1);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_unit(g, target, tx as i32, ty as i32);
+            ag_host::ee_units_ag_spread_around_unit(markers, g, target, tx as i32, ty as i32);
             s.record(g, &all, &[]);
             if resource != 0 {
                 let g = s.group(&all, 1);
                 let goal = moving(s.h, far, false, 0.0);
                 s.run(g, goal, -1, true, false);
-                ag_host::ee_units_ag_spread_around_resource(g, resource);
+                ag_host::ee_units_ag_spread_around_resource(markers, g, resource);
                 s.record(g, &all, &[]);
             }
             let (sx, sy) = view(storage).tile_xy();
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(g, sx as i32, sy as i32, 0);
+            ag_host::ee_units_ag_spread_around_tile(markers, g, sx as i32, sy as i32, 0);
             s.record(g, &all, &[]);
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
-            ag_host::ee_units_ag_spread_around_tile(g, tx as i32, ty as i32, 1);
+            ag_host::ee_units_ag_spread_around_tile(markers, g, tx as i32, ty as i32, 1);
             s.record(g, &all, &[]);
             let g = s.group(&all, 0);
             ag_host::ee_units_ag_keep_attackers(g);
@@ -401,7 +406,7 @@ fn queue_goals(_unit: u64, _index: usize) -> Vec<u64> {
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
 /// records while it runs, and alone.
 #[cfg(not(test))]
-pub fn ee_units_ag_sweep() {
+pub fn ee_units_ag_sweep(markers: super::ag::MarkerSender) {
     if !capture_record::active() {
         return;
     }
@@ -409,7 +414,7 @@ pub fn ee_units_ag_sweep() {
     // SAFETY: one tag
     crate::app::capture::ee_app_capture_only(&[tag]);
     crate::app::capture::ee_app_capture_exclusive(true);
-    sweep(&crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
+    sweep(markers, &crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
     crate::app::capture::ee_app_capture_exclusive(false);
     // SAFETY: no tag
     crate::app::capture::ee_app_capture_only(&[]);

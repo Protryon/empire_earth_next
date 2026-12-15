@@ -128,10 +128,12 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
 
 /// The UI thread messages' ops (`ee_screenscpp_ui_message`, `EE_SCREENS_UI_OP_*`) on the UI object, the records
 /// and the UI thread's own Rust; None for the C++'s.
-pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
-    use crate::screens::ui_game_ffi::ee_screens_ui_member;
+    use crate::screens::ui_game_ffi::GameHost;
     use crate::screens::ui_thread::*;
+    let ui = core::ptr::from_ref(owner).cast_mut().cast::<c_void>();
+    let game = &mut GameHost(owner);
 
     Some(match op {
         EE_SCREENS_UI_OP_PROCESS_EVENT => {
@@ -170,36 +172,40 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
             super::main_form_fields::with_fields(ui_objects::main_game_form() as usize, |r| r.mRefreshGroup = true);
             0
         }
+        EE_SCREENS_UI_OP_POST_LOAD_GAME => {
+            game.post_load(false, false);
+            0
+        }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            crate::screens::ui_game_ffi::ee_screens_ui_load_saved_game(ui, a as *mut c_void);
+            load_saved_game(game, a);
             0
         }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
-            crate::screens::ui_game_ffi::ee_screens_ui_save_and_test_scenario(ui);
+            save_and_test_scenario(game);
             0
         }
         EE_SCREENS_UI_OP_TEST_SCENARIO => {
-            crate::screens::ui_game_ffi::ee_screens_ui_test_scenario(ui);
+            test_scenario(game);
             0
         }
         EE_SCREENS_UI_OP_CLOSE_EDITOR => {
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CLOSE_EDITOR, 0, 0, 0);
+            close_scenario_editor(game);
             0
         }
         EE_SCREENS_UI_OP_ENTER_EDITOR => {
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_ENTER_EDITOR, (a != 0) as i64, 0, 0);
+            enter_editor_request(game, a != 0);
             0
         }
         EE_SCREENS_UI_OP_CANCEL_GAME => {
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CANCEL_GAME, 0, 0, 0);
+            cancel_game(game);
             0
         }
         EE_SCREENS_UI_OP_LOAD_FROM_EDITOR => {
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_LOAD_FROM_EDITOR, 0, 0, 0);
+            start_loading_from_editor(game);
             0
         }
         EE_SCREENS_UI_OP_RESTART => {
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_RESTART, 0, 0, 0);
+            restart_game(game);
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {
@@ -217,7 +223,7 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
                 None
             };
             let civ = if shown { 0 } else { a };
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CIV_BUILDER, civ, editor as i64, shown as i64);
+            show_civilization_builder(game, civ, editor, shown);
             0
         }
         EE_SCREENS_UI_OP_LAG => {

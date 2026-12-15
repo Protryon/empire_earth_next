@@ -126,7 +126,7 @@ pub trait Queries {
     fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]);
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
-    fn is_seen_by(&mut self, unit: u64, player: u64, explored: bool) -> bool;
+    fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
     fn impact_unit(&mut self, unit: u64) -> u64;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
@@ -481,7 +481,7 @@ mod game {
         fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32 {
             with(unit, 0, 0, |h| crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h))
         }
-        fn is_seen_by(&mut self, unit: u64, player: u64, explored: bool) -> bool {
+        fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool {
             with(0, 0, 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
         fn impact_unit(&mut self, unit: u64) -> u64 {
@@ -620,7 +620,12 @@ pub fn cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
 #[cfg(not(test))]
 pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
     let q = &mut game::Game;
-    q.is_seen_by(unit, player, explored)
+    q.is_seen_by(unit, Some(player), explored)
+}
+
+#[cfg(not(test))]
+pub(crate) fn seen_by_current(unit: u64) -> bool {
+    game::Game.is_seen_by(unit, None, true)
 }
 
 /// `EECombatFindImpactUnit(unit)`
@@ -748,7 +753,7 @@ mod tests {
         fn hit_distance_squared(&mut self, _: u64, _: u64, _: f32, _: f32) -> f32 {
             0.0
         }
-        fn is_seen_by(&mut self, _: u64, _: u64, _: bool) -> bool {
+        fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool) -> bool {
             false
         }
         fn impact_unit(&mut self, _: u64) -> u64 {

@@ -58,8 +58,10 @@ pub struct Storm {
     area: StormArea,
     start: [i32; 2],
     goal: [i32; 2],
-    /// the weather effect (an `EEEffect*`, referenced; its saved handle between Load and Restore)
+    /// Live, referenced weather effect. Only assigned after a successful lookup.
     effect: P,
+    /// The save's numeric ID owns no effect and may be dropped without repair.
+    pending_effect: u32,
     /// the route request (referenced)
     request: P,
     /// its environment manager
@@ -355,8 +357,7 @@ fn storm_load(s: P, f: Pf) -> i32 {
     sm(s).area.set(bounds);
     let mut buf = [0u8; 4];
     r = super::cpp_file_read_bytes(f.0, &mut buf) as i64;
-    let handle = u32::from_ne_bytes(buf);
-    *effect(s) = handle as P;
+    sm(s).pending_effect = u32::from_ne_bytes(buf);
     let k = fields(s);
     if r == 0
         && f.read_f32(&mut k.mTargetIntensity) == 0
@@ -376,7 +377,7 @@ fn storm_load(s: P, f: Pf) -> i32 {
 /// sustained, the name again; a routing storm routes again (state 8).
 fn storm_restore(s: P) -> i32 {
     let mut result = 0;
-    let handle = *effect(s) as u32;
+    let handle = std::mem::take(&mut sm(s).pending_effect);
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     if *effect(s) != 0 {
         effect_reference(*effect(s));
@@ -718,8 +719,7 @@ fn update_wind(m: P) {
 
 /// `Load`: the storms (each a new unknown storm loaded), the state, the wind, the timing and the colours; the first
 /// read error.
-pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
-    let (m, f) = (manager as P, Pf(file as P));
+pub(super) fn load(m: P, f: Pf) -> i32 {
     let mut count: u32 = 0;
     let mut r = f.read_ulong(&mut count);
     if r != 0 {
@@ -790,8 +790,7 @@ pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
 }
 
 /// `Save`: as `Load`; the first write error.
-pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> i32 {
-    let (m, f) = (manager as P, Pf(file as P));
+pub(super) fn save(m: P, f: Pf) -> i32 {
     let storms = owner(m).expect("live weather manager").storm_handles(m);
     let count = storms.len() as u32;
     let mut r = f.write_ulong(count);
@@ -867,6 +866,28 @@ pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncated_weather_releases_staged_storms_without_dereferencing_saved_ids() {
+        let env = Arc::new(Environment::default());
+        let manager = new_manager(env.clone());
+        let file = super::super::persistent::MemFile::new(128, 1);
+        let data = Pf(file.0);
+        assert_eq!(data.write_ulong(1), 0);
+        // Empty route, two rectangles and the start/goal tile coordinates.
+        for _ in 0..13 {
+            assert_eq!(data.write_ulong(0), 0);
+        }
+        assert_eq!(data.write_ulong(0x1234), 0);
+        super::super::cpp_file_rewind(file.0);
+        assert_ne!(load(manager, data), 0);
+        let staged = env.storm_handles(manager);
+        assert_eq!(staged.len(), 1);
+        assert_eq!(sm(staged[0]).pending_effect, 0x1234);
+        assert_eq!(*effect(staged[0]), 0);
+        delete_manager(manager);
+        assert!(env.storm_handles(manager).is_empty());
+    }
 
     #[test]
     fn weather_stays_with_its_owner_during_replacement() {

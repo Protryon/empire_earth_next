@@ -1053,7 +1053,7 @@ mod tests {
 
     #[test]
     fn historical_hide_ui_event_sets_the_same_viewport() {
-        let form = EditorForm::new(0);
+        let form = EditorForm::new(0, Default::default());
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
         let mut host = HideUiHost { checked: true, form: &form, posted: None };
         let mut hide_ev = SeeKind::new(&mut host, EE_SCREENS_SEE_HIDE_UI, 0).expect("HideUi event");

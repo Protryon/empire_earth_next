@@ -125,9 +125,22 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     }
 }
 
-/// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
-pub(crate) fn current_player() -> Option<u64> {
-    crate::units::rec::with_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
+/// Keep the distinction between a missing viewer and an unowned unit.
+#[derive(Clone, Copy)]
+pub(super) struct Ownership {
+    pub(super) viewer: Option<u64>,
+    pub(super) owner: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LocalOwnership;
+impl RecordQuery for LocalOwnership {
+    type Value = Ownership;
+    fn resolve(self, world: &crate::World, unit: u64) -> Ownership {
+        let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.handle());
+        let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        Ownership { viewer, owner }
+    }
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
@@ -676,11 +689,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
-        let Some(player) = current_player() else { return false };
-        player != U(unit).player()
-    }
-    fn current_player_handle(&mut self, _unit: u64) -> u64 {
-        current_player().unwrap_or(0)
+        let Ownership { viewer, owner } = LocalOwnership.live(unit);
+        viewer.is_some_and(|player| player != owner)
     }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::ee_units_waypoints_drop(unit);

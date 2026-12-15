@@ -32,7 +32,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64,
         EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(ui),
         EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(ui),
         EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(),
-        EE_SCREENS_UI_OP_POST_LOAD_GAME => c.uim_post_load_game(),
         EE_SCREENS_UI_OP_BACKGROUND_MEDIA => {
             let main = main_form(c);
             c.uim_main_rust(main, EE_SCREENS_MF_DO_UPDATE_MEDIA, 1);

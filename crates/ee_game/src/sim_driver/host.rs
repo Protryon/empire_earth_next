@@ -73,7 +73,7 @@ pub trait Game: Send + Sync {
     fn capture_active(&self) -> bool;
     fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead);
     fn capture_messages(&self);
-    fn cast_calamities(&self, n: i32);
+    fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32);
     fn capture_minute(&self);
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>);
     fn capture_storms(&self);
@@ -93,7 +93,6 @@ pub trait Game: Send + Sync {
     fn set_env(&self, name: &str, value: &str);
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
-    fn rng_trace(&self, ms: i32, path: &str);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
     fn wonders(&self, player: u64) -> i32;
@@ -218,9 +217,9 @@ impl Game for CppGame {
     fn capture_messages(&self) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()
     }
-    fn cast_calamities(&self, n: i32) {
+    fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32) {
         if let Some(env) =
-            crate::gamecpp::persist_parts::calamity_owner(crate::gamecpp::records::g_fields().mCalamityHelper as usize)
+            world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper as usize))
         {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(&env, n);
         }
@@ -270,9 +269,6 @@ impl Game for CppGame {
     }
     fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
         super::stdio::write(stream, bytes, flush)
-    }
-    fn rng_trace(&self, ms: i32, path: &str) {
-        super::stdio::rng_trace(ms, path)
     }
     fn tick_hook(&self) {
         #[cfg(not(test))]

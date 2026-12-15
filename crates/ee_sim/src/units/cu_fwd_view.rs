@@ -608,10 +608,8 @@ impl LiveUnit {
         crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
-        super::unit_queries::UnitQueries { unit: self.0, class: 0 }.inspect_target(|target| {
-            let current = crate::world::WorldView::from_world(target.world).and_then(|v| v.current_player());
-            current.is_some_and(|p| p.handle() == super::player_units::Roster::OwnerOf(self.0).resolve(target.world))
-        })
+        let local = super::cu_view::LocalOwnership.live(self.0);
+        local.viewer == Some(local.owner)
     }
 }
 

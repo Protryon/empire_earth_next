@@ -373,11 +373,6 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
 // ---- a node
 
 /// The virtual `GetIsAvailable`: an epoch's (available, not obsolete by flag, not researched) or a node's.
-pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
-    let count = h.epoch_count();
-    store::with(|s, _| available_in(s, t, n, count))
-}
-
 pub(super) fn available_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i32) -> bool {
     available_view(s, t, view(s, n), count)
 }
@@ -391,11 +386,6 @@ fn available_view(s: &store::TechStore, t: Tree, node: EeTechNode, count: i32) -
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's flag or its passed obsolete epoch.
-pub fn is_obsolete<H: TreeRecords + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
-    let count = h.epoch_count();
-    store::with(|s, _| obsolete_in(s, t, n, count))
-}
-
 pub(super) fn obsolete_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i32) -> bool {
     let node = view(s, n);
     if tree::is_epoch_id(node.id, count) {
@@ -877,24 +867,6 @@ pub fn tree_set_node_available<H: TechHost + ?Sized>(h: &mut H, id: i32, value: 
     h.walk(9, true, n, id, i32::from(value), action);
 }
 
-/// `GetTechIDState` for the saves and the checksum: (researched, obsolete, editor-obsoleted).
-fn id_state<H: TreeRecords + ?Sized>(h: &mut H, t: Tree, id: i32) -> Option<(bool, bool, bool)> {
-    let n = h.node(id)?;
-    let obsolete = is_obsolete(h, t, n);
-    let f = rd(n);
-    Some((f.mIsResearched, obsolete, f.mScenEditorObsoleted))
-}
-
-/// The nodes' ids then the epochs' (`GetNodeIDs` and the epochs' `mData->mID`).
-fn all_ids<H: TreeRecords + ?Sized>(h: &mut H) -> Vec<i32> {
-    let mut ids = node_ids(h);
-    for i in 0..h.epochs() {
-        let e = h.epoch(i);
-        ids.push(id_of(e));
-    }
-    ids
-}
-
 /// Keep verification out of the store borrow. Every unresolved id still
 /// contributes the previous state with its own position and weight.
 #[derive(Default)]
@@ -914,16 +886,26 @@ impl TreeChecksum {
 
 impl store::TechStore {
     /// Visit node records in epoch/map order, then the epochs themselves.
+    /// The file uses the IDs recorded on the nodes, not their map keys.
+    fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
+        let epochs = self.tree_fields(tree).epochs();
+        let nodes = epochs.iter().filter_map(move |&e| self.lists(e)).flat_map(|l| l.nodes.values());
+        nodes.chain(epochs).map(move |&record| self.node_data(record).expect("loaded technology").fields.mID)
+    }
+
+    fn id_state(&self, tree: TechTreeId, id: i32) -> Option<(bool, bool, bool)> {
+        let n = self.tree_get(tree, id)?;
+        let fields = self.fields(n);
+        Some((fields.mIsResearched, obsolete_in(self, Tree(tree), n, self.epochs.count), fields.mScenEditorObsoleted))
+    }
+
     /// Resolve each data ID through the catalog just as saved-state reads do.
     pub fn tree_checksum(&self, tree: TechTreeId) -> TreeChecksum {
-        let epochs = self.tree_fields(tree).epochs();
-        let nodes = epochs.iter().filter_map(|&e| self.lists(e)).flat_map(|l| l.nodes.values());
         let mut last = (false, false);
         let mut missing = 0;
-        let entries = nodes.chain(epochs).map(|&record| {
-            let id = self.node_data(record).expect("loaded technology").fields.mID;
-            if let Some(n) = self.tree_get(tree, id) {
-                last = (self.fields(n).mIsResearched, obsolete_in(self, Tree(tree), n, self.epochs.count));
+        let entries = self.tree_ids(tree).map(|id| {
+            if let Some((researched, obsolete, _)) = self.id_state(tree, id) {
+                last = (researched, obsolete);
             } else {
                 missing += 1;
             }
@@ -965,11 +947,15 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree, major: 
         if h.read_long(&mut id) != OK || h.read_bool(&mut researched) != OK || h.read_bool(&mut obsolete) != OK {
             continue;
         }
-        if researched {
-            t.saved(|s| s.researched.push(id));
-        }
-        if obsolete {
-            t.saved(|s| s.obsolete.push(id));
+        if researched || obsolete {
+            t.saved(|s| {
+                if researched {
+                    s.researched.push(id);
+                }
+                if obsolete {
+                    s.obsolete.push(id);
+                }
+            });
         }
         if h.read_bool(&mut editor) == OK && editor {
             t.saved(|s| s.editor_obsoleted.push(id));
@@ -1021,17 +1007,22 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
     if result == OK {
         result = h.write_long(t.get().before_wonders);
         if result == OK {
-            let start = t.get().start;
+            // Keep the ID list fixed, but release the borrow before verification
+            // and read any remaining records after its callback returns.
+            let (start, ids) =
+                store::with(|s, _| (s.tree_fields(t.0).mStartEpoch, s.tree_ids(t.0).collect::<Vec<_>>()));
+            let mut ids = ids.into_iter();
             let mut kept = Vec::new();
-            for id in all_ids(h) {
-                let (researched, obsolete, editor) = id_state(h, t, id).unwrap_or_else(|| {
-                    h.verify_failed(1319);
-                    (false, false, false)
-                });
-                let early = h.epoch_of(id) < start;
-                if !((!researched || early) && !obsolete && !editor) {
-                    kept.push(id);
+            while !store::with(|s, _| {
+                for id in &mut ids {
+                    let Some((researched, obsolete, editor)) = s.id_state(t.0, id) else { return false };
+                    if obsolete || editor || (researched && s.epochs.epoch_of(id) >= start) {
+                        kept.push(id);
+                    }
                 }
+                true
+            }) {
+                h.verify_failed(1319);
             }
             result = h.write_long(kept.len() as i32);
             if result == OK {
@@ -1039,7 +1030,9 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
                     if result != OK {
                         break;
                     }
-                    let (researched, obsolete, editor) = id_state(h, t, id).unwrap_or((false, false, false));
+                    // File writes can re-enter the simulation. Emit the current
+                    // flags for the selected ID, even if they changed since filtering.
+                    let (researched, obsolete, editor) = store::with(|s, _| s.id_state(t.0, id)).unwrap_or_default();
                     result = h.write_long(id);
                     if result != OK {
                         continue;

@@ -12,7 +12,7 @@ use crate::units::group_obj as go;
 use super::{cu_body::game::Game as ComplexUnitGame, cu_misc, cu_world, goals};
 
 /// The game's world for the active group bodies.
-pub struct AgGame;
+pub(crate) struct AgGame(pub(crate) Option<ag::MarkerSender>);
 
 impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
@@ -67,7 +67,9 @@ impl AgHost for AgGame {
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         let player = go::player_of(g);
         let id = GameGroups.player_id(player) as u32;
-        crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
+        if let Some(send) = self.0 {
+            send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
+        }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
         use super::player::PlayerMutation;
@@ -391,38 +393,33 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-pub fn ee_units_ag_plan(group: u64) {
-    ag::plan(&mut AgGame, group)
+pub fn ee_units_ag_plan(send: ag::MarkerSender, group: u64) {
+    ag::plan(&mut AgGame(Some(send)), group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
 pub fn ee_units_ag_keep_attackers(group: u64) {
-    ag::keep_attackers(&mut AgGame, group)
+    ag::keep_attackers(&mut AgGame(None), group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
 pub fn ee_units_ag_keep_mobile(group: u64) {
-    ag::keep_mobile(&mut AgGame, group)
+    ag::keep_mobile(&mut AgGame(None), group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-pub fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
-    ag::spread_around_unit(&mut AgGame, group, target, x, y)
+pub fn ee_units_ag_spread_around_unit(send: ag::MarkerSender, group: u64, target: u64, x: i32, y: i32) {
+    ag::spread_around_unit(&mut AgGame(Some(send)), group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-pub fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
-    ag::spread_around_resource(&mut AgGame, group, target)
+pub fn ee_units_ag_spread_around_resource(send: ag::MarkerSender, group: u64, target: u64) {
+    ag::spread_around_resource(&mut AgGame(Some(send)), group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
-    ag::spread_around_tile(&mut AgGame, group, x, y, for_unload != 0)
-}
-
-/// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
-pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
-    ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
+pub fn ee_units_ag_spread_around_tile(send: ag::MarkerSender, group: u64, x: i32, y: i32, for_unload: u8) {
+    ag::spread_around_tile(&mut AgGame(Some(send)), group, x, y, for_unload != 0)
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
