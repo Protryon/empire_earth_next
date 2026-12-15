@@ -223,7 +223,7 @@ pub trait PlayerHost {
         #[cfg(not(test))]
         {
             let player = self.live().player as u64;
-            return local_player(player) == Some(player);
+            local_player(player) == Some(player)
         }
         #[cfg(test)]
         panic!("test did not provide a local player");
