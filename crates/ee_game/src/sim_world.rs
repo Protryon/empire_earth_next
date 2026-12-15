@@ -395,7 +395,7 @@ impl WorldCell {
         }
     }
 
-    fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
         #[cfg(not(test))]
         {

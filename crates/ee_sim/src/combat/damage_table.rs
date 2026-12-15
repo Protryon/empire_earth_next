@@ -5,7 +5,7 @@
 //! Readers borrow their class table or copy the row they need before the next database load.
 
 use crate::combat::{damage_row, EeCombatDamageRowIn, DAMAGE_COLUMNS};
-use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
+use crate::world::unit_class::{ClassQuery, UnitClassTable};
 
 /// The base table (`gDamageTable`).
 pub const EE_COMBAT_DAMAGE_BASE: u32 = 0;
@@ -96,17 +96,10 @@ pub fn prepare_damage_tables(
     tables
 }
 
-impl CatalogUpdate for DamageTables {
-    type Output = DamageTables;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+impl DamageTables {
+    pub fn apply_in(self, world: &mut crate::World) -> Self {
         std::mem::replace(&mut world.unit_classes_mut().damage, self)
     }
-}
-
-/// Publish all three tables together. Passing None at the start of a load
-/// discards the previous table even if the new database read fails.
-pub fn replace_damage_tables(next: Option<DamageTables>) {
-    drop(next.unwrap_or_default().apply());
 }
 
 struct DamageFactor {
@@ -130,14 +123,6 @@ pub fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ee_combat_damage_table_rows() -> u32 {
-        crate::world::unit_class::with_class_table(|classes| classes.damage.rows() as u32)
-    }
-
-    fn damage_table_row(table: u32, row: u32) -> Option<Row> {
-        crate::world::unit_class::with_class_table(|classes| classes.damage.row(table, row as usize).copied())
-    }
 
     #[test]
     fn family_data_survives_class_allocation_without_leaking_to_other_worlds() {
@@ -186,18 +171,19 @@ mod tests {
         let owner = crate::app::capture::Recording::default();
         let tables = prepare_damage_tables(&owner, &rows, 0.01, 0.5, 2.0);
         assert_eq!(tables.rows(), 3);
-        replace_damage_tables(Some(tables));
-        assert_eq!(ee_combat_damage_table_rows(), 3);
-        let row = damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).expect("row in range");
+        let mut world = crate::World::new();
+        tables.apply_in(&mut world);
+        assert_eq!(world.unit_classes().damage.rows(), 3);
+        let row = world.unit_classes().damage.row(EE_COMBAT_DAMAGE_SCALED2, 1).copied().expect("row in range");
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
-        assert_eq!(ee_combat_damage_factor(2, 7), rows[2][7] as f32 * 0.01);
-        assert!(damage_table_row(0, 3).is_none());
-        replace_damage_tables(Some(prepare_damage_tables(&owner, &rows[..1], 0.01, 0.5, 2.0)));
-        assert_eq!(ee_combat_damage_table_rows(), 1);
+        assert_eq!(world.unit_classes().damage_factor(2, 7), rows[2][7] as f32 * 0.01);
+        assert!(world.unit_classes().damage.row(0, 3).is_none());
+        prepare_damage_tables(&owner, &rows[..1], 0.01, 0.5, 2.0).apply_in(&mut world);
+        assert_eq!(world.unit_classes().damage.rows(), 1);
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
-        assert!(damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());
-        replace_damage_tables(None);
-        assert_eq!(ee_combat_damage_table_rows(), 0);
-        assert_eq!(ee_combat_damage_factor(2, 7), 0.0);
+        assert!(world.unit_classes().damage.row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());
+        DamageTables::default().apply_in(&mut world);
+        assert_eq!(world.unit_classes().damage.rows(), 0);
+        assert_eq!(world.unit_classes().damage_factor(2, 7), 0.0);
     }
 }

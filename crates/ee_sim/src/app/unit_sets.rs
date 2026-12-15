@@ -4,7 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
-use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
+use crate::world::unit_class::{ClassQuery, UnitClassTable};
 use std::collections::BTreeSet;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -147,7 +147,7 @@ pub fn link(sets: &mut UnitSets, links: &[(i32, i32)]) {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct UnitSetTable {
+pub struct UnitSetTable {
     sets: UnitSets,
     links: Vec<(i32, i32)>,
 }
@@ -216,12 +216,10 @@ pub fn link_in(w: &mut crate::World) {
     link(&mut table.sets, &links);
 }
 
-struct ReplaceSets<'a>(&'a [DbUnitSet]);
+pub struct ReplaceSets<'a>(pub &'a [DbUnitSet]);
 
-impl CatalogUpdate for ReplaceSets<'_> {
-    type Output = UnitSetTable;
-
-    fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
+impl ReplaceSets<'_> {
+    pub fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
         let classes = world.unit_classes_mut();
         let families = classes.damage.rows() as u32;
         let mut table = UnitSetTable::default();
@@ -235,9 +233,9 @@ impl CatalogUpdate for ReplaceSets<'_> {
     }
 }
 
-/// Publish a complete table in a single borrow. File reads have already finished.
-pub fn replace_records(records: &[DbUnitSet]) {
-    drop(ReplaceSets(records).apply());
+#[cfg(test)]
+pub(crate) fn replace_records(records: &[DbUnitSet]) {
+    drop(crate::world::game_hooks::with_world_mut(|world| ReplaceSets(records).apply_in(world)));
 }
 
 /// Number of slots in the supplied world, including unused records.
