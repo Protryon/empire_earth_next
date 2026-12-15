@@ -712,7 +712,7 @@ pub mod game {
             crate::units::uu_ffi::compute_sound(volume, point)
         }
         fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
-            if let Some(position) = crate::units::uu_host::sound_camera(None) {
+            if let Some((position, _)) = crate::units::uu_host::sound_camera(None) {
                 crate::units::uu_adapt::doppler_pitch_of(unit, volume, position, pitch);
             }
         }

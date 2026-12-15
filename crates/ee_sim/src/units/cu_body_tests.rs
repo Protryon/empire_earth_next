@@ -324,11 +324,30 @@ fn insurance_notices_pass_the_thresholds() {
         .sequence(Trace::UnitPlayer, 0, &[60, 60])
         .answer(Trace::ClassTechNode, 60, 40)
         .answer(Trace::CurrentPlayerHandle, 0, 60)
+        .sequence(Trace::InsuranceSound, 0, &[120, 0])
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(Trace::RefundTotal, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
     assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
+    let cues: Vec<_> = h
+        .log
+        .iter()
+        .filter_map(|&(op, handle, _, _)| {
+            matches!(op, Trace::SInsuranceChatLine | Trace::InsuranceSound | Trace::PlayAtVolume)
+                .then_some((op, handle))
+        })
+        .collect();
+    assert_eq!(
+        cues,
+        [
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0),
+            (Trace::PlayAtVolume, 120),
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0)
+        ]
+    );
     assert!(h.log.contains(&(Trace::RefundTechnology, 40, bits(0.5), 0)));
     assert_eq!(h.count(Trace::DisbandEffect), 1);
 }
