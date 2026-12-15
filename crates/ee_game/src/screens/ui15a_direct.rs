@@ -946,12 +946,6 @@ pub(super) fn selection_point(p: Ge2DPoint) {
     geometry::UNIT_POINT.set(point);
 }
 
-pub(crate) fn uh_class_name(index: i32, name: EeScreensShimOut) {
-    r::with_class_at(index as usize, |class| {
-        str_direct::out_ustring(name, class.unit_class().name_ustring());
-    });
-}
-
 pub(crate) fn uh_point(x: f32, y: f32) -> bool {
     let (found, _, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true);
     geometry::UNIT_POINT.set(point);
