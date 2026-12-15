@@ -140,6 +140,7 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// Write only after the simulation world has been released.
+#[cfg(not(test))]
 pub(super) fn publish(out: PmStepOut, owner: std::sync::Arc<crate::app::capture::Recording>) {
     if let Some(words) = out.record {
         let mut r = crate::app::capture_record::Record::for_recording(PM_STEP_TAG, owner);
