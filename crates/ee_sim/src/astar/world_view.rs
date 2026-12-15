@@ -80,12 +80,10 @@ impl Default for EeAStarWorldView {
 
 /// Install a fresh manager in the host's permanent storage. The placement
 /// operation only writes the supplied record and returns its stable address.
-pub fn install_manager(place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmRecord) {
-    write_world(|world| {
-        let mut record = EeAStarCmRecord::new();
-        record.tables_mut().recording = Some(world.shared.recording.clone());
-        *world.continent_record.get_mut() = place(record);
-    });
+pub fn install_manager(world: &mut crate::World, place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmRecord) {
+    let mut record = EeAStarCmRecord::new();
+    record.tables_mut().recording = Some(world.shared.recording.clone());
+    *world.continent_record.get_mut() = place(record);
 }
 
 /// Read the registered manager and its owning tables together. The raw

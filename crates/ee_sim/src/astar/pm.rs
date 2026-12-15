@@ -22,7 +22,7 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
-use crate::astar::world_view::{read_world, write_world};
+use crate::astar::world_view::read_world;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -1766,14 +1766,10 @@ pub(crate) struct Installed {
 }
 
 /// Keep the first host registered for this world.
-pub fn install(closest_tile: ClosestTile) {
-    write_world(|world| {
-        world.path_manager.get_or_insert_with(|| Installed {
-            services: PathServices { closest_tile, recording: world.shared.recording.clone() },
-            slot: Arc::new_cyclic(|owner| {
-                Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))
-            }),
-        });
+pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
+    world.path_manager.get_or_insert_with(|| Installed {
+        services: PathServices { closest_tile, recording: world.shared.recording.clone() },
+        slot: Arc::new_cyclic(|owner| Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))),
     });
 }
 
