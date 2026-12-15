@@ -189,3 +189,23 @@ fn arrival_and_path_removal_reset_different_collision_fields() {
     assert!(PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionState, 0);
 }
+
+#[test]
+fn waypoint_flags_follow_the_live_goal_and_the_original_move_generation() {
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    let mut world = crate::World::new();
+    let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let current = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+    world.goals_mut().set_kind_state(
+        original.to_raw(),
+        crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { forced_move: true, ..Default::default() }),
+    );
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(current);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(waypoint_flags(&world, handle, Some(original.to_raw())), (true, true));
+    world.goals_mut().remove(original);
+    assert_eq!(waypoint_flags(&world, handle, Some(original.to_raw())), (true, false));
+    world.goals_mut().remove(current);
+    assert_eq!(waypoint_flags(&world, handle, None), (false, false));
+}
