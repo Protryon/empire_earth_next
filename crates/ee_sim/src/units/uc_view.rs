@@ -28,15 +28,40 @@ pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
     }
 }
 
-/// A live graphic effect's record (`EeDataGraphicEffectFields`), copied by value from the registered table.
-pub(crate) fn effect_fields(effect: u64) -> ee_data::tables::EeDataGraphicEffectFields {
-    crate::world::game_hooks::shared().graphic_effects.active_fields(effect).unwrap_or_default()
+/// Keep the source catalog, not a row lock, across the velocity and detail checks.
+pub(crate) struct ClassEffect {
+    catalog: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
+    handle: u64,
 }
 
-/// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.
-pub(crate) fn effect_detailed(effect: u64) -> bool {
-    let level = effect_fields(effect).mDetailLevel;
-    level as u32 <= crate::world::game_hooks::effect_detail()
+impl ClassEffect {
+    pub(super) fn new(world: &crate::World, handle: u64) -> Self {
+        Self { catalog: world.shared.graphic_effects.clone(), handle }
+    }
+
+    pub(super) fn trail(class: u64) -> Option<Self> {
+        super::rec::ClassUnit::inspect(class, 0, |ctx| {
+            Some(Self::new(ctx.world, ctx.class.links.mTrailEffect.raw() as u64))
+        })
+    }
+
+    pub(super) fn ripple(class: u64) -> Option<Self> {
+        super::rec::ClassUnit::inspect(class, 0, |ctx| {
+            Some(Self::new(ctx.world, ctx.class.links.mRippleEffect.raw() as u64))
+        })
+    }
+
+    pub(super) fn linked(&self) -> bool {
+        self.handle != 0
+    }
+
+    pub(super) fn fields(&self) -> ee_data::tables::EeDataGraphicEffectFields {
+        self.catalog.active_fields(self.handle).unwrap_or_default()
+    }
+
+    pub(super) fn detailed(&self) -> bool {
+        self.fields().mDetailLevel as u32 <= crate::world::game_hooks::effect_detail()
+    }
 }
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
