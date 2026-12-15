@@ -75,7 +75,7 @@ impl StatusHost for ClsGame {
             let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
             // A player can be staged during load. Resolve through the staged handle.
             let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
-            let no_vital = crate::units::goal_obj::with_world_read(|t| {
+            let no_vital = crate::world::RecordRead::scope(|t| {
                 crate::world::view::PlayerView::of(t, owner).expect("a unit's player").player().saved.mNumVitalBuildings
                     < 1
             });

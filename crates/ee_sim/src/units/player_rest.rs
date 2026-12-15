@@ -1224,7 +1224,7 @@ pub mod game {
 
     /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
     pub fn ee_units_dead_unit_statistic(unit: u64) -> i32 {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
             let Some(c) = u.class() else { return 0 };
             let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);

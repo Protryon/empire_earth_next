@@ -18,7 +18,7 @@ use crate::world::UnitView;
 
 /// A unit's view for a note's reads (the unit is the caller's live unit).
 fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-    crate::units::uu_host::read(|t| crate::units::rec::unit_view(t, unit).map(f).unwrap_or_default())
+    crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(f).unwrap_or_default())
 }
 
 /// A unit's tile and its class's size (`GetTileX()`, `GetTileY()`, `mUnitClass->mTileSize`).
@@ -939,7 +939,7 @@ pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
         Some(if attacker == 0 {
             targetable_fields(c, false, None)
         } else {
-            crate::units::uu_host::read(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
+            crate::world::RecordRead::scope(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
         })
     });
     let Some(input) = input else { return 0 };

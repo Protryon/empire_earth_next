@@ -196,9 +196,7 @@ impl AgHost for AgGame {
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
-        crate::units::host_fwd::with_world_read(|t| {
-            crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32)
-        })
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32))
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`

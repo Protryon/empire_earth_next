@@ -54,9 +54,7 @@ impl U {
     }
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(self) -> u32 {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type())
-        })
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type()))
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
     fn location(self, i: usize) -> f32 {
@@ -105,7 +103,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
         crate::units::goal_spec::resolve(unit)
     }
     fn max_velocity(&mut self, unit: u32) -> f32 {
-        rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             Some(rec::unit_view(t, crate::units::goal_spec::resolve(unit))?.stats()?.fields().get().mMaxVelocity)
         })
         .unwrap_or(0.0)

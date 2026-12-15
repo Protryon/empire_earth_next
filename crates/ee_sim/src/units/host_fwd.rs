@@ -18,16 +18,10 @@ use crate::units::uc_body::UnitEdit;
 
 /// Player handles also cover players still under construction or destruction.
 pub(crate) fn player_view<'t>(
-    t: &'t crate::world::WorldRead,
+    t: &'t crate::world::RecordRead,
     player: u64,
 ) -> Option<crate::world::view::PlayerView<'t>> {
     crate::units::rec::player_view(t, player)
-}
-
-/// Runs `f` with a scoped [`crate::world::WorldRead`] token on the simulation thread.
-#[inline]
-pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::goal_obj::with_world_read(f)
 }
 
 pub(crate) use crate::units::rec::with_class_ref as with_class;
@@ -49,7 +43,7 @@ pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(&crate::world::map::Tile) -
 
 /// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
 pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-    with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         crate::units::rec::unit_view(t, unit)
             .and_then(|u| u.stats())
             .map_or_else(Default::default, |s| s.upgrade().fields)
@@ -58,7 +52,9 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
 
 /// `player->mTechnologies->mCurrentEpoch`.
 pub(crate) fn player_epoch(player: u64) -> i32 {
-    with_world_read(|t| player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32))
+    crate::world::RecordRead::scope(|t| {
+        player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32)
+    })
 }
 
 /// `EEGetRules().Epoch(epoch).mHighTechTools`
@@ -224,7 +220,7 @@ pub(crate) fn player_id_of(player: u64) -> u32 {
 
 /// `player->GetTechTree()->Get(id)` (0 for none).
 pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
-    with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         player_view(t, player).and_then(|pl| pl.tech_tree()).and_then(|tt| tt.node(id)).map_or(0, |n| n.handle())
     })
 }
@@ -381,7 +377,7 @@ fn continent_by_id(id: u16) -> u64 {
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
 pub(super) fn node_kind(unit: u64) -> i32 {
-    with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let u = crate::units::rec::unit_view(t, unit)?;
         let technology = u.class()?.technology() as i64;
         let node = u.player()?.tech_tree()?.node(technology)?;
