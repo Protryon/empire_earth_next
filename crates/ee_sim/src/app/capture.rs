@@ -264,6 +264,18 @@ mod tests {
     }
 
     #[test]
+    fn network_decisions_use_the_supplied_session_and_respect_its_filters() {
+        use crate::netmsg::decisions::{capture_decision, payload};
+        let tag = u32::from_le_bytes(*b"NMDC");
+        let bytes = recorded(|owner| {
+            capture_decision(owner, 3, &[7, -2]);
+            owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
+            capture_decision(owner, 1, &[19]);
+        });
+        assert_eq!(bytes, record_bytes(tag, &payload(3, &[7, -2])));
+    }
+
+    #[test]
     fn held_combat_records_never_reach_the_writer() {
         let bytes = recorded(|owner| {
             owner.with_stream(|s| s.filters.held = true);

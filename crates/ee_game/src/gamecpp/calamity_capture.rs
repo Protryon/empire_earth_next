@@ -51,6 +51,9 @@ impl Record {
     pub(crate) fn commit(self, tag: &[u8; 4]) {
         self.commit_tag(u32::from_le_bytes(*tag));
     }
+    pub(crate) fn commit_to(self, recording: &ee_sim::app::capture::Recording, tag: u32) {
+        recording.commit(tag, &self.0);
+    }
     /// The record under a tag's number (EECaptureTag's value).
     pub(crate) fn commit_tag(self, tag: u32) {
         ee_sim::app::capture::commit(tag, &self.0);

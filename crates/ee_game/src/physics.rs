@@ -1367,8 +1367,8 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as i32).wrapping_add(1) as i64]);
             }
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
-            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(input);
-            if ee_sim::app::capture::ee_app_capture_active() {
+            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, input);
+            if shared.recording.active() {
                 sys::check_store(u64::from(crate::lle::nemsg::message_type(input)), None);
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
