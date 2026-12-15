@@ -188,7 +188,11 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         super::player_body::camouflage(&mut super::group_host::GameGroups, self.player as u64, on);
     }
     fn register_wonder(&mut self, unit: u64) {
-        if let Some(owner) = super::player::refs_of(super::rec::unit_player_handle(unit)) {
+        let player = UnitQuery::Unit(unit)
+            .read(|world, handle| world.units().get_by_handle(handle)?.rts.mPlayer.map(|id| world.player_handle(id)))
+            .flatten()
+            .unwrap_or(0);
+        if let Some(owner) = super::player::refs_of(player) {
             super::player::with_ref(&owner, |p| p.add_wonder(unit, false));
         }
     }
@@ -326,8 +330,13 @@ impl UnitQuery {
         }
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
+        self.resolve(world).map(|handle| project(world, handle))
+    }
+
     pub(crate) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
-        crate::world::game_hooks::try_with_world(|world| self.resolve(world).map(|handle| project(world, handle)))?
+        crate::world::game_hooks::try_with_world(|world| self.read_in(world, project))?
     }
 
     /// Resolve the owner, current viewer and live group under the same read.

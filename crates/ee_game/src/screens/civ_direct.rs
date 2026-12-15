@@ -459,58 +459,78 @@ pub(crate) fn cbh_civ_max(c: usize) -> i32 {
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
 
-/// `gWorld.mPlayers[player]->GetTechTree()`.
-fn player_tree(player: i32) -> usize {
-    // SAFETY: a live player of the world's table
-    ee_sim::tech::tree_objects::player_tree(player_handle(player as i64))
-}
-
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
 pub(crate) fn civh_research(player: i32, kind: i64) {
-    let tree = player_tree(player);
-    if crate::tech_tree::objects::tree_id(tree).is_some() {
-        crate::tech_tree::host::Game.tree(tree).research(kind as i32, None);
-    }
-}
-
-/// `tree->Get(id)` (its handle; 0: none).
-fn tree_get(tree: usize, id: i64) -> usize {
-    crate::tech_tree::objects::handle_of(ee_sim::tech::tree_objects::tree_get(tree, id as i32))
+    let caller = std::panic::Location::caller();
+    dispatch(|screen| {
+        let Ok(index) = usize::try_from(player) else { return };
+        let Some(handle) = screen.live.and_then(|w| w.player(index)).map(|p| p.handle()) else { return };
+        let Some(owner) = screen.owner else { return };
+        let Some(tree) = owner.inspect(caller, |world| ee_sim::tech::nodes::active_tree(world, handle)) else {
+            return;
+        };
+        ee_sim::tech::nodes::TreeWalk::in_owner(&crate::tech_tree::host::Game, owner, tree).research(kind as i32, None);
+    });
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(kind)`.
 pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
-    tree_get(player_tree(player), kind)
+    let caller = std::panic::Location::caller();
+    let node = dispatch(|screen| {
+        let index = usize::try_from(player).ok()?;
+        let handle = screen.live.and_then(|w| w.player(index))?.handle();
+        screen.owner?.inspect(caller, |world| {
+            let tree = ee_sim::tech::nodes::active_tree(world, handle)?;
+            world.tech().tree_get(tree, kind as i32)
+        })
+    });
+    crate::tech_tree::objects::handle_of(node)
 }
 
 /// `node->ResearchNode(NULL)`.
 pub(crate) fn civh_node_research(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    let walk = ee_sim::tech::store::with(|_, world| {
-        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&crate::tech_tree::host::Game, owner, node)
+        {
+            walk.research_node_now(node);
+        }
     });
-    if let Some(walk) = walk {
-        walk.research_node_now(node);
-    }
 }
 
 /// `node->SetObsolete(true, false)`.
 pub(crate) fn civh_node_set_obsolete(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    let walk = ee_sim::tech::store::with(|_, world| {
-        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&crate::tech_tree::host::Game, owner, node)
+        {
+            walk.set_obsolete(node, true);
+        }
     });
-    if let Some(walk) = walk {
-        walk.set_obsolete(node, true);
-    }
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
 pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
-    let technology = crate::gamecpp::records::try_with_unit_class(t, |c| c.fields.mTechnology as i64).unwrap_or(0);
-    crate::tech_tree::objects::node_of_handle(civh_node(player, technology))
-        .and_then(|n| ee_sim::tech::tree_objects::with_node_data(n, |data| data.fields.mKind as i64))
-        .unwrap_or_default()
+    let caller = std::panic::Location::caller();
+    dispatch(|screen| {
+        let index = usize::try_from(player).ok()?;
+        let handle = screen.live.and_then(|w| w.player(index))?.handle();
+        let owner = screen.owner?;
+        owner.inspect(caller, |world| {
+            let technology = world
+                .units()
+                .get_by_handle(t as u64)
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| world.class(id))
+                .map_or(0, |c| c.fields.mTechnology);
+            let tree = ee_sim::tech::nodes::active_tree(world, handle)?;
+            let node = world.tech().tree_get(tree, technology)?;
+            Some(world.tech().node_data(node)?.fields.mKind as i64)
+        })
+    })
+    .unwrap_or_default()
 }
 
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.

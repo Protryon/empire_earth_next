@@ -94,6 +94,10 @@ pub struct TechStore {
 }
 
 impl TechStore {
+    pub fn civ_tables(&self) -> &std::sync::Arc<super::civ::CivTables> {
+        &self.civ
+    }
+
     pub(crate) fn civ_mut(&mut self) -> &mut super::civ::CivTables {
         std::sync::Arc::make_mut(&mut self.civ)
     }
@@ -105,6 +109,10 @@ impl TechStore {
     /// Frees a tech tree.
     pub fn remove_tree(&mut self, id: TechTreeId) -> Option<EeTechTreeFields> {
         self.trees.remove(id)
+    }
+    /// The database's global tech tree, when already allocated.
+    pub fn existing_global_tree(&self) -> Option<TechTreeId> {
+        self.global_tree
     }
     /// The database's global tech tree (`gTechTree`), allocated on first access.
     pub fn global_tree(&mut self) -> TechTreeId {
@@ -189,6 +197,10 @@ impl TechStore {
     }
     pub fn lists_mut(&mut self, id: TechNodeId) -> Option<&mut EpochLists> {
         self.nodes.get_mut(id)?.lists.as_mut()
+    }
+    /// The epoch's nodes, in their map's order (none for a node).
+    pub fn epoch_nodes(&self, epoch: TechNodeId) -> Vec<TechNodeId> {
+        self.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect())
     }
     /// A new node data record (`new RTSTechTreeNodeData()`: zeroed, no unit classes).
     pub fn new_data(&mut self) -> TechDataId {
@@ -319,7 +331,7 @@ pub fn is_epoch(id: TechNodeId) -> bool {
 /// The epoch's nodes, in their map's order (none for a node).
 #[track_caller]
 pub fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
-    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect()))
+    with(|s, _| s.epoch_nodes(epoch))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).

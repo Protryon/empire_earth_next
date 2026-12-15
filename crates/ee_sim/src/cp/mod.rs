@@ -178,21 +178,17 @@ impl UnitKey {
         let detached = change(unit);
         world.units().handle_of_opt(detached)
     }
+}
 
-    /// Resolve detached links in the same arena as the edit. Dereferencing
-    /// them is a separate step because it can run destruction callbacks.
-    #[cfg(not(test))]
-    fn detach(self, change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>) -> u64 {
-        EditUnit(self, change).apply()
-    }
-
-    #[cfg(not(test))]
-    fn edit(self, change: impl FnOnce(&mut crate::world::Unit)) {
-        self.detach(|unit| {
-            change(unit);
-            None
-        });
-    }
+/// Read a unit and its links in `world` together.
+#[cfg_attr(test, allow(dead_code))]
+fn read_unit_in<R>(
+    world: &crate::World,
+    key: impl Into<UnitKey>,
+    read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
+) -> Option<R> {
+    let id = key.into().select_in(world)?;
+    Some(read(world, crate::world::UnitView::from_world_id(world, id)?))
 }
 
 /// Read a unit and its links together. Only owned facts may cross this

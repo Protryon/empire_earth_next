@@ -59,9 +59,18 @@ impl CostSource {
 
     fn prepare(self, world: &crate::World) -> PreparedCost {
         let view = crate::world::WorldView::from_world(world);
-        let options = || view.as_ref().expect("active game world").game_options().get();
-        let variant = (self.product.is_some() || self.epochs_advanced.is_some())
-            .then(|| ee_data::tables::game_variant(options().mVariant as usize).expect("active world game variant"));
+        let variant_id = view.as_ref().map_or(0, |v| v.game_options().get().mVariant as usize);
+        let variant = (self.product.is_some() || self.epochs_advanced.is_some()).then(|| match &view {
+            Some(_) => ee_data::tables::game_variant(variant_id).expect("active world game variant"),
+            None => ee_data::tables::game_variant(variant_id).unwrap_or(ee_data::tables::EeDataGameVariantFields {
+                mEpochCostFactor: 1.0,
+                mFirstEpochCostFactor: 1.0,
+                mSecondEpochCostFactor: 1.0,
+                mCostSetFactor: 1.0,
+                mCostSet: -1,
+                ..Default::default()
+            }),
+        });
         let mut input = EeTechCostInput::default();
         let epoch = self.epochs_advanced.map(|advanced| {
             let variant = variant.as_ref().expect("variant for product or epoch");
@@ -74,11 +83,13 @@ impl CostSource {
         });
         if let Some(product) = self.product {
             input.makes_unit = true;
-            let roster = view.as_ref().expect("active game world").rts().get();
+            let roster = view.as_ref().map(|v| *v.rts().get());
             let owner = if self.owner != 0 {
                 self.owner
-            } else {
+            } else if let Some(roster) = &roster {
                 roster.mPlayers.get(self.player_index as usize).copied().unwrap_or_default() as u64
+            } else {
+                crate::ids::PlayerId::from_index(self.player_index as usize).map_or(0, |id| world.player_handle(id))
             };
             let player = world.player_by_handle(owner);
             let stats = player.and_then(|p| p.objects.upgrades.get(product as usize)).copied().unwrap_or(0);
@@ -90,7 +101,9 @@ impl CostSource {
             }
             let variant = variant.as_ref().expect("variant for product or epoch");
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
-            input.in_cost_set = crate::app::unit_sets::contains_in(world, variant.mCostSet as usize, product as u32);
+            input.in_cost_set = usize::try_from(variant.mCostSet)
+                .ok()
+                .is_some_and(|set| crate::app::unit_sets::contains_in(world, set, product as u32));
             if input.in_cost_set {
                 input.cost_set_factor = variant.mCostSetFactor;
             }
@@ -98,12 +111,18 @@ impl CostSource {
             if stats != 0 {
                 input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mCostScale);
             }
+            let in_roster = match &roster {
+                Some(roster) => {
+                    roster.mPlayers.iter().take(roster.mNumPlayers as usize).any(|&slot| slot as u64 == owner)
+                }
+                None => owner != 0 && world.players().any(|(_, p)| p.as_handle() == owner),
+            };
             input.jit = player.is_some_and(|p| p.fields.mJITManufacturing)
-                && roster.mPlayers.iter().take(roster.mNumPlayers as usize).any(|&slot| slot as u64 == owner)
+                && in_roster
                 && class_has_rally_point(world, self.unit_class);
             if input.jit {
                 // a deathmatch's (resources 4) or the other games' factor
-                let deathmatch = options().mResources == 4;
+                let deathmatch = view.as_ref().is_some_and(|v| v.game_options().get().mResources == 4);
                 input.jit_factor = world_float(if deathmatch {
                     W::kWorldJitManufacturingCostFactorDeathmatch
                 } else {

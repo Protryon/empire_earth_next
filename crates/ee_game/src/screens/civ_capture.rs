@@ -99,6 +99,14 @@ pub(crate) fn apply_begin<'a, C: Cpp + ?Sized>(
     Some(before(c, upgrade, player, plan.unit_types()))
 }
 
+#[track_caller]
+fn inspect_world<R>(f: impl FnOnce(&ee_sim::World) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::WorldScope::with_current(|scope| {
+        scope.owner.expect("live civilization capture world").inspect(caller, f)
+    })
+}
+
 fn before<'a, C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32, types: &'a [u32]) -> Apply<'a> {
     let mut record = Record::default();
     record.u32(upgrade);
@@ -109,9 +117,7 @@ fn before<'a, C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32, types: &'a 
         record.i32(-1);
         record.u32(0);
     } else {
-        record.0.extend(
-            ee_sim::tech::store::with(|_, world| civilization_upgrades(world, p, types, UpgradePhase::Before)).bytes(),
-        );
+        record.0.extend(inspect_world(|world| civilization_upgrades(world, p, types, UpgradePhase::Before)).bytes());
     }
     Apply { upgrade, player, types, record }
 }
@@ -131,9 +137,7 @@ pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply<'_>, result: bo
         } else {
             UpgradePhase::After
         };
-        a.record
-            .0
-            .extend(ee_sim::tech::store::with(|_, world| civilization_upgrades(world, p, a.types, phase)).bytes());
+        a.record.0.extend(inspect_world(|world| civilization_upgrades(world, p, a.types, phase)).bytes());
     }
     a.record.0
 }
@@ -165,21 +169,24 @@ pub(crate) fn load<C: Cpp + ?Sized>(
 pub(crate) fn apply_file(name: &[u8], player: usize, result: i32) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
-    if ee_sim::units::player::with_player(player as u64, |p| {
-        let (fields, upgrades_purchased) = civilization_fields(Some(p));
-        r.0.extend(fields);
-        r.i32(result.into());
-        let civ = &p.civilization;
-        r.upgrades(civ.mPurchasedUpgrades.as_slice());
-        r.upgrades(civ.mDeferredUpgrades.as_slice());
-        r.text(&civ.mName.bytes_vec());
-        r.u32(civ.mAvailablePoints);
-        r.u32(civ.mMaxPoints);
-        r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
-        r.u32(u32::from(upgrades_purchased));
-    })
-    .is_none()
-    {
+    let found = player != 0
+        && inspect_world(|world| {
+            let p = world.player_by_handle(player as u64)?;
+            let (fields, upgrades_purchased) = civilization_fields(Some(p));
+            r.0.extend(fields);
+            r.i32(result.into());
+            let civ = &p.civilization;
+            r.upgrades(civ.mPurchasedUpgrades.as_slice());
+            r.upgrades(civ.mDeferredUpgrades.as_slice());
+            r.text(&civ.mName.bytes_vec());
+            r.u32(civ.mAvailablePoints);
+            r.u32(civ.mMaxPoints);
+            r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
+            r.u32(u32::from(upgrades_purchased));
+            Some(())
+        })
+        .is_some();
+    if !found {
         r.i32(-1);
         r.i32(result.into());
     }

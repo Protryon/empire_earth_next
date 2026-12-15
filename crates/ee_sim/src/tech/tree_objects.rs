@@ -104,18 +104,22 @@ pub fn player_tree(player: usize) -> usize {
 }
 
 /// An explicitly assigned player can be staged outside the installed roster.
+pub fn tree_owner_in(world: &crate::World, id: TechTreeId) -> u64 {
+    let tree = world.tech().tree_fields(id);
+    let handle = tree.mPlayer.raw() as u64;
+    if handle != 0 {
+        handle
+    } else {
+        Roster::Slot(tree.mPlayerIndex as usize).resolve(world)
+    }
+}
+
 pub(crate) struct TreeOwner(pub(crate) TechTreeId);
 
 impl PlayerQuery for TreeOwner {
     type Output = u64;
     fn read(self, world: &crate::World, _: u64) -> u64 {
-        let tree = world.tech().tree_fields(self.0);
-        let handle = tree.mPlayer.raw() as u64;
-        if handle != 0 {
-            handle
-        } else {
-            Roster::Slot(tree.mPlayerIndex as usize).resolve(world)
-        }
+        tree_owner_in(world, self.0)
     }
 }
 
@@ -171,12 +175,15 @@ pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> 
 pub(crate) fn set_button(node: TechNodeId, button: u32) {
     let classes = with_node_data(node, |d| d.unit_classes().to_vec()).unwrap_or_default();
     for class in classes {
-        let player = tree_player(tree_raw(with_node(node, |n| n.mTree)));
+        let (player, old) = store::with(|s, world| {
+            let f = s.fields(node);
+            let player = f.mTree.map_or(0, |t| tree_owner_in(world, t));
+            (player, f.mButton.raw())
+        });
         let new = ee_data::db_tables::buttons().at(button as usize);
-        let old = with_node(node, |n| n.mButton.raw());
         crate::units::player_body::swap_class_button_media(
             &mut crate::units::group_host::GameGroups,
-            player as u64,
+            player,
             i64::from(class),
             old as u64,
             new as u64,
@@ -186,11 +193,12 @@ pub(crate) fn set_button(node: TechNodeId, button: u32) {
     with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new));
 }
 
-/// Release the epoch's recorded classes before the node's own media. Keep the
-/// list populated until callbacks have finished, as in the original epoch walk.
 #[cfg(not(test))]
-pub fn unload_media(node: TechNodeId, player: usize) {
-    let loaded = store::with(|s, _| s.lists(node).map(|l| l.loaded.clone()));
+fn unload_media_with(owner: Option<&dyn crate::world::game_hooks::GameWorld>, node: TechNodeId, player: usize) {
+    let loaded = match owner {
+        Some(owner) => owner.inspect(|w| w.tech().lists(node).map(|l| l.loaded.clone())),
+        None => store::with(|s, _| s.lists(node).map(|l| l.loaded.clone())),
+    };
     if let Some(classes) = loaded {
         for class in classes {
             crate::units::host_fwd::player_class_media(
@@ -199,22 +207,43 @@ pub fn unload_media(node: TechNodeId, player: usize) {
                 crate::units::upgrade_media::Request::Unload,
             );
         }
-        store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
+        match owner {
+            Some(owner) => owner.update(|w| w.tech_mut().lists_mut(node).expect("an epoch's lists").loaded.clear()),
+            None => store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear()),
+        }
     }
-    let tree = store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node));
+    let tree = match owner {
+        Some(owner) => owner.inspect(|world| crate::tech::nodes::BoundTree::of_node(world, node)),
+        None => store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node)),
+    };
     if let Some(tree) = tree {
-        tree.walk().node_media(node, player, false);
+        match owner {
+            Some(owner) => tree.walk_in(owner).node_media(node, player, false),
+            None => tree.walk().node_media(node, player, false),
+        }
     }
+}
+
+/// Release the epoch's recorded classes before the node's own media. Keep the
+/// list populated until callbacks have finished, as in the original epoch walk.
+#[cfg(not(test))]
+pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, player: usize) {
+    unload_media_with(Some(owner), node, player);
+}
+
+#[cfg(not(test))]
+pub fn unload_media(node: TechNodeId, player: usize) {
+    unload_media_with(None, node, player);
 }
 
 /// Tree predicates use only the selected records, including in headless worlds.
 impl store::TechStore {
-    pub(crate) fn is_available(&self, n: TechNodeId) -> bool {
+    pub fn is_available(&self, n: TechNodeId) -> bool {
         let Some(t) = self.fields(n).mTree else { return false };
         crate::tech::nodes::available_in(self, crate::tech::nodes::Tree(t), n, self.epochs.count)
     }
 
-    pub(crate) fn is_obsolete(&self, n: TechNodeId) -> bool {
+    pub fn is_obsolete(&self, n: TechNodeId) -> bool {
         let node = self.node(n).expect("a live technology");
         if node.is_epoch() {
             return node.fields.mIsObsolete;
@@ -241,7 +270,8 @@ pub fn unit_class(n: TechNodeId, i: usize) -> i32 {
 mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
-pub(crate) use lifecycle::{copy_database, delete_tree};
+#[allow(unused_imports)]
+pub(crate) use lifecycle::{copy_database, copy_database_in, delete_tree, delete_tree_in};
 
 #[cfg(test)]
 mod tests {

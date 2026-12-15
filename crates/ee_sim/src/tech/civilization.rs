@@ -81,6 +81,15 @@ struct BudgetQuery;
 impl crate::units::player::PlayerQuery for BudgetQuery {
     type Output = Option<UpgradeBudget>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        UpgradeBudget::snapshot_in(world, player)
+    }
+}
+
+impl UpgradeBudget {
+    pub fn snapshot_in(world: &crate::World, player: u64) -> Option<Self> {
+        if player == 0 {
+            return None;
+        }
         let civ = &world.player_by_handle(player)?.civilization;
         Some(UpgradeBudget {
             tables: world.tech().civ.clone(),
@@ -88,9 +97,7 @@ impl crate::units::player::PlayerQuery for BudgetQuery {
             purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
         })
     }
-}
 
-impl UpgradeBudget {
     pub fn snapshot(player: u64) -> Option<Self> {
         use crate::units::player::PlayerQuery;
         if player == 0 {

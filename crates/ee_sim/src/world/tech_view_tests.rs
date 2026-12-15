@@ -106,3 +106,39 @@ fn no_tree_no_data() {
         assert!(NodeView::of(t, 0).is_none());
     });
 }
+
+#[test]
+fn bound_views_read_matching_ids_from_their_own_world() {
+    let build = |epoch: i32, cost: i32| {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let s = world.tech_mut();
+        let tree = s.new_tree();
+        s.tree_fields_mut(tree).mCurrentEpoch = epoch;
+        for idx in 0..=1 {
+            let e = s.prepare_epoch(tree, idx);
+            s.node_data_mut(e).unwrap().fields.mID = idx as i32;
+        }
+        let e1 = s.tree_fields(tree).epochs()[1];
+        let n = s.prepare_node(e1);
+        let d = &mut s.node_data_mut(n).unwrap().fields;
+        d.mID = 1000;
+        d.mCosts[2] = cost;
+        s.fields_mut(n).mIsResearched = epoch > 1;
+        s.index_database_node(e1, 1, n);
+        world.set_player(slot, fake_player(Some(tree), EeCpFields::default()));
+        (world, tree)
+    };
+    let (first, first_tree) = build(1, 125);
+    let (second, second_tree) = build(3, 375);
+    assert_eq!(first_tree, second_tree);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let first_view = PlayerView::from_world(&first, slot).unwrap().tech_tree_in(&first).unwrap();
+    let second_view = PlayerView::from_world(&second, slot).unwrap().tech_tree_in(&second).unwrap();
+    assert_eq!((first_view.current_epoch(), second_view.current_epoch()), (1, 3));
+    let n1 = first_view.node(1000).unwrap();
+    let n2 = second_view.node(1000).unwrap();
+    assert_eq!(n1.node_id(), n2.node_id());
+    assert_eq!((n1.data().unwrap().mCosts[2], n1.researched()), (125, false));
+    assert_eq!((n2.data().unwrap().mCosts[2], n2.researched()), (375, true));
+}

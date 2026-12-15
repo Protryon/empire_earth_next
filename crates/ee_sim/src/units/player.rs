@@ -31,7 +31,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use crate::tech::{nodes::BoundTree, tree_objects as tree};
+use crate::tech::nodes::BoundTree;
 use std::ffi::c_void;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
@@ -102,33 +102,16 @@ pub trait PlayerHost {
         self.live().read(PlayerNode(tech)).map_or(0, crate::ids::TechNodeId::to_raw)
     }
     fn node_info(&mut self, node: u64) -> Node {
-        crate::ids::TechNodeId::from_raw(node)
-            .and_then(|id| {
-                crate::tech::store::with(|store, _| {
-                    let data = store.node_data(id)?;
-                    let d = &data.fields;
-                    Some(Node {
-                        makes_unit: d.mMakesUnit,
-                        unit_class: d.mUnitClass as i64,
-                        cost_resource: d.mCostResource as i32,
-                        required_statistic: d.mRequiredStatistic as i32,
-                        required_value: d.mRequiredStatisticValue as i32,
-                        kind: d.mKind as i32,
-                        unit_classes: data.unit_classes().len() as i64,
-                        researched: store.fields(id).mIsResearched,
-                    })
-                })
-            })
-            .unwrap_or_default()
+        crate::ids::TechNodeId::from_raw(node).and_then(|id| self.live().read(NodeInfo(id))).unwrap_or_default()
     }
     fn node_class(&mut self, node: u64, index: usize) -> i32 {
-        tree::unit_class(crate::ids::TechNodeId::from_raw(node).expect("live node"), index)
+        self.live().read(NodeClass(crate::ids::TechNodeId::from_raw(node).expect("live node"), index))
     }
     fn available(&mut self, node: u64) -> bool {
-        tree::is_available(crate::ids::TechNodeId::from_raw(node).expect("live node"))
+        self.live().read(NodeAvailable(crate::ids::TechNodeId::from_raw(node).expect("live node")))
     }
     fn availability_flag(&mut self, node: u64) -> bool {
-        super::rec::update_node(node, |n| n.mIsAvailable)
+        self.live().read(NodeAvailabilityFlag(crate::ids::TechNodeId::from_raw(node).expect("a live tech node")))
     }
     fn set_available(&mut self, tech: i32, on: bool) {
         if let Some(tree) = self.live().read(PlayerTree) {
@@ -141,20 +124,13 @@ pub trait PlayerHost {
         }
     }
     fn allow(&mut self, tech: i64, on: bool) {
-        let node = self.node(tech as i32);
-        if node != 0 {
-            super::rec::update_node(node, |n| n.mIsAllowed = on);
-        }
+        AllowTech { player: self.live().player as u64, tech: tech as i32, on }.apply();
     }
     fn obsolete(&mut self, tech: i64) -> bool {
-        crate::ids::TechNodeId::from_raw(self.node(tech as i32)).is_some_and(tree::is_obsolete)
+        self.live().read(PlayerTechObsolete(tech as i32))
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
-        let node = self.node(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32);
-        tree::with_node_data(crate::ids::TechNodeId::from_raw(node).expect("the citizen"), |d| {
-            d.contains_class(unit_type as i32)
-        })
-        .expect("the citizen's data")
+        self.live().read(CitizenContains(unit_type as i32))
     }
     fn cost(&mut self, node: u64, resource: i32, unit_class: i32) -> i32 {
         let cost =
@@ -214,7 +190,16 @@ pub trait PlayerHost {
     }
     fn complex_sight(&mut self, unit: u64, on: bool) {
         #[cfg(not(test))]
-        super::player_diplomacy::set_sight(super::rec::complex_handle(unit), on);
+        {
+            let complex = super::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    let u = world.units().get_by_handle(handle)?;
+                    world.units().get(u.unit.mComplexUnit?).map(|c| c.as_handle())
+                })
+                .flatten()
+                .unwrap_or(0);
+            super::player_diplomacy::set_sight(complex, on);
+        }
         #[cfg(test)]
         panic!("unexpected complex sight {unit} {on}");
     }
@@ -241,8 +226,13 @@ pub trait PlayerHost {
         sounds.play(sound, super::audio::Playback::Once([1., 0., 1.]));
     }
     fn foundation(&mut self, unit: u64) -> bool {
-        use crate::units::rec::{self, UnitKey};
-        rec::with_unit(UnitKey::ComplexOf(unit), |u| u.complex.mIsFoundation).unwrap_or(false)
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|world, handle| {
+                let u = world.units().get_by_handle(handle)?;
+                Some(world.units().get(u.unit.mComplexUnit?)?.complex.mIsFoundation)
+            })
+            .flatten()
+            .unwrap_or(false)
     }
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
         ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply();
@@ -1177,6 +1167,19 @@ impl PlayerLookup {
     }
 }
 
+/// Project a live player from `world`.
+pub fn with_player_in<R>(
+    world: &crate::World,
+    player: impl Into<PlayerLookup>,
+    f: impl FnOnce(&crate::world::Player) -> R,
+) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
+        return None;
+    }
+    key.get(world).map(f)
+}
+
 /// Project a live player without holding the arena over callbacks.
 #[track_caller]
 pub fn with_player<R>(player: impl Into<PlayerLookup>, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
@@ -1185,6 +1188,19 @@ pub fn with_player<R>(player: impl Into<PlayerLookup>, f: impl FnOnce(&crate::wo
         return None;
     }
     crate::world::game_hooks::with_world(|world| key.get(world).map(f))
+}
+
+/// Update a live player in `world` through the same allocation or slot selection as `with_player_in`.
+pub fn with_player_mut_in<R>(
+    world: &mut crate::World,
+    player: impl Into<PlayerLookup>,
+    f: impl FnOnce(&mut crate::world::Player) -> R,
+) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
+        return None;
+    }
+    key.get_mut(world).map(f)
 }
 
 /// Update a live player through the same allocation or slot selection as `with_player`.
@@ -1221,8 +1237,8 @@ pub struct EeUnitsPlayerRefs {
 /// published player can differ from the installed owner while loading.
 #[cfg(not(test))]
 pub(super) fn local_player(participant: u64) -> Option<u64> {
-    super::rec::with_player(participant, |owner| {
-        crate::world::view::WorldPublication::for_player(Some(owner))
+    with_player(participant, |owner| {
+        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
             .read()
             .view()?
             .current_player()
@@ -1232,8 +1248,8 @@ pub(super) fn local_player(participant: u64) -> Option<u64> {
 }
 
 pub(super) fn scenario_for_player(player: u64) -> bool {
-    super::rec::with_player(player, |owner| {
-        crate::world::view::WorldPublication::for_player(Some(owner))
+    with_player(player, |owner| {
+        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
             .read()
             .view()
             .is_some_and(|world| world.game_options().get().mIsScenarioGame)
@@ -1246,6 +1262,11 @@ pub(super) fn scenario_for_player(player: u64) -> bool {
 pub(crate) trait PlayerQuery: Sized {
     type Output;
     fn read(self, w: &crate::World, player: u64) -> Self::Output;
+    #[allow(dead_code)]
+    fn query_in(self, w: &crate::World, player: impl Into<super::player_units::Roster>) -> Self::Output {
+        let source = player.into();
+        self.read(w, source.resolve(w))
+    }
     fn query(self, player: impl Into<super::player_units::Roster>) -> Self::Output {
         let source = player.into();
         crate::world::game_hooks::with_world(|w| self.read(w, source.resolve(w)))
@@ -1311,6 +1332,83 @@ impl PlayerQuery for PlayerNode {
     type Output = Option<crate::ids::TechNodeId>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
+    }
+}
+
+struct NodeInfo(crate::ids::TechNodeId);
+impl PlayerQuery for NodeInfo {
+    type Output = Option<Node>;
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        let store = w.tech();
+        let data = store.node_data(self.0)?;
+        let d = &data.fields;
+        Some(Node {
+            makes_unit: d.mMakesUnit,
+            unit_class: d.mUnitClass as i64,
+            cost_resource: d.mCostResource as i32,
+            required_statistic: d.mRequiredStatistic as i32,
+            required_value: d.mRequiredStatisticValue as i32,
+            kind: d.mKind as i32,
+            unit_classes: data.unit_classes().len() as i64,
+            researched: store.fields(self.0).mIsResearched,
+        })
+    }
+}
+
+struct NodeClass(crate::ids::TechNodeId, usize);
+impl PlayerQuery for NodeClass {
+    type Output = i32;
+    fn read(self, w: &crate::World, _: u64) -> i32 {
+        w.tech().node_data(self.0).map_or(0, |d| d.unit_class(self.1))
+    }
+}
+
+struct NodeAvailable(crate::ids::TechNodeId);
+impl PlayerQuery for NodeAvailable {
+    type Output = bool;
+    fn read(self, w: &crate::World, _: u64) -> bool {
+        w.tech().is_available(self.0)
+    }
+}
+
+struct NodeAvailabilityFlag(crate::ids::TechNodeId);
+impl PlayerQuery for NodeAvailabilityFlag {
+    type Output = bool;
+    fn read(self, w: &crate::World, _: u64) -> bool {
+        w.tech().fields(self.0).mIsAvailable
+    }
+}
+
+struct PlayerTechObsolete(i32);
+impl PlayerQuery for PlayerTechObsolete {
+    type Output = bool;
+    fn read(self, w: &crate::World, p: u64) -> bool {
+        PlayerNode(self.0).read(w, p).is_some_and(|n| w.tech().is_obsolete(n))
+    }
+}
+
+struct CitizenContains(i32);
+impl PlayerQuery for CitizenContains {
+    type Output = bool;
+    fn read(self, w: &crate::World, p: u64) -> bool {
+        let node =
+            PlayerNode(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32).read(w, p).expect("the citizen");
+        w.tech().node_data(node).expect("the citizen's data").contains_class(self.0)
+    }
+}
+
+struct AllowTech {
+    player: u64,
+    tech: i32,
+    on: bool,
+}
+impl PlayerMutation for AllowTech {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) else { return };
+        if let Some(node) = world.tech().tree_get(tree, self.tech) {
+            world.tech_mut().fields_mut(node).mIsAllowed = self.on;
+        }
     }
 }
 struct Price {
