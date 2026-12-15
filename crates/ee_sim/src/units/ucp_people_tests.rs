@@ -282,12 +282,8 @@ impl ConversionHost for Priest {
     fn cost(&mut self, _: u64) -> i32 {
         5
     }
-    fn target(&self, _: u64) -> u64 {
-        7
-    }
-    fn is_enemy(&self, _: u64, target: u64) -> bool {
-        assert_eq!(target, 7);
-        self.enemy
+    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
+        self.enemy.then(|| (7, self.conversion_effects(unit)))
     }
     fn release(&mut self, _: u64) {
         self.events.push(Release);
@@ -377,6 +373,41 @@ impl ConversionHost for Priest {
 fn convert(h: &mut Priest, target: u64) -> u64 {
     h.events.push(Converted(target));
     50
+}
+
+#[test]
+fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
+    use crate::ids::PlayerId;
+    use crate::world::{GoalKind, Player, Unit, World};
+    let mut world = World::new();
+    let mine = PlayerId::new(1).unwrap();
+    let theirs = PlayerId::new(2).unwrap();
+    let mut player = Box::new(Player::new());
+    player.saved.mEnemies.fill(0);
+    player.saved.mEnemies[5] = 1;
+    world.set_player(mine, player);
+    let mut enemy = Box::new(Player::new());
+    enemy.rts.mPlayerID = 5;
+    world.set_player(theirs, enemy);
+    let mut other = Box::new(Unit::new(true));
+    other.rts.mPlayer = Some(theirs);
+    let (_, target) = world.units_mut().insert(other, true);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, true, 0);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    let mut priest = Box::new(Unit::new(true));
+    priest.rts.mPlayer = Some(mine);
+    priest.complex.mGoalState = Some(goal);
+    priest.complex.mConversionEffect.mValue = 77;
+    let (_, unit) = world.units_mut().insert(priest, true);
+    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let read = |world: &World| ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| (t, fx.indicator));
+    assert_eq!(read(&world), Some((target, 77)));
+    world.player_mut(mine).unwrap().saved.mEnemies[5] = 0;
+    assert_eq!(read(&world), None);
+    world.player_mut(mine).unwrap().saved.mEnemies[5] = 1;
+    world.goals_mut().remove(goal);
+    assert_eq!(read(&world), None);
 }
 
 #[test]
