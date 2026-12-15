@@ -262,6 +262,21 @@ fn select_stops_at_the_first_refusal() {
 }
 
 #[test]
+fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
+    use crate::units::cu_records::Change;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 7;
+    let player = world.register_unplaced_player(owner);
+    let (group, id) = NewLone(player).allocate(&mut world);
+    assert_eq!(id, 7);
+    let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    Change::PatrolGroup(group).apply(&mut world, handle);
+    assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 2);
+}
+
+#[test]
 fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
     let mut world = crate::World::new();
     let group = new_group_in(world.patrol_groups_mut());

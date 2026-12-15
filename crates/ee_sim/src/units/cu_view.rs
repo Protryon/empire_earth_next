@@ -37,7 +37,7 @@ pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
     })
 }
 
-use crate::ids::{GoalId, PatrolGroupId};
+use crate::ids::GoalId;
 use crate::units::rec::with_unit;
 
 /// A unit object's records, by its handle.
@@ -657,13 +657,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             ulong(U(other).frame()),
         );
     }
-    fn patrol_remove(&mut self, unit: u64) {
-        let pg = with_unit(unit, |x| x.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw)).unwrap_or(0);
-        crate::units::patrol_group::game_remove(pg, unit);
+    fn patrol_remove(&mut self, unit: u64, group: u64) {
+        crate::units::patrol_group::game_remove(group, unit);
     }
-    fn patrol_dereference(&mut self, unit: u64) {
-        let pg = with_unit(unit, |x| x.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw)).unwrap_or(0);
-        crate::units::patrol_group::game_dereference(pg);
+    fn patrol_dereference(&mut self, _unit: u64, group: u64) {
+        crate::units::patrol_group::game_dereference(group);
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
@@ -709,9 +707,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)
-    }
-    fn patrol_reference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::reference(group);
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
         let Some(player) = current_player() else { return false };

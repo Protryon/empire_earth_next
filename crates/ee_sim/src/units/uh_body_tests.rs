@@ -131,9 +131,9 @@ impl UhHost for Mock {
         self.created = Some(transform);
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new(&mut self) -> u64 {
+    fn pg_new(&mut self, player: u64) -> (u64, u32) {
         self.rust.push("new");
-        70
+        (70, self.record(Trace::PlayerId, player, 0, 0, 0) as u32)
     }
     fn pg_add_point(&mut self, _group: u64, _x: f32, _y: f32, _player: u32) {
         self.rust.push("add");
