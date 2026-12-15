@@ -238,19 +238,19 @@ pub fn check([handle, caster, target]: [u64; 3], at: &[f32; 3], [x, y]: [u32; 2]
     if !crate::world::game_hooks::is_installed() {
         return 1;
     }
-    let Some((mut host, outermost)) = read_world(|w| {
+    let Some((mut host, outermost, recording)) = read_world(|w| {
         let db = &w.shared.environment.calamities;
         let class = db.class(ClassKey::Handle(handle))?;
         let outermost = db.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-        Some((Cast::read(w, class, caster, target, true), outermost))
+        Some((Cast::read(w, class, caster, target, true), outermost, w.recording.clone()))
     }) else {
         return 1;
     };
     let args = EeCalamityCast { x, y, check, has_caster: caster != 0, ..host.class.cast };
     let result = can_cast_at(&mut host, &args);
-    if outermost && crate::app::capture::ee_app_capture_active() {
+    if outermost && recording.active() {
         let r = host.capture_record(at, &args, result);
-        crate::app::capture::commit(super::capture_rec::tag(b"CCAS"), &r.0);
+        recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
     }
     host.owner.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
     result
