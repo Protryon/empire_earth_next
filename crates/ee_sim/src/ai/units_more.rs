@@ -404,7 +404,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// current epoch) in the tree's order, or the one node
 pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let g = input.game();
     let Some((g, tr)) = g.and_then(|g| tree(&g).map(|tr| (g, tr))) else {
         l.create_table(0, 0);
@@ -1310,7 +1310,7 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>) -> i32 {
 /// by one of build()'s rules; nil: none
 pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let unit_type = class_arg(l, s, 1);
     let mode: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let mode = PlacementMode::from_name(mode);
@@ -1462,7 +1462,7 @@ fn in_map(input: BindingWorld<'_>, x: i32, y: i32) -> bool {
 /// largest water body's shore next to the land mass at (x, y) and the tiles round it, explored ones only
 pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     l.create_table(0, 0);
     if !is_int(l, 1) || !is_int(l, 2) || input.map().is_none() {
         return 1;
@@ -1635,7 +1635,7 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
 /// points within grid of a skip entry left out
 pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     if !is_int(l, 1) || !is_int(l, 2) || input.map().is_none() {
         return 0;
     }
@@ -1718,7 +1718,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.wall_line(x1, y1, x2, y2)` -> {{x, y}, ...}: the tiles a wall between the two lays (EEGetWallLine), in order
 pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     l.create_table(0, 0);
     if !(1..=4).all(|i| is_int(l, i)) {
         return 1;
@@ -1735,7 +1735,7 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
 /// whether five level tiles in a row lie on each)
 pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     if !(1..=4).all(|i| is_int(l, i)) || input.map().is_none() {
         l.push_boolean(true);
         l.create_table(0, 0);
@@ -1810,7 +1810,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
 /// the two tiles (the classic wall planner's FindPath with the wall pather)
 pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     l.create_table(0, 0);
     if !(2..=5).all(|i| is_int(l, i)) {
         return 1;
@@ -1932,7 +1932,7 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
-    RouteChange::Clear(s.0).apply();
+    s.change(RouteChange::Clear(s.key));
     let flags =
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
     let planner = new_wall_planner(enemy as u32, 0);
@@ -1970,5 +1970,5 @@ fn route_state(s: StateRef, handle: i64) -> i64 {
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    RouteChange::Take(s.0, handle).apply();
+    s.change(RouteChange::Take(s.key, handle));
 }

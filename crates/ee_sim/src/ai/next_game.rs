@@ -40,8 +40,8 @@ pub struct ScriptInputs<'a> {
 }
 
 impl<'a> ScriptInputs<'a> {
-    /// Specialize the Lua bindings when the script opens. No input reference
-    /// survives in the persistent interpreter or its command closures.
+    /// Gameplay interpreters retain the cell and a publication identity.
+    /// Neither a temporary read token nor a borrowed record may escape.
     pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
         token: &'a WorldRead,
@@ -1867,7 +1867,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         read: Some(Box::new(move |path: &str| read_script(dir.as_deref(), path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        world: scripts.map(|s| s.world.publication()),
+        world: scripts.map(|s| (s.world.publication(), s.owner)),
         open: scripts.map(|s| s.open),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
