@@ -185,7 +185,7 @@ mod game {
     impl UcbdWorld for Game {
         fn stream(&mut self) -> Option<NoteStream<64>> {
             crate::app::capture_record::active()
-                .then(|| crate::units::notes::with(|d| d.class_bodies.get_or_insert_with(Default::default).clone()))
+                .then(|| crate::units::notes::with(|d, _| d.class_bodies.get_or_insert_with(Default::default).clone()))
         }
         fn ticks(&mut self) -> u32 {
             // the physics' ticks done (the unit utilities' note host, EEFOFindNewTargetNearOldTarget.cpp)

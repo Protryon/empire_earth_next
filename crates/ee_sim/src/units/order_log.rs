@@ -383,7 +383,7 @@ pub fn ee_units_order_log(
     let id = u64::from(player.id());
     if select != 0 {
         let selected = units(&mut w);
-        super::notes::with(|d| select_line(&mut d.last_selection, id, &selected, u64::from(time)))
+        super::notes::with(|d, _| select_line(&mut d.last_selection, id, &selected, u64::from(time)))
     } else {
         order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
     }
