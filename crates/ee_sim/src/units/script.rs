@@ -372,6 +372,9 @@ pub fn find_action(script: u64, id: i32) -> u64 {
 }
 
 pub(crate) fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
+    if script == 0 {
+        return 0;
+    }
     scripts
         .by_name
         .values()

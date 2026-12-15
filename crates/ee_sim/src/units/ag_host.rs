@@ -204,7 +204,7 @@ impl AgHost for AgGame {
         can_attack_class(u, class)
     }
     fn has_action(&mut self, class: u64, action: i32) -> bool {
-        super::goal_fwd_view::find_action(class, i64::from(action)) != 0
+        super::goal_view::class_has_action(class, action)
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
@@ -324,8 +324,7 @@ impl AgHost for AgGame {
     }
     fn clear_group_path_state(&mut self, goal: u64) {
         // `SetGroupPathState(0)`
-        let l = crate::units::location::get(goal);
-        crate::units::location::put(goal, crate::units::location::EeUnitsLocationGoal { group_path_state: 0, ..l });
+        crate::units::goal_calls::set_group_path_state(goal, 0);
     }
     fn gather_storage(&mut self, goal: u64) -> u64 {
         // `GetGatherStorage()`: the gather goal's record (another kind's answer: none)
