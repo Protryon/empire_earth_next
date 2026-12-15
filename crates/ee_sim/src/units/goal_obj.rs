@@ -96,7 +96,7 @@ pub fn goal_set_path_attempts_in(w: &mut World, goal: u64, value: i32) {
 
 /// Update the base first and carry only the kind out of the arena. Restarting
 /// a kept goal also records the unit's command before the kind-specific reset.
-fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>) -> u8 {
+pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>) -> u8 {
     let Some(g) = goals.get_raw_mut(goal) else { return 0 };
     if let Some(action) = action {
         g.action = action;
@@ -107,6 +107,10 @@ fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>
 
 pub(super) fn set_path_attempts(goal: u64, value: i32, action: Option<u32>, inner: Option<&EeUnitsGoalHost>) {
     let kind = with_goals_mut(|goals| update_attempts(goals, goal, value, action));
+    notify_path_attempts(goal, kind, value, inner);
+}
+
+pub(super) fn notify_path_attempts(goal: u64, kind: u8, value: i32, inner: Option<&EeUnitsGoalHost>) {
     let default_host;
     let host = match inner {
         Some(host) => host,
@@ -171,13 +175,11 @@ pub fn goal_set_start_time_in(w: &mut World, goal: u64, value: u32) {
     }
 }
 
-/// Sets a goal object's `mStartTime`.
-pub fn goal_set_start_time(goal: u64, value: u32) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.start_time = value;
-        }
-    });
+/// A unit action starts its current goal at the time read from the same World.
+pub(super) fn start_current(world: &mut World, unit: u64) {
+    let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return };
+    let now = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+    goal_set_start_time_in(world, goal.to_raw(), now);
 }
 
 /// Sets a goal object's `mID` in `w`.
@@ -258,9 +260,16 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
+    allocate(|_| Some((kind, arg, ()))).expect("a resolved goal needs no targets").0
+}
+
+/// Resolve the constructor inputs and stamp the new arena entry in one
+/// borrow. A missing required target must not consume a goal number.
+pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(u8, bool, T)>) -> Option<(u64, T)> {
     crate::world::game_hooks::with_world_mut(|world| {
+        let (kind, arg, inputs) = prepare(world)?;
         let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
-        goal_new_in(world, kind, arg, time)
+        Some((goal_new_in(world, kind, arg, time), inputs))
     })
 }
 
@@ -320,11 +329,15 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
 pub(super) fn construct_goal(spec: (u8, bool), action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> u64 {
     let (kind, arg) = spec;
     let goal = goal_new(kind, arg);
+    initialize(goal, kind, action, targets, io);
+    goal
+}
+
+pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) {
     if let Some(op) = registered() {
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
         crate::units::rust_goal::run_goal((action, kind), goal, targets, io, &host);
     }
-    goal
 }
 
 enum Dispatch {
@@ -505,6 +518,23 @@ mod tests {
         assert_eq!((snap.action, snap.id, snap.path_attempts, snap.b1d), (42, 99, 5, true));
         dealloc_in(&mut world, g);
         assert!(goal_base_in(&world, g).is_none());
+    }
+
+    #[test]
+    fn current_goal_is_stamped_by_live_generation_only() {
+        let mut world = World::new();
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mGoalState = Some(goal);
+        let (_, handle) = world.units_mut().insert(unit, false);
+        world.goals_mut().get_mut(goal).unwrap().start_time = 42;
+        start_current(&mut world, handle);
+        assert_eq!(goal_start_time_in(&world, goal.to_raw()), 0);
+        world.goals_mut().remove(goal);
+        let other = world.goals_mut().alloc(GOAL_LOCATION, false, 321);
+        world.goals_mut().get_mut(other).unwrap().start_time = 17;
+        start_current(&mut world, handle);
+        assert_eq!(goal_start_time_in(&world, other.to_raw()), 17);
     }
 
     #[test]

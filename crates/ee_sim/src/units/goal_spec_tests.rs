@@ -120,3 +120,17 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
         assert_eq!((trace.tag, trace.kind, plan.kind), (n as u32 + 1, kinds[n], kinds[n]));
     }
 }
+
+#[test]
+fn missing_required_target_does_not_allocate_a_goal() {
+    use crate::units::goal_obj;
+    let before = goal_obj::ee_units_goal_counter();
+    assert!(new_goal(&EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true }).is_null());
+    assert_eq!(goal_obj::ee_units_goal_counter(), before);
+    let goal = new_goal(&EeGoalSpec::Explore { b1c: true }) as usize as u64;
+    let fields = goal_obj::goal_base(goal).unwrap();
+    assert_eq!(fields.kind, GOAL_EXPLORE);
+    assert!(fields.b1c);
+    assert_eq!(goal_obj::ee_units_goal_counter(), before.wrapping_add(1));
+    goal_obj::dealloc(goal);
+}
