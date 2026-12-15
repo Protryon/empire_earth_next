@@ -479,13 +479,13 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map) {
 // ---- the save's compound operations (EEMapSaveOperation)
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
-pub fn map_save_tile(m: P, file: P, x: i32, y: i32) -> i32 {
+pub(super) fn map_save_tile(owner: &crate::sim_world::WorldCell, m: P, file: P, x: i32, y: i32) -> i32 {
     let size = rts(m).mSize;
     let tile = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64);
     if tile == 0 {
         return 0;
     }
-    super::tile::tile_save(tile, file, rts(m).mU19561C) as i32
+    super::tile::tile_save(owner, tile, file, rts(m).mU19561C) as i32
 }
 
 /// Resolve the saved terrain or select the configured default.

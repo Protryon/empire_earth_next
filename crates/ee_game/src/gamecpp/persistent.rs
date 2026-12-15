@@ -154,6 +154,8 @@ struct ObjectChunk {
     tag: i32,
     object: *mut c_void,
     owned: bool,
+    // Borrowed map saves use the session that supplied the map.
+    map_source: Option<&'static crate::sim_world::WorldCell>,
 }
 
 /// `EEPWorldHelper` (ee/EEPWorldHelper.h): the tag, the scenario manager, the plain members (EESaveLoad.cpp's
@@ -244,7 +246,20 @@ pub(super) fn new_effect_manager(
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
 pub fn new_object_chunk(tag: i64, object: P) -> P {
-    Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned: true })) as P
+    object_chunk(tag, object, None)
+}
+
+pub(super) fn borrowed_map(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
+    object_chunk(PS_TAG_MAP, object, Some(owner))
+}
+
+fn object_chunk(tag: i64, object: P, map_source: Option<&'static crate::sim_world::WorldCell>) -> P {
+    Box::into_raw(Box::new(ObjectChunk {
+        tag: tag as i32,
+        object: object as *mut c_void,
+        owned: map_source.is_none(),
+        map_source,
+    })) as P
 }
 
 /// The registry is global, but the objects it constructs belong to the
@@ -392,8 +407,11 @@ fn persistent_io(
             ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file)
         }
         PS_TAG_CAMERA => ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file),
-        PS_TAG_MAP if save => ee_gamecpp_mx_save(object(p), file, major, minor),
-        PS_TAG_MAP => ee_gamecpp_mx_load(object(p), file, major, minor),
+        PS_TAG_MAP if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            ee_gamecpp_mx_save(chunk.map_source.expect("map save source"), chunk.object, file, major, minor)
+        }
+        PS_TAG_MAP => ee_gamecpp_mx_load(destination.expect("load destination").owner, object(p), file, major, minor),
         PS_TAG_SCENARIO if save => ee_scenario_en_manager_save(object(p), file, major, minor),
         PS_TAG_SCENARIO => ee_scenario_en_manager_load(object(p), file, major, minor),
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),

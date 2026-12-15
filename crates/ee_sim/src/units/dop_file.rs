@@ -198,15 +198,25 @@ pub(crate) mod game {
         RecordEdit::Model(ModelView::Decoded(fields)).commit(dop);
         i64::from(status)
     }
-    pub fn save(dop: u64, mut file: CppFile) -> i64 {
-        let (fields, graphics) = match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
-            Err(status) => return status,
-            Ok(None) => return 0,
-            Ok(Some(fields)) => fields,
-        };
-        ee_data::value_codecs::transform_save(&fields.mTransformation, file);
-        let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
-        i64::from(write_tail(&mut file, &fields, media))
+    /// The save owns the image fields and graphics library until the tail is written.
+    pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
+
+    impl ImageSave {
+        pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
+            use dm_dop::SaveView;
+            let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
+            image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
+        }
+        pub fn write(self, mut file: CppFile) -> i64 {
+            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::default(), file.0 as usize as u64) {
+                Err(status) => return status,
+                Ok(None) => return 0,
+                Ok(Some(fields)) => fields,
+            };
+            ee_data::value_codecs::transform_save(&fields.mTransformation, file);
+            let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
+            i64::from(write_tail(&mut file, &fields, media))
+        }
     }
 
     pub fn initialize_copy(dop: u64, other: u64, player: u64) {

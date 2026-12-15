@@ -240,29 +240,38 @@ fn missing_viewer_balances_media_and_reference_before_disposal() {
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
-    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
     r.flag_status = 3;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Err(3));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(3));
     assert_eq!(r.log, [Bind(0x900), Flag(true)]);
     r.flag_status = 0;
     r.fail_id = Some(42);
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Err(4));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(4));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42)]);
     r.valid_id = None;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900)]);
     r.image.complex = false;
-    assert_eq!(save(&mut r, D, 0x900), Ok(None));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(None));
 }
 #[test]
-fn failed_file_binding_propagates_without_touching_the_record() {
+fn image_snapshot_retains_the_captured_ids_and_kind_until_written() {
+    let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
+    let snapshot = r.save_record(D);
+    r.valid_id = Some(43);
+    r.image.complex = false;
+    assert_eq!(save(snapshot, &mut r, 0x900), Ok(Some(Default::default())));
+    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
+}
+#[test]
+fn failed_file_binding_stops_before_transferring_fields() {
     let mut r = Rec::default();
     assert_eq!(load(&mut r, D, 0).0, 9);
-    assert_eq!(save(&mut r, D, 0), Err(9));
+    assert_eq!(save(r.save_record(D), &mut r, 0), Err(9));
     assert_eq!(r.log, [Bind(0), Bind(0)]);
 }
 

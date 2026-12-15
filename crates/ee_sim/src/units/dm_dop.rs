@@ -139,19 +139,11 @@ pub(super) trait SaveView {
 /// The scalar file writes go directly to disk or memory. Copy all fields
 /// before starting I/O, and stop at the first failed write. A missing live
 /// ID skips the base only, leaving a complex image's tail intact.
-pub(super) fn save<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-    file: u64,
-) -> Result<Option<<H::View as SaveView>::Tail>, i64>
-where
-    H::View: SaveView,
-{
+pub(super) fn save<T>(image: SaveRecord<T>, h: &mut (impl ImageRecord + ?Sized), file: u64) -> Result<Option<T>, i64> {
     let status = h.set_file(file);
     if status != 0 {
         return Err(status);
     }
-    let image = h.read(|v| v.save_record(d));
     if let Some((unit, viewer)) = image.ids {
         let status = h.write_flag(image.tail.is_some());
         if status != 0 {
