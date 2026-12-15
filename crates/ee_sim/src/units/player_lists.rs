@@ -393,7 +393,7 @@ impl UnitLookup for Game {
     fn unit_by_id(&mut self, id: u32) -> u64 {
         #[cfg(not(test))]
         {
-            crate::world::game_hooks::world_unit(id)
+            crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
         }
         #[cfg(test)]
         {

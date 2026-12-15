@@ -37,16 +37,11 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
     ctx: &EeScenarioHostContext,
     op: ScenarioRead,
-    unit: &dyn Fn(i64) -> u64,
 ) -> i64 {
     use crate::scenario::entry::current_element;
-    use crate::scenario::entry::{
-        ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
-    };
+    use crate::scenario::entry::{ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate};
     use crate::scenario::host::*;
 
-    // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
-    let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
     let entry =
         |list: ScenarioElementKind, a: i32| current_element(list, a as u32 as usize).map_or(0, |id| id.to_raw());
@@ -75,7 +70,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             i64::from(inside.unwrap_or(false))
         }
         ScenarioRead::UnitSeenBy(a, b) => {
-            let u = by_id(a);
+            let u = super::world_views::read_saved_unit(a, |_, handle| handle);
             let player = scene.player(b as usize).unwrap_or(0);
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
@@ -101,7 +96,9 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::EvaluateObject(a, b) => {
             ee_scenario_en_object_evaluate::<G>(scene, p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
         }
-        ScenarioRead::UnitAttribute(a, b, c) => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
+        ScenarioRead::UnitAttribute(a, b, c) => super::world_views::read_saved_unit(a, |world, unit| {
+            i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))
+        }),
         ScenarioRead::AreaContainsTile(a, b, c) => {
             ee_scenario_en_area_contains_tile::<G>(scene, p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32)
                 as i64
@@ -110,7 +107,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
         }
         ScenarioRead::UnitCanReachTile(a, b, c) => {
-            let cu = complex_of(by_id(a));
+            let cu = super::world_views::read_saved_unit(a, complex_in);
             (cu != 0
                 && crate::units::cu_world::can_reach_tile(
                     &mut crate::units::cu_body::game::Game::default(),
@@ -120,13 +117,17 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
                 )) as i64
         }
         ScenarioRead::UnitInReach(a, b) => {
-            let cu = complex_of(by_id(a));
+            let (cu, target) = super::world_views::read_saved_unit(a, |w, unit| {
+                let cu = complex_in(w, unit);
+                let target = if cu == 0 { 0 } else { crate::units::uu_cases::world_unit_in(w, b as u32) };
+                (cu, target)
+            });
             (cu != 0
                 && crate::units::u12a_small::is_in_reach(
                     Default::default(),
                     &mut crate::units::cu_body::game::Game::default(),
                     cu,
-                    by_id(b),
+                    target,
                 )) as i64
         }
         _ => 0,

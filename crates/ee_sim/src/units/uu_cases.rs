@@ -93,26 +93,6 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
     crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
 }
 
-pub(crate) fn world_unit(id: u32, mask: Option<u32>) -> u64 {
-    if !crate::world::game_hooks::is_installed() {
-        return 0;
-    }
-    read_records(|v| {
-        let handle = world_unit_in(v.0, id);
-        if let Some(bit) = mask {
-            if !v
-                .0
-                .units()
-                .get_by_handle(handle)
-                .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
-            {
-                return 0;
-            }
-        }
-        handle
-    })
-}
-
 impl View<'_> {
     fn sight_ready(&self, a: u64) -> bool {
         self.0.sight_updates_enabled

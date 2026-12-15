@@ -38,8 +38,8 @@ pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::
                 use crate::units::cu_body::game::Game;
                 restore_loaded_contacts(
                     saved,
-                    game_hooks::world_unit,
-                    game_hooks::world_complex,
+                    |id| crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default(),
+                    |id| crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default(),
                     crate::units::cu_world::clear_loaded_contacts,
                     |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
                 );
