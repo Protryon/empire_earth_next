@@ -1,33 +1,33 @@
-//! `extern "C"` for the UI thread's game starts and its loop (`ui_game.rs`). The host is Rust's (`ui_game_calls.rs`
-//! last) over the shims of `User Interface Thread/EEUserInterface.cpp`, on the UI object.
+//! Game starts and the UI loop run against the original queue owner.
 
 use core::ffi::c_void;
 
 use crate::screens::ui_game;
 use crate::screens::ui_thread::UiHost;
 
-// A standalone request needs just the UI token. Only a running interface
-// owns a session and can receive messages or update the view.
-struct GameHost<T> {
-    ui: *mut c_void,
-    owner: T,
+pub(super) struct GameHost<'a>(pub(super) &'a super::ui_objects::EeScreensUserInterfaceFields);
+
+impl ui_game::GameLoader for GameHost<'_> {
+    fn post_load(&mut self, skip_media: bool, clear_world: bool) {
+        self.0.session.preload.load_game(skip_media, clear_world);
+    }
 }
 
-impl ui_game::UiQueue for GameHost<&super::ui_objects::EeScreensUserInterfaceFields> {
+impl ui_game::UiQueue for GameHost<'_> {
     fn free_camera(&mut self) -> bool {
-        self.owner.session.camera.free()
+        self.0.session.camera.free()
     }
 
     fn update_interface(&mut self) {
-        super::ui_calls_ffi::ee_screens_ui_update_interface(&self.owner.session);
+        super::ui_calls_ffi::ee_screens_ui_update_interface(&self.0.session);
     }
 
     fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {
-        super::ui_thread_ffi::ee_screens_ui_message(self.ui, &self.owner.session.ui, message);
+        super::ui_thread_ffi::ee_screens_ui_message(self.0, message);
     }
 
     fn receive(&mut self) -> Option<ee_base::ts::EeTsPosted> {
-        let (result, message) = self.owner.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
+        let (result, message) = self.0.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
         if result != ee_base::ts::EE_TS_OK {
             return None;
         }
@@ -35,54 +35,26 @@ impl ui_game::UiQueue for GameHost<&super::ui_objects::EeScreensUserInterfaceFie
     }
 }
 
-impl<T> UiHost for GameHost<T> {
+impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
-        if let Some(r) = crate::screens::ui_objects_ffi::ui_game(self.ui, op, a) {
+        let ui = core::ptr::from_ref(self.0).cast_mut().cast::<c_void>();
+        if let Some(r) = crate::screens::ui_objects_ffi::ui_game(ui, op, a) {
             return r;
         }
         if let Some(r) = crate::screens::hud_views::ui_game(op, a, b) {
             return r;
         }
-        if let Some(r) =
-            crate::screens::ui_calls::ui_game(&mut crate::screens::game_cpp::Ffi, self.ui as usize, op, a, b)
-        {
+        if let Some(r) = crate::screens::ui_calls::ui_game(&mut crate::screens::game_cpp::Ffi, ui as usize, op, a, b) {
             return r;
         }
-        crate::screens::ui_game_calls::ui_game(&mut crate::screens::game_cpp::Ffi, self.ui as usize, op, a, b)
+        crate::screens::ui_game_calls::ui_game(&mut crate::screens::game_cpp::Ffi, ui as usize, op, a, b)
     }
-}
-
-/// `EEUserInterface::TestScenario` on the UI object `ui`.
-pub fn ee_screens_ui_test_scenario(ui: *mut c_void) {
-    ui_game::test_scenario(&mut GameHost { ui, owner: () });
-}
-
-/// `EEUserInterface::SaveAndTestScenario` on the UI object `ui`.
-pub fn ee_screens_ui_save_and_test_scenario(ui: *mut c_void) {
-    ui_game::save_and_test_scenario(&mut GameHost { ui, owner: () });
-}
-
-/// `EEUserInterface::LoadSavedGame(file)` on the UI object `ui` (`file` an `FSFile*`, deleted).
-pub fn ee_screens_ui_load_saved_game(ui: *mut c_void, file: *mut c_void) {
-    ui_game::load_saved_game(&mut GameHost { ui, owner: () }, file as i64);
 }
 
 /// `EEUserInterface::Run` on the UI object `ui`: the UI thread's loop until it quits.
 pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
     let Some(owner) = super::ui_objects::UI.matching(ui.cast()) else { return 0 };
-    ui_game::run(&mut GameHost { ui, owner: &*owner })
-}
-
-/// `EEUserInterface`'s member `which` (`EE_SCREENS_UG_DO_*`: `LeaveMap`, `CancelGame`, `CloseScenarioEditor`,
-/// `EnterScenarioEditor`, `StartLoadingFromEditor`, `RestartGame`, `ShowCivilizationBuilder`) with its arguments on
-/// the UI object `ui`.
-pub fn ee_screens_ui_member(ui: *mut c_void, which: u32, a: i64, b: i64, c: i64) {
-    let host = &mut GameHost { ui, owner: () };
-    if which == ui_game::EE_SCREENS_UG_DO_ENTER_EDITOR {
-        ui_game::enter_editor_request(host, a != 0);
-    } else {
-        ui_game::member(host, which, a, b, c);
-    }
+    ui_game::run(&mut GameHost(&owner))
 }
 
 /// Refresh the active game's waiting status under the UI frame lock.
