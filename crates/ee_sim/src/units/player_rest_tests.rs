@@ -412,11 +412,13 @@ impl RestHost for World {
     fn unit_player(&mut self, u: u64) -> u64 {
         u & 0xff
     }
-    fn chat_result(&mut self, title: &[u8], line: &[u8]) {
+    type Chat = u64;
+    fn chat_result(&mut self, player: u64, title: &[u8], line: &[u8]) {
+        assert_eq!(player, 1);
         self.results.push((title.to_vec(), line.to_vec()));
     }
-    fn names(&mut self, _: u64) -> (Vec<u8>, Vec<u8>) {
-        (b"Ann".to_vec(), b"Rome".to_vec())
+    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
+        (b"Ann".to_vec(), b"Rome".to_vec(), p)
     }
 }
 

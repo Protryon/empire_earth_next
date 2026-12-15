@@ -318,9 +318,7 @@ impl PlayerSeries {
         if self.player == 0 {
             return;
         }
-        // Access the independent UI registration before taking the world guard.
-        let editor = crate::world::game_hooks::shared().editor.in_editor();
-        Record { series: self, change, editor }.apply();
+        Record { series: self, change }.apply();
     }
 }
 
@@ -328,19 +326,21 @@ impl PlayerSeries {
 struct Record {
     series: PlayerSeries,
     change: SeriesChange,
-    editor: bool,
 }
 
 #[cfg(not(test))]
 impl super::player_native::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
+        // Endpoint::current releases its registration lock before the atomic read.
+        // No UI callback runs inside the player mutation.
+        let editor = world.shared.editor.in_editor();
         let state = crate::world::WorldView::from_world(world);
         let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
             EE_UNITS_STATS_SHUTDOWN
         } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
             EE_UNITS_STATS_LOADING
-        } else if self.editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
+        } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
             EE_UNITS_STATS_EDITOR
         } else {
             0

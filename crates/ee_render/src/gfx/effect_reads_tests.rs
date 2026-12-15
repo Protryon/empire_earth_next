@@ -157,6 +157,7 @@ fn world(kind: i32) -> World {
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
     let effect_object = Box::new(FGobj { mModel: h(0x7400), ..Default::default() });
     let effect = TestEffect::new(
+        &ee_sim::world::game_hooks::shared().graphic_effects,
         EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
         addr(&*effect_object),
     );

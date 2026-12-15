@@ -228,12 +228,12 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
-            store::with_mut(|s| s.set_trigger_operator(eid(), k, i[0] as u32 as usize, i[1]));
+            store::edit_trigger(eid(), |mut entries| entries.set_operator(k, i[0] as u32 as usize, i[1]));
             0
         }
         EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
             let k = if op == EE_SCREENS_SETRX_DELETE_EFFECT { TriggerList::Effects } else { TriggerList::Conditions };
-            store::with_mut(|s| s.delete_trigger_entry(eid(), k, i[0] as u32 as usize));
+            store::edit_trigger(eid(), |mut entries| entries.delete(k, i[0] as u32 as usize));
             0
         }
         EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(|lists| {
@@ -264,11 +264,15 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         EE_SCREENS_SETRX_SET_CONDITION => {
-            store::with_mut(|s| s.set_trigger_condition(eid(), i[0] as u32 as usize, i[1] != 0, i[2] as u32));
+            store::edit_trigger(eid(), |mut entries| {
+                entries.set_condition(i[0] as u32 as usize, i[1] != 0, i[2] as u32)
+            });
             0
         }
         EE_SCREENS_SETRX_SET_EFFECT => {
-            store::with_mut(|s| s.set_trigger_effect(eid(), i[0] as u32 as usize, i[1] as u32, i[2] as u32));
+            store::edit_trigger(eid(), |mut entries| {
+                entries.set_effect(i[0] as u32 as usize, i[1] as u32, i[2] as u32)
+            });
             0
         }
         // ee_screenscpp_searx: the area

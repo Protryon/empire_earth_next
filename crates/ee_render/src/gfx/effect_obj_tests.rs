@@ -198,7 +198,11 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     let old = REGIONS.swap(ee_gfx_effect_regions_new(4, 10), Ordering::Relaxed);
     // SAFETY: the last test's regions
     unsafe { ee_gfx_effect_regions_free(old) };
-    let g = TestEffect::new(ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() }, 0);
+    let g = TestEffect::new(
+        &ee_sim::world::game_hooks::shared().graphic_effects,
+        ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        0,
+    );
     let o = Box::<FGobj>::default();
     MEDIA.store(&*o as *const FGobj as *mut FGobj, Ordering::Relaxed);
     (guard, g, o)

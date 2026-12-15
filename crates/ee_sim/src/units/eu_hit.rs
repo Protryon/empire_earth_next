@@ -195,8 +195,11 @@ pub mod game {
             take_hit(&mut LiveUnit(previous), hit)
         }
         fn adjust_damage(&mut self, damage: i32) -> i32 {
-            let value = crate::world::game_hooks::area_records()
-                .apply_modifiers(rec::complex_handle(self.0), crate::tech::area_records::Modifier::Damage(damage));
+            let (complex, areas) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
+                (u.as_handle(), world.shared.areas.clone())
+            })
+            .expect("live unit");
+            let value = areas.apply_modifiers(complex, crate::tech::area_records::Modifier::Damage(damage));
             let (positive, negative) = rec::with_unit(rec::UnitKey::ComplexOf(self.0), |u| {
                 (u.complex.mPositiveMorale, u.complex.mNegativeMorale)
             })

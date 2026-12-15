@@ -8,7 +8,6 @@
 //! operations (`gamecpp::h`), the units through ee_sim's views.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
 use std::sync::Mutex;
 
 use super::area_effect_lists::EffectList;
@@ -59,18 +58,6 @@ pub(crate) fn aet_set_effect18(t: usize, effect: usize) {
 
 pub(crate) fn aet_set_media(t: usize, media: usize) {
     area_records().templates.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
-}
-
-pub(crate) fn ael_t_effect(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect))
-}
-
-pub(crate) fn ael_t_effect18(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect18))
-}
-
-pub(crate) fn ael_t_media(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaMediaHandle::opt_raw(template.links.mMedia))
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
@@ -311,14 +298,6 @@ pub(crate) fn aeh_continent() -> i32 {
 
 // ---- the graphic effects and media
 
-pub(crate) fn ae_graphic_effect_get(id: i32) -> usize {
-    crate::gamecpp::gameops_direct::gfx_effect_get(0, &[id as i64], &[]) as usize
-}
-
-pub(crate) fn ae_graphic_effect_reference(effect: usize) {
-    crate::sim_world::shared().graphic_effects.retain(effect);
-}
-
 /// `EEMedia::Get(id)` (NULL past the table).
 pub(crate) fn ae_media_get(id: i32) -> usize {
     crate::preload_media::media_get(id as u32 as u64)
@@ -389,10 +368,6 @@ pub(crate) fn aes_debug_lost(count: u64) {
 }
 
 // ---- the capture's (TEST ONLY)
-
-pub(crate) fn aec_effect_index(effect: usize) -> i32 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(effect as *const c_void) as i32
-}
 
 pub(crate) fn aec_media_count() -> u64 {
     crate::preload_media::media_count()

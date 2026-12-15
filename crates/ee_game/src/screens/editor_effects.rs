@@ -48,7 +48,6 @@ pub const EE_SCREENS_SEET_OP_TRIGGER_NAME: u32 = 66;
 /// -> the calamity class count / whether the class i2 exists (its id into i2, its name into i3).
 pub const EE_SCREENS_SEET_OP_CALAMITY_COUNT: u32 = 67;
 pub const EE_SCREENS_SEET_OP_CALAMITY: u32 = 68;
-/// -> the graphic effect count / whether the effect i2 exists and is listed for scenarios (id into i2, name i3).
 /// -> the computer player behaviours' count / the behaviour i2's value i3 (`EE_SCREENS_SEET_B_*`).
 pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
 pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;

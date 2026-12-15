@@ -8,7 +8,7 @@
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
@@ -159,7 +159,7 @@ pub(crate) fn research_unit(unit: u64, tech: i64) {
 
 /// `node->GetIsAvailable()` (the statements pass a live node).
 fn available(n: Option<TechNodeId>) -> bool {
-    to::walk_node(n.expect("a live tech node"), EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    to::is_available(n.expect("a live tech node"))
 }
 
 /// `node->mData->mUnitClass`.

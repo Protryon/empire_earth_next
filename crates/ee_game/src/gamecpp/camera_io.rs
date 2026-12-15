@@ -88,6 +88,7 @@ pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
 }
 
 /// The camera is unavailable until its game record has been constructed.
+#[cfg(not(test))]
 pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
     if fields().is_null() {
         return None;
@@ -113,6 +114,7 @@ pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut Came
 }
 
 /// Apply one scenario command to the live camera.
+#[cfg(not(test))]
 fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
     use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
     match command {

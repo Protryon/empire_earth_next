@@ -419,9 +419,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     fn affecting_template(
         &mut self,
+        records: &crate::tech::area_records::AreaRecords,
         effect: crate::ids::AreaEffectHandle,
     ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-        crate::world::game_hooks::area_records().affecting_template(effect)
+        records.affecting_template(effect)
     }
 
     #[cfg(not(test))]
@@ -432,14 +433,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     #[cfg(test)]
     fn cancel_paths(&mut self, _unit: u64) {}
 
-    #[cfg(not(test))]
-    fn affecting_effects(&mut self, unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items().to_vec()).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        Vec::new()
+    fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
+        crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
     }
 
     #[cfg(test)]

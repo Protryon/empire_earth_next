@@ -470,11 +470,15 @@ impl ModelSource {
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
-fn area_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
-    with_unit(unit, |u| u.complex.mAreaEffects.items()[index]).expect("live effect owner")
-}
-fn affecting_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
-    with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[index]).expect("live effect owner")
+fn area_item(
+    unit: u64,
+    index: usize,
+    list: crate::tech::area_effect::UnitEffectList,
+) -> (std::sync::Arc<crate::tech::area_records::AreaRecords>, crate::ids::AreaEffectHandle) {
+    crate::units::rec::with_world_unit(unit, |world, _, u| {
+        (world.shared.areas.clone(), list.get(&u.complex).items()[index])
+    })
+    .expect("live effect owner")
 }
 
 /// Mutate only after the influence lookup releases the World and table view.
@@ -659,16 +663,19 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
+        let e = records.fields(item.raw());
         if crate::tech::area_effect::affects_cloak(&e) {
             restore_cloak(unit);
         }
     }
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        crate::world::game_hooks::area_records().checksum(affecting_item(unit, index))
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
+        records.checksum(item)
     }
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        crate::world::game_hooks::area_records().checksum(area_item(unit, index))
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Generated);
+        records.checksum(item)
     }
     fn destroy_heal_effect(&mut self, unit: u64) {
         let effect = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
