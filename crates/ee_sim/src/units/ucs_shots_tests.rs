@@ -110,3 +110,17 @@ fn a_unit_on_a_large_targets_footprint_is_on_it() {
     h.shots.tiles = vec![7, 8];
     assert!(!on_target_tiles(&mut h, 2, 3));
 }
+
+#[test]
+fn missing_launcher_does_not_hide_a_live_units_transform() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.physical_model.location.m[0][3] = 18.5;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let before = LaunchSnapshot::read(&world, handle);
+    assert_eq!(before.launcher.speed, None);
+    assert_eq!(position(&before.transform)[0], 18.5);
+    world.units_mut().remove(id).unwrap();
+    let after = LaunchSnapshot::read(&world, handle);
+    assert_eq!(after.transform, GeTransformation::IDENTITY);
+}
