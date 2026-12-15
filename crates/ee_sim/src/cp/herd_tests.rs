@@ -198,9 +198,21 @@ impl HerdHost for World {
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
     }
-    fn formation(&mut self, _: Formation, center: Ge3DPoint, _: &[u64]) -> Vec<Slot> {
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+        let units = if matches!(plan, Formation::MoveTo { place: false, .. }) {
+            Vec::new()
+        } else {
+            self.resolve_members(HerdMembers::Draft(ids))
+        };
+        let center = match plan {
+            Formation::MoveTo { center, .. } => center,
+            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
+            Formation::Surround { target } => self.position(target),
+        };
         self.formation_center = [center.x, center.y, center.z];
-        self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect()
+        let slots =
+            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
+        (units, slots)
     }
     fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
