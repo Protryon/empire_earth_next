@@ -25,8 +25,8 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::app::active::Lists;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
-use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 use crate::app::game_options::EeAppOptionsFields;
 
@@ -54,13 +54,8 @@ const PROGRESS: [f32; 14] = [
 
 // ---- the records
 
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record, used before the next C++ call
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    // SAFETY: a live player's record, as rts
+    // SAFETY: a live player's record
     crate::gamecpp::records::pl_rts_mut(pl)
 }
 
@@ -245,8 +240,8 @@ fn unload_foundations(pl: P) {
 }
 
 /// The queued placements' units dereferenced and the queue emptied.
-fn drop_queued() {
-    for (u, _) in ee_sim::app::active::Lists::world().take_placements() {
+fn drop_queued(lists: Lists<'_>) {
+    for (u, _) in lists.take_placements() {
         super::app_direct::unit_dereference(u as P);
     }
 }
@@ -370,7 +365,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     if effects != 0 {
         super::app_direct::clear_effects(effects);
     }
-    world_remove_all_units(w);
+    world_remove_all_units(w, Lists::Session(owner));
     crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
@@ -407,7 +402,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     crate::rts::minimap::remove();
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
-    active_clear();
+    active_clear(owner);
     super::globals::set!(gCollisionDetectionUnit, 2000);
     super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
     wf(w).mCalamityHelper = core::ptr::null_mut();
@@ -460,11 +455,11 @@ fn repair_loaded_player(
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
 /// units killed, its alliances, pending units and media moved to the copy.
-fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
+fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
     let memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.0;
     let old = player(w, index);
-    ee_sim::units::placement::flush();
+    ee_sim::units::placement::flush_in(Lists::Session(owner));
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
@@ -474,7 +469,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
         crate::tech_tree::host::Game,
     );
     ee_sim::units::player_roster::kill_all(old as u64);
-    drop_queued();
+    drop_queued(Lists::Session(owner));
     for i in 0..num_players(w) {
         if old != player(w, i) {
             let mut j = 0;
@@ -517,7 +512,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
 /// dropped, the unit list emptied.
-fn world_remove_all_units(w: P) {
+fn world_remove_all_units(w: P, lists: Lists<'_>) {
     let mut was_clear = false;
     if !wf(w).mClearing {
         wf(w).mClearing = true;
@@ -532,7 +527,7 @@ fn world_remove_all_units(w: P) {
         super::app_direct_ops::pl_add_pending_units(pl, false, true);
         ee_sim::units::player_roster::kill_all(pl as u64);
     }
-    drop_queued();
+    drop_queued(lists);
     ee_sim::units::placement::reset();
     if was_clear {
         wf(w).mClearing = false;
@@ -792,7 +787,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
     ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
     drop(ai_session);
-    world_create_players(w, st);
+    world_create_players(owner, w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
@@ -1030,7 +1025,7 @@ pub(crate) fn update_land_continents(owner: &crate::sim_world::WorldCell) {
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
 /// restrictions and variant hit points applied, media loaded); a loaded game's pointers repaired and flagged computer
 /// players replaced.
-fn world_create_players(w: P, st: P) {
+fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
     let loaded = sf(st).mIsLoadedGame;
     let major = sf(st).mMajorVersion as i64;
     let minor = sf(st).mMinorVersion as i64;
@@ -1094,7 +1089,7 @@ fn world_create_players(w: P, st: P) {
             repair_loaded_player(pl as u64, (major as u32, minor as u32), pending.as_mut());
             let cp = pobj(pl).mComputerPlayer.raw();
             if cp != 0 && cpf(cp).mReplaceOnLoad {
-                world_replace_player(w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
+                world_replace_player(owner, w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
             }
             i += 1;
         }
@@ -1102,7 +1097,7 @@ fn world_create_players(w: P, st: P) {
             managers.restore((major as u32, minor as u32));
         }
     }
-    ee_sim::units::placement::flush();
+    ee_sim::units::placement::flush_in(Lists::Session(owner));
     if sf(st).mInScenarioEditor == true {
         world_add_computers(w, st);
     }
@@ -1169,57 +1164,27 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     }
 }
 
-/// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made. A queued
-/// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
-/// queues kept pointers); an id with no unit at all is skipped.
-fn active_refs(id: u32, delta: i32) {
-    let cx = ee_sim::units::ffi::UnitLookup::Held.resolve(id);
-    if cx == 0 {
-        return;
-    }
-    for _ in 0..delta.max(0) {
-        crate::gamecpp::unit_reference(cx);
-    }
-    for _ in delta.min(0)..0 {
-        super::app_direct::unit_dereference(cx);
-    }
-}
-
-/// The active lists emptied with their references; the waiting deactivations' references go after the queues'.
-fn active_clear() {
-    ee_sim::app::active::Lists::world().clear(&mut active_refs, &mut || {
-        for cx in ee_sim::app::active::Lists::world().take_unborn() {
-            super::app_direct::unit_dereference(cx as P);
+/// Pending queues, waiting deactivations, and stepped references drain in that order.
+fn active_clear(owner: &crate::sim_world::WorldCell) {
+    let lists = Lists::Session(owner);
+    lists.clear(&mut |id, delta| lists.adjust_holders(id, delta, super::unit_dereference), &mut || {
+        for cx in lists.take_unborn() {
+            super::unit_dereference(cx as P);
         }
     });
 }
 
-/// EEWorld::UpdateActiveUnits: the queued unit activations and deactivations applied to the list of units stepped
-/// every tick.
-pub fn ee_gamecpp_world_update_active() {
-    ee_gamecpp_world_queue_born();
-    ee_sim::app::active::Lists::world().update(&mut active_refs);
-}
-
-/// EEWorld::QueueBornDeactivations: the waiting deactivations whose units have an id now join the queue; a unit
-/// still without one is dropped.
-pub fn ee_gamecpp_world_queue_born() {
-    let waiting = ee_sim::app::active::Lists::world().take_unborn();
-    for cx in waiting {
-        let cx = cx as P;
-        if rts(cx).mUnitID as u32 == u32::MAX
-            || !ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32)
-        {
-            super::app_direct::unit_dereference(cx); // (queued: the reference DeactivateUnit took goes with it)
-        }
-    }
+/// Resolve the held generation at each transition, even after the unit is invalidated.
+pub fn ee_gamecpp_world_update_active(lists: Lists<'_>) {
+    lists.queue_born(|cx| super::unit_dereference(cx as P));
+    lists.update(&mut |id, delta| lists.adjust_holders(id, delta, super::unit_dereference));
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
 pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
     // Releasing the old references can destroy units and reenter the world.
-    active_clear();
+    active_clear(owner);
     owner.update(std::panic::Location::caller(), ee_sim::app::active::start_placed);
 }
 
@@ -1237,7 +1202,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let helper = super::persist_parts::new_calamities();
     super::persist_parts::pch(helper).owner = owner;
     set_calamity_helper(w, helper);
-    world_remove_all_units(w);
+    world_remove_all_units(w, Lists::world());
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
