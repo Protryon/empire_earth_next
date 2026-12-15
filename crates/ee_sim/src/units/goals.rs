@@ -53,20 +53,34 @@ pub trait GoalWorld {
     fn set_owner(&mut self, goal: u64, unit: u64);
     /// Insert before calling the owner, so even a reentrant callback sees the new front.
     fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
-        if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit(unit) {
+        let owner = match self.world_owner() {
+            Some(owner) => owner.update(|world| (QueueChange::Insert { index, at: 0, goal }).apply(world, unit)),
+            None => (QueueChange::Insert { index, at: 0, goal }).commit(unit),
+        };
+        if let Some(owner) = owner {
             self.set_owner(goal, owner);
         }
     }
     /// The first slot and the original end were captured by the tick.
     fn expire(&mut self, unit: u64, clear: QueueClear) {
         for i in 0..clear.len {
-            let goal =
-                if i == 0 { clear.first } else { with_queue(unit, clear.index, |q| q.goal(i)).flatten().unwrap_or(0) };
+            let goal = if i == 0 {
+                clear.first
+            } else {
+                with_queue_for(self.world_owner(), unit, clear.index, |q| q.goal(i)).flatten().unwrap_or(0)
+            };
             if goal != 0 {
                 self.delete(goal);
             }
         }
-        QueueChange::Empty(clear.index).commit(unit);
+        match self.world_owner() {
+            Some(owner) => {
+                owner.update(|world| QueueChange::Empty(clear.index).apply(world, unit));
+            }
+            None => {
+                QueueChange::Empty(clear.index).commit(unit);
+            }
+        }
     }
     /// `delete inGoal`
     fn delete(&mut self, goal: u64);
@@ -213,17 +227,25 @@ impl EeUnitsGoalQueue {
     }
 }
 
-/// A unit's goal queues in index order (its `mGoalQueues`' queue pointers; none for another unit).
-pub fn unit_queues(unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
-    crate::units::rec::with_unit(unit, |u| {
+/// A unit's goal queues in index order in `owner`.
+pub fn unit_queues_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
+    crate::units::rec::with_unit_in(owner, unit, |u| {
         u.goal_queues().iter().map(|&q| std::ptr::with_exposed_provenance_mut(q)).collect()
     })
     .unwrap_or_default()
 }
 
+/// A unit's goal queues in index order (its `mGoalQueues`' queue pointers; none for another unit).
+pub fn unit_queues(unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
+    unit_queues_in(&crate::astar::world_view::RegisteredWorld, unit)
+}
+
 /// Only borrow the selected queue for the read. All callbacks run after it.
 pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&EeUnitsGoalQueue) -> R) -> Option<R> {
-    crate::units::rec::with_unit(unit, |u| u.owned_goal_queue(index).map(f)).flatten()
+    crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+        u.owned_goal_queue(index).map(f)
+    })
+    .flatten()
 }
 
 pub fn with_queue_in<R>(
@@ -655,10 +677,7 @@ fn update_unit(
     w: &mut dyn GoalWorld,
 ) {
     let mut tick = QueueTick::default();
-    while let Some(clear) = match owner {
-        Some(owner) => owner.inspect(|world| tick.scan(queries.resolve(world))),
-        None => queries.inspect_target(|target| tick.scan(target)),
-    } {
+    while let Some(clear) = queries.inspect_target_for_owner(owner, |target| tick.scan(target)) {
         if let Some(clear) = clear {
             w.expire(queries.unit, clear);
         }
@@ -1467,7 +1486,11 @@ mod tests {
                 assert_eq!(unit, self.unit);
             }
             fn delete(&mut self, goal: u64) {
-                assert!(crate::units::rec::with_unit(self.unit, |u| u.complex.mActiveGoal.is_none()).unwrap());
+                assert!(crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, self.unit, |u| u
+                    .complex
+                    .mActiveGoal
+                    .is_none())
+                .unwrap());
                 self.deleted.push(goal);
                 fixture_queue(self.unit, 0, |q| {
                     assert_eq!(q.goal(0), Some(goal));

@@ -23,7 +23,10 @@ impl crate::units::cu_records::RecordQuery for crate::tech::area_records::Modifi
 
 impl StatusHost for ClsGame {
     fn status(&mut self, obj: u64) -> st::StatusFields {
-        crate::units::rec::with_unit(obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
+        crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, obj, |u| {
+            st::StatusFields::from(&u.complex)
+        })
+        .unwrap_or_default()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
         if obj == 0 {
@@ -36,7 +39,7 @@ impl StatusHost for ClsGame {
         });
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
-        crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
+        crate::units::rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |w, u, cls| {
             let pl = u.rts.mPlayer.and_then(|id| w.player(id));
             let player = pl.map_or(0, crate::world::Player::as_handle);
             let player_id = pl.map_or(0, |p| p.raw_id() as i32);
@@ -62,7 +65,7 @@ impl StatusHost for ClsGame {
         use crate::units::cu_records::RecordQuery;
         let mut pass = crate::tech::area_records::ModifierPass::cloak();
         loop {
-            let (progress, graphic) = pass.live(unit)?;
+            let (progress, graphic) = pass.live_in(&crate::astar::world_view::RegisteredWorld, unit)?;
             let Some(graphic) = graphic else { return Some(progress.value.into()) };
             graphic.show();
             pass = progress;

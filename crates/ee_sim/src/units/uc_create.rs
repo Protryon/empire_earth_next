@@ -45,6 +45,19 @@ impl ClassProfile {
         let record = class.into().resolve(world)?;
         Some(Self::from_class(record, world.unit_classes()))
     }
+    pub(crate) fn read_for(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: impl Into<super::rec::ClassRef>,
+    ) -> Option<Self> {
+        let key = class.into();
+        (super::unit_queries::UnitQueries { unit: 0, class: 0 })
+            .inspect_target_for(owner, |target| Self::in_world(target.world, key))
+    }
+    #[cfg(not(test))]
+    pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
+        Self::read_for(&crate::astar::world_view::RegisteredWorld, class)
+    }
+    #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
         (super::unit_queries::UnitQueries { unit: 0, class: 0 })
@@ -169,12 +182,11 @@ impl CreationEvent {
                 records.records(|w| add_pending(w, player, unit, place_after))
             }
             Self::ClassMedia { player, buttons } => {
-                let Some((unit_type, assets)) = (crate::units::unit_queries::UnitQueries { class, unit: 0 })
-                    .inspect_target(|target| {
-                        let ctx = target.dispatch()?;
-                        Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
-                    })
-                else {
+                let Some((unit_type, assets)) = records.records(|world| {
+                    let target = (crate::units::unit_queries::UnitQueries { class, unit: 0 }).resolve(world);
+                    let ctx = target.dispatch()?;
+                    Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
+                }) else {
                     return;
                 };
                 if buttons && assets.camera.free() {

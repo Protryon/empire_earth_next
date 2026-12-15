@@ -254,9 +254,12 @@ fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
 pub trait RecordQuery: Copy {
     type Value;
     fn resolve(self, world: &World, unit: u64) -> Self::Value;
+    fn live_in(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Self::Value {
+        owner.inspect(|world| self.resolve(world, unit))
+    }
     #[cfg(not(test))]
     fn live(self, unit: u64) -> Self::Value {
-        crate::world::game_hooks::with_world(|world| self.resolve(world, unit))
+        self.live_in(&crate::astar::world_view::RegisteredWorld, unit)
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
