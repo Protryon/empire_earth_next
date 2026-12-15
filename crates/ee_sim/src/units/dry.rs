@@ -370,10 +370,7 @@ impl<G: SweepReads> DryHost<G> {
         GoalHandle::from_ptr(self.new_goal(goal)).expect("a dry goal's handle")
     }
 
-    fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter)
-    where
-        G: Host,
-    {
+    fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter) {
         self.mismatches += self.game.check_members(&mut self.groups[tag(group)], filter);
         self.log_group(code, group);
     }

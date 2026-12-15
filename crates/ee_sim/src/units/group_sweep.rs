@@ -11,7 +11,7 @@
 
 use crate::app::capture::Divergence;
 use crate::units::dry::DryHost;
-use crate::units::host::{Host, HostRef};
+use crate::units::host::HostRef;
 
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;

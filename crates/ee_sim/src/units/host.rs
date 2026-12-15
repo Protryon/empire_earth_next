@@ -1102,7 +1102,7 @@ pub mod game {
             })
         }
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            self.owner.update(|world| {
+            self.owner.inspect(|world| {
                 crate::units::host_fwd::placement_upgrade(
                     world,
                     player_id,

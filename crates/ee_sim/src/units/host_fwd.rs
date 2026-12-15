@@ -490,11 +490,8 @@ pub(super) enum Placement {
     Finish(crate::units::uh_body::Creation),
 }
 
-pub(super) fn placement_upgrade(world: &mut crate::World, player: i64, phase: Placement) -> PlacementUpgrade {
+pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
-    if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
-        crate::units::uc_body::ready_placed_unit(world, handle);
-    }
     let view = crate::world::WorldView::from_world(world);
     let local = matches!(phase, Placement::Finish(_))
         && player == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
@@ -533,7 +530,12 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
     fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
         let cue = self
             .0
-            .update(|w| placement_upgrade(w, player, Placement::Finish(source)))
+            .update(|w| {
+                if let crate::units::uh_body::Creation::Unit { handle, .. } = source {
+                    crate::units::uc_body::ready_placed_unit(w, handle);
+                }
+                placement_upgrade(w, player, Placement::Finish(source))
+            })
             .creation_sound
             .expect("live player");
         if cue.handle != 0 {
