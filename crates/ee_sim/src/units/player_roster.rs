@@ -198,7 +198,6 @@ use super::player_lists::PlayerList::Killed;
 /// outside the borrow, and the next batch sees any changes it made.
 #[derive(Debug, PartialEq)]
 enum Action {
-    Add { unit: u64, keep_id: bool },
     SightOn(u64),
     BeginKills,
     Killing { id: UnitId, unit: u64, next: Option<UnitId> },
@@ -262,19 +261,7 @@ impl Action {
 
     fn advance(self, w: &mut World, player: u64) -> Self {
         match self {
-            Self::Add { unit, keep_id: false } => {
-                let pl = &mut w.player_by_handle_mut(player).expect("unit owner").rts;
-                let id = pl.mPlayerID.wrapping_mul(0x100_0000).wrapping_add(pl.mNextUniqueID);
-                pl.mNextUniqueID = (pl.mNextUniqueID + 1) & 0xff_ffff;
-                let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
-                u.mUnitID = id;
-                if u.mTileNode.is_some() {
-                    Self::SightOn(unit)
-                } else {
-                    Self::attach(w, player, unit)
-                }
-            }
-            Self::SightOn(unit) | Self::Add { unit, keep_id: true } => Self::attach(w, player, unit),
+            Self::SightOn(unit) => Self::attach(w, player, unit),
             Self::BeginKills => {
                 let first = w.player_by_handle(player).expect("unit owner").objects.mFirstUnit.raw();
                 let id = w.units().id_of_handle(first as u64);
@@ -330,11 +317,15 @@ impl Action {
     }
 
     #[cfg(not(test))]
-    fn run(mut self, player: u64) {
-        use super::{cu_fwd_view, player_rest, unit_calls::shims};
+    fn run(self, player: u64) {
+        use super::player::PlayerMutation;
+        RosterStep { action: self, player }.apply().resume(player);
+    }
+
+    #[cfg(not(test))]
+    fn resume(mut self, player: u64) {
+        use super::{cu_fwd_view, player::PlayerMutation, player_rest, unit_calls::shims};
         loop {
-            use super::player_native::PlayerMutation;
-            self = RosterStep { action: self, player }.apply();
             match self {
                 Self::Killing { unit, .. } => super::unit_calls::game::kill(unit, false, false, false),
                 Self::SightOn(unit) => shims::sight_on_here(unit as usize),
@@ -356,15 +347,48 @@ impl Action {
                     ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 80, "this->mIsValid == true")
                 }
                 Self::Done => break,
-                Self::BeginKills | Self::Add { .. } | Self::Next(_) | Self::Invalidate(_) => unreachable!(),
+                Self::BeginKills | Self::Next(_) | Self::Invalidate(_) => unreachable!(),
             }
+            self = RosterStep { action: self, player }.apply();
         }
     }
 }
 
+/// Capture the original complex unit and update population before assigning
+/// the new ID. Sight callbacks may change both the unit and its ID.
+struct RegisterUnit {
+    player: u64,
+    unit: u64,
+    keep_id: bool,
+}
+
+impl super::player::PlayerMutation for RegisterUnit {
+    type Output = (u64, Action);
+    fn apply_in(self, w: &mut World) -> Self::Output {
+        let Self { player, unit, keep_id } = self;
+        let info = super::player_views::unit_info(w, unit);
+        let owner = w.player_by_handle_mut(player).expect("unit owner");
+        owner.saved.mPopulationCount = owner.saved.mPopulationCount.wrapping_add(info.population);
+        if !keep_id {
+            let pl = &mut owner.rts;
+            let id = pl.mPlayerID.wrapping_mul(0x100_0000).wrapping_add(pl.mNextUniqueID);
+            pl.mNextUniqueID = (pl.mNextUniqueID + 1) & 0xff_ffff;
+            let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
+            u.mUnitID = id;
+            if u.mTileNode.is_some() {
+                return (info.complex, Action::SightOn(unit));
+            }
+        }
+        (info.complex, Action::attach(w, player, unit))
+    }
+}
+
 #[cfg(not(test))]
-pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) {
-    Action::Add { unit, keep_id }.run(player);
+pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) -> u64 {
+    use super::player::PlayerMutation;
+    let (complex, next) = RegisterUnit { player, unit, keep_id }.apply();
+    next.resume(player);
+    complex
 }
 
 #[cfg(not(test))]
@@ -453,16 +477,23 @@ mod tests {
         let [a, b, c] =
             [0, 1, 2].map(|_| w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false).1);
         w.units_mut().get_by_handle_mut(c).unwrap().rts.mUnitID = 0x0200_00ff;
+        use super::super::player::PlayerMutation;
+        let class = crate::ids::ClassId::new(5);
+        let mut cls = crate::world::unit_class::UnitClass::new();
+        cls.fields.mWeight = 7;
+        w.unit_classes_mut().insert(class, cls);
         for (unit, id) in [(a, 0x0200_007f), (b, 0x0200_0080), (c, 0x0200_00ff)] {
             let key = w.units().id_of_handle(unit).unwrap();
             let holders = w.units().holders(key).unwrap();
-            assert_eq!(Add { unit, keep_id: unit == c }.advance(&mut w, p), Done);
+            w.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+            assert_eq!(RegisterUnit { player: p, unit, keep_id: unit == c }.apply_in(&mut w), (0, Done));
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
             assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit as usize);
         }
         let pl = w.player_by_handle_mut(p).unwrap();
+        assert_eq!(pl.saved.mPopulationCount, 21);
         assert_eq!(pl.rts.mNextUniqueID, 0x81);
         assert_eq!(pl.rts.mUnitCount, 3);
         assert_eq!(pl.objects.mLastUnit.raw() as u64, b);
@@ -497,6 +528,32 @@ mod tests {
         assert_eq!(pl.buckets[0x7f].first, 0);
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
     }
+    #[test]
+    fn sight_can_change_the_unit_id_before_registration() {
+        use super::super::player::PlayerMutation;
+
+        let mut w = World::new();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 2;
+        owner.rts.mNextUniqueID = 7;
+        let player = w.register_unplaced_player(owner);
+        let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = w.units_mut().get_mut(id).unwrap();
+        u.unit.mComplexUnit = Some(id);
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        let (complex, next) = RegisterUnit { player, unit, keep_id: false }.apply_in(&mut w);
+        assert_eq!(complex, unit);
+        assert_eq!(next, SightOn(unit));
+        assert_eq!(w.units().get(id).unwrap().rts.mUnitID, 0x0200_0007);
+        assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 0);
+        // The callback runs here with the arena unlocked.
+        w.units_mut().get_mut(id).unwrap().rts.mUnitID = 0x0200_0009;
+        assert_eq!(next.advance(&mut w, player), Done);
+        assert_eq!(w.unit_store.object_of(0x0200_0009), Some(unit));
+        assert_eq!(w.unit_store.object_of(0x0200_0007), None);
+        assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 1);
+    }
+
     #[test]
     fn invalidate_detaches_the_tile_chain_in_place() {
         let mut w = World::new();

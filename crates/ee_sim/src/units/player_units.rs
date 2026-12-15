@@ -84,6 +84,7 @@ impl Capacity {
 }
 /// Side effects performed at the original points in the unit bookkeeping walks.
 pub trait UnitChanges {
+    #[cfg(test)]
     fn register(&mut self, unit: u64, keep: bool);
     fn activate(&mut self, unit: u64);
     fn placed(&mut self, unit: u64);
@@ -131,9 +132,6 @@ impl super::player::PlayerQuery for LostUnit {
 }
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
-    fn register(&mut self, unit: u64, keep: bool) {
-        super::player_roster::add_unit(self.player as u64, unit, keep);
-    }
     fn activate(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, true);
     }
@@ -943,10 +941,18 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// available for a moment (researched when the unit is built), `UnitPlaced`, the vital units, the capitols (the
     /// first one allows the settlement or town center and no further capitol) and the dead units' statistic.
     pub fn add_unit(&mut self, x: u64, keep_id: bool) {
-        let u = self.unit(x);
-        let complex = u.complex;
-        self.saved_mut(|s| s.mPopulationCount = s.mPopulationCount.wrapping_add(u.population));
-        self.h.changes().register(x, keep_id);
+        #[cfg(not(test))]
+        let complex = {
+            let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
+            super::player_roster::add_unit(*player, x, keep_id)
+        };
+        #[cfg(test)]
+        let complex = {
+            let u = self.unit(x);
+            self.saved_mut(|s| s.mPopulationCount = s.mPopulationCount.wrapping_add(u.population));
+            self.h.changes().register(x, keep_id);
+            u.complex
+        };
         if complex != 0 {
             let c = self.unit(complex);
             if (!c.inactive || c.hit_points <= 0) && c.first_part && c.tile_x != OFF_MAP {
