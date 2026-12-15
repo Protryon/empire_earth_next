@@ -696,7 +696,8 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     w.units[h_of(miner)].unit.mResourceType = UU_RESOURCE_GOLD as _;
     w.units[h_of(miner)].unit.mResourceAmount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
-    deposit_load(&mut w, miner, town);
+    let load = UuView(w.unit(miner));
+    deposit_load(&mut w, miner, town, load);
     // 15 carried after the factor; levels 2 (settlement) and 2 (town centre): bonus 0.3, 15 * 1.3 = 19.5 -> 20
     assert_eq!(w.acts, vec!["take 5", "effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 0);
