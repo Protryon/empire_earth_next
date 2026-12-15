@@ -29,8 +29,25 @@ pub(crate) fn alloc_atc(state: EeUnitsAtc) -> AtcId {
 }
 
 /// Borrows the live `EeUnitsAtc` `id` (None when it is gone).
-pub fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
+#[cfg(test)]
+pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
     crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
+}
+
+/// Traffic types are one-based. The player may still be in a staging
+/// slot during construction or teardown, so resolve its published handle.
+pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
+    let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
+    let index = usize::try_from(kind.checked_sub(1)?).ok()?;
+    *player.objects.mAirTraffic.get(index)?
+}
+
+/// Resolve a single slot and the aircraft's container together. Setting a
+/// home can change both, so the next slot needs a new snapshot.
+pub(super) fn airport_slot(world: &crate::World, control: AtcId, index: u32, aircraft: u64) -> Option<(u64, u64)> {
+    let slot = world.atcs().get(control)?.slots.get(index as usize)?;
+    let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.mContainer);
+    Some((slot.airport_ptr() as u64, world.units().handle_of_opt(container)))
 }
 
 /// A complex unit handle, or its saved id between load and `RepairPointers`.

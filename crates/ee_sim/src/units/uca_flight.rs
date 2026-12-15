@@ -165,15 +165,13 @@ impl UcaRust for crate::units::uc_body::game::Game {
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed(class, unit);
     }
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64> {
+    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)> {
         let id = control?;
-        atc::with_atc(id, |atc| (index < atc.slot_count()).then(|| atc.slot_airport(index) as u64))?
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, aircraft| atc::airport_slot(world, id, index, aircraft))?
     }
     fn kill(&mut self, unit: u64) {
         crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), unit, true, false, false);
-    }
-    fn container(&mut self, unit: u64) -> u64 {
-        rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.container_handle()))
     }
     fn return_to_airport(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_return_to_airport(class, unit);
