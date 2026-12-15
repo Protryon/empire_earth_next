@@ -361,48 +361,67 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The index of `cargo` in `mCargo` from the back (-1: not aboard).
-fn cargo_index<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> i64 {
-    let mut index = h.read_record(unit, Query::CargoCount) - 1;
-    while index >= 0 && h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64 != cargo {
-        index -= 1;
+/// Replacement searches from the front. Release and immediate unloading
+/// search from the back, even when several slots refer to the same passenger.
+#[derive(Clone, Copy)]
+enum CargoIndex {
+    First(u64),
+    Last(u64),
+}
+
+impl CargoIndex {
+    fn find(self, count: usize, mut at: impl FnMut(usize) -> u64) -> Option<usize> {
+        match self {
+            Self::First(handle) => (0..count).find(|&i| at(i) == handle),
+            Self::Last(handle) => (0..count).rev().find(|&i| at(i) == handle),
+        }
     }
-    index
+}
+
+impl crate::units::cu_records::RecordQuery for CargoIndex {
+    type Value = Option<usize>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let units = world.units();
+        let slots = &units.get_by_handle(unit)?.complex.mCargo;
+        self.find(slots.len(), |i| units.handle_of_opt(slots[i]))
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        _: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        let count = Query::CargoCount.recorded(None, &mut read);
+        self.find(count.try_into().ok()?, |i| Query::Cargo(i).recorded(None, &mut read) as u64)
+    }
 }
 
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
 pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    let index = cargo_index(h, unit, cargo);
-    if index < 0 {
-        return;
-    }
-    let found = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-    h.cargo_removed(unit, found);
-    h.write_record(unit, Change::UnloadCargo { cargo: found, index: index as usize });
+    let Some(index) = h.read_record(unit, CargoIndex::Last(cargo)) else { return };
+    h.cargo_removed(unit, cargo);
+    h.write_record(unit, Change::UnloadCargo { cargo, index });
     notice_if_selected(h, unit, 0);
-    h.dereference(unit, found);
-    h.unit_container_dereference(found);
-    h.write_peer(unit, found, Change::Link(Link::Container, 0));
+    h.dereference(unit, cargo);
+    h.unit_container_dereference(cargo);
+    h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
 }
 
 /// `ReplaceCargo(old, new)`: `new` takes `old`'s place aboard (the room adjusted, never below 0).
 pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
-    // std::find from the front
-    let count = h.read_record(unit, Query::CargoCount);
-    let index = (0..count).find(|&i| h.read_record(unit, Query::Cargo(i as u32 as usize)) as u64 == old);
+    let index = h.read_record(unit, CargoIndex::First(old));
     let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight)));
     let Some(index) = index else { return };
-    let found = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
     let room = long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(h.read_peer(
         unit,
-        found,
+        old,
         Query::Class(ClassField::Weight),
     )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    h.dereference(unit, found);
-    h.unit_container_dereference(found);
-    h.write_peer(unit, found, Change::Link(Link::Container, 0));
-    h.write_record(unit, Change::Link(Link::CargoAt(index as usize), new));
+    h.dereference(unit, old);
+    h.unit_container_dereference(old);
+    h.write_peer(unit, old, Change::Link(Link::Container, 0));
+    h.write_record(unit, Change::Link(Link::CargoAt(index), new));
     let room = room.wrapping_sub(cost);
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
     h.write_record(unit, Change::Field(Field::CargoRoom(if room > 0 { room } else { 0 })));
@@ -486,6 +505,82 @@ fn identity() -> [[f32; 4]; 4] {
     m
 }
 
+pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
+    let category = cls.fields.mCategory;
+    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
+    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+        cls.as_handle()
+    } else {
+        0
+    }
+}
+
+/// Resolved from the same generation as the selected passenger. The recorded
+/// room check runs after releasing the world, before testing hit points.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RoomCheck {
+    pub(super) class: u64,
+    pub(super) complex: u64,
+}
+
+struct Passenger {
+    index: i64,
+    cargo: u64,
+    check: Option<RoomCheck>,
+}
+
+impl Passenger {
+    fn can_unload(self, h: &mut (impl CuHost + ?Sized), unit: u64, transport: bool) -> bool {
+        self.check.is_none_or(|check| transport && h.transport_has_room(unit, check))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum UnloadSlot {
+    At(usize),
+    LastMatch(u64),
+}
+
+impl crate::units::cu_records::RecordQuery for UnloadSlot {
+    type Value = Option<Passenger>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let units = world.units();
+        let carrier = units.get_by_handle(unit)?;
+        let slots = &carrier.complex.mCargo;
+        let index = match self {
+            Self::At(i) => i,
+            Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.handle_of_opt(slots[i]))?,
+        };
+        let cargo = units.handle_of_opt(slots[index]);
+        let check =
+            carrier.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
+                |class| RoomCheck {
+                    class: transport_handle(class),
+                    complex: units.handle_of_opt(units.get_by_handle(cargo).and_then(|u| u.unit.mComplexUnit)),
+                },
+            );
+        Some(Passenger { index: index as i64, cargo, check })
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        _: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use crate::units::cu_records::Trace;
+        let (index, cargo) = match self {
+            Self::At(i) => (i as i64, Query::Cargo(i).recorded(None, &mut read) as u64),
+            Self::LastMatch(handle) => {
+                let index = CargoIndex::Last(handle).recorded(None, &mut read)? as i64;
+                (index, handle)
+            }
+        };
+        let check = (read(Trace::IsTransport, 0, 0) != 0).then_some(RoomCheck { class: 0, complex: cargo });
+        Some(Passenger { index, cargo, check })
+    }
+}
+
 /// `theTransportClass`: the transport kind of the class, for a transport (`IsTransport()` first)
 fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     h.is_transport(unit) && h.transport_class(unit) != 0
@@ -504,8 +599,9 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
     let transport = transport_class(h, unit);
     let mut i = h.read_record(unit, Query::CargoCount) - 1;
     while i >= 0 {
-        let cargo = h.read_record(unit, Query::Cargo(i as u32 as usize)) as u64;
-        if h.is_transport(unit) && (!transport || !h.transport_has_room(unit, cargo)) {
+        let Some(passenger) = h.read_record(unit, UnloadSlot::At(i as usize)) else { break };
+        let cargo = passenger.cargo;
+        if !passenger.can_unload(h, unit, transport) {
             i -= 1;
             continue;
         }
@@ -543,8 +639,9 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
 pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
     let mut m = identity();
     let transport = transport_class(h, unit);
-    let index = cargo_index(h, unit, cargo);
-    if index < 0 || !(!h.is_transport(unit) || (transport && h.transport_has_room(unit, cargo))) {
+    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
+    let index = passenger.index;
+    if !passenger.can_unload(h, unit, transport) {
         return false;
     }
     if long(h.read_peer(unit, cargo, Query::HitPoints)) <= 0 {

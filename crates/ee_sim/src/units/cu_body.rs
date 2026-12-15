@@ -203,7 +203,7 @@ pub trait UnitServices {
     fn scenario_game(&mut self, unit: u64) -> bool;
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool;
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
