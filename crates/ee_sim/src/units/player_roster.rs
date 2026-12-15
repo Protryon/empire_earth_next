@@ -81,7 +81,6 @@ enum Action {
     Add { unit: u64, keep_id: bool },
     SightOn(u64),
     Reference { unit: u64, id: SavedUnitId },
-    Store { unit: u64, id: SavedUnitId, owner: u32 },
     Next(usize),
     Removing { unit: u64, id: SavedUnitId, index: usize, sight: bool },
     Removed { unit: u64, index: usize },
@@ -119,9 +118,8 @@ impl Action {
                 if registered != u32::MAX {
                     w.unit_ids.register(registered, unit as usize);
                 }
-                Self::Store { unit, id, owner }
-            }
-            Self::Store { unit, id, .. } => {
+                // No callback separates registration, the store mirror and owner links.
+                super::us_fill::insert(w, unit, Some((owner, player)));
                 insert(w, player, unit, id);
                 Self::Done
             }
@@ -141,6 +139,7 @@ impl Action {
             }
             Self::Removing { unit, id, index, .. } => {
                 remove(w, player, unit, id);
+                w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
                 Self::Removed { unit, index }
             }
             Self::Removed { unit, index } => {
@@ -169,13 +168,12 @@ impl Action {
 
     #[cfg(not(test))]
     fn run(mut self, player: u64) {
-        use super::{cu_fwd_view, player_rest, unit_calls::shims, us_fill::game as store};
+        use super::{cu_fwd_view, player_rest, unit_calls::shims};
         loop {
             self = crate::world::game_hooks::with_world_mut(|world| self.advance(world, player));
             match self {
                 Self::SightOn(unit) => shims::sight_on_here(unit as usize),
                 Self::Reference { unit, .. } => cu_fwd_view::add_unit_ref(unit),
-                Self::Store { unit, owner, .. } => store::ee_units_store_insert_object(unit, owner, player),
                 Self::Removing { unit, sight, .. } => {
                     if sight {
                         shims::sight_off_here(unit as usize);
@@ -183,7 +181,6 @@ impl Action {
                     player_rest::removing_unit(&mut player_rest::game::Game, unit);
                 }
                 Self::Removed { unit, .. } => {
-                    store::ee_units_store_remove_object(unit);
                     player_rest::unit_removed(&mut player_rest::game::Game, unit);
                 }
                 Self::Release { unit, .. } => {
@@ -236,8 +233,9 @@ mod tests {
             let mut action = Add { unit, keep_id: unit == c }.advance(&mut w, p);
             assert_eq!(action, Reference { unit, id: SavedUnitId::new(id) });
             action = action.advance(&mut w, p);
-            assert_eq!(action, Store { unit, id: SavedUnitId::new(id), owner: 2 });
-            assert_eq!(action.advance(&mut w, p), Done);
+            assert_eq!(action, Done);
+            assert_eq!(w.unit_store.object_of(id), Some(unit));
+            assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
             assert_eq!(w.unit_ids.resolve(id, false), unit as usize);
         }
         let pl = w.player_by_handle_mut(p).unwrap();
@@ -255,6 +253,8 @@ mod tests {
             assert_eq!(action, Removing { unit, id: SavedUnitId::new(id), index, sight: false });
             action = action.advance(&mut w, p);
             assert_eq!(action, Removed { unit, index });
+            assert_eq!(w.unit_store.object_of(id), None);
+            assert!(!w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
             assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 3 - index as u32);
             action = action.advance(&mut w, p);
             assert_eq!(action, Release { unit, index: index + 1 });

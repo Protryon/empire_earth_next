@@ -163,25 +163,10 @@ pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId
     id.map_or(0, |pid| w.player_handle(pid))
 }
 
-/// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent).
-#[inline]
-pub(crate) fn player_handle(id: Option<crate::ids::PlayerId>) -> u64 {
-    let Some(pid) = id else {
-        return 0;
-    };
-    crate::world::game_hooks::with_world(|w| w.player_handle(pid))
-}
-
 /// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_player_handle(handle: u64) -> u64 {
     with_world_unit(handle, |w, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
-}
-
-/// Resolves an `Option<ClassId>` to its transitional `u64` handle (`0` when `None` or absent) using the active table.
-#[inline]
-pub(crate) fn class_handle(id: Option<crate::ids::ClassId>) -> u64 {
-    id.and_then(|cid| crate::world::unit_class::class_handle_at(cid.index())).unwrap_or(0)
 }
 
 /// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.

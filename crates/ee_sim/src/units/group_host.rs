@@ -309,15 +309,18 @@ impl GroupHost for GameGroups {
         kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {
-        match test {
-            0 => crate::units::ffi::ee_units_keeps_non_citizen(id),
-            1 => crate::units::ffi::ee_units_keeps_ground_attacker(id),
-            _ => crate::units::ffi::ee_units_keeps_citizen(id),
-        }
+        use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
+        crate::units::store::with_store(|store| {
+            let unit = store.get(id);
+            match test {
+                0 => keeps_non_citizen(unit),
+                1 => keeps_ground_attacker(unit),
+                _ => keeps_citizen(unit),
+            }
+        })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        let mut taken = Vec::with_capacity(ids.len());
-        crate::units::store::with_store(|s| crate::units::group::fill_members(s, ids, slot, &mut taken));
+        let taken = crate::units::ffi::fill_members(ids, slot);
         ee_units_fill_capture(100, player, ids, slot, &taken);
         taken
     }

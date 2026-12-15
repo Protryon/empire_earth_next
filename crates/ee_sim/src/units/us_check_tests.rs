@@ -31,34 +31,37 @@ impl UsHost for Mock {
     fn update_order(&mut self) -> Vec<u32> {
         vec![11, 12]
     }
-    fn tick(&mut self) -> u32 {
-        0
-    }
-    fn stop(&mut self) {
-        assert_eq!(self.records.len(), 1);
-        self.stopped = true;
-    }
     fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>) {
         (EeUnitStoreCheck { compared: objects.len() as u32, ..Default::default() }, vec![])
     }
     fn store_check_unlisted(&mut self, _objects: &[EeUnitRecord], _check: &mut EeUnitStoreCheck) -> u32 {
         0
     }
-    fn store_check_on_map(&mut self, ids: &[u32], objects: &[u64]) -> u32 {
-        assert_eq!(ids, &[11, 12]);
-        assert_eq!(objects, &[11, 12]);
+    fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32 {
+        assert_eq!(chain, &[(11, 11), (12, 12)]);
         self.off_map
     }
     fn store_checksum_flags(&mut self) -> (u64, u64) {
         self.store_flags
     }
-    fn player_check(&mut self, objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32 {
-        assert_eq!((objects, ids, enemies.len(), enemies[0]), (&[104u64][..], &[1u32][..], 17, 9));
+    fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32 {
+        assert_eq!(players.len(), 1);
+        let (handle, player) = players[0];
+        assert_eq!((handle, player.id, player.enemies.len(), player.enemies[0]), (104, 1, 17, 9));
         0
     }
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck {
         assert_eq!(ids, &[11, 12]);
         OrderCheck { first_difference: 0, stored_count: 2, new_peak: None }
+    }
+}
+impl Output for Mock {
+    fn tick(&mut self) -> u32 {
+        0
+    }
+    fn stop(&mut self) {
+        assert_eq!(self.records.len(), 1);
+        self.stopped = true;
     }
     fn record(&mut self, r: &Record) {
         self.records.push(r.clone());
@@ -73,7 +76,7 @@ fn the_usck_tag_is_the_combat_tags_order() {
 #[test]
 fn a_consistent_world_records_usck_and_goes_on() {
     let mut h = Mock { store_flags: (6, 6), ..Default::default() };
-    assert_eq!(check(&mut h, 7), 2);
+    assert_eq!(inspect(&mut h).publish(&mut h, 7), 2);
     assert_eq!(h.filled, vec![(11, 1, 104), (12, 1, 104)]);
     assert_eq!(h.records.len(), 1);
     assert_eq!(h.records[0].tag, USCK);
@@ -84,7 +87,7 @@ fn a_consistent_world_records_usck_and_goes_on() {
 #[test]
 fn a_checksum_difference_stops_the_run() {
     let mut h = Mock { store_flags: (6, 5), ..Default::default() };
-    check(&mut h, 1);
+    inspect(&mut h).publish(&mut h, 1);
     assert_eq!(h.records[0].data[8], 1);
     assert!(h.stopped);
 }
@@ -114,4 +117,24 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], 8));
     w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], 8));
+}
+
+#[test]
+fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
+    let mut w = crate::World::new();
+    let mut other = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut p = Box::new(crate::world::player::Player::new());
+    p.rts.mPlayerID = 1;
+    p.saved.mEnemies[2] = 1;
+    let handle = p.as_handle();
+    w.set_player(id, p);
+    assert_eq!(inspect(&mut w).check.mismatches, 1);
+    crate::units::us_fill::publish_player(&mut w, handle);
+    assert_eq!(inspect(&mut w).check.mismatches, 0);
+    w.player_mut(id).unwrap().saved.mEnemies[2] = 0;
+    assert_eq!(inspect(&mut w).check.mismatches, 1);
+    crate::units::us_fill::publish_player(&mut w, handle);
+    assert_eq!(inspect(&mut w).check.mismatches, 0);
+    assert_eq!(inspect(&mut other).check.mismatches, 0);
 }

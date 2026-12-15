@@ -78,7 +78,7 @@ impl Snapshot {
 
 /// Publish the record before marking its source as stored. A listed unit
 /// may also have the none ID, but an unlisted unit must have it.
-fn insert(world: &mut crate::World, object: u64, list: Option<(u32, u64)>) {
+pub(super) fn insert(world: &mut crate::World, object: u64, list: Option<(u32, u64)>) {
     if list.is_none()
         && !world
             .units()
@@ -100,27 +100,31 @@ fn insert(world: &mut crate::World, object: u64, list: Option<(u32, u64)>) {
     }
 }
 
+pub(super) fn checked_record(world: &crate::World, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
+    let data = Snapshot::from_handle(world, unit, list);
+    (data.record, data.next)
+}
+
+/// Publishing a player's roster and clearing the owner's units each update both
+/// views of the same player without any callbacks between them.
+pub(super) fn clear_player(world: &mut crate::World, player: u64) -> u32 {
+    let removed = world.with_unit_store_ctx(|store, _| store.clear_player(player));
+    world.unit_players.drop_player(player);
+    removed as u32
+}
+
+pub(super) fn publish_player(world: &mut crate::World, player: u64) {
+    let record = world.player_by_handle(player).map_or_else(Default::default, |p| {
+        crate::units::players::PlayerRecord { id: p.rts.mPlayerID, enemies: p.saved.mEnemies }
+    });
+    world.unit_players.set(player, record);
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::store::with_store;
 
-    pub(crate) fn checked_record(unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
-        let data = crate::units::rec::with_world_unit(unit, |w, u| Snapshot::read(w, u, list))
-            .unwrap_or_else(|| Snapshot::empty(unit, list));
-        (data.record, data.next)
-    }
-    fn insert_object(unit: u64, list: Option<(u32, u64)>) {
-        crate::world::game_hooks::with_world_mut(|w| insert(w, unit, list));
-    }
-    pub fn ee_units_store_insert_object(unit: u64, owner: u32, player: u64) {
-        insert_object(unit, Some((owner, player)));
-    }
-    pub fn ee_units_store_insert_unlisted_object(unit: u64) {
-        if unit != 0 {
-            insert_object(unit, None);
-        }
-    }
     pub fn ee_units_store_remove_object(unit: u64) {
         with_store(|s| s.remove_stored_unit(unit));
     }
@@ -128,13 +132,12 @@ pub mod game {
         with_store(|s| s.sync_map_link(unit));
     }
     pub fn ee_units_store_clear_player_object(player: u64) {
-        crate::units::ffi::ee_units_store_clear_player(player);
-        crate::units::players::drop_player(player);
+        crate::world::game_hooks::with_world_mut(|w| {
+            clear_player(w, player);
+        });
     }
     pub fn ee_units_store_player_table(player: u64) {
-        let table = crate::units::player::with_player(player, Roster::read);
-        let (id, enemies) = table.map_or((0, [0; EE_UNITS_PLAYER_COUNT]), |r| (r.owner, r.enemies));
-        crate::units::players::set_player_diplomacy(player, id, &enemies);
+        crate::world::game_hooks::with_world_mut(|w| publish_player(w, player));
     }
 }
 

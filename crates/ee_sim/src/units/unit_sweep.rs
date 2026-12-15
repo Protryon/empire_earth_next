@@ -197,8 +197,7 @@ fn anchor(h: &mut dyn UnitOrders, p: &PlayerView<'_>) -> u64 {
     first
 }
 
-fn producer(t: &WorldRead, producers: &[[u32; 5]], p: usize, i: usize) -> u64 {
-    let id = producers[p][i];
+fn producer(t: &WorldRead, id: u32) -> u64 {
     if id == 0 {
         return 0;
     }
@@ -224,9 +223,10 @@ fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
     }
 }
 
-fn find_spot(t: &WorldRead, player: u64, ty: i64, anchor: u64) -> Option<(i64, i64)> {
+fn find_spot(t: &WorldRead, world: WorldView<'_>, player: u64, ty: i64, anchor: u64) -> Option<(i64, i64)> {
     let (cx, cy) = crate::units::rec::unit_view(t, anchor)?.tile_xy();
-    let map = WorldView::global(t)?.map()?;
+    // Re-read the published map after every placement callback.
+    let map = world.map()?;
     ring_tiles(cx, cy, 40)
         .into_iter()
         .find(|&(x, y)| x >= 0 && y >= 0 && map.tile(x, y).is_some() && can_place(player, ty, x, y))
@@ -235,21 +235,21 @@ fn find_spot(t: &WorldRead, player: u64, ty: i64, anchor: u64) -> Option<(i64, i
 fn make_producers(
     h: &mut dyn UnitOrders,
     t: &WorldRead,
-    producers: &mut [[u32; 5]],
-    p: usize,
+    world: WorldView<'_>,
+    producers: &mut [u32; 5],
     player: u64,
     anchor: u64,
     finish: &mut impl FnMut(u64),
 ) {
     for (i, &ty) in PRODUCER_TYPES.iter().enumerate() {
-        if producer(t, producers, p, i) != 0 {
+        if producer(t, producers[i]) != 0 {
             continue;
         }
         let Some(class) = ClassView::by_index(t, ty as usize) else { continue };
-        let Some((x, y)) = find_spot(t, player, ty, anchor) else { continue };
+        let Some((x, y)) = find_spot(t, world, player, ty, anchor) else { continue };
         let id = create(h, t, class.handle(), player, (x, y), finish);
         if id != 0 {
-            producers[p][i] = id as u32;
+            producers[i] = id as u32;
         }
     }
 }
@@ -304,7 +304,7 @@ impl UnitSweep {
             let Some(player) = world.player(p) else { continue };
             *a = anchor(h, &player);
             if *a != 0 {
-                make_producers(h, &t, producers, p, player.handle(), *a, &mut finish);
+                make_producers(h, &t, world, &mut producers[p], player.handle(), *a, &mut finish);
             }
         }
         let (mut made, mut failed) = (0, 0);
@@ -325,9 +325,9 @@ impl UnitSweep {
                 continue;
             }
             let town = anchors[q];
-            let carrier = producer(&t, producers, q, CARRIER);
-            let dock = producer(&t, producers, q, DOCK);
-            let space = producer(&t, producers, q, SPACE_CARRIER);
+            let carrier = producer(&t, producers[q][CARRIER]);
+            let dock = producer(&t, producers[q][DOCK]);
+            let space = producer(&t, producers[q][SPACE_CARRIER]);
             for c in 0..classes {
                 let Some(class) = ClassView::by_index(&t, c) else { continue };
                 let f = &class.unit_class().fields;
@@ -339,7 +339,7 @@ impl UnitSweep {
                 let domains: u8 = f.mDomains;
                 let from = match producer_for(info.aircraft, i64::from(traffic), domains) {
                     None => anchors[p],
-                    Some(Some(i)) => producer(&t, producers, p, i),
+                    Some(Some(i)) => producer(&t, producers[p][i]),
                     Some(None) => 0,
                 };
                 if from == 0 {

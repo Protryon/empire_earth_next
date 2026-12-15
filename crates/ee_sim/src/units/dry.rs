@@ -378,12 +378,20 @@ impl<G> DryHost<G> {
     }
 
     /// A keep over the group: `keeps` is the store's test, `object` the object's (a disagreement counts).
-    fn keep(&mut self, group: HostRef, code: u32, keeps: impl Fn(u32) -> bool, object: impl Fn(u32) -> bool) {
+    fn keep(
+        &mut self,
+        group: HostRef,
+        code: u32,
+        keeps: impl Fn(Option<&crate::units::store::EeUnitRecord>) -> bool,
+        object: impl Fn(u32) -> bool,
+    ) where
+        G: Host,
+    {
         let units = &mut self.groups[tag(group)];
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
-            let k = keeps(u);
+            let k = keeps(self.game.unit(u).as_ref());
             if k != object(u) {
                 self.mismatches += 1;
             }
@@ -514,7 +522,7 @@ impl<G: Host> Host for DryHost<G> {
         h
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
-        self.keep(group, KEEP_GROUND, crate::units::ffi::ee_units_keeps_ground_attacker, |u| {
+        self.keep(group, KEEP_GROUND, crate::units::group::keeps_ground_attacker, |u| {
             reads::class(u).is_some_and(|c| c.attack_ground)
         });
     }
@@ -561,7 +569,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[ADD_MEMBER, tag(group) as u32, unit]);
     }
     fn group_keep_non_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_NON_CITIZENS, crate::units::ffi::ee_units_keeps_non_citizen, |u| {
+        self.keep(group, KEEP_NON_CITIZENS, crate::units::group::keeps_non_citizen, |u| {
             let citizen = reads::class(u).is_some_and(DryClass::citizen);
             reads::live_commandable(u) && !citizen
         });
@@ -603,7 +611,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[RESET_PATHS, tag(group) as u32]);
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_CITIZENS, crate::units::ffi::ee_units_keeps_citizen, |u| {
+        self.keep(group, KEEP_CITIZENS, crate::units::group::keeps_citizen, |u| {
             let citizen = reads::class(u).is_some_and(DryClass::citizen);
             reads::live_commandable(u) && citizen
         });

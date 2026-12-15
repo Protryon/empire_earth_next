@@ -13,7 +13,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         [
             CreationEvent::SimpleCreated(70),
             CreationEvent::Pending { player: 50, unit: 70 },
-            CreationEvent::Count,
+            CreationEvent::Count { unlisted: None },
             CreationEvent::Release(70)
         ]
     );
@@ -46,7 +46,7 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert_eq!(h.planet_units, [80]);
     assert!(h.notices.contains(&CreationEvent::Runways { unit: 80, player: 0, foundation: false }));
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 80, effect: 5, keep: false }));
-    assert!(h.notices.ends_with(&[CreationEvent::Count, CreationEvent::Unlisted(80), CreationEvent::Release(80)]));
+    assert!(h.notices.ends_with(&[CreationEvent::Count { unlisted: Some(80) }, CreationEvent::Release(80)]));
 }
 
 #[test]
@@ -57,10 +57,10 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     let mut h = Mock::default().complex(0).allocating(70);
     base_create_unit_at(&mut h, 1, m, 2, true, 0);
     assert_eq!(h.allocations[0].2, Placement::Tile([-1, 7]));
-    assert!(!h
-        .notices
-        .iter()
-        .any(|e| matches!(e, CreationEvent::ClassMedia { buttons: false, .. } | CreationEvent::Unlisted(_))));
+    assert!(!h.notices.iter().any(|e| matches!(
+        e,
+        CreationEvent::ClassMedia { buttons: false, .. } | CreationEvent::Count { unlisted: Some(_) }
+    )));
     assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: 70, foundation: true }));
 }
 
@@ -277,4 +277,18 @@ fn tag_offset_applies_child_before_parent() {
     parent.m[0][0] = 2.0;
     let chain = TagChain { point: [1.0, -2.0, 5.0], transforms: vec![flatten(&child), flatten(&parent)] };
     assert_eq!(chain.offset(), Ge3DPoint::new(8.0, -2.0, 5.0));
+}
+
+#[test]
+fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
+    let mut w = crate::World::new();
+    let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
+    let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    w.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX;
+    count_unit(&mut w, class, None);
+    assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
+    count_unit(&mut w, class, Some(unit));
+    assert!(w.units().get(id).unwrap().rts.mInUnitStore);
+    assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
+    w.with_unit_store_ctx(|s, _| assert_eq!(s.unlisted_objects(), [unit]));
 }

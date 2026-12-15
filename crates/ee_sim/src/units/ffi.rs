@@ -4,7 +4,7 @@
 
 #[cfg(not(test))]
 use crate::units::host::{GameHost, HostRef};
-use crate::units::store::{with_store, EeUnitRecord, EeUnitStoreCheck};
+use crate::units::store::with_store;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
@@ -94,11 +94,6 @@ pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
     with_resolved_id(id, true, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
 }
 
-/// A player object goes: the records of its list. The count removed.
-pub fn ee_units_store_clear_player(player: u64) -> u32 {
-    with_store(|s| s.clear_player(player)) as u32
-}
-
 /// Place a unit in the editor. Resolve its complex part, write the transform and
 /// update the matching store record while the same World owns both.
 pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
@@ -109,18 +104,6 @@ pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
 /// The two out-of-sync checksum contributions from one pass over the unit store.
 pub fn store_checksums() -> (u64, u64) {
     with_store(|s| s.checksums())
-}
-
-/// TEST ONLY: the unlisted records against `objects`: the mismatches (`out`'s first id and field when it had none).
-pub fn store_check_unlisted(objects: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
-    with_store(|s| s.check_unlisted(objects, out))
-}
-
-/// TEST ONLY: the world's unit chain (their ids and objects, in order) against the records' on-map
-/// flags (`Store::check_on_map`); the mismatches.
-pub fn store_check_on_map(ids: &[u32], objects: &[u64]) -> u32 {
-    let chain: Vec<(u32, u64)> = ids.iter().copied().zip(objects.iter().copied()).collect();
-    with_store(|s| s.check_on_map(&chain))
 }
 
 /// The box selection's pick over the store (`EEPlayer::SelectUnits`; `select::select_pick`).
@@ -147,18 +130,6 @@ pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
 #[cfg(not(test))]
 pub fn ee_units_explore(player: *mut c_void, selection: *mut c_void) {
     crate::units::group::explore(&mut GameHost::live(), HostRef(player), HostRef(selection));
-}
-
-/// `EEActiveGroup::KeepGroundAttackers`' test over the store (`group::keeps_ground_attacker`): whether the group keeps
-/// the unit.
-pub fn ee_units_keeps_ground_attacker(id: u32) -> bool {
-    with_store(|s| crate::units::group::keeps_ground_attacker(s.get(id)))
-}
-
-/// `EEActiveGroup::KeepNonCitizens`' test over the store (`group::keeps_non_citizen`): whether the group keeps the
-/// unit.
-pub fn ee_units_keeps_non_citizen(id: u32) -> bool {
-    with_store(|s| crate::units::group::keeps_non_citizen(s.get(id)))
 }
 
 /// `EEMAddPatrolPoint::Execute`'s body (`group::add_patrol_point`) for the sender, its selection and the point.
@@ -228,11 +199,6 @@ pub fn ee_units_gather(player: *mut c_void, selection: *mut c_void, target: u32,
 #[cfg(not(test))]
 pub fn ee_units_repair(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
     crate::units::group::repair(&mut GameHost::live(), HostRef(player), HostRef(selection), target, queued);
-}
-
-/// `EEActiveGroup::KeepCitizens`' test over the store (`group::keeps_citizen`): whether the group keeps the unit.
-pub fn ee_units_keeps_citizen(id: u32) -> bool {
-    with_store(|s| crate::units::group::keeps_citizen(s.get(id)))
 }
 
 /// `EEMBuildWall::Execute`'s body (`group::build_wall`) for the message's player, its selection, the technology and
@@ -423,6 +389,11 @@ pub fn ee_units_cast_calamity(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::store::EeUnitRecord;
+
+    fn clear_player(player: u64) -> u32 {
+        crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
+    }
 
     #[test]
     fn worlds_do_not_share_live_or_deferred_ids() {
@@ -551,7 +522,7 @@ mod tests {
         assert!(with_store(|s| s.remove(rec.id, 0x4000)));
         assert!(with_store(|s| s.get(rec.id).copied()).is_none());
         with_store(|store| store.insert(rec));
-        assert_eq!(ee_units_store_clear_player(0xfc00), 1);
+        assert_eq!(clear_player(0xfc00), 1);
     }
 
     #[test]
@@ -575,7 +546,7 @@ mod tests {
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
         assert_eq!(select_pick(0xfb00, &ids), &[0xfb00_0002, 0xfb00_0001]);
         assert!(select_pick(0xfb00, &[]).is_empty());
-        assert_eq!(ee_units_store_clear_player(0xfb00), 2);
+        assert_eq!(clear_player(0xfb00), 2);
     }
 
     #[test]
@@ -596,7 +567,7 @@ mod tests {
         assert_eq!(fill_members(&ids, 2), &[2]);
         assert!(fill_members(&ids, 1).is_empty());
         assert!(fill_members(&[], 0).is_empty());
-        assert_eq!(ee_units_store_clear_player(0xfa00), 2);
+        assert_eq!(clear_player(0xfa00), 2);
     }
 
     #[test]
@@ -604,9 +575,10 @@ mod tests {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord { id: 0xf900_0001, player: 0xf900, can_attack_ground: 1, ..Default::default() };
         with_store(|store| store.insert(rec));
-        assert!(ee_units_keeps_ground_attacker(0xf900_0001));
-        assert!(!ee_units_keeps_ground_attacker(0xf900_0002));
-        assert_eq!(ee_units_store_clear_player(0xf900), 1);
-        assert!(!ee_units_keeps_ground_attacker(0xf900_0001));
+        let keeps = |id| with_store(|s| crate::units::group::keeps_ground_attacker(s.get(id)));
+        assert!(keeps(0xf900_0001));
+        assert!(!keeps(0xf900_0002));
+        assert_eq!(clear_player(0xf900), 1);
+        assert!(!keeps(0xf900_0001));
     }
 }
