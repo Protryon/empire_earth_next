@@ -235,6 +235,8 @@ pub trait PathLayout {
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    /// Compute accepted positions while the source units still belong to this selection.
+    fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
     /// Resolve a player-local world ID, preserving the high player byte.
@@ -336,8 +338,6 @@ pub trait GroupHost {
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// `ee_units_fill_members` and its capture (TEST ONLY)
-    fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
     /// `gWorld.mMap->ClearU1955DC()`
     fn clear_area_outlines(&mut self);
     /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
@@ -1761,14 +1761,13 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     if sort == 0 {
         sort_units(h, selection);
     }
-    let (player, ids) = h.inspect(|world, records| {
+    let taken = h.inspect(|world, records| {
         let groups = world.groups();
         let group = groups.get_raw(raw_of(selection)).expect("live group handle");
         let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
-        (group.player, ids)
+        records.fill_members(group.player, &ids, slot)
     });
-    let taken = h.fill_members(player, &ids, slot);
-    for k in taken {
+    for k in taken.finish() {
         let unit = unit_at(selection, k as usize);
         let old = h.unit(unit).active_group;
         if old != 0 {
