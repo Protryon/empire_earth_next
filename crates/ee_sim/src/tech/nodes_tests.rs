@@ -124,7 +124,14 @@ impl World {
     }
 }
 
-impl TechHost for World {
+impl TreeRecords for World {
+    fn tree(&self) -> Tree {
+        self.t()
+    }
+    fn verify_failed(&mut self, line: i32) {
+        self.log.push(format!("verify {line}"))
+    }
+
     fn epochs(&mut self) -> i32 {
         self.epochs.len() as i32
     }
@@ -148,6 +155,8 @@ impl TechHost for World {
             self.nodes.iter().position(|m| m.contains_key(&id)).map_or(-1, |e| e as i32)
         }
     }
+}
+impl TechHost for World {
     fn player_index(&mut self) -> i32 {
         self.log.push("player index".into());
         2
@@ -237,15 +246,14 @@ impl TechHost for World {
     fn show_epoch_name(&mut self, id: i32) {
         self.log.push(format!("show epoch {id}"))
     }
-    fn verify_failed(&mut self, line: i32) {
-        self.log.push(format!("verify {line}"))
-    }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         data(node).mUnitClass == 77
     }
     fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
     }
+}
+impl TechFile for World {
     fn read_long(&mut self, value: &mut i32) -> i32 {
         self.reads += 1;
         if self.fail_read == Some(self.reads) {
@@ -672,4 +680,28 @@ fn assignment_copies_each_kinds_fields() {
     assert_eq!((epoch.mRequiredSOL, epoch.mFirstNodeID, epoch.mCurrentSOL, epoch.mNextEpoch), (4, 3001, 1, 4));
     assert!(!epoch.mIsCountingSOL && !epoch.mScenEditorObsoleted && !epoch.mIsUnitMediaLoaded);
     assert_eq!((epoch.mResearchDelay, epoch.mTitleID), (0, 5));
+}
+
+#[test]
+fn memory_file_round_trip_needs_only_the_selected_tree() {
+    use crate::units::player_save::SaveCtx;
+    use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+    let id = store::new_tree();
+    store::with_tree_mut(id, |tree| {
+        tree.mCurrentEpoch = 2;
+        tree.mStartEpoch = 1;
+        tree.mEndEpoch = 4;
+        tree.mEpochsBeforeWonders = 3;
+    });
+    let mut file = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+    assert_eq!(save_player_tree(id, SaveCtx::from_ptr(&mut file)), 0);
+    assert_eq!(file.state().position(), 24);
+    file.state_mut().set_position(0, 0);
+    let loaded = store::new_tree();
+    assert_eq!(load_player_tree(loaded, SaveCtx::from_ptr(&mut file), crate::save_versions::CURRENT), 0);
+    let result = store::remove_tree(loaded).unwrap();
+    assert!(result.mIsLoaded);
+    assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
+    assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
+    store::remove_tree(id);
 }

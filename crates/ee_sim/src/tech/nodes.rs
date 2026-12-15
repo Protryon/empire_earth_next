@@ -212,15 +212,31 @@ pub trait TechFile {
     fn write_bool(&mut self, value: bool) -> i32;
 }
 
-pub trait TechHost {
+/// Node lookup shared by the archive and the simulation walk.
+pub trait TreeRecords {
+    fn tree(&self) -> Tree;
+    fn verify_failed(&mut self, line: i32);
     fn epoch_nodes(&mut self, epoch: TechNodeId) -> Vec<TechNodeId> {
         store::epoch_nodes(epoch)
     }
-    fn epochs(&mut self) -> i32;
-    fn epoch_count(&mut self) -> i32;
-    fn epoch(&mut self, index: i32) -> TechNodeId;
-    fn node(&mut self, id: i32) -> Option<TechNodeId>;
-    fn epoch_of(&mut self, id: i32) -> i32;
+    fn epochs(&mut self) -> i32 {
+        self.tree().with_ref(|t| t.epochs().len() as i32)
+    }
+    fn epoch_count(&mut self) -> i32 {
+        tech_ids::epoch_count()
+    }
+    fn epoch(&mut self, index: i32) -> TechNodeId {
+        self.tree().with_ref(|t| t.epoch(index.into()).expect("an epoch on the list"))
+    }
+    fn node(&mut self, id: i32) -> Option<TechNodeId> {
+        store::tree_get(self.tree().0, id)
+    }
+    fn epoch_of(&mut self, id: i32) -> i32 {
+        tech_ids::epoch_of(id)
+    }
+}
+
+pub trait TechHost: TreeRecords {
     fn player_index(&mut self) -> i32;
     fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32;
     fn research_epoch(&mut self, e: TechNodeId, id: i32, unit: Option<crate::ids::UnitId>) -> i32;
@@ -246,13 +262,8 @@ pub trait TechHost {
     fn unload_unit_media(&mut self, class: i32);
     fn is_local(&mut self) -> bool;
     fn show_epoch_name(&mut self, id: i32);
-    fn verify_failed(&mut self, line: i32);
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool;
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
-    fn read_long(&mut self, value: &mut i32) -> i32;
-    fn read_bool(&mut self, value: &mut bool) -> i32;
-    fn write_long(&mut self, value: i32) -> i32;
-    fn write_bool(&mut self, value: bool) -> i32;
 }
 
 // ---- the records in the world's tech store (copied in and out: no borrow lives across a host call)
@@ -364,7 +375,7 @@ pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> 
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's flag or its passed obsolete epoch.
-pub fn is_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
+pub fn is_obsolete<H: TreeRecords + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
     store::with(|s, _| {
         let node = view(s, n);
@@ -417,7 +428,7 @@ pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Optio
 }
 
 /// Every node id of the tree, epoch by epoch (`GetNodeIDs`).
-pub fn node_ids<H: TechHost + ?Sized>(h: &mut H) -> Vec<i32> {
+pub fn node_ids<H: TreeRecords + ?Sized>(h: &mut H) -> Vec<i32> {
     let mut ids = Vec::new();
     for e in 0..h.epochs() {
         let epoch = h.epoch(e);
@@ -844,7 +855,7 @@ pub fn tree_set_node_available<H: TechHost + ?Sized>(h: &mut H, id: i32, value: 
 }
 
 /// `GetTechIDState` for the saves and the checksum: (researched, obsolete, editor-obsoleted).
-fn id_state<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32) -> Option<(bool, bool, bool)> {
+fn id_state<H: TreeRecords + ?Sized>(h: &mut H, t: Tree, id: i32) -> Option<(bool, bool, bool)> {
     let n = h.node(id)?;
     let obsolete = is_obsolete(h, t, n);
     let f = rd(n);
@@ -852,7 +863,7 @@ fn id_state<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32) -> Option<(bool, 
 }
 
 /// The nodes' ids then the epochs' (`GetNodeIDs` and the epochs' `mData->mID`).
-fn all_ids<H: TechHost + ?Sized>(h: &mut H) -> Vec<i32> {
+fn all_ids<H: TreeRecords + ?Sized>(h: &mut H) -> Vec<i32> {
     let mut ids = node_ids(h);
     for i in 0..h.epochs() {
         let e = h.epoch(i);
@@ -880,7 +891,7 @@ pub fn tree_checksum<H: TechHost + ?Sized>(h: &mut H, t: Tree) -> u32 {
 
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
 /// (14 epochs before 0.0xea); every epoch up to the current one researched. The read status.
-pub fn tree_load<H: TechHost + ?Sized>(h: &mut H, t: Tree, major: u32, minor: u32) -> i32 {
+pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree, major: u32, minor: u32) -> i32 {
     let mut num_epochs = 0;
     let mut num_ids = 0;
     let mut id = 0;
@@ -960,7 +971,7 @@ pub fn tree_load<H: TechHost + ?Sized>(h: &mut H, t: Tree, major: u32, minor: u3
 
 /// `EETechTree::Save`: the researched (from the start epoch), obsolete or editor-obsoleted ids with their flags,
 /// the epochs, each epoch's counter; the last epoch's write result.
-pub fn tree_save<H: TechHost + ?Sized>(h: &mut H, t: Tree) -> i32 {
+pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 {
     let slots = h.epochs();
     let mut result = h.write_long(slots);
     if result == OK {
@@ -1531,31 +1542,23 @@ impl LatestEffect {
 struct WalkHost<'a> {
     game: &'a dyn TechGame,
     t: Tree,
-    file: Option<&'a mut dyn TechFile>,
     walks: crate::tech::capture_rec::Walks,
     epoch_steps: Vec<[i32; 2]>,
 }
 impl<'a> WalkHost<'a> {
     fn new(game: &'a dyn TechGame, t: Tree) -> Self {
-        Self { game, t, file: None, walks: Default::default(), epoch_steps: Vec::new() }
+        Self { game, t, walks: Default::default(), epoch_steps: Vec::new() }
+    }
+}
+impl TreeRecords for WalkHost<'_> {
+    fn tree(&self) -> Tree {
+        self.t
+    }
+    fn verify_failed(&mut self, line: i32) {
+        self.game.verify_failed(line)
     }
 }
 impl TechHost for WalkHost<'_> {
-    fn epochs(&mut self) -> i32 {
-        self.t.with_ref(|t| t.epochs().len() as i32)
-    }
-    fn epoch_count(&mut self) -> i32 {
-        tech_ids::epoch_count()
-    }
-    fn epoch(&mut self, index: i32) -> TechNodeId {
-        self.t.with_ref(|t| t.epoch(index.into()).expect("an epoch on the list"))
-    }
-    fn node(&mut self, id: i32) -> Option<TechNodeId> {
-        store::tree_get(self.t.0, id)
-    }
-    fn epoch_of(&mut self, id: i32) -> i32 {
-        tech_ids::epoch_of(id)
-    }
     fn player_index(&mut self) -> i32 {
         self.t.with_ref(|t| t.mPlayerIndex)
     }
@@ -1640,45 +1643,53 @@ impl TechHost for WalkHost<'_> {
     fn show_epoch_name(&mut self, id: i32) {
         self.game.show_epoch_name(self.t.0, id)
     }
-    fn verify_failed(&mut self, line: i32) {
-        self.game.verify_failed(line)
-    }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         self.game.needs_unit_media(node)
     }
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
         self.game.media(player, kind, id, load)
     }
+}
+/// Save streams need the tree's own records and a file, never gameplay callbacks.
+struct Archive {
+    tree: Tree,
+    file: crate::units::player_save::SaveCtx,
+}
+impl TreeRecords for Archive {
+    fn tree(&self) -> Tree {
+        self.tree
+    }
+    fn verify_failed(&mut self, line: i32) {
+        ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
+    }
+}
+impl TechFile for Archive {
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        self.file.as_deref_mut().expect("file for tech save/load").read_long(value)
+        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        self.file.as_deref_mut().expect("file for tech save/load").read_bool(value)
+        crate::units::save_prim::SaveIo::read_bool(&mut self.file, value)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.file.as_deref_mut().expect("file for tech save/load").write_long(value)
+        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.file.as_deref_mut().expect("file for tech save/load").write_bool(value)
+        crate::units::save_prim::SaveIo::write_bool(&mut self.file, value)
     }
 }
 
-pub fn transfer_tree(
-    game: &dyn TechGame,
-    file: &mut dyn TechFile,
+pub(crate) fn load_player_tree(
     id: TechTreeId,
-    load: bool,
-    major: u32,
-    minor: u32,
+    file: crate::units::player_save::SaveCtx,
+    (major, minor): (u32, u32),
 ) -> i32 {
-    let t = Tree(id);
-    let mut h = WalkHost::new(game, t);
-    h.file = Some(file);
-    if load {
-        tree_load(&mut h, t, major, minor)
-    } else {
-        tree_save(&mut h, t)
-    }
+    let tree = Tree(id);
+    tree_load(&mut Archive { tree, file }, tree, major, minor)
+}
+
+pub(crate) fn save_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
+    let tree = Tree(id);
+    tree_save(&mut Archive { tree, file }, tree)
 }
 
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).

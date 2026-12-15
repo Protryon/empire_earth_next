@@ -195,26 +195,23 @@ impl PlayerArchive for PlayerFile<'_> {
     }
     fn reset_tech(&mut self, goal_counter: Option<u32>) {
         let old = ArchiveTree::BeforeDelete { player: self.player, goal_counter }.apply();
-        if let Some(tb) = tree::tree_bodies() {
-            (tb.delete)(tree::tree_raw(old));
+        if let Some(id) = old {
+            tree::delete_tree(id);
         }
         player::with_player_mut(self.player, |pl| pl.objects.mTechnologies = None);
     }
     fn load_tech(&mut self) -> i32 {
-        let Some(tb) = tree::tree_bodies() else { return OK };
-        let new = (tb.new)();
-        let installed = player::with_player_mut(self.player, |pl| {
-            pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(new as u64);
-            pl.objects.mTechnologies
-        })
-        .flatten();
-        (tb.copy_global)(tree::tree_raw(installed));
+        let id = crate::units::player_body::game::CreateTechTree(self.player).apply();
+        tree::copy_database(id);
         let loaded = ArchiveTree::AfterCopy { player: self.player }.apply();
-        (tb.file)(tree::tree_raw(loaded), self.file.file, true, self.file.major, self.file.minor) as i32
+        crate::tech::nodes::load_player_tree(
+            loaded.expect("loaded player tree"),
+            SaveCtx(self.file.file),
+            (self.file.major, self.file.minor),
+        )
     }
     fn save_tech(&mut self, id: Self::Technology) -> i32 {
-        let Some(tb) = tree::tree_bodies() else { return OK };
-        (tb.file)(id.to_raw() as usize, self.file.file, false, self.file.major, self.file.minor) as i32
+        crate::tech::nodes::save_player_tree(id, SaveCtx(self.file.file))
     }
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
         debug_assert!(matches!(*rec, Rec::Player(p) if p == self.player));
