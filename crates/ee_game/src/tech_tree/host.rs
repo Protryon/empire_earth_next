@@ -138,15 +138,7 @@ impl TechGame for Game {
     }
     #[cfg(not(test))]
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
-        let tree = tree.to_raw() as P;
-        let (index, player) = (load::player_index(tree), load::player_pointer(tree));
-        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
-            event,
-            index,
-            id,
-            player as u64,
-            crate::gamecpp::records::unit_handle_opt(unit) as u64,
-        );
+        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(tree, event, id, unit);
     }
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
