@@ -541,6 +541,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn formulas_keep_the_source_session_across_a_nested_capture() {
+        use crate::app::capture::tests::recorded_as;
+        use crate::combat::capture::{records, replay, tag};
+        use crate::world::game_hooks::SharedWorld;
+
+        let timer = EeCombatTimerIn { timer: 4, tick_ms: 17, interval: 20 };
+        let heal = EeCombatHealIn { hit_points: 3, healing: 2, max_hit_points: 8 };
+        let outer = recorded_as("combat-source", |owner| {
+            let trace = FormulaTrace::for_session(&SharedWorld { recording: owner.clone(), ..Default::default() });
+            let inner = recorded_as("combat-nested", |nested| {
+                let other = FormulaTrace::for_session(&SharedWorld { recording: nested.clone(), ..Default::default() });
+                assert_eq!(trace.timer(&timer).due, 1);
+                assert_eq!(other.heal(&heal).hit_points, 5);
+            });
+            let records = records(&inner).unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].tag, tag(b"CBHL"));
+            assert_eq!(replay(&records[0]), Some(Ok(true)));
+        });
+        let records = records(&outer).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].tag, tag(b"CBTM"));
+        assert_eq!(replay(&records[0]), Some(Ok(true)));
+    }
+
+    #[test]
     fn attack_pair_preserves_ammunition_and_owner_ids() {
         use crate::ids::{ClassId, PlayerId};
         use crate::world::{player::Player, Unit, UnitClass};

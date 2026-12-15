@@ -17,7 +17,7 @@ pub(crate) trait ImpactReads: ShotHost {
     fn can_move(&mut self, class: u64, unit: u64) -> bool;
     fn bomb(&mut self, class: u64) -> bool;
     fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace);
-    fn location(&mut self, unit: u64) -> ([f32; 3], FormulaTrace);
+    fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace);
     fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace);
     fn shell_hole(&mut self, unit: u64) -> bool;
     fn attack_ground(&mut self, unit: u64, point: [f32; 3]);
@@ -142,7 +142,7 @@ pub(crate) fn projectile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, u
 /// it attacks the ground there.
 pub(crate) fn missile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
-    let (position, trace) = s.h.location(unit);
+    let (position, _, trace) = s.h.missile_state(unit);
     water(&mut s, trace, EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position, ..Default::default() })
 }
 
@@ -165,10 +165,10 @@ pub(crate) fn torpedo_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
 pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
     let goal = s.h.current_goal(unit);
-    let (position, trace) = s.h.location(unit);
+    let (position, flight_time, trace) = s.h.missile_state(unit);
     let mut input = EeCombatImpactIn {
         kind: EE_COMBAT_IMPACT_MISSILE_GROUND,
-        flight_time: s.h.flight(unit).0,
+        flight_time,
         has_goal: i32::from(goal != 0),
         ..Default::default()
     };
@@ -288,12 +288,13 @@ mod game {
             })
             .expect("a live unit")
         }
-        fn location(&mut self, unit: u64) -> ([f32; 3], FormulaTrace) {
-            rec::with_world_unit(unit, |world, _, u| {
+        fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace) {
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|source| {
+                let trace = FormulaTrace::for_session(&source.world.shared);
+                let Some(u) = source.unit() else { return ([0.; 3], 0, trace) };
                 let m = &u.physical_model.location.m;
-                ([m[0][3], m[1][3], m[2][3]], FormulaTrace::for_session(&world.shared))
+                ([m[0][3], m[1][3], m[2][3]], u.complex.mFlightTime, trace)
             })
-            .unwrap_or_default()
         }
         fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
             crate::units::player_units::UnitQuery::Unit(unit)

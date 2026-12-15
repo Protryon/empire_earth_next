@@ -120,9 +120,9 @@ impl ImpactReads for Mock {
     fn position(&mut self, _: u64) -> ([f32; 3], FormulaTrace) {
         (self.shots.position, Default::default())
     }
-    fn location(&mut self, _: u64) -> ([f32; 3], FormulaTrace) {
+    fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace) {
         self.shots.events.push(Event::Location);
-        (self.shots.position, Default::default())
+        (self.shots.position, self.flight(unit).0, Default::default())
     }
     fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
         let (at, trace) = self.position(unit);
