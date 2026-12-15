@@ -138,7 +138,7 @@ pub trait UnitProperties {
 pub trait UnitServices {
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit);
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
-    fn land_continent(&mut self, unit: u64) -> u16;
+    fn set_land_planet(&mut self, unit: u64);
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn part_unit_completed(&mut self, part: u64, player: u64);
     fn player_views(&mut self, part: u64, player: i64) -> bool;
