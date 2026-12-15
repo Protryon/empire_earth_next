@@ -2853,7 +2853,7 @@ impl Binding {
             Self::Local(f) => f(l),
             Self::World(f) => {
                 // The simulation thread owns these views. WorldRead takes no lock.
-                let token = WorldRead::begin();
+                let token = crate::ai::lua_host::world(l).expect("world binding installed on a game script").read();
                 f(l, BindingWorld { commands: Some(commands), ..BindingWorld::new(&token, me_of(l)) })
             }
         }
