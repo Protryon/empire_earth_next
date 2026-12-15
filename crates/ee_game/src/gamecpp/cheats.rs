@@ -298,6 +298,14 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
 struct SweepHost<'a>(&'a Recording);
 
 impl CheatSweepHost for SweepHost<'_> {
+    fn recording_active(&self) -> bool {
+        self.0.active()
+    }
+
+    fn record(&mut self, tag: u32, bytes: &[u8]) {
+        self.0.commit(tag, bytes);
+    }
+
     fn parse(&mut self, line: &str) -> (i32, i32) {
         let (mut code, mut parameter) = (0i32, 0i32);
         parse(line.as_bytes(), &mut code, &mut parameter);
@@ -345,7 +353,7 @@ pub fn ee_gamecpp_capture_cheat_sweep(world: Option<ee_sim::world::WorldView<'_>
     if !recording.active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    capture_cheat_sweep(&mut SweepHost(recording), world, recording);
+    capture_cheat_sweep(&mut SweepHost(recording), world);
 }
 
 #[cfg(test)]
