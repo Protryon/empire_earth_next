@@ -99,11 +99,6 @@ pub fn set_local_player_out(value: bool) {
     set!(gLocalPlayerOut, value);
 }
 
-/// `gCameraFollowing = following`.
-pub fn set_camera_following(following: bool) {
-    crate::sim_world::shared().camera.set_following(following);
-}
-
 /// `gCameraMaxZoom`.
 pub fn gv_max_zoom() -> f32 {
     get!(gCameraMaxZoom)
@@ -1084,36 +1079,6 @@ pub fn hk_target_x() -> f32 {
 
 pub fn hk_target_y() -> f32 {
     super::scratch::geometry::HOT_KEY_TARGET.get().y
-}
-
-/// The last snapshot's complex units (the original's `std::vector<EEComplexUnit*>` scratch).
-static HK_UNITS: std::sync::Mutex<Vec<Option<ee_sim::ids::UnitId>>> = std::sync::Mutex::new(Vec::new());
-
-fn hk_units<R>(f: impl FnOnce(&mut Vec<Option<ee_sim::ids::UnitId>>) -> R) -> R {
-    f(&mut HK_UNITS.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-pub fn hk_units_clear() {
-    hk_units(|u| u.clear());
-}
-
-pub fn hk_units_push(unit: u64) {
-    let id = crate::gamecpp::records::arena_unit_id(unit);
-    hk_units(|u| u.push(id));
-}
-
-/// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
-pub fn hot_key_location(index: u32, location: &mut [f32; 3]) {
-    use crate::gamecpp::records::{read_unit, UnitKey};
-    let id = hk_units(|units| units.get(index as usize).copied().flatten());
-    *location = id
-        .and_then(|id| {
-            read_unit(UnitKey::Id(id), |_, unit| {
-                let m = unit.physical_model.location.m;
-                Some([m[0][3], m[1][3], m[2][3]])
-            })
-        })
-        .unwrap_or_default();
 }
 
 // ---- lobby counters used by the start and boot flows

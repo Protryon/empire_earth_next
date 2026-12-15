@@ -203,8 +203,8 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
             super::super::hud_model::dispatch_command(control, right_button, shift);
         }
         hud::Action::SelectIdle { unit, shift } => {
-            let mut host = crate::screens::menus_ffi::Form::model();
-            unit.select(&mut host, shift);
+            let Some(manager) = crate::screens::ui_objects::manager() else { return };
+            crate::screens::hot_keys_ffi::select_idle(unit, shift, &manager.session.camera);
         }
         hud::Action::SavedGroup { group, click } => {
             let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
