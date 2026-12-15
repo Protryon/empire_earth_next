@@ -53,7 +53,7 @@ impl Default for SharedWorld {
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
             stepping_unit: Default::default(),
-            clock: Default::default(),
+            clock: environment.calamities.recording.clock.clone(),
             effects: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),

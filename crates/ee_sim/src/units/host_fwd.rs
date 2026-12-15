@@ -571,7 +571,7 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
             (
                 player,
                 target.unit().map_or(0, |u| u.unit.mResourceType),
-                target.world.unit_diagnostics.utilities.get().cloned(),
+                target.world.shared.recording.utilities.existing(),
             )
         });
     super::uu_note::event(stream, [amount, i32::from(near), 3]);
