@@ -270,8 +270,7 @@ pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(u: P) {
-    // SAFETY: the callers hand live units
-    ee_sim::units::cu_fwd_view::unit_reference(u as u64)
+    ee_sim::units::cu_fwd_view::unit_reference(u as u64);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
