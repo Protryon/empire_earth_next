@@ -8,6 +8,28 @@
 //! `std::sort` (the MSVC STL) gave them: tools/port/editor_sort_proof.py writes it, the test below reads it.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_sim::ids::ClassId;
+
+/// Resolve each resource outside the World borrow. EESETSOUnitTypeNameLess compares against the
+/// underlying name of slot zero on the right, but the displayed label is always "any class".
+pub(crate) fn object_classes<'a>(
+    entries: Vec<(ClassId, Option<i32>)>,
+    mut resource: impl FnMut(u32) -> &'a [u8],
+) -> Vec<(u32, Vec<u8>)> {
+    let mut named: Vec<_> = entries
+        .into_iter()
+        .map(|(id, name)| (id.index() as u32, name.map(|n| resource(n as u32)).unwrap_or_default()))
+        .collect();
+    ee_sim::units::msvc_sort::sort_by(&mut named, |a, b| a.0 == 0 || super::editor_trigx::mbs_less(a.1, b.1));
+    named
+        .into_iter()
+        .map(|(id, name)| {
+            let label = if id == 0 { resource(super::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS) } else { name };
+            (id, label.to_vec())
+        })
+        .collect()
+}
+
 #[cfg(not(test))]
 pub(crate) use live::*;
 
@@ -19,7 +41,6 @@ mod live {
 
     use crate::screens::editor_trigx::*;
 
-    static TYPES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
     static TECHS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
     fn with<T, R>(list: &Mutex<Vec<T>>, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
@@ -31,28 +52,6 @@ mod live {
         let mut v = with(list, core::mem::take);
         msvc_sort::sort_by(&mut v, less);
         with(list, |l| *l = v);
-    }
-
-    /// The object screen's kept unit types (were `ee_screenscpp_seobx` cases); None for another statement.
-    pub(crate) fn seobx(op: u32, i: &[i32; 4]) -> Option<i32> {
-        Some(match op {
-            EE_SCREENS_SEOBX_TYPES_CLEAR => with(&TYPES, |v| {
-                v.clear();
-                0
-            }),
-            EE_SCREENS_SEOBX_TYPES_PUSH => with(&TYPES, |v| {
-                v.push(i[0] as u32);
-                0
-            }),
-            EE_SCREENS_SEOBX_TYPES_SORT => {
-                use crate::screens::editor_trigx_ffi::ee_screens_trgx_unit_type_less as less;
-                sort(&TYPES, |a, b| less(*a, *b));
-                0
-            }
-            EE_SCREENS_SEOBX_TYPES_COUNT => with(&TYPES, |v| v.len() as i32),
-            EE_SCREENS_SEOBX_TYPES_AT => with(&TYPES, |v| v[i[0] as u32 as usize] as i32),
-            _ => return None,
-        })
     }
 
     /// The kept technologies (were `ee_screenscpp_seetx` cases); None for another statement.
@@ -122,6 +121,24 @@ mod order {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn object_picker_sorts_names_and_resolves_each_label_once() {
+        let entries =
+            [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ee_sim::ids::ClassId::new(id), name));
+        let mut seen = Vec::new();
+        let rows = super::object_classes(entries.to_vec(), |id| {
+            seen.push(id);
+            match id {
+                107 => b"Zulu",
+                109 => b"Alpha",
+                crate::screens::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS => b"Wildcard",
+                _ => panic!("unexpected resource {id}"),
+            }
+        });
+        assert_eq!(seen, [107, 109, crate::screens::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS]);
+        assert_eq!(rows, [(0, b"Wildcard".to_vec()), (9, b"Alpha".to_vec()), (7, b"Zulu".to_vec())]);
+    }
+
     use super::order::{less, Item};
     use ee_sim::units::msvc_sort;
 

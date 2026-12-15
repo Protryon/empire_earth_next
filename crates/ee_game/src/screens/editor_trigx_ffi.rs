@@ -194,8 +194,6 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         // the unit class table (`gUnitClassTable[i0]`'s presence and record)
         EE_SCREENS_SEETX_CLASS_EXISTS => (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32,
         EE_SCREENS_SEETX_CLASS_NAME_ID => class(i[0]).map_or(0, |c| c.mNameStringID as i32),
-        EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).map_or(0, |c| c.mCategory as i32),
-        EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).map_or(0, |c| c.mIsScenarioSelectable as i32),
         // the database tree (`gTechTree`, Rust's): node i0, its data's editor flags; the epochs
         EE_SCREENS_SEETX_TECH_NODE => call.found(handle_of(tech(i[0]))),
         EE_SCREENS_SEETX_TECH_SHOWN => nd(tech(i[0]).expect("the database tree's node")).mShowInEditor as i32,
@@ -433,11 +431,6 @@ pub(crate) fn sear(op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
 pub fn ee_screens_trgx_tech_less(a: i32, b: i32) -> bool {
     trgx::tech_less(&mut live(), a, b)
-}
-
-/// `EESETSOUnitTypeNameLess`'s comparison ([`unit_type_less`]).
-pub fn ee_screens_trgx_unit_type_less(a: u32, b: u32) -> bool {
-    trgx::unit_type_less(&mut live(), a, b)
 }
 
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).

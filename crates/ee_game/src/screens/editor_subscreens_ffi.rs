@@ -11,7 +11,7 @@ macro_rules! host {
 
         impl SeplHost for $name {
             fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
-                ee_sim::units::uc_rest::scenario_unit_types()
+                ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().favorites
             }
 
             fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
