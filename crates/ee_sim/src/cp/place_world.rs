@@ -148,6 +148,27 @@ pub(super) fn houses_in_rect(
     crate::units::uu_reads::units_in_rectangle(regions, rect, footprint, keep, units);
 }
 
+/// The class table exists even during setup, before the map has been installed.
+pub(super) struct Grid;
+
+impl super::Selection for Grid {
+    type Matched<'w> = Terrain<'w>;
+
+    fn select_in(self, world: &crate::World) -> Option<Terrain<'_>> {
+        Some(Terrain::from_world(world))
+    }
+}
+
+pub(super) struct SiteClass(pub i32);
+
+impl super::Selection for SiteClass {
+    type Matched<'w> = &'w crate::world::UnitClass;
+
+    fn select_in(self, world: &crate::World) -> Option<&crate::world::UnitClass> {
+        world.unit_classes().get(crate::ids::ClassId::new(u16::try_from(self.0).ok()?))
+    }
+}
+
 /// Read terrain and class permissions together. During setup the class
 /// table already exists even if there is no installed tile grid yet.
 #[derive(Clone, Copy)]
@@ -192,25 +213,18 @@ pub(crate) use game::*;
 
 #[cfg(not(test))]
 mod game {
+    use crate::cp::Selection;
 
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn read<R>(read: impl FnOnce(Terrain<'_>) -> R) -> R {
-            crate::cp::cp_world(|w| read(Terrain::from_world(w)))
-        }
-
-        pub fn class(&self, index: i32) -> Option<&'w crate::world::UnitClass> {
-            self.classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))
-        }
-
         pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
             let terrain = tile_in(self.map?, tile)?.terrain_type();
             (terrain >= 0).then_some(terrain)
         }
 
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
-            let class = self.class(index);
+            let class = super::SiteClass(index).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
         }
 
@@ -377,6 +391,24 @@ mod tests {
         assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
         assert!(scan[0].complex && scan[0].land_building && scan[0].wall);
         assert!(!scan[1].complex);
+    }
+
+    #[test]
+    fn dock_search_needs_both_the_class_and_installed_gaia() {
+        use crate::cp::{Owner, Selection};
+        let mut w = crate::World::new();
+        let key = || (SiteClass(36), Owner::Slot(0));
+        assert!(key().select_in(&w).is_none());
+        let mut dock = crate::world::UnitClass::new();
+        dock.fields.mTileSize = 4;
+        w.unit_classes_mut().insert(crate::ids::ClassId::new(36), dock);
+        assert!(key().select_in(&w).is_none());
+        let slot = crate::ids::PlayerId::from_index(0).unwrap();
+        w.set_player(slot, Box::new(crate::world::Player::new()));
+        let (dock, gaia) = key().select_in(&w).unwrap();
+        assert_eq!(dock.fields.mTileSize, 4);
+        assert_eq!(gaia.as_handle(), w.player_handle(slot));
+        assert!(Grid.select_in(&w).unwrap().map.is_none());
     }
 
     #[test]
