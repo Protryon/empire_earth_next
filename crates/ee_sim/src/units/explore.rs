@@ -56,7 +56,14 @@ fn get(goal: u64) -> Explore {
 }
 
 fn put(goal: u64, state: Explore) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Explore(state)));
+    let _ = replace(goal, Some(state));
+}
+
+fn replace(goal: u64, state: Option<Explore>) -> Option<Explore> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Explore))) {
+        Some(GoalKind::Explore(previous)) => Some(previous),
+        _ => None,
+    }
 }
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
@@ -106,7 +113,7 @@ pub fn create(goal: u64) {
 }
 
 pub fn destroy(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    let _ = replace(goal, None);
 }
 
 /// The tile being explored.

@@ -94,6 +94,10 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
     let Some(p) = replace(goal, None) else { return };
+    release(p, host);
+}
+
+pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost) {
     if let Held::Object(g) = p.group {
         host.dereference(g, true);
     }
