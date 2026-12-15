@@ -337,6 +337,51 @@ pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
     crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
 }
 
+/// Each placement can append to the player's list. Keep only its owner
+/// and position between callbacks, never the list or a world borrow.
+pub struct PendingPlacements {
+    player: u64,
+    index: usize,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PendingPlacement {
+    pub unit: u64,
+    pub linked: bool,
+}
+
+impl PendingPlacements {
+    pub fn new(player: u64) -> Self {
+        Self { player, index: 0 }
+    }
+
+    /// Update the tile against the map supplied by the loaded state, which
+    /// need not be the active map. The area effects run after this returns.
+    pub fn next_on(&mut self, map: u64) -> Option<PendingPlacement> {
+        crate::world::game_hooks::with_world_mut(|w| self.next_in(w, map))
+    }
+
+    fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
+        use crate::units::player_lists::PlayerList;
+        const OFF_MAP: i32 = -10000;
+        let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        let unit = *lists[PlayerList::Pending].get(self.index)?;
+        let u = w.units().get_by_handle(unit).expect("live unit");
+        let (x, y) = (u.rts.mTileX, u.rts.mTileY);
+        let off_map = x == OFF_MAP || y == OFF_MAP;
+        let found =
+            !off_map && w.map_by_handle(map).and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).is_some();
+        let fields = &mut w.units_mut().get_by_handle_mut(unit).expect("live unit").rts;
+        fields.mTile = found.then(|| crate::ids::TilePos::new(x as u16, y as u16));
+        if !off_map && !found {
+            fields.mTileX = OFF_MAP;
+            fields.mTileY = OFF_MAP;
+        }
+        self.index += 1;
+        Some(PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 })
+    }
+}
+
 /// A repair can replace the next link. Fetch it only when that unit's repair is complete.
 #[cfg(not(test))]
 pub(crate) fn repair_pointers(player: u64, version: (u32, u32)) {
