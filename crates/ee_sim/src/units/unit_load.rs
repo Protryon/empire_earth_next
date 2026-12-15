@@ -13,6 +13,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::dop_load::Restore;
+use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::unit_save::EeUnitsUnitSaveIn;
@@ -176,10 +177,28 @@ impl Link {
     }
 }
 
+/// Detach the owned queue before any goal destructor or file callback.
+/// An in-range borrowed slot uses an empty stand-in for this section. An
+/// out-of-range index uses the load's shared spare queue instead.
+pub(super) struct TakeSavedQueue(pub usize);
+impl RecordUpdate for TakeSavedQueue {
+    type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let u = crate::units::rec::unit_mut_in(world, unit)?;
+        if self.0 >= u.goal_queues().len() {
+            return None;
+        }
+        let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };
+        Some(match u.owned_goal_queue_mut(self.0) {
+            Some(slot) => std::mem::replace(slot, empty),
+            None => empty,
+        })
+    }
+}
+
 pub(super) trait Loader: Restore {
-    fn update(&mut self, f: impl FnOnce(&mut Unit));
     fn link(&mut self, link: Link, id: u32) {
-        self.update(|u| link.save_id(u, id));
+        self.edit(UnitEdit::SavedLink(link, id));
     }
     fn launcher_class(&mut self, index: u32);
     fn scale(&mut self, saved: f32);
@@ -473,7 +492,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
         rd.value = 0;
         if r == 0 {
             r = rd.value();
-            rd.host.update(|u| u.complex.mHerd = crate::ids::HerdHandle::from_raw(rd.value as u32 as usize));
+            rd.host.edit(UnitEdit::Herd(crate::ids::HerdHandle::from_raw(rd.value as u32 as usize)));
         }
         rd.value = 0xffff_ffff;
         if r == 0 {
@@ -543,12 +562,11 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
 /// starts a new result).
 fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
-    rd.host.update(|u| u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(5));
+    rd.host.edit(UnitEdit::Behavior(crate::world::unit_fields::behavior_id_from_index(5)));
     // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     use crate::units::dop_load as dl;
     dl::build_queue(rd.host, rd.minor);
-    use crate::units::dop_records::UnitEdit;
     dl::ids(rd.host, UnitEdit::ClearCitizens, UnitEdit::PushCitizen, &mut rd.value);
     dl::ids(rd.host, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut rd.value);
     let mut r = rd.host.waypoints();
@@ -572,7 +590,7 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut 
     }
     rd.host.scale(scale);
     r = rd.value();
-    rd.host.update(|u| u.physical_model.frame = rd.value as u32);
+    rd.host.edit(UnitEdit::Frame(rd.value as u32));
     r = chain!(r, rd.host.angular_velocity(), rd.host.orientation());
     if r != 0 {
         return r;
@@ -580,10 +598,10 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut 
     // the first word's result is not tested
     let (_, x) = rd.long(rd.state);
     rd.state = x;
-    rd.host.update(|u| u.complex.mCollisionTile.mX = rd.state as i32);
+    rd.host.edit(UnitEdit::CollisionX(rd.state as i32));
     let (res, y) = rd.long(rd.state);
     rd.state = y;
-    rd.host.update(|u| u.complex.mCollisionTile.mY = rd.state as i32);
+    rd.host.edit(UnitEdit::CollisionY(rd.state as i32));
     r = chain!(res, rd.value());
     if r != 0 {
         return r;
