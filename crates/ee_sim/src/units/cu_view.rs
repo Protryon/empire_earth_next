@@ -140,12 +140,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn player_id(&mut self, player: u64) -> u32 {
         rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
     }
-    fn unit_type_of(&mut self, unit: u64) -> u32 {
-        rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
-    }
-    fn complex_of_unit(&mut self, unit: u64) -> u64 {
-        rec::complex_handle(unit)
-    }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
         crate::units::goal_spec::resolve(unit)
     }

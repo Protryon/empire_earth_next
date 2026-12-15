@@ -268,7 +268,7 @@ pub fn goal_new(kind: u8, arg: bool) -> u64 {
 type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
 static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
-fn registered() -> Option<EeUnitsGoalHostOp> {
+pub(super) fn registered() -> Option<EeUnitsGoalHostOp> {
     REGISTERED.get().copied()
 }
 

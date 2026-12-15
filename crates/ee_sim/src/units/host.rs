@@ -593,7 +593,7 @@ pub mod game {
             pg::game_insert_at(route, x, y, player_id(player), object as usize as u64)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            href(uh::unit_goal_patrol_route(&mut UhGame::default(), unit))
+            href(crate::units::grp_fwd_view::unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
             pg::game_add_point(route.0 as usize as u64, x, y, player_id(player))
@@ -715,7 +715,7 @@ pub mod game {
             uh::unit_start_action(&mut UhGame::default(), unit, action)
         }
         fn unit_load_farm(&mut self, unit: u32) -> u32 {
-            uh::unit_load_farm(&mut UhGame::default(), unit)
+            crate::units::grp_fwd_view::unit_load_farm(unit)
         }
         fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
             uh::farm_drop_sites(&mut UhGame::default(), farm, out)
