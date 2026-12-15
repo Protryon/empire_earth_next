@@ -112,7 +112,8 @@ pub const EE_SCREENS_UG_OP_QUEUE_LOCK: u32 = 48;
 /// Recorded queue operation used by the golden replay.
 #[cfg(test)]
 pub const EE_SCREENS_UG_OP_RECEIVE: u32 = 49;
-/// `HandleMessage(a, b, c)`.
+/// Recorded dispatch operation used by the golden replay.
+#[cfg(test)]
 pub const EE_SCREENS_UG_OP_HANDLE: u32 = 50;
 /// `mIsUpdating != 0`.
 pub const EE_SCREENS_UG_OP_UPDATING: u32 = 51;
@@ -281,11 +282,15 @@ fn fpu_check(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_FPU, 1);
 }
 
+use ee_base::ts::EeTsPosted;
+
 /// Receive a message and both parameters while the loop owns the queue lock.
 pub trait UiQueue: UiHost {
     fn update_interface(&mut self);
     fn free_camera(&mut self) -> bool;
-    fn receive(&mut self) -> Option<[i64; 3]>;
+    fn receive(&mut self) -> Option<EeTsPosted>;
+    /// Queue lock released. Dispatch through the same owner that supplied the message.
+    fn dispatch(&mut self, message: EeTsPosted);
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
@@ -304,7 +309,7 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
     op(h, EE_SCREENS_UG_OP_POINTER_POST, POINTER_START);
     op(h, EE_SCREENS_UG_OP_GRAPHICS_START, 0);
     op(h, EE_SCREENS_UG_OP_FPU, 0);
-    let mut messages: Vec<[i64; 3]> = Vec::new();
+    let mut messages = Vec::new();
     while op(h, EE_SCREENS_UG_OP_QUITTING, 0) == 0 {
         op(h, EE_SCREENS_UG_OP_QUEUE_LOCK, 1);
         loop {
@@ -315,10 +320,9 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
             op(h, EE_SCREENS_UG_OP_SLEEP, 1);
         }
         op(h, EE_SCREENS_UG_OP_QUEUE_LOCK, 0);
-        for m in &messages {
-            h.op(EE_SCREENS_UG_OP_HANDLE, m[0], m[1], m[2]);
+        for message in messages.drain(..) {
+            h.dispatch(message);
         }
-        messages.clear();
         fpu_check(h);
         if op(h, EE_SCREENS_UG_OP_UPDATING, 0) != 0 && op(h, EE_SCREENS_UG_OP_QUITTING, 0) == 0 {
             h.update_interface();

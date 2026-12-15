@@ -1159,7 +1159,7 @@ pub mod game {
         let (tick, stale) = v::write_world(|world| {
             let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
-                .map_or(0, |p| p.get().mCurrentTick as u32);
+                .map_or(0, |p| p.mCurrentTick as u32);
             let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
             let count = area.mTiles.len();
             let stale = if area.mFields.tiles_stale(count, tick) {

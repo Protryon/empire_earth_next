@@ -132,10 +132,9 @@ impl StatusHost for ClsGame {
 }
 
 fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
-    let Some(physics) = world.physics() else {
+    let Some(p) = world.physics() else {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
-    let p = physics.get();
     Clock {
         tick_ms: i64::from(p.mTickTimeMs),
         tick_time: p.mTickTime,

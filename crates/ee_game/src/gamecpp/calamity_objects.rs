@@ -874,7 +874,7 @@ pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(table, phase, kl, c, &run.params, [sound, secondary])
+    super::calamity_io::class_run(&session, phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).

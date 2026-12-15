@@ -239,7 +239,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 
 /// `EECPTraceUnitLost`: a unit leaving the player (not swapped), by kind, for the next stats line.
 pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
-    crate::ai::ai_world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let session = &g.session;
         let id = g.id();
@@ -324,7 +324,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
     if !trace_on(session) {
         return;
     }
-    crate::ai::ai_world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let id = g.id();
         if id as usize >= MAX_TRACED {
@@ -716,7 +716,7 @@ impl<'a> Selection for SyncRequest<'a> {
                 }
                 let (count, units) = crate::units::us_check::chain_hash(w);
                 let published = WorldView::from_world(w);
-                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
+                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
                 sample.trace = Some(crate::ai::next_sync::TraceHash {
                     time,
                     units: [tick, count, units],

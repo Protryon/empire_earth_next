@@ -101,7 +101,9 @@ pub(crate) fn apply_player_civilization(player: usize) {
 }
 
 use super::area_effect_lists::EffectList;
+use crate::screens::game_cpp::AreaFfi;
 use ee_sim::tech::area_effect::UnitEffectList;
+use ee_sim::tech::area_records::AreaRecords;
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
 struct AesFileIo(crate::gamecpp::persistent::Pf);
@@ -134,30 +136,34 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
 }
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(file: *mut c_void) -> i32 {
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(), file as usize)
+pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: *mut c_void) -> i32 {
+    let ffi = &mut AreaFfi { records };
+    crate::screens::area_effect_running::load_templates(
+        ffi,
+        crate::screens::ae_direct::aem_manager(records),
+        file as usize,
+    )
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-pub fn ee_screens_aes_save(file: *mut c_void) {
+pub fn ee_screens_aes_save(records: &AreaRecords, file: *mut c_void) {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::save(&mut crate::screens::game_cpp::Ffi, &mut io)
+    crate::screens::area_effect_running::save(&mut AreaFfi { records }, &mut io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
+pub fn ee_screens_aes_load(records: std::sync::Arc<AreaRecords>, file: *mut c_void) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
     crate::screens::area_effect_running::load(&mut io, |state| {
         crate::physics::after_load_rust(Box::new(move || {
-            crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, &state);
+            crate::screens::area_effect_running::restore(&mut AreaFfi { records: &records }, &state);
         }));
     })
 }
 
-pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
+pub fn ee_screens_ael_remove(records: &AreaRecords, unit: usize, kind: i32) -> bool {
     crate::screens::area_effect_lists::remove(
-        &mut crate::screens::game_cpp::Ffi,
+        &mut AreaFfi { records },
         EffectList(unit, UnitEffectList::Generated),
         kind as i64,
     )
