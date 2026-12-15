@@ -42,8 +42,8 @@ impl Default for SharedWorld {
     fn default() -> Self {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
-        let areas = Arc::new(AreaRecords::default());
-        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
+        let environment = Arc::new(super::environment::Environment::default());
+        let areas = environment.areas.clone();
         Self {
             random: Default::default(),
             stepping_unit: Default::default(),

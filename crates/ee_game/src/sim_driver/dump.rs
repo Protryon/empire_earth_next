@@ -336,7 +336,8 @@ pub fn dump_state(path: &str) {
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
     o.push("STATE ");
     o.push(&checksum_text());
-    let physics = super::sim_host::physics_record();
+    let session = gc::records::physics_obj(gc::globals::get!(gPhysics) as usize).shared.clone();
+    let physics = session.clock.saved();
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
         hexf(f64::from(physics.mGameClock)),
@@ -363,9 +364,7 @@ pub fn dump_state(path: &str) {
         dump_unit(&mut o, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
-    if let Some(env) = gc::persist_parts::calamity_owner(gc::records::g_fields().mCalamityHelper as usize) {
-        dump_calamities(&mut o, &env.calamities);
-    }
+    dump_calamities(&mut o, &session.environment.calamities);
     dump_regions(&mut o);
 }
 
@@ -582,25 +581,28 @@ fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) 
         if k == 0 {
             continue;
         }
-        let b = |op| h(op, k, &[]);
-        let c = *crate::gamecpp::records::cal_mut(k);
-        let target = crate::gamecpp::records::cal_links(k as crate::gamecpp::P).mTargetLocation;
+        let c = *gc::records::ref_of(gc::records::cal_fields(k));
+        let links = *gc::records::cal_links(k);
+        let target = links.mTargetLocation;
+        let tile = gc::records::cal_tile(k);
+        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));
+        let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
-            ld(b(O::DmCalClass)),
-            x8(b(O::DmCalOos)),
+            class.map_or(-1, |row| row.kind),
+            x8(i64::from(sum as u32)),
             hexf(target.x as f64),
             hexf(target.y as f64),
             hexf(target.z as f64),
-            lu(b(O::DmCalTileX)),
-            lu(b(O::DmCalTileY)),
+            tile[0],
+            tile[1],
             ld(c.mIntPlaceHolder1 as i64),
             ld(c.mIntPlaceHolder2 as i64),
             lu(c.mTargetUnitID as i64),
             lu(c.mOriginatingUnitID as i64),
-            lu(b(O::DmCalTargetUnitId)),
-            lu(b(O::DmCalCasterId)),
+            lu(super::sim_ops::unit_id(links.mTargetUnit as usize)),
+            lu(super::sim_ops::unit_id(links.mCasterUnit as usize)),
             lu(c.mPlayerNumber as i64),
             c.mBoolPlaceHolder1 as i32,
             c.mBoolPlaceHolder2 as i32,

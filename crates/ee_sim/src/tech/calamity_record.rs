@@ -159,14 +159,14 @@ impl CastOrder {
                 return None;
             }
             let order = order(world)?;
-            let cast = db.prepare(world, order).map(|(row, cast)| (db.clone(), row, cast));
+            let cast = db.prepare(world, order).map(|(row, cast)| (world.shared.environment.clone(), row, cast));
             Some((order, cast))
         }) else {
             return false;
         };
         let ok = cast.is_some();
-        if let Some((db, row, cast)) = cast {
-            row.start(&db, cast);
+        if let Some((env, row, cast)) = cast {
+            row.start(&env, cast);
         }
         if crate::app::capture::ee_app_capture_active() {
             let (kind, id, x, y) = match order.target {
@@ -184,7 +184,7 @@ impl CastOrder {
 /// The record is released on the game's explicit database destruction pass.
 pub trait CalamityClass: std::fmt::Debug + Send + Sync {
     fn snapshot(&self) -> ClassSnapshot;
-    fn start(&self, db: &Calamities, request: ResolvedCast);
+    fn start(&self, env: &crate::world::environment::Environment, request: ResolvedCast);
 }
 
 /// Only the simulation can borrow a class for a synchronous cast. All other
@@ -273,8 +273,9 @@ impl Calamities {
             .position(|row| row.as_ref().map_or(0, |c| c.snapshot.handle) == handle)
     }
 
-    pub fn active_index(&self, handle: usize) -> Option<usize> {
-        self.active.read().unwrap().iter().position(|&(h, _)| h == handle)
+    /// The most recently added live instance, in the same order used for saves.
+    pub fn last_active(&self, class_enum: i32) -> Option<usize> {
+        self.active.read().unwrap().iter().rev().find_map(|&(handle, kind)| (kind == class_enum).then_some(handle))
     }
 
     pub fn active_count(&self) -> usize {
@@ -316,7 +317,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
         fn snapshot(&self) -> ClassSnapshot {
             self.0
         }
-        fn start(&self, _: &Calamities, _: ResolvedCast) {
+        fn start(&self, _: &crate::world::environment::Environment, _: ResolvedCast) {
             unreachable!()
         }
     }
@@ -332,13 +333,15 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     index.add_active(10, 23);
     index.add_active(5, 4);
     index.add_active(7, 23);
+    assert_eq!(index.last_active(23), Some(7));
     index.remove_active(0);
     assert_eq!(index.active_handles(), [5, 7]);
     assert!(index.is_active(23));
-    assert_eq!(index.active_index(7), Some(1));
+    assert_eq!(index.last_active(4), Some(5));
     assert!(!b.shared.environment.calamities.is_active(23));
     index.remove_active(1);
     assert!(!index.is_active(23));
+    assert_eq!(index.last_active(23), None);
     index.clear_active();
     assert!(index.active_handle(0).is_none());
     index.unload();

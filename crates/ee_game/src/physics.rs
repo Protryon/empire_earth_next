@@ -1242,10 +1242,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(scope.token(), effect_manager())
     });
-    crate::gamecpp::calamity_objects::calamity_update_all(
-        &object(p).shared.environment.calamities.clone(),
-        get!(r, mTickTime),
-    );
+    crate::gamecpp::calamity_objects::calamity_update_all(&object(p).shared.environment.clone(), get!(r, mTickTime));
     finish_tick(p, frame);
 }
 
