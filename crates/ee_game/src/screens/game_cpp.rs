@@ -712,9 +712,7 @@ shims! {
     fn send_change_formation(kind: i32) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
-    fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
-    fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
-    fn formation_dereference(formation: usize) = es_direct::formation_dereference;
+    fn selected_group_take_formation(formation: usize) = ui15a_direct::selected_group_take_formation;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;

@@ -136,7 +136,7 @@ pub struct EeFormationFields {
 }
 
 /// A group formation (RTTI EEFormation > UReferenceCounter, vtable 0x43f838; units round 21: Rust's): its members and
-/// its reference count, the object deleted at the last [`formation_dereference`]. The original's eight subclasses only
+/// its reference count, the object deleted at the last [`formation_dereference_in`]. The original's eight subclasses only
 /// gave a type its constructor's members (capture.rs `shape_of`).
 #[derive(Debug)]
 struct Formation {
@@ -201,7 +201,7 @@ pub fn formation_reference_in(world: &mut crate::World, formation: u64) {
     }
 }
 
-/// [`formation_dereference`] operating directly on `world`.
+/// Release the owned formation reference and retire its storage when last.
 pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
     if formation == 0 {
         return;
@@ -223,6 +223,10 @@ pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
 pub enum FormationSource {
     New(i32),
     Shared(u64),
+    /// Borrow the formation from another group in the same world.
+    FromGroup(u64),
+    /// Take over the reference created before the UI posted the menu command.
+    Menu(u64),
 }
 
 fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
@@ -233,6 +237,14 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
                 return old;
             }
             f
+        }
+        FormationSource::Menu(handle) => {
+            formation_fields_mut_in(w, handle).mB5C = true;
+            handle
+        }
+        FormationSource::FromGroup(group) => {
+            let handle = crate::units::group_obj::formation_of_in(w, group);
+            return replace_in(w, old, FormationSource::Shared(handle));
         }
         FormationSource::Shared(handle) => {
             if old == handle {
@@ -291,12 +303,6 @@ pub fn change_selection_formation(group: u64, kind: i32, b5c: bool) {
     replace_formation(FormationChange::Selection { group, kind, b5c });
 }
 
-pub fn formation_dereference(formation: u64) {
-    if formation != 0 {
-        replace_formation(FormationChange::Replace { old: formation, source: FormationSource::Shared(0) });
-    }
-}
-
 /// Shared reference to the fields of live formation `formation` in `world`.
 pub fn formation_fields_in(world: &crate::World, formation: u64) -> &EeFormationFields {
     &world.formations.entries.get(&formation).expect("live formation handle").fields
@@ -305,11 +311,6 @@ pub fn formation_fields_in(world: &crate::World, formation: u64) -> &EeFormation
 /// Mutable reference to the fields of live formation `formation` in `world`.
 pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut EeFormationFields {
     &mut world.formations.entries.get_mut(&formation).expect("live formation handle").fields
-}
-
-/// Runs `f` mutably on the fields of the live formation `formation` (a [`formation_new`] handle).
-pub fn with_formation_fields<R>(formation: u64, f: impl FnOnce(&mut EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(formation_fields_mut_in(w, formation)))
 }
 
 /// `EEFormation::Place(units, slots)` in `world` into a fresh slot list (one slot per unit; a circle's appending
@@ -478,6 +479,25 @@ mod tests {
         assert!(!w.formations.entries.contains_key(&f));
         assert_eq!(w.groups().get_raw(group).unwrap().formation, next);
         assert_eq!(w.formations.entries[&next].references, 1);
+    }
+
+    #[test]
+    fn the_menu_transfers_its_reference_only_to_the_current_group() {
+        use crate::world::Group;
+        let mut w = crate::World::new();
+        let saved = w.groups_mut().alloc(Group::default()).to_raw();
+        let active = w.groups_mut().alloc(Group { saved_group: saved, ..Default::default() }).to_raw();
+        let original = replace_group_in(&mut w, saved, FormationSource::New(2));
+        assert_eq!(replace_group_in(&mut w, active, FormationSource::FromGroup(saved)), original);
+        assert_eq!(w.formations.entries[&original].references, 2);
+        let pending = formation_new_in(&mut w, 5);
+        formation_fields_mut_in(&mut w, pending).mB5C = false;
+        assert_eq!(replace_group_in(&mut w, active, FormationSource::Menu(pending)), pending);
+        assert_eq!(w.formations.entries[&original].references, 1);
+        assert_eq!(w.formations.entries[&pending].references, 1);
+        assert!(formation_fields_in(&w, pending).mB5C);
+        assert_eq!(w.groups().get_raw(saved).unwrap().formation, original);
+        assert_eq!(w.groups().get_raw(active).unwrap().formation, pending);
     }
 
     #[test]

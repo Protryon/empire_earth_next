@@ -420,11 +420,11 @@ pub(crate) fn main_group_selected_unit() -> usize {
     ee_screens_main_group_member(mg, EE_SCREENS_MGR_DO_SELECTED_UNIT, 0, 0) as usize
 }
 
-/// `ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, formation)`.
-pub(crate) fn selected_group_set_formation(formation: usize) {
-    let g = crate::gamecpp::message::selected_group(es_direct::current_player() as _) as usize;
-    // SAFETY: live selected group and formation
-    ee_sim::units::group_host::ee_units_group_set_formation(g as *mut _, ptr::<c_void>(formation as usize));
+/// The group selected after posting takes the menu's initial reference.
+pub(crate) fn selected_group_take_formation(formation: usize) {
+    let group = crate::gamecpp::message::selected_group(es_direct::current_player() as _);
+    let source = ee_sim::formations::units::FormationSource::Menu(formation as u64);
+    ee_sim::units::group_obj::set_formation(group as u64, source);
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
