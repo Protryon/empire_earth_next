@@ -132,7 +132,6 @@ enum EePhysCpp {
     // ---- the world
     ScenarioCanShowDialog,
     UnitNext,
-    CheckUnitList,
     // ---- a player (p: an EEPlayer*)
     PlayerSavedGroupLast,
     // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
@@ -229,11 +228,6 @@ mod answers {
             ),
             // unit->mTileNode->mNext
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
-            // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
-            O::CheckUnitList => {
-                ee_sim::units::placement::check_unit_list(c"EEPhysics::FlushWorld (start)");
-                0
-            }
             O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
             // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
             O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
@@ -833,8 +827,7 @@ fn auto_save(_p: P) {
 /// swaps, then every player's killed units removed.
 fn flush_world(_p: P) {
     let players = num_players();
-    h0(O::CheckUnitList);
-    ee_sim::units::placement::flush();
+    ee_sim::units::placement::flush_physics();
     for i in 0..players {
         let player = player_at(i);
         if player != 0 {

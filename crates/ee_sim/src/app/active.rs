@@ -120,6 +120,11 @@ pub enum Lists<'a> {
     Local { lists: &'a RefCell<ActiveLists>, order: &'a RefCell<UpdateOrder> },
 }
 
+pub(crate) struct Roster<'a> {
+    pub(crate) ids: &'a UnitIds,
+    pub(crate) units: &'a crate::world::unit::Units,
+}
+
 impl<'a> Lists<'a> {
     fn flush_swaps(&self, notify: &mut impl FnMut(&[[usize; 2]]), apply: &mut impl FnMut(usize, usize)) {
         let swaps = self.with_lists(|lists, _, _| lists.swaps.clone());
@@ -140,14 +145,10 @@ impl<'a> Lists<'a> {
     }
 
     /// The registry, pending lists and update order belong to the same World.
-    fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<&UnitIds>) -> R) -> R {
+    fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::World => with_world_mut(|w| f(&mut w.active_lists, &mut w.update_order, Some(&w.unit_ids))),
-            Lists::InWorld(w) => {
-                let mut w = w.borrow_mut();
-                let w = &mut **w;
-                f(&mut w.active_lists, &mut w.update_order, Some(&w.unit_ids))
-            }
+            Lists::World => with_world_mut(|world| world.with_active_lists(f)),
+            Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }
     }
@@ -194,8 +195,13 @@ impl<'a> Lists<'a> {
     }
 
     /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
-    pub(crate) fn placements(&self) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, _| l.placements.clone())
+    pub(crate) fn placements(&self, check: impl FnOnce(&crate::world::unit::Units)) -> Vec<(u64, u64)> {
+        self.with_lists(|l, _, roster| {
+            if let Some(roster) = roster {
+                check(roster.units);
+            }
+            l.placements.clone()
+        })
     }
 
     pub fn take_placements(&self) -> Vec<(u64, u64)> {
@@ -284,7 +290,11 @@ impl<'a> Lists<'a> {
     /// slots for missing and invalidated units so list indices cannot shift.
     pub fn handles(&self, which: StepList) -> Vec<u64> {
         self.with_lists(|lists, order, registry| {
-            which.ids(lists, order).iter().map(|&id| registry.map_or(0, |ids| ids.resolve(id, false) as u64)).collect()
+            which
+                .ids(lists, order)
+                .iter()
+                .map(|&id| registry.as_ref().map_or(0, |roster| roster.ids.resolve(id, false) as u64))
+                .collect()
         })
     }
 
