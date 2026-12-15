@@ -1477,7 +1477,7 @@ pub mod game {
             vc::game::sight_here(unit, true);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn waterless(&mut self, player: u64) -> bool {
             MapTraits.query(player).waterless

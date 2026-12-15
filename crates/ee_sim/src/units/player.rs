@@ -221,7 +221,10 @@ pub trait PlayerHost {
     }
     fn local(&self) -> bool {
         #[cfg(not(test))]
-        return super::cu_view::current_player() == Some(self.live().player as u64);
+        {
+            let player = self.live().player as u64;
+            return local_player(player) == Some(player);
+        }
         #[cfg(test)]
         panic!("test did not provide a local player");
     }
@@ -1198,6 +1201,20 @@ pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
+}
+
+/// Read the current published slot from the participant's session. The
+/// published player can differ from the installed owner while loading.
+#[cfg(not(test))]
+pub(super) fn local_player(participant: u64) -> Option<u64> {
+    super::rec::with_player(participant, |owner| {
+        crate::world::view::WorldPublication::for_player(Some(owner))
+            .read()
+            .view()?
+            .current_player()
+            .map(|p| p.handle())
+    })
+    .flatten()
 }
 
 /// A query copies its result from a borrowed simulation world. A result

@@ -195,7 +195,7 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.resolve(0), 0, true);
     }
     fn refresh_local(&mut self, other: u64) {
-        if let Some(p) = super::cu_view::current_player() {
+        if let Some(p) = super::player::local_player(self.resolve(0)) {
             if p == self.resolve(0) || p == self.resolve(other) {
                 super::player_body::refresh_terrain_visibility(&mut super::group_host::GameGroups, p);
             }
