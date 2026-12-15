@@ -899,9 +899,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn waypoint_count(&mut self, unit: u64) -> usize {
         self.record(Trace::WaypointCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
     }
-    fn copy_waypoints(&mut self, unit: u64, other: u64) {
-        self.record(Trace::CopyWaypoints, unit, other, 0, 0, &mut [0.0; 4]);
-    }
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::AttackGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
     }
