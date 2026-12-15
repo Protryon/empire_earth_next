@@ -59,13 +59,26 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+use crate::world::effects::Provider;
 use crate::world::graphic_effects::GraphicEffects;
 use std::sync::Arc;
+
+#[derive(Default)]
+struct EffectSource {
+    catalog: Arc<GraphicEffects>,
+    provider: Provider,
+}
+
+impl EffectSource {
+    fn from_session(session: &crate::world::game_hooks::SharedWorld) -> Self {
+        Self { catalog: session.graphic_effects.clone(), provider: session.effects }
+    }
+}
 
 struct RemovalMedia {
     sound: crate::units::audio::Cue,
     media: ee_data::generated::rules_gen::EpochMedia,
-    effects: Arc<GraphicEffects>,
+    effects: EffectSource,
 }
 
 trait CitizenHost: UcHost {
@@ -73,7 +86,7 @@ trait CitizenHost: UcHost {
     fn research(&mut self, unit: u64, technology: i64);
     fn removal_media(&mut self, unit: u64) -> RemovalMedia;
     fn thunder_sound(&self, unit: u64, every: u32) -> Option<crate::units::audio::Cue>;
-    fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3]);
+    fn place_effect(&mut self, effects: &EffectSource, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(params);
@@ -213,7 +226,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     if state.indicator == u32::MAX {
         let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
         let mut handle = 0;
-        if h.create_effect(&state.catalog, target, effect, &mut handle)
+        if h.create_effect(&state.effects, target, effect, &mut handle)
             && h.conversion_effects(unit).indicator != handle
         {
             h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
@@ -279,7 +292,7 @@ struct ConversionSource {
 struct ConversionEffects {
     indicator: u32,
     swirl: u32,
-    catalog: Arc<GraphicEffects>,
+    effects: EffectSource,
 }
 
 impl ConversionEffects {
@@ -287,7 +300,7 @@ impl ConversionEffects {
         Self {
             indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
             swirl: priest.map_or(0, |u| u.complex.mCloaked),
-            catalog: world.shared.graphic_effects.clone(),
+            effects: EffectSource::from_session(&world.shared),
         }
     }
 
@@ -374,7 +387,7 @@ trait ConversionHost: UcHost {
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
-    fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
+    fn create_effect(&mut self, effects: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool;
     fn warn(&mut self, unit: u64, target: u64);
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
@@ -390,7 +403,7 @@ trait ConversionHost: UcHost {
     fn smoke(&self, unit: u64) -> u32;
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
-    fn destroy(&mut self, handle: u32);
+    fn destroy(&mut self, provider: Provider, handle: u32);
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
 }
 
@@ -423,10 +436,10 @@ fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         return;
     }
     let mut handle = 0;
-    if h.create_effect(&state.catalog, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
+    if h.create_effect(&state.effects, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
         h.edit_unit(unit, UnitEdit::Cloaked(handle));
     }
-    if h.create_effect(&state.catalog, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
+    if h.create_effect(&state.effects, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
     let (at, catalog) = h.tower_source(unit);
@@ -438,14 +451,15 @@ fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if !h.temple(class) {
         return;
     }
-    let swirl = h.conversion_effects(unit).swirl;
+    let state = h.conversion_effects(unit);
+    let swirl = state.swirl;
     if swirl as i32 > 0 {
-        h.destroy(swirl);
+        h.destroy(state.effects.provider, swirl);
         h.edit_unit(unit, UnitEdit::Cloaked(0));
     }
     let smoke = h.smoke(unit);
     if smoke != 0 {
-        h.destroy(smoke);
+        h.destroy(state.effects.provider, smoke);
         h.edit_unit(unit, UnitEdit::GrowTime(0));
     }
 }
@@ -641,7 +655,7 @@ pub mod game {
                     epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned()
                 })
                 .unwrap_or_default();
-            RemovalMedia { sound, media, effects: assets.graphic_effects.clone() }
+            RemovalMedia { sound, media, effects: EffectSource::from_session(&assets) }
         }
         fn thunder_sound(&self, unit: u64, every: u32) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
@@ -652,10 +666,10 @@ pub mod game {
             let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, true)) as u64;
             Some(audio::Cue { catalog: assets.sounds.clone(), handle })
         }
-        fn place_effect(&mut self, catalog: &GraphicEffects, id: u32, [x, y, z]: [f32; 3]) {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            effects().create(&EffectRequest {
-                graphic_effect: catalog.get(id) as u64,
+        fn place_effect(&mut self, effects: &EffectSource, id: u32, [x, y, z]: [f32; 3]) {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            effects.provider.create(&EffectRequest {
+                graphic_effect: effects.catalog.get(id) as u64,
                 place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
             });
         }
@@ -717,12 +731,9 @@ pub mod game {
         fn conversion_effects(&self, unit: u64) -> ConversionEffects {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(ConversionEffects::read)
         }
-        fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let created = effects().create(&EffectRequest {
-                graphic_effect: catalog.get(effect) as u64,
-                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-            });
+        fn create_effect(&mut self, effects: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool {
+            let created =
+                host_fwd::create_unit_effect(effects.provider, unit, effects.catalog.get(effect) as u64, false);
             if !created.handle.is_none() {
                 *handle = created.handle.0;
             }
@@ -801,8 +812,8 @@ pub mod game {
             let params = crate::units::uu_ffi::compute_sound(catalog.volume(sound as u64), at);
             catalog.play(sound, audio::Playback::Once(params));
         }
-        fn destroy(&mut self, handle: u32) {
-            host_fwd::destroy_effect(handle);
+        fn destroy(&mut self, provider: Provider, handle: u32) {
+            provider.destroy(crate::world::effects::EffectHandle(handle));
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
             use crate::units::{host_fwd, rec, uc_host_fwd};
