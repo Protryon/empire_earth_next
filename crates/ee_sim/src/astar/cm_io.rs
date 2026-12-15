@@ -382,7 +382,6 @@ fn write_serials(o: &mut Out, r: &EeAStarCmRecord, world: &crate::World) {
             }
         }
     }
-    #[cfg(not(test))]
     if areas.iter().any(|a| a.area != 0 && !owners.contains_key(&a.area)) {
         crate::astar::cm_restore::add_owners(world, &mut owners);
     }

@@ -40,9 +40,20 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
-/// `gContinentManager.mRecord.restore_loaded(block)`.
-pub(crate) fn continents_restore(block: &[u8]) {
-    continents().restore_loaded(block);
+/// A nonempty pending block is restored after player creation. Rebuilding a
+/// damaged block re-enters simulation, so keep each world borrow local.
+pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u8]) {
+    use std::panic::Location;
+
+    if let Some(restored) = owner.update(Location::caller(), |world| continents().restore_loaded_in(world, block)) {
+        continents().finish_region_restore(restored);
+        return;
+    }
+    ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
+    let map = || owner.inspect(Location::caller(), |world| world.map().map_or(0, |map| map.as_handle()));
+    ee_sim::astar::cm_inline::clear_world(map());
+    ee_sim::astar::cm_inline::build_regions_world(map());
+    owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
 }
 
 /// `gContinentManager.Clear(map)`.
