@@ -241,7 +241,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             let group = patrol();
             player_op(
                 crate::units::player_units::Roster::OwnerOf(
-                    go::GameGroups.inspect(|w, _| group_obj::unit_at(w, state.mGroup, 0)),
+                    self.scene.owner().inspect(|w| group_obj::unit_at(w, state.mGroup, 0)),
                 ),
                 PlayerList::Patrols,
                 ListOp::Add(group),
