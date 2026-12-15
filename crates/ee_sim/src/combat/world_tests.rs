@@ -187,8 +187,11 @@ impl WorldHost for World {
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }
-    fn reload(&mut self, _: u64, time: i32) {
-        self.log.push(Reload(time));
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
+        use crate::combat::query_views::QueryReads;
+        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+            self.log.push(Reload(time));
+        }
     }
     fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
         self.log.push(Drop);

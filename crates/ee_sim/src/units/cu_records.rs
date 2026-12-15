@@ -621,6 +621,10 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    ReloadTimer {
+        owner: Option<crate::ids::UnitId>,
+        timer: i32,
+    },
     /// Mark the new coordinates and decide whether the hidden-unit update
     /// must run before resolving the map tile.
     MoveCoordinates((i64, i64)),
@@ -686,7 +690,6 @@ pub enum Field {
     U32C(u32),
     Growth(f32),
     CollisionRadius(f32),
-    ReloadTimer(i32),
     Tinted(bool),
     Built(bool),
     Paid,
@@ -741,6 +744,11 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::ReloadTimer { owner, timer } => {
+                if owner == Some(id) {
+                    world.units_mut().get_mut(id).expect("resolved unit").complex.mReloadTimer = timer;
+                }
+            }
             Self::MoveCoordinates(to) => {
                 const AIR: u8 = 1;
                 let Some(unit) = world.units_mut().get_mut(id) else {
@@ -934,7 +942,6 @@ impl Field {
             Self::U32C(value) => cx.mU32C = value,
             Self::Growth(value) => cx.mGrowth = value,
             Self::CollisionRadius(value) => cx.mCollisionRadius = value,
-            Self::ReloadTimer(value) => cx.mReloadTimer = value,
             Self::Tinted(value) => cx.mIsTinted = value,
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
@@ -1556,6 +1563,7 @@ mod recording {
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
                 Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
+                Self::ReloadTimer { timer, .. } => (Trace::SetReloadTimer, 0, i64::from(timer), 0),
                 Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
@@ -1606,7 +1614,6 @@ mod recording {
                     Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
                     Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
                     Field::CollisionRadius(x) => (Trace::SetCollisionRadius, 0, i64::from(x.to_bits()), 0),
-                    Field::ReloadTimer(x) => (Trace::SetReloadTimer, 0, i64::from(x), 0),
                     Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
                     Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
                     Field::Paid => (Trace::SetPaid, 0, 0, 0),
