@@ -83,6 +83,7 @@ pub enum ClassField {
     Weight,
     Handle,
     Technology,
+    #[cfg(test)]
     AiKind,
     AirCategory,
 }
@@ -114,6 +115,7 @@ impl ClassField {
             Self::Weight => i64::from(cls.fields.mWeight),
             Self::Handle => cls.as_handle() as i64,
             Self::Technology => i64::from(cls.fields.mTechnology),
+            #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
@@ -156,6 +158,7 @@ pub enum Query {
     SameTileSize(u64),
     VitalBuildings,
     Capitols,
+    #[cfg(test)]
     HeroesInProduction,
     HeroLimit,
     JitManufacturing,
@@ -511,6 +514,7 @@ impl Query {
             }
             Self::VitalBuildings => owner().map_or(0, |p| i64::from(p.saved.mNumVitalBuildings)),
             Self::Capitols => owner().map_or(0, |p| i64::from(p.saved.mNumCapitols)),
+            #[cfg(test)]
             Self::HeroesInProduction => owner().map_or(0, |p| i64::from(p.fields.mNumHeroesInProduction)),
             Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.mHeroLimit)),
             Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.mJITManufacturing)),
@@ -649,6 +653,7 @@ pub enum Change {
     ResetLinks {
         has_class: bool,
     },
+    #[cfg(test)]
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -838,6 +843,7 @@ impl Change {
                 };
                 props.install(unit);
             }
+            #[cfg(test)]
             Self::HeroesInProduction(value) => {
                 if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
                     if let Some(player) = world.player_mut(pid) {
