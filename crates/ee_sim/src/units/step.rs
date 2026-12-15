@@ -425,7 +425,6 @@ pub fn step_camouflage<S: crate::units::store::StoreLookup + ?Sized>(
 #[cfg(test)]
 mod round11_tests {
     use super::*;
-    use crate::units::store::Store;
 
     #[test]
     fn resources_rot_by_whole_four_seconds() {
@@ -438,7 +437,8 @@ mod round11_tests {
 
     #[test]
     fn the_rotting_leaves_read_the_record() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         s.insert(EeUnitRecord {
             id: 3,
             object: 0x30,
@@ -514,7 +514,8 @@ mod round11_tests {
 
     #[test]
     fn the_camouflage_leaf_reads_the_record() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         s.insert(EeUnitRecord { id: 5, object: 0x50, camouflage_timer: 1000, ..Default::default() });
         let mut reads = Reads::default();
         assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
@@ -529,11 +530,11 @@ mod round11_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::store::Store;
 
     #[test]
     fn the_store_leaves_read_the_record_and_count_differences() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         s.insert(EeUnitRecord {
             id: 7,
             object: 0x70,
