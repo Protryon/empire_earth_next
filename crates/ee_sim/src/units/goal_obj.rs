@@ -635,11 +635,6 @@ pub fn ee_units_goal_counter() -> u32 {
     with_goals(Goals::counter)
 }
 
-/// `sGoalCounter = value` (the player's load).
-pub fn ee_units_goal_counter_set(value: u32) {
-    with_goals_mut(|g| g.set_counter(value));
-}
-
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
 pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
     let _ = REGISTERED.set(op);
@@ -829,7 +824,7 @@ mod tests {
         assert!(!s.b1c && s.kind == 1);
         assert_eq!(ee_units_goal_counter(), s.id);
         assert_eq!(with_goals_mut(Goals::counter_back), f.id);
-        ee_units_goal_counter_set(s.id);
+        with_goals_mut(|goals| goals.set_counter(s.id));
         dealloc(first);
         dealloc(second);
     }
