@@ -362,7 +362,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_WAIT_FOR_RELOAD => {
             if (u.domains() & MOVEMENT_AIR) == 0
                 && u.category() != CATEGORY_PLANET_SPACESHIP
-                && u.host.animation() != u.host.attack_frame_set()
+                && u.host.outside_attack_animation()
             {
                 u.set_physics_action(3);
                 if u.host.animation() != 0 {
@@ -530,7 +530,7 @@ fn idle(u: &mut ActionReads<'_>) {
     let hold = if u.host.swimming() {
         u.animation(2, false);
         None
-    } else if (!u.host.land_building() || u.host.class_armed()) && state != 7 && (u.fire_over_walls() || state != 8) {
+    } else if u.host.can_idle_armed() && state != 7 && (u.fire_over_walls() || state != 8) {
         let draw = u.random();
         if draw < 0.5 || u.fire_over_walls() {
             u.animation(7, false);
@@ -630,8 +630,7 @@ fn basic_priest(u: &mut ActionReads<'_>) {
             u.set_physics_action(1);
             u.set_target_search_timer(0);
             u.animation(9, false);
-            if u.host.conversion_start() == 0 {
-                let now = u.host.game_time();
+            if let Some(now) = u.host.pending_conversion_time() {
                 if now != 0 {
                     u.set_conversion_start(now);
                 }
@@ -679,11 +678,6 @@ impl ActionReads<'_> {
         if self.host.death_sound() {
             self.play_death_sound();
         }
-    }
-    /// a carrier's plane (air traffic types 2 and 4)
-    fn carrier_traffic(&mut self) -> bool {
-        let kind = self.host.air_traffic_type();
-        kind == 2 || kind == 4
     }
 }
 
@@ -940,7 +934,7 @@ fn landable(u: &mut ActionReads<'_>) {
     let command = u.command();
     match command {
         ACTION_BRAKE => {
-            if u.carrier_traffic() {
+            if u.host.carrier_traffic(false) {
                 u.approach_carrier(false);
             }
             u.moving(0);
@@ -951,7 +945,7 @@ fn landable(u: &mut ActionReads<'_>) {
                 u.board_carrier();
             }
         }
-        ACTION_CONTINUE_TO_TAXI if u.carrier_traffic() && u.host.clearance_granted() => {
+        ACTION_CONTINUE_TO_TAXI if u.host.carrier_traffic(true) => {
             u.take_off_from_carrier();
             u.moving(0);
         }
@@ -1026,7 +1020,7 @@ fn landable(u: &mut ActionReads<'_>) {
             base(u);
         }
         ACTION_RUN_FROM_ATTACKER => {
-            if u.host.bomber() && !u.host.commandable() && u.host.flight_time() != 0 {
+            if u.host.fleeing_bomber_needs_control() {
                 u.make_commandable();
             }
             base(u);
@@ -1222,20 +1216,26 @@ mod tests {
         pub(super) log: Vec<(ActionNote, i64, i64)>,
     }
     impl Mock {
+        pub(super) fn outside_attack_animation(&mut self) -> bool {
+            self.animation != self.attack_frame_set
+        }
+        pub(super) fn can_idle_armed(&mut self) -> bool {
+            !self.land_building || self.class_armed
+        }
+        pub(super) fn carrier_traffic(&mut self, require_clearance: bool) -> bool {
+            matches!(self.air_traffic_type, 2 | 4) && (!require_clearance || self.clearance_granted)
+        }
+        pub(super) fn fleeing_bomber_needs_control(&mut self) -> bool {
+            self.bomber && !self.commandable && self.flight_time != 0
+        }
+        pub(super) fn pending_conversion_time(&mut self) -> Option<i32> {
+            (self.conversion_start == 0).then_some(self.game_time)
+        }
         pub(super) fn animation(&mut self) -> u32 {
             self.animation
         }
-        pub(super) fn attack_frame_set(&mut self) -> u32 {
-            self.attack_frame_set
-        }
         pub(super) fn swimming(&mut self) -> bool {
             self.swimming
-        }
-        pub(super) fn land_building(&mut self) -> bool {
-            self.land_building
-        }
-        pub(super) fn class_armed(&mut self) -> bool {
-            self.class_armed
         }
         pub(super) fn fire_over_walls(&mut self) -> bool {
             self.fire_over_walls
@@ -1299,23 +1299,14 @@ mod tests {
         pub(super) fn exiting_unit(&mut self) -> i32 {
             self.exiting_unit
         }
-        pub(super) fn air_traffic_type(&mut self) -> i32 {
-            self.air_traffic_type
-        }
         pub(super) fn waypoints(&mut self) -> usize {
             self.waypoints
         }
         pub(super) fn home_base(&mut self) -> bool {
             self.home_base
         }
-        pub(super) fn clearance_granted(&mut self) -> bool {
-            self.clearance_granted
-        }
         pub(super) fn bomber(&mut self) -> bool {
             self.bomber
-        }
-        pub(super) fn commandable(&mut self) -> bool {
-            self.commandable
         }
         pub(super) fn command(&mut self) -> u32 {
             self.command
@@ -1329,18 +1320,9 @@ mod tests {
         pub(super) fn herd(&mut self) -> bool {
             self.herd
         }
-        pub(super) fn game_time(&mut self) -> i32 {
-            self.game_time
-        }
         pub(super) fn gather_time_2(&mut self) -> i32 {
             self.gather_time_2_reads += 1;
             self.gather_time_2
-        }
-        pub(super) fn conversion_start(&mut self) -> u32 {
-            self.conversion_start
-        }
-        pub(super) fn flight_time(&mut self) -> i32 {
-            self.flight_time
         }
         pub(super) fn has_next_part(&mut self) -> bool {
             self.has_next_part

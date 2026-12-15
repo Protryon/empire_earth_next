@@ -236,7 +236,7 @@ const GOAL_ATTACK_UNIT: i32 = 2;
 const FAMILY_BUILDING: u32 = 3;
 const OFF_MAP: i32 = -10000;
 const TURNING_ANIMATION: i32 = 0xd;
-const HIGH_FIRING_ANIMATION: i32 = 8;
+pub(super) const HIGH_FIRING_ANIMATION: i32 = 8;
 
 pub(super) trait Triggers {
     fn line_of_sight(&mut self) -> f32;
@@ -457,6 +457,11 @@ fn torpedo<H: Triggers>(r: &mut Reads<'_, H>) -> EeCombatConditionOut {
 
 // ---- the steps
 
+#[derive(Clone, Copy)]
+pub(super) enum ShotSource {
+    Unit,
+    Ground { over_walls: bool },
+}
 pub(super) trait Actions {
     fn physics_action(&mut self, arg: i32);
     fn faces(&mut self) -> bool;
@@ -464,14 +469,12 @@ pub(super) trait Actions {
     fn set_animation(&mut self, arg: i32);
     fn drop_path(&mut self);
     fn retarget_gate(&mut self);
-    fn attack_frame_set(&mut self) -> i32;
-    fn sound_frame(&mut self, arg: i32) -> i32;
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
     fn frame(&mut self) -> i32;
     fn fire_shot(&mut self);
     fn reload_timer(&mut self, arg: i32);
     fn search_timer(&mut self, arg: i32);
     fn path_attempts(&mut self, arg: i32);
-    fn firing_high(&mut self) -> bool;
 }
 struct Plan<'a, H: Actions> {
     rec: &'a mut EeCombatStepIn,
@@ -512,8 +515,15 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.drop_path();
     }
-    fn fire(&mut self, set: i32) {
-        let sound = self.host.sound_frame(set);
+    fn fire(&mut self, source: ShotSource) {
+        let (set, sound) = self.host.shot_frames(source);
+        match source {
+            ShotSource::Unit => self.log(Step::AttackFrameSet, 0, set),
+            ShotSource::Ground { over_walls: true } => {
+                self.log(Step::FiringHigh, 0, (set == HIGH_FIRING_ANIMATION).into())
+            }
+            ShotSource::Ground { over_walls: false } => {}
+        }
         self.log(Step::SoundFrame, set, sound);
         self.set_animation(set);
         let frame = self.host.frame();
@@ -543,9 +553,7 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
         (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => p.face(),
         (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => {
             p.stop();
-            let set = p.host.attack_frame_set();
-            p.log(Step::AttackFrameSet, 0, set);
-            p.fire(set);
+            p.fire(ShotSource::Unit);
         }
         (CombatGoal::AttackGround, A_FACE_LOCATION) => {
             p.stop();
@@ -553,12 +561,7 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
         }
         (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
             p.stop();
-            let high = p.rec.fire_over_walls != 0 && {
-                let firing = p.host.firing_high();
-                p.log(Step::FiringHigh, 0, firing.into());
-                firing
-            };
-            p.fire(if high { HIGH_FIRING_ANIMATION } else { 0 });
+            p.fire(ShotSource::Ground { over_walls: p.rec.fire_over_walls != 0 });
         }
         _ => {}
     }

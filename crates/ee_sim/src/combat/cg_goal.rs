@@ -198,12 +198,20 @@ pub(crate) mod game {
         fn retarget_gate(&mut self) {
             crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
         }
-        fn attack_frame_set(&mut self) -> i32 {
-            crate::units::unit_queries::UnitQueries { unit: self.unit, class: self.class }.attack_frame_set() as i32
-        }
-        fn sound_frame(&mut self, set: i32) -> i32 {
-            let model = crate::units::host_fwd::unit_model_state(self.unit);
-            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32)
+        fn shot_frames(&mut self, source: goals::ShotSource) -> (i32, i32) {
+            let (set, model) = read_world(|w| {
+                let u = w.units().get_by_handle(self.unit);
+                let set = match source {
+                    goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
+                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
+                        goals::HIGH_FIRING_ANIMATION
+                    }
+                    goals::ShotSource::Ground { .. } => 0,
+                };
+                (set, crate::units::host_fwd::UnitModel::linked(w, u))
+            });
+            let sound = model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+            (set, sound)
         }
         fn frame(&mut self) -> i32 {
             read_world(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.model_frame_in(w) as i32))
@@ -225,9 +233,6 @@ pub(crate) mod game {
         }
         fn path_attempts(&mut self, count: i32) {
             crate::units::goal_calls::ee_units_goal_set_path_attempts(self.goal, count);
-        }
-        fn firing_high(&mut self) -> bool {
-            read_world(|w| UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.complex_fields().mIsFiringHigh))
         }
     }
 
