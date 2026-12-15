@@ -549,24 +549,18 @@ pub fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock() -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
-    let Some((mut state, environment)) = with_read(|t| {
-        let w = WorldView::global(t)?;
-        let fields = w.fields().get();
-        Some((
-            CaptureClock {
-                time: fields.mTimeOfDay,
-                speed: w.game_speed(),
-                running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
-                cinematic: w.in_cinematic(),
-                ..Default::default()
-            },
-            fields.mEnvironmentManager as u64,
-        ))
-    }) else {
-        return CaptureClock::default();
+    let Some(w) = world else { return CaptureClock::default() };
+    let fields = w.fields().get();
+    let mut state = CaptureClock {
+        time: fields.mTimeOfDay,
+        speed: w.game_speed(),
+        running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
+        cinematic: w.in_cinematic(),
+        ..Default::default()
     };
+    let environment = fields.mEnvironmentManager as u64;
     state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
     if let Some(camera) = CAMERA.get() {
         (state.keys, state.path) = (camera.path_progress)();

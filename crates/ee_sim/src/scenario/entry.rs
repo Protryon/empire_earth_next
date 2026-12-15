@@ -328,9 +328,11 @@ pub mod game {
         }
         fn capture(&mut self, human: bool) {
             if crate::app::capture_record::active() {
-                ee_scenario_en_cap_update::<G>(
+                cap::ee_scenario_cap_update::<G>(
+                    self.world(),
                     core::ptr::without_provenance_mut(self.manager.to_raw() as usize),
                     human,
+                    save_version(),
                 );
             }
         }
@@ -822,7 +824,7 @@ pub mod game {
         let before = cap::ee_scenario_cap_trigger_before(t);
         let s = G::seed();
         run();
-        cap::ee_scenario_cap_trigger::<G>(t, &before, time, s);
+        cap::ee_scenario_cap_trigger::<G>(t, &before, world, time, s);
     }
 
     // ------------------------------------------------------------------------------------------ the effect
@@ -938,11 +940,6 @@ pub mod game {
             crate::scenario::store::with_manager_mut(mid, |mgr| mgr.fields = f);
         }
         r
-    }
-
-    /// TEST ONLY: SMUP of manager `m` (`human` a human plays) with the save version.
-    pub fn ee_scenario_en_cap_update<G: ScenarioGame>(m: *const c_void, human: bool) {
-        cap::ee_scenario_cap_update::<G>(m, human, save_version());
     }
 
     /// TEST ONLY: SMCU (`kind`, the 7 longs `args`, the unit, player and upgrade, the seed) with the save version.
