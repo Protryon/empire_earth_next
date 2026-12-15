@@ -447,6 +447,15 @@ pub(crate) fn unit_in_set(handle: P, set: usize) -> bool {
     .unwrap_or_else(|| ee_sim::app::unit_sets::ee_unit_sets_contains(set, 0))
 }
 
+/// A linked head is carried too. Preserve the raw link test even if a
+/// predecessor has gone stale and the walk falls back to the starting unit.
+pub(crate) fn linked_carrier(u: P) -> Option<P> {
+    read_unit(UnitKey::Handle(u), |world, unit| {
+        (unit.complex.mPreviousPart.is_some() || unit.complex.mNextPart.is_some())
+            .then(|| ee_sim::units::cu_inline::outermost_carrier(world.units(), unit).as_handle() as P)
+    })
+}
+
 /// Preserve staged player handles while reading the class of the same unit.
 pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
     read_unit(UnitKey::Handle(u), |world, unit| {

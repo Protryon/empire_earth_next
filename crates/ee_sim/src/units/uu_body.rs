@@ -279,6 +279,23 @@ pub struct Cast {
     range: u32,
 }
 
+pub enum TargetSite {
+    Single([i32; 2]),
+    Linked(u64),
+}
+
+impl TargetSite {
+    fn read(world: &crate::World, handle: u64) -> Self {
+        let units = world.units();
+        let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
+        if units.handle_of_opt(unit.complex.mPreviousPart) == 0 && units.handle_of_opt(unit.complex.mNextPart) == 0 {
+            return Self::Single([unit.rts.mTileX, unit.rts.mTileY]);
+        }
+        let head = crate::units::cu_inline::outermost_carrier(units, unit);
+        Self::Linked(units.handle_of_opt(head.complex.mNextPart))
+    }
+}
+
 /// Related placement and linkage values read before a callback can change the arena.
 #[derive(Clone, Copy, Default)]
 pub struct Placement {
@@ -372,7 +389,7 @@ pub trait UbHost {
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8);
-    fn outermost(&self, unit: u64) -> u64;
+    fn target_site(&self, unit: u64) -> TargetSite;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
     fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2];
@@ -756,13 +773,13 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
 /// enemy near it.
 pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    let site = h.placement(target);
-    if site.previous == 0 && site.next == 0 {
-        h.search_near_old(unit, target, site.tile, 2);
-        return;
-    }
-    let carrier = h.outermost(target);
-    let mut link = h.placement(carrier).next;
+    let mut link = match h.target_site(target) {
+        TargetSite::Single(tile) => {
+            h.search_near_old(unit, target, tile, 2);
+            return;
+        }
+        TargetSite::Linked(next) => next,
+    };
     while h.placement(link).next != 0 {
         if h.can_target_part(unit, link) {
             let goal = h.attack_goal(unit);
@@ -1339,8 +1356,10 @@ pub mod game {
                 0,
             );
         }
-        fn outermost(&self, unit: u64) -> u64 {
-            crate::units::cu_inline::outermost_carrier(unit)
+        fn target_site(&self, unit: u64) -> TargetSite {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(TargetSite::read)
+                .unwrap_or(TargetSite::Single([0; 2]))
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
