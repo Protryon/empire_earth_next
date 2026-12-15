@@ -1925,14 +1925,6 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
     0
 }
 
-/// The wall routes' requests dropped (a new request, the state's end).
-pub(crate) fn routes_clear(s: &mut UnitsState) {
-    for (_, r) in std::mem::take(&mut s.routes) {
-        // SAFETY: the state's reference
-        crate::astar::request::dereference(r);
-    }
-}
-
 /// `ai.wall_route`'s request (one at a time: a new one drops the old): the path manager's request for the enemy
 /// from `from` to `to` on the citizen class's terrain (`RequestPath(enemy, from, to, flags, 2, -1, the wall
 /// planner, 1)`) -> its handle (0: none).

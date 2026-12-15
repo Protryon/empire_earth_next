@@ -109,8 +109,7 @@ pub fn engine_name(me: *mut c_void) -> Vec<u8> {
     }
 }
 
-/// `kEECPEngineNext` (EeCpObjects::mEngine)
-const ENGINE_NEXT: u8 = 1;
+use crate::ai::units_state::{Retirement, ENGINE_NEXT};
 
 /// Computer player `me`'s next state (`mNextState`, null: none), read in place.
 fn next_state_of(me: CpHandle) -> Option<LiveNext> {
@@ -454,14 +453,15 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
     Box::into_raw(Box::new(NextState::default())).cast()
 }
 
-/// Frees `me`'s next state if present (its Lua states with it).
-pub(crate) fn free_next_state(me: CpHandle) {
-    let s = crate::cp::objects::with_objects(me.0, |o| {
-        std::mem::replace(&mut o.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
-    });
+/// Closing Lua can call the game, so detach the interpreter before dropping it.
+pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
+    let s = crate::ai::ai_world_mut(|world| reason.detach(me, world));
     if !s.is_null() {
         // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+    }
+    if reason == Retirement::Reset {
+        crate::ai::ai_world_mut(|world| me.remove_units(world));
     }
 }
 
