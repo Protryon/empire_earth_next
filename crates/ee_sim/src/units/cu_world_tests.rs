@@ -449,3 +449,24 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
     clear_contacts(&mut h, U);
     assert_eq!(&h.released[4..], &[(U, 4)]);
 }
+
+#[test]
+fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, handle) = insert();
+    let (a, first) = insert();
+    let (b, next) = insert();
+    for (key, peer) in [(b, next), (a, first)] {
+        world.units_mut().get_mut(id).unwrap().add_contact_head(peer);
+        world.units_mut().get_mut(key).unwrap().add_contact_head(handle);
+    }
+    world.units_mut().get_mut(id).unwrap().add_contact_head(0);
+    let batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
+    assert_eq!((batch.first, batch.reciprocal), (first, true));
+    assert_eq!(batch.pending.as_slice(), &[next]);
+    assert!(world.units().get(a).unwrap().contacts().is_empty());
+    assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
+    assert!(UnitStep::new(&mut world, handle, false).detach_contacts().is_none());
+}

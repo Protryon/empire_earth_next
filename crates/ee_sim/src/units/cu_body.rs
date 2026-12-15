@@ -536,10 +536,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         self.record(key, unit, a, b, c, &mut [0.0; 4]);
     }
 
-    /// Detach the entire list before calling into a peer or releasing a reference.
-    #[cfg(not(test))]
-    fn take_contacts(&mut self, unit: u64) -> Vec<u64>;
-
     #[cfg(test)]
     fn take_contacts(&mut self, _unit: u64) -> Vec<u64> {
         Vec::new()
@@ -1311,10 +1307,6 @@ pub mod game {
     impl CuHost for Game {
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
-
-        fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
-            crate::units::rec::with_unit_mut(unit, crate::world::unit::Unit::take_contacts).unwrap_or_default()
         }
 
         fn shuffle_tiles(&mut self, _unit: u64, tiles: &mut [[i32; 2]]) {
