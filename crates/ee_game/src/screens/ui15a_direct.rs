@@ -999,9 +999,8 @@ pub(crate) fn cur_t_place(
 }
 
 pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
-    let cr = *ctx;
-    let grp = cr.group as usize;
-    let target = cr.target as usize;
+    let grp = ctx.group as usize;
+    let target = ctx.target as usize;
     let rts = r::rts(target);
     // SAFETY: live selected group and target unit
     {
@@ -1012,7 +1011,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
         ) as usize;
         ee_sim::units::eu_body::game::ee_units_eu_can_gather(
             ptr::<c_void>(u as usize),
-            cr.target,
+            ctx.target,
             rts.mTileX as i64,
             rts.mTileY as i64,
             0,
@@ -1022,9 +1021,8 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
 }
 
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
-    let cr = *ctx;
-    let grp = cr.group as usize;
-    let target_cx = r::complex_ptr(cr.target as usize);
+    let grp = ctx.group as usize;
+    let target_cx = r::complex_ptr(ctx.target as usize);
     let u = crate::gamecpp::message::group_unit(grp, index as i32) as *mut c_void;
     let mut shielded = super::obj_direct::cur_shielded();
     let result = sys::ee_units_ucp_can_convert(u, target_cx, &mut shielded);
@@ -1033,36 +1031,32 @@ pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
 }
 
 pub(crate) fn cur_seen(ctx: &CursorRead) -> bool {
-    let cr = *ctx;
     // SAFETY: live target unit and player
     {
-        ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(cr.target as usize as u64, cr.player as usize as u64, true)
+        ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(ctx.target as usize as u64, ctx.player as usize as u64, true)
     }
 }
 
 pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
-    let cr = *ctx;
-    let target_cx = r::complex_of(cr.target as usize) as u64;
-    sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0
+    let target_cx = r::complex_of(ctx.target as usize) as u64;
+    sys::ee_units_lf_can_heal(ctx.first as usize as u64, target_cx) != 0
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool {
-    let cr = *ctx;
-    let grp = cr.group as usize;
+    let grp = ctx.group as usize;
     // SAFETY: live selected group and target unit
     let u = { crate::gamecpp::message::group_unit(grp, index as i32) };
     let cx = r::complex_of(u);
-    let tc = r::unit_class(cr.target as usize);
+    let tc = r::unit_class(ctx.target as usize);
     can_attack_class(cx, tc)
 }
 
 pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> bool {
-    let cr = *ctx;
-    let grp = cr.group as usize;
+    let grp = ctx.group as usize;
     let u = crate::gamecpp::message::group_unit(grp, index as i32);
     let cx = r::complex_of(u);
     let cargo_u = r::unit_handle_opt(r::cx(cx).mCargo[cargo as usize]);
-    let tc = r::unit_class(cr.target as usize);
+    let tc = r::unit_class(ctx.target as usize);
     can_attack_class(cargo_u, tc)
 }
 
