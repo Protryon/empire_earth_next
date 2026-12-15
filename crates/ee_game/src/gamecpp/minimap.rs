@@ -18,6 +18,7 @@ use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot, Snapshot};
 use ee_sim::terrain::TerrainField;
 use ee_sim::units::dm_body::{self, DmHost};
 use ee_sim::units::obj_fields::DoppelgangerView;
+use ee_sim::world::camera_targets::CameraTargets;
 
 use super::P;
 
@@ -35,24 +36,25 @@ fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -
     Some(Snapshot::read(world, unit, dot).expect("live mini map item"))
 }
 
-fn tile_sight(visibility: u32, all: bool) -> TileSight {
+fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSight {
+    let all = sees_all || camera.free();
     let seen = all || visibility > 1;
     TileSight { seen, visible: !seen && visibility > 0, all, visibility }
 }
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
-struct MiniMapIoHost {
+struct MiniMapIoHost<'a> {
+    camera: &'a CameraTargets,
     /// the world's map (its terrain, and its terrain render state's colour table); 0 outside a game
     map: P,
     player: P,
 }
 
-impl MiniMapIoHost {
-    fn new() -> Self {
+impl<'a> MiniMapIoHost<'a> {
+    fn new(world: &PublishedWorld, camera: &'a CameraTargets) -> Self {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
-        let world = PublishedWorld::capture();
-        Self { map: world.map, player: world.current() }
+        Self { map: world.map, player: world.current(), camera }
     }
 
     fn terrain(&self) -> &TerrainField {
@@ -60,14 +62,14 @@ impl MiniMapIoHost {
     }
 }
 
-impl CellVisibility for MiniMapIoHost {
+impl CellVisibility for MiniMapIoHost<'_> {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
         let player = self.player;
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
-        tile == 0 || super::map::tile_seen_by(tile, player) || crate::sim_world::shared().camera.free()
+        tile == 0 || super::map::tile_seen_by(tile, player) || self.camera.free()
     }
 }
-impl MiniMapHost for MiniMapIoHost {
+impl MiniMapHost for MiniMapIoHost<'_> {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
         let player = self.player;
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
@@ -75,7 +77,7 @@ impl MiniMapHost for MiniMapIoHost {
             return None;
         }
         let (visibility, sees_all) = super::map::player_tile_sight(tile, player);
-        Some(tile_sight(visibility, sees_all || crate::sim_world::shared().camera.free()))
+        Some(tile_sight(visibility, sees_all, self.camera))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
         let player = self.player;
@@ -132,7 +134,7 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 pub fn ee_gamecpp_minimap_set_map(map: P) {
     let r = *super::map::rts(map);
     let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
-    with_map_mut(|map| {
+    with_map_mut(|map, _| {
         map.has_map = true;
         let layers = &mut map.layers;
         layers.map_to_pixel = t.map_to_pixel;
@@ -152,12 +154,13 @@ pub(crate) fn redraw_if_installed() {
 }
 
 pub fn ee_gamecpp_minimap_redraw() {
-    let mut host = MiniMapIoHost::new();
-    if host.map == 0 {
+    let world = PublishedWorld::capture();
+    if world.map == 0 {
         return;
     }
-    let r = *super::map::rts(host.map);
-    with_map_mut(|map| {
+    let r = *super::map::rts(world.map);
+    with_map_mut(|map, shared| {
+        let mut host = MiniMapIoHost::new(&world, &shared.camera);
         map.layers.width = r.mL195614;
         map.layers.height = r.mL195610;
         map.layers.redraw(&mut host);
@@ -174,13 +177,13 @@ pub fn ee_gamecpp_minimap_recolor() {
         units[i] = pack_a4r4g4b4(player.mColor);
         colors[i] = pack_a4r4g4b4(player.mShadeColor);
     }
-    with_map_mut(|map| map.layers.recolor(&units, &colors));
+    with_map_mut(|map, _| map.layers.recolor(&units, &colors));
 }
 
 /// Refresh the camera trapezoid from one viewport and transform.
 pub fn ee_gamecpp_minimap_refresh() {
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
-    with_map_mut(|map| {
+    with_map_mut(|map, _| {
         let view = ee_gfx_minimap_view(super::rast::game_viewport_ref(), orthographic, &map.layers.map_to_pixel);
         [map.mCorner0, map.mCorner1, map.mCorner2, map.mCorner3] = view.corners;
     });
@@ -204,10 +207,10 @@ pub fn ee_gamecpp_minimap_redraw_rect(left: i32, right: i32, bottom: i32, top: i
 
 fn redraw_pixels(rect: [i32; 4]) {
     #[cfg(not(test))]
-    with_map(|map| {
-        map.layers.redraw_pixels(&mut MiniMapIoHost::new(), *LIGHT, rect, |bits, pitch| {
-            let [left, right, bottom, top] = rect;
-            ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch);
+    with_map_mut(|map, shared| {
+        let mut host = MiniMapIoHost::new(&PublishedWorld::capture(), &shared.camera);
+        map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
+            ee_app_capture_minimap_pixels(&shared.recording, rect, bits, pitch);
         });
     });
     #[cfg(test)]
@@ -220,6 +223,7 @@ mod tests {
 
     #[test]
     fn visibility_thresholds_and_camera_override_keep_the_original_word() {
+        let camera = CameraTargets::default();
         for (word, all, seen, visible) in [
             (0, false, false, false),
             (1, false, false, true),
@@ -228,7 +232,11 @@ mod tests {
             (1, true, true, false),
             (7, true, true, false),
         ] {
-            assert_eq!(tile_sight(word, all), TileSight { seen, visible, all, visibility: word });
+            let expected = TileSight { seen, visible, all, visibility: word };
+            camera.set_free(all);
+            assert_eq!(tile_sight(word, false, &camera), expected);
+            camera.set_free(false);
+            assert_eq!(tile_sight(word, all, &camera), expected);
         }
     }
 }

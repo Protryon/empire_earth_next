@@ -119,14 +119,14 @@ mod game {
             );
         }
         fn ping(&mut self, x: i32, y: i32) {
-            crate::rts::minimap::with_map_mut(|map| {
+            crate::rts::minimap::with_map_mut(|map, _| {
                 map.mU1216C.x = x as f32;
                 map.mU1216C.y = y as f32;
                 map.mB12185 = true;
             });
         }
         fn stop_ping(&mut self) {
-            crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
+            crate::rts::minimap::with_map_mut(|map, _| map.mB12185 = false);
         }
         fn text(&mut self, id: i32) {
             if id != -1 {

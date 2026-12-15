@@ -39,9 +39,14 @@ fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitc
 }
 
 /// MMPX: the rectangle and its pixels, rows bottom to top, excluding padding.
-pub fn ee_app_capture_minimap_pixels(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
+pub fn ee_app_capture_minimap_pixels(
+    recording: &capture::Recording,
+    [left, right, bottom, top]: [i32; 4],
+    bits: &[u16],
+    pitch: usize,
+) {
+    if recording.active() {
+        recording.commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
     }
 }
 
@@ -132,7 +137,7 @@ mod tests {
     #[test]
     fn nothing_without_a_capture() {
         ee_app_capture_map_checksum(1, 2, 3);
-        ee_app_capture_minimap_pixels(0, 4, 0, 4, &[], 4);
+        ee_app_capture_minimap_pixels(&capture::Recording::default(), [0, 4, 0, 4], &[], 4);
         ee_app_capture_cheat_list(c"");
     }
 }
