@@ -192,6 +192,10 @@ pub fn ee_gamecpp_options_copy(options: *mut c_void, other: *const c_void) {
 /// `operator=`: each out-of-range setting replaced with a default (game_options.rs assign); the names, flags and
 /// the sixteen slots copied as they are. A new game's map type must be a known generator's, else the first one's.
 pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
+    assign(options, other, &crate::screens::ui_objects::map_generators())
+}
+
+fn assign(options: *mut c_void, other: *const c_void, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
     let (o, src) = (options as P, other as P);
     let l = limits(false);
     let source = *fields(src);
@@ -200,9 +204,8 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
     *fields(o) = target;
     let map_type = src + gobj::OPT_MAP_TYPE;
     let name = wstr::bytes(map_type);
-    let catalog = (source.mLoadType == 0).then(|| super::with_world_read_lock(ee_sim::rmap::object::generator_catalog));
-    if let Some(fallback) = catalog.filter(|list| list.find_index(&name).is_none()) {
-        first_generator(o, &fallback);
+    if source.mLoadType == 0 && catalog.find_index(&name).is_none() {
+        first_generator(o, catalog);
     } else {
         wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
     }
@@ -228,17 +231,22 @@ fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,
 /// the preferred difficulty) with sixteen empty slots.
 pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
+    set_defaults(options, &crate::screens::ui_objects::map_generators())
+}
+
+/// Startup sets the defaults before the UI owning this catalog is installed.
+pub(super) fn set_defaults(options: *mut c_void, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
     let o = options as P;
     // gLobbyGameOptions: the preferences' last game options
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    ee_gamecpp_options_assign(options, lobby as *const c_void);
+    assign(options, lobby as *const c_void, catalog);
     let l = limits(false);
     let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
     // SAFETY: gGamePreferences.mSettings' plain members (gDifficultyLevel is its computer players' level)
     let difficulty = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings as P, 0)
         .mComputerPlayerDifficultyLevel;
     game_options::set_defaults(fields(o), &l, difficulty as u32);
-    first_generator(o, &super::with_world_read_lock(ee_sim::rmap::object::generator_catalog));
+    first_generator(o, catalog);
     for op in STRINGS {
         set_text(o + op, true, b"");
     }

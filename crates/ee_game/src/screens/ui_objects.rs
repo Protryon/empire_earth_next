@@ -64,6 +64,9 @@ pub struct EeScreensUserInterfaceFields {
     // The queue carries a scalar key. Abandoned replies drop with the UI.
     answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
     events: Mutex<std::collections::BTreeMap<usize, Arc<super::game_event::Record>>>,
+    /// Script names are immutable for the lifetime of this UI and shared
+    /// by its game setup, editor, and multiplayer screens.
+    pub(crate) generators: ee_sim::rmap::object::GeneratorCatalog,
 }
 
 impl Drop for EeScreensUserInterfaceFields {
@@ -177,6 +180,12 @@ pub(crate) fn copy_forms() {
 /// Clone the owner under the registry lock. Never post or invoke callbacks under it.
 pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
     UI.owner()
+}
+
+/// Before game objects are initialized and after UI teardown there are
+/// no map choices. Holding a catalog does not keep the UI thread alive.
+pub(crate) fn map_generators() -> ee_sim::rmap::object::GeneratorCatalog {
+    ui().map(|owner| owner.generators.clone()).unwrap_or_default()
 }
 
 /// UI notifications with scalar arguments only. The queue retains its original
@@ -311,7 +320,11 @@ pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
 
 /// The constructor's stores (0x276631): the thread, the flags, the seed; the event is the caller's
 /// (`TSScheduler::CreateEvent`).
-pub(crate) fn construct(thread: Option<Arc<EeTsThread>>, time: u32) -> EeScreensUserInterfaceFields {
+pub(crate) fn construct(
+    thread: Option<Arc<EeTsThread>>,
+    time: u32,
+    generators: ee_sim::rmap::object::GeneratorCatalog,
+) -> EeScreensUserInterfaceFields {
     EeScreensUserInterfaceFields {
         posts: Arc::new(UiPosts::new(thread.clone())),
         mThread: thread,
@@ -324,6 +337,7 @@ pub(crate) fn construct(thread: Option<Arc<EeTsThread>>, time: u32) -> EeScreens
         mIsQuitting: false.into(),
         answers: Default::default(),
         events: Default::default(),
+        generators,
     }
 }
 
@@ -373,7 +387,7 @@ mod tests {
 
     #[test]
     fn construct_sets_the_thread_flags_and_seed() {
-        let r = construct(None, 1234);
+        let r = construct(None, 1234, Default::default());
         assert!(r.mThread.is_none());
         assert_eq!(r.seed(), 1234);
         assert_eq!(r.mIsUpdating.load(Ordering::Relaxed), 1);
@@ -383,16 +397,34 @@ mod tests {
     }
 
     #[test]
+    fn a_map_request_retains_the_scripts_without_retaining_a_retired_ui() {
+        use ee_sim::rmap::object::Generator;
+        let registry = UiRegistry(RwLock::new(None));
+        let scripts = vec![Generator::new(b"Continental", b"Continents", b"Default")].into();
+        let installed = registry.register(construct(None, 42, scripts));
+        let ui = registry.owner().unwrap();
+        let snapshot = ui.generators.clone();
+        let old = std::sync::Arc::downgrade(&ui);
+        drop(ui);
+        registry.forget(installed);
+        let replacement = registry.register(construct(None, 43, Default::default()));
+        assert!(old.upgrade().is_none());
+        assert_eq!(registry.owner().unwrap().generators.count(), 0);
+        assert_eq!(snapshot.script_at(0).unwrap().name, b"Continental\0");
+        registry.forget(replacement);
+    }
+
+    #[test]
     fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
         let registry = UiRegistry(RwLock::new(None));
-        let mut first = construct(None, 42);
+        let mut first = construct(None, 42, Default::default());
         first.mMessageQueueDone = Some(EeTsEvent::create(&PlatHost, true).unwrap());
         let identity = registry.register(first);
         let sender = registry.matching(identity).unwrap();
         let weak = Arc::downgrade(&sender);
         registry.forget(identity);
         assert!(registry.owner().is_none());
-        let next = registry.register(construct(None, 43));
+        let next = registry.register(construct(None, 43, Default::default()));
         registry.forget(identity);
         assert!(registry.matching(identity).is_none());
         assert_eq!(registry.matching(next).unwrap().seed(), 43);
@@ -451,8 +483,8 @@ mod tests {
             let a = GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME);
             (a.handle(), Answer::Save(PendingSave::Action(a)))
         };
-        let first = construct(None, 1);
-        let second = construct(None, 2);
+        let first = construct(None, 1, Default::default());
+        let second = construct(None, 2, Default::default());
         let (first_handle, first_answer) = answer();
         let (second_handle, second_answer) = answer();
         let id = first.queue_answer(first_answer);

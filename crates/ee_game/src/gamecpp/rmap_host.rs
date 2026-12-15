@@ -82,7 +82,7 @@ pub(crate) fn create_random_map(
     start_epoch: i32,
     players: &[usize],
     local_index: u32,
-    generator: &[u8],
+    generator: Option<&ee_sim::rmap::object::Generator>,
     seed: u32,
     map: usize,
     out_location: &mut [f32; 3],
@@ -95,7 +95,7 @@ pub(crate) fn create_random_map(
         set_carbon: |enabled| super::records::g_fields().mUsingCarbon = enabled,
         progress: crate::screens::ui_objects::ui_set_load_progress,
     };
-    ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator, seed, out_location)
+    ee_sim::rmap::object::create_selected_map(world_arg, local_index, generator, seed, out_location)
 }
 
 /// The answer to the random map's operation `op` (`p` the world it makes the map in, an `RmapWorld*`, or the object
