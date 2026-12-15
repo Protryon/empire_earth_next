@@ -431,31 +431,11 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         if handles[0] == handles[1] || handles.contains(&0) {
             return;
         }
-        crate::units::rec::with_units_mut(|units| {
-            if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
-                step.apply(&mut dst.complex, &src.complex);
-            }
-        });
+        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
-
-    #[cfg(not(test))]
-    fn upgrade_limits(&mut self, handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        crate::world::unit_class_upgrade::with_upgrade(handle, |u| crate::units::cu_life::UpgradeLimits {
-            hit_points: u.fields.mMaxHitPoints,
-            power: u.fields.mPower,
-            flight_time: u.fields.mFlightTime,
-            reload_time: u.fields.mReloadTime,
-        })
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn upgrade_limits(&mut self, _handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        Default::default()
-    }
 
     /// The random draw has completed. Borrow the class and upgrade together,
     /// then release the world before calling the land-building predicate.

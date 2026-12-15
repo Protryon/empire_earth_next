@@ -30,8 +30,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnit
 
 // Init's
 
-/// The four maxima used to scale the replacement unit. Snapshot one
-/// upgrade at a time, before invoking the camouflage checks.
+/// The four maxima used to scale the replacement unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UpgradeLimits {
     pub hit_points: i32,
@@ -48,7 +47,7 @@ pub enum CopyStep {
     State { same_size: bool },
     Height,
     Angles { turrets: usize },
-    Scaled(EeUnitsComplexCopyIn),
+    Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
     Movement,
     BuildQueue,
     Production,
@@ -56,13 +55,56 @@ pub enum CopyStep {
 }
 
 impl CopyStep {
-    pub fn apply(self, dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields) {
+    pub(super) fn apply_in(self, world: &mut crate::World, handles: [u64; 2]) {
+        let limits = self.limits(|handle| {
+            world
+                .upgrade(handle)
+                .map(|u| UpgradeLimits {
+                    hit_points: u.fields.mMaxHitPoints,
+                    power: u.fields.mPower,
+                    flight_time: u.fields.mFlightTime,
+                    reload_time: u.fields.mReloadTime,
+                })
+                .unwrap_or_default()
+        });
+        if let Some((dst, src)) = world.units_mut().get2_by_handle_mut(handles) {
+            self.apply(&mut dst.complex, &src.complex, limits);
+        }
+    }
+
+    fn limits(self, get: impl Fn(u64) -> UpgradeLimits) -> [UpgradeLimits; 2] {
+        match self {
+            Self::Scaled { src_upgrade, dst_upgrade, .. } => [get(src_upgrade), get(dst_upgrade)],
+            _ => Default::default(),
+        }
+    }
+
+    fn apply(
+        self,
+        dst: &mut EeUnitsComplexUnitFields,
+        src: &EeUnitsComplexUnitFields,
+        [source, target]: [UpgradeLimits; 2],
+    ) {
         match self {
             Self::ProjectileStart => dst.mProjectileStart = src.mProjectileStart,
             Self::State { same_size } => copy_state(dst, src, same_size),
             Self::Height => dst.mHeight = src.mHeight,
             Self::Angles { turrets } => copy_part_angles(dst, src, turrets),
-            Self::Scaled(input) => crate::units::unit_bulk::copy_first(dst, src, &input),
+            Self::Scaled { copy_cloakable, .. } => crate::units::unit_bulk::copy_first(
+                dst,
+                src,
+                &EeUnitsComplexCopyIn {
+                    other_max_hit_points: source.hit_points,
+                    max_hit_points: target.hit_points,
+                    other_power: source.power,
+                    power: target.power,
+                    other_flight_time: source.flight_time,
+                    flight_time: target.flight_time,
+                    other_reload_time: source.reload_time,
+                    reload_time: target.reload_time,
+                    copy_cloakable,
+                },
+            ),
             Self::Movement => {
                 dst.mLastMapPosition = src.mLastMapPosition;
                 dst.mU0DC = src.mU0DC;
@@ -221,22 +263,10 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let stats = s.h.unit_upgrade(s.unit, unit);
     let other_stats = s.h.unit_upgrade(s.unit, other);
     let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
-    let src = s.h.upgrade_limits(other_stats);
-    let dst = s.h.upgrade_limits(stats);
-    let input = EeUnitsComplexCopyIn {
-        other_max_hit_points: src.hit_points,
-        max_hit_points: dst.hit_points,
-        other_power: src.power,
-        power: dst.power,
-        other_flight_time: src.flight_time,
-        flight_time: dst.flight_time,
-        other_reload_time: src.reload_time,
-        reload_time: dst.reload_time,
-        copy_cloakable: camouflage != 0
-            && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
-            && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0,
-    };
-    s.h.copy_step(pair, CopyStep::Scaled(input));
+    let copy_cloakable = camouflage != 0
+        && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
+        && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
+    s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
     s.h.update_camouflage_command(s.unit);
     s.h.copy_step(pair, CopyStep::Movement);
     transfer_passengers(s.h);
