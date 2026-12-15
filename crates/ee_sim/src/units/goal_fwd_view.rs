@@ -85,21 +85,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::tech::calamity_cast_world::check([a, b, 0], &[0.0; 3], [io.i[0] as u32, io.i[1] as u32], true)
                     == 0,
             ),
-            GoalOp::MiningBeamEffect => {
-                use crate::world::effects::{effects, EffectPlace, EffectRequest};
-                let graphic_effect = crate::units::host_fwd::graphic_effect(
-                    crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
-                );
-                effects().create(&EffectRequest {
-                    graphic_effect,
-                    place: EffectPlace::UnitToPoint {
-                        unit: a,
-                        at: ee_base::math::types::Ge3DPoint { x: io.f[0], y: io.f[1], z: io.f[2] },
-                        goal_index: 0,
-                    },
-                });
-                0
-            }
             GoalOp::SpaceWall => {
                 crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
                 0
