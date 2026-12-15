@@ -447,14 +447,6 @@ pub(super) fn tech_available(player: u64, technology: i64) -> bool {
     available(node_of(player as usize, technology))
 }
 
-/// Copy the immutable producing classes before releasing the tech store for callbacks.
-#[cfg(not(test))]
-pub(super) fn production_classes(player: u64, technology: i32) -> Vec<u32> {
-    node_of(player as usize, technology.into())
-        .and_then(|node| to::with_node_data(node, |d| d.unit_classes().to_vec()))
-        .unwrap_or_default()
-}
-
 /// A missing technology leaves the caller's destination unchanged. A missing
 /// calamity record instead means the caster needs to be at the target.
 #[cfg(not(test))]
