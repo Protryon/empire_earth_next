@@ -258,13 +258,9 @@ pub mod game {
             trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points })
         }
         fn badly_hurt(&mut self) {
-            use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
-            if rec::with_unit_class(self.0, |_, c| {
-                class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_LAND_TRANSPORT != 0
-            })
-            .unwrap_or(false)
-            {
-                crate::units::ucx_transports::badly_hurt(&mut crate::units::uc_body::game::Game::default(), self.0);
+            use crate::units::ucx_transports::UnloadPassengers;
+            if let Some(unload) = rec::with_unit_and_class(self.0, UnloadPassengers::read).flatten() {
+                unload.run(&mut crate::units::uc_body::game::Game::default());
             }
         }
         fn damage_taken(&mut self, player: u32, damage: i32) {
