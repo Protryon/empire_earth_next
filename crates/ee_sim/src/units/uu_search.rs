@@ -589,7 +589,9 @@ pub mod game {
             cu_fwd_view::is_foundation(t) != 0
         }
         fn seen(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(t, rec::unit_player_handle(unit), true)
+            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_link(|world, u| rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)));
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(t, player, true)
         }
         fn other_continent(&mut self, unit: u64, t: u64) -> bool {
             cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, t)

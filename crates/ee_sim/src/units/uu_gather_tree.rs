@@ -76,6 +76,7 @@ pub(crate) mod game {
     use crate::units::{rec, unit_geom};
     #[derive(Default)]
     struct Game {
+        records: crate::units::eu_more::Game,
         history: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
     }
 
@@ -90,7 +91,8 @@ pub(crate) mod game {
             rec::with_unit(unit, |u| u.unit.mResourceType).unwrap_or_default()
         }
         fn clear_load(&mut self, unit: u64) {
-            crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
         }
         fn free_spot(&mut self, unit: u64, tree: u64) -> bool {
             crate::units::uu_note::gather_spot(
@@ -139,7 +141,8 @@ pub(crate) mod game {
             crate::units::uu_ffi::units_in_radius(center[0], center[1], radius)
         }
         fn player(&mut self, unit: u64) -> u64 {
-            rec::unit_player_handle(unit)
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_link(|world, u| rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)))
         }
         fn accepts_wood(&mut self, unit: u64) -> bool {
             if !crate::units::uc_is::is_drop_site(rec::unit_class_handle(unit)) {

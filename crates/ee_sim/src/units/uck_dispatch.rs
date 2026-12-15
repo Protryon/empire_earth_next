@@ -344,7 +344,9 @@ pub mod game {
     }
 
     fn slot_creation(id: crate::ids::ClassId) -> Option<(u64, Creation)> {
-        crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))
+        (crate::units::unit_queries::UnitQueries { unit: 0, class: 0 }).inspect_target(|target| {
+            crate::units::rec::ClassRef::Slot(id).resolve(target.world).map(creation_for_class)
+        })
     }
 
     /// Resolve the table slot and its inherited creation behavior together. Unit creation

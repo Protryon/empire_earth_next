@@ -41,8 +41,14 @@ pub struct ClassProfile {
 }
 
 impl ClassProfile {
+    pub fn in_world(world: &crate::World, class: impl Into<super::rec::ClassRef>) -> Option<Self> {
+        let record = class.into().resolve(world)?;
+        Some(Self::from_class(record, world.unit_classes()))
+    }
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
-        super::rec::with_class_ref(class, Self::from_class)
+        let key = class.into();
+        (super::unit_queries::UnitQueries { unit: 0, class: 0 })
+            .inspect_target(|target| Self::in_world(target.world, key))
     }
     pub(super) fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;

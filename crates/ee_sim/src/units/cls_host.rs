@@ -658,10 +658,11 @@ impl CondHost for ClsGame {
         crate::units::uc_host_fwd::conversion_cost(unit)
     }
     fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
-        crate::units::host_fwd::with_class(class, |c, classes| {
-            !c.fields.mIsFlare && classes.damage_factor(family as i32, ammo) != 0.0
+        UnitQueries { unit: 0, class }.inspect_target(|target| {
+            crate::units::rec::ClassRef::Handle(class).resolve(target.world).is_some_and(|c| {
+                !c.fields.mIsFlare && target.world.unit_classes().damage_factor(family as i32, ammo) != 0.0
+            })
         })
-        .unwrap_or(false)
     }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
         crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0)

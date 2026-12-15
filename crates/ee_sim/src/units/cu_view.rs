@@ -34,7 +34,7 @@ struct U(u64);
 impl U {
     /// `mPlayer` (an `EEPlayer*`)
     fn player(self) -> u64 {
-        rec::unit_player_handle(self.0)
+        LocalOwnership.live(self.0).owner
     }
     /// `mObjectKind`
     fn object_kind(self) -> u8 {
@@ -270,7 +270,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         .unwrap_or_default()
     }
     fn clear_collision_count(&mut self, unit: u64) {
-        UnitEdit::ClearCollisionCount.apply(unit);
+        use crate::units::eu_more::UnitRecords;
+        crate::units::eu_more::Game.records(|w| UnitEdit::ClearCollisionCount.apply_in(w, unit));
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(0, point)[2]
@@ -321,7 +322,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         with_unit(cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
     }
     fn clear_exiting(&mut self, unit: u64) {
-        UnitEdit::ExitingUnit(-1).apply(unit);
+        use crate::units::eu_more::UnitRecords;
+        crate::units::eu_more::Game.records(|w| UnitEdit::ExitingUnit(-1).apply_in(w, unit));
     }
     fn world_unit(&mut self, id: u32) -> u64 {
         crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()

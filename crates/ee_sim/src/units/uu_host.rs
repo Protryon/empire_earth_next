@@ -356,14 +356,15 @@ mod cm_lookup {
 
 /// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
 pub(crate) fn has_gather_point(unit: u64, resource: u64) -> bool {
-    crate::units::ucn_noted::ee_units_ucn_has_gather_point(
-        crate::units::host_fwd::class_of_kind(
-            crate::units::rec::unit_class_handle(unit),
-            crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN,
-        ),
-        unit,
-        resource,
-    )
+    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|t| {
+        let cls = t
+            .unit()
+            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|id| super::rec::ClassRef::Slot(id).resolve(t.world))
+            .map_or(0, crate::world::UnitClass::as_handle);
+        crate::units::host_fwd::class_of_kind_in(t.world, cls, crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN)
+    });
+    crate::units::ucn_noted::ee_units_ucn_has_gather_point(class, unit, resource)
 }
 
 pub(super) struct Ops;
@@ -409,7 +410,8 @@ impl UuWorld for Game {
         uu_world_ops::restart_idle(&mut Ops, unit);
     }
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
-        let tech = crate::units::uu_body::ClassSummary::lookup(class).technology;
+        let tech = (super::unit_queries::UnitQueries { unit: 0, class })
+            .inspect_target(|t| crate::units::uu_body::ClassSummary::in_world(t.world, class).technology);
         crate::units::player_kind::can_produce(player, (tech, 0x20, 1), true, 3, None)
     }
     fn make_wall_piece(
@@ -502,7 +504,8 @@ impl UuWorld for Game {
             .expect("editor spacing requires a published region table")
     }
     fn clear_resource_amount(&mut self, unit: u64) {
-        crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);
+        use crate::units::eu_more::UnitRecords;
+        crate::units::eu_more::Game.records(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
     }
 }
 
