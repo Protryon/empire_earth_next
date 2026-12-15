@@ -235,6 +235,20 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action
 }
 
 impl super::step::UnitStep<'_> {
+    /// Install the new link only after any actions and releases finish.
+    /// The holder and user count both refer to this arena generation.
+    pub(super) fn acquire_resource(self, resource: u64) {
+        let units = self.world.units_mut();
+        let id = units.id_of_handle(resource);
+        if let Some(worker) = self.key.and_then(|key| units.get_mut(key)) {
+            worker.complex.mGatheredResource = id;
+        }
+        if let Some(id) = id {
+            units.add_holder(id);
+            units.set_gathering(self.handle, true);
+        }
+    }
+
     /// Decrement the previous resource first. A missing or recycled link has
     /// nothing to release. Zero skips the search but still releases the link.
     pub(super) fn release_resource(self) -> Option<u64> {
@@ -269,9 +283,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
     if resource == 0 {
         return;
     }
-    h.write_record(unit, Change::Link(Link::GatheredResource, resource));
-    h.reference_other(unit, resource);
-    h.start_gathering(unit);
+    h.start_gathering(unit, resource);
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research

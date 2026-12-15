@@ -171,8 +171,6 @@ pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::units::uu::UuHost;
-    use crate::units::uu_host::Game as UuGame;
     use crate::world::WorldRead;
 
     struct World<'t> {
@@ -218,7 +216,11 @@ mod game {
             crate::astar::objects::with_sub(sub, |s, _| s.kind as i64).unwrap_or(0)
         }
         fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
-            unit_terrain_flags(self.t, unit)
+            crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+                let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                movement_flags(world, unit, class.expect("a unit's class"), stats)
+            })
+            .expect("a live unit")
         }
         fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
             crate::units::rec::published_map(self.t)?.tile(x.into(), y.into()).map(|t| t.height())
@@ -229,46 +231,38 @@ mod game {
         }
     }
 
-    /// The unit's class's `GetTerrainFlags(unit)`.
-    fn unit_terrain_flags(t: &WorldRead, unit: u64) -> [bool; 17] {
-        let u = crate::units::rec::unit_view(t, unit).expect("a live unit");
-        let class = u.class().expect("a unit's class");
-        let f = &class.unit_class().fields;
-        let c = TerrainClass {
-            domains: f.mDomains,
-            water_kind: f.mWaterKind as i64,
-            can_cross_forest: f.mCanCrossForest,
-            unit_type: class.unit_type() as u32,
-        };
-        let mask = u.stats().map_or(0, |s| s.upgrade().fields.mTerrainMask as u64);
-        let h = class.handle();
-        terrain_flags(c, unit, mask, &mut |terrain| UuGame.can_move_on_terrain(h, unit, terrain), &mut |ty| {
-            // the gates' unit set (`gUnitSetManager.GetSet(0x62)`)
-            UuGame.unit_set_contains(ty, 0x62)
-        })
-    }
-
-    /// `EEUnitClass::GetTerrainFlags(unit, flags)` of class `class` (`unit` 0: the class's own).
-    pub fn class_terrain_flags(class: u64, unit: u64) -> [bool; 17] {
-        let f = crate::units::host_fwd::class_fields_opt(class).expect("a live class");
+    fn movement_flags(
+        world: &crate::World,
+        unit: u64,
+        class: &crate::world::UnitClass,
+        stats: Option<&crate::world::UnitClassUpgrade>,
+    ) -> [bool; 17] {
+        let f = &class.fields;
         let tc = TerrainClass {
             domains: f.mDomains,
             water_kind: f.mWaterKind as i64,
             can_cross_forest: f.mCanCrossForest,
             unit_type: f.mUnitType,
         };
-        crate::units::goal_obj::with_world_read(|t| {
-            let stats = crate::units::rec::unit_view(t, unit).and_then(|u| u.stats());
-            let stats_fields = stats.as_ref().map(|s| &s.upgrade().fields);
-            let mask = stats_fields.map_or(0, |s| s.mTerrainMask as u64);
-            terrain_flags(
-                tc,
-                unit,
-                mask,
-                &mut |terrain| crate::units::cls_answers::can_move_on_terrain(&f, stats_fields, terrain),
-                &mut |ty| UuGame.unit_set_contains(ty, 0x62),
-            )
+        let stats = stats.map(|s| &s.fields);
+        let mask = stats.map_or(0, |s| s.mTerrainMask as u64);
+        terrain_flags(
+            tc,
+            unit,
+            mask,
+            &mut |terrain| crate::units::cls_answers::can_move_on_terrain(f, stats, terrain),
+            &mut |ty| crate::app::unit_sets::contains_in(world, crate::units::cls_building::GATE_SET as usize, ty),
+        )
+    }
+
+    /// Class, optional unit-specific terrain mask and gate set share one owner.
+    pub fn class_terrain_flags(class: u64, unit: u64) -> [bool; 17] {
+        crate::units::rec::with_class_ref(class, |class, world| {
+            let stats = crate::units::rec::unit_in(world, unit)
+                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+            movement_flags(world, unit, class, stats)
         })
+        .expect("a live class")
     }
 
     /// The goal host's `GATHER_SPOT`.

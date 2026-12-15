@@ -755,7 +755,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn show_on_minimap(&mut self, unit: u64) {
         self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn start_gathering(&mut self, unit: u64) {
+    fn start_gathering(&mut self, unit: u64, resource: u64) {
+        use crate::units::cu_records::{Change, Link};
+        self.write_record(unit, Change::Link(Link::GatheredResource, resource));
+        self.reference_other(unit, resource);
         self.record(Trace::SetGathering, unit, 0, 1, 0, &mut [0.0; 4]);
     }
     fn unload_buttons(&mut self, unit: u64) {
