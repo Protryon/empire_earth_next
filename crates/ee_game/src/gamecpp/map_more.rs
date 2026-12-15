@@ -135,44 +135,34 @@ pub fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: i32) {
     });
 }
 
-/// EEMap::EEMap(): an empty map on the default terrain.
-pub fn ee_gamecpp_mx_construct_empty(map: *mut c_void) {
-    fields(map as P).mU195650 = super::db_media::default_terrain() as i32 as u32;
-    map_initialize(map as P);
-}
-
-/// EEMap::EEMap(width, height, players, terrain): a new map filled with the terrain, on the first cliff terrain.
-pub fn ee_gamecpp_mx_construct(map: *mut c_void, width: i32, height: i32, players: u32, terrain: i32) {
-    let m = map as P;
-    map_initialize(map as P);
-    fields(m).mU195650 = terrain as u32;
-    ee_gamecpp_mx_create_map(map, width, height, players);
-    fields(m).mU19565C = super::db_media::first_cliff_terrain() as u32;
-}
-
-/// Publish only fully initialized map resources to the world.
-fn install_new_map(map: Box<ee_sim::world::Map>) -> *mut c_void {
-    crate::sim_world::with_world_mut(|w| w.install_map(map)) as *mut c_void
-}
-
-fn alloc_map_base() -> *mut c_void {
+/// Set up the base terrain and render resources before publishing the map.
+/// The grid constructor requires an installed handle for its terrain edits.
+fn alloc_map_base(terrain: Option<i32>) -> *mut c_void {
     let mut map = crate::rts::map::new_map(0.40824828f32);
     super::rast::attach_render_terrain(&mut map);
     map.terrain = ee_sim::terrain::TerrainField::new();
-    install_new_map(map)
+    // The empty constructor sets the default before Initialize resets it.
+    // The grid constructor installs its explicit terrain after Initialize.
+    if terrain.is_none() {
+        map.fields.mU195650 = super::db_media::default_terrain() as u32;
+    }
+    map_initialize(&mut map);
+    if let Some(terrain) = terrain {
+        map.fields.mU195650 = terrain as u32;
+    }
+    crate::sim_world::with_world_mut(|w| w.install_map(map)) as *mut c_void
 }
 
 /// Allocates and constructs an empty `Map` owned by `ee_sim::World`.
 pub fn map_new_empty() -> *mut c_void {
-    let map = alloc_map_base();
-    ee_gamecpp_mx_construct_empty(map);
-    map
+    alloc_map_base(None)
 }
 
 /// Allocates and constructs a `Map(width, height, players, terrain)` owned by `ee_sim::World`.
 pub fn map_new(width: i32, height: i32, players: u32, terrain: i32) -> *mut c_void {
-    let map = alloc_map_base();
-    ee_gamecpp_mx_construct(map, width, height, players, terrain);
+    let map = alloc_map_base(Some(terrain));
+    ee_gamecpp_mx_create_map(map, width, height, players);
+    fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
     map
 }
 
