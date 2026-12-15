@@ -845,66 +845,88 @@ pub fn units_of_type_on_tiles<H: UuHost + ?Sized>(
     unit_type: i32,
     out: &mut Vec<u64>,
 ) -> i32 {
-    h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let mut count = 0;
-        if map != 0 {
-            for &[x, y] in tiles {
-                for u in reader.occupants(map, [x, y]) {
-                    if u == 0 {
-                        continue;
-                    }
-                    let unit = reader.record(u);
-                    if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
-                        out.push(u);
-                        count += 1;
-                    }
+    h.read_placement(|reader| units_of_type_on_tiles_in(reader, tiles, player, unit_type, out))
+}
+
+pub(super) fn units_of_type_on_tiles_in(
+    reader: &mut dyn PlacementReader,
+    tiles: &[Tile],
+    player: Option<u64>,
+    unit_type: i32,
+    out: &mut Vec<u64>,
+) -> i32 {
+    let map = reader.map_handle();
+    let mut count = 0;
+    if map != 0 {
+        for &[x, y] in tiles {
+            for u in reader.occupants(map, [x, y]) {
+                if u == 0 {
+                    continue;
+                }
+                let unit = reader.record(u);
+                if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
+                    out.push(u);
+                    count += 1;
                 }
             }
         }
-        count
-    })
+    }
+    count
 }
 
 /// `EEGetTileUnitOfType` (0x24c312; `player` none) and `EEGetWallAt` (0x24c4be): the tile's first unit of the type
 /// (and player) that is alive or a tree, else 0.
 pub fn tile_unit_of_type<H: UuHost + ?Sized>(h: &mut H, at: Tile, unit_type: u32, player: Option<u64>) -> u64 {
-    h.read_placement(|reader| {
-        let map = reader.map_handle();
-        if map == 0 {
-            return 0;
+    h.read_placement(|reader| tile_unit_of_type_in(reader, at, unit_type, player))
+}
+
+pub(super) fn tile_unit_of_type_in(
+    reader: &mut dyn PlacementReader,
+    at: Tile,
+    unit_type: u32,
+    player: Option<u64>,
+) -> u64 {
+    let map = reader.map_handle();
+    if map == 0 {
+        return 0;
+    }
+    for u in reader.occupants(map, at) {
+        if u == 0 {
+            continue;
         }
-        for u in reader.occupants(map, at) {
-            if u == 0 {
-                continue;
-            }
-            let unit = reader.record(u);
-            let cls = unit.class();
-            if (unit.hit_points() <= 0 && !cls.is_tree())
-                || player.is_some_and(|p| unit.0.player != p)
-                || cls.unit_type() != unit_type
-            {
-                continue;
-            }
-            return u;
+        let unit = reader.record(u);
+        let cls = unit.class();
+        if (unit.hit_points() <= 0 && !cls.is_tree())
+            || player.is_some_and(|p| unit.0.player != p)
+            || cls.unit_type() != unit_type
+        {
+            continue;
         }
-        0
-    })
+        return u;
+    }
+    0
 }
 
 /// `EEGetPlayerUnitsOfType` (0x24c395): appends player `index`'s units of the type (its list's order); their number.
 pub fn player_units_of_type<H: UuHost + ?Sized>(h: &mut H, unit_type: i32, index: i32, out: &mut Vec<u64>) -> i32 {
     let units = h.player_units(index);
-    h.read_placement(|reader| {
-        let mut count = 0;
-        for &u in &units {
-            if reader.record(u).class().unit_type() == unit_type as u32 {
-                out.push(u);
-                count += 1;
-            }
+    h.read_placement(|reader| player_units_of_type_in(reader, units.iter().copied(), unit_type, out))
+}
+
+pub(super) fn player_units_of_type_in(
+    reader: &mut dyn PlacementReader,
+    units: impl Iterator<Item = u64>,
+    unit_type: i32,
+    out: &mut Vec<u64>,
+) -> i32 {
+    let mut count = 0;
+    for u in units {
+        if reader.record(u).class().unit_type() == unit_type as u32 {
+            out.push(u);
+            count += 1;
         }
-        count
-    })
+    }
+    count
 }
 
 /// `EEGetFootprintTiles` (0x24b5b3): a gate's pieces' tiles (appended, from the first piece), else (the list

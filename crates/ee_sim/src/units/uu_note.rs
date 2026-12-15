@@ -163,6 +163,32 @@ impl Note {
         }
         self
     }
+    /// For append-only searches, encode the original prefix, returned
+    /// count and complete output in their original word order. Resolve each
+    /// handle once, releasing the world before writing to the note.
+    pub(super) fn appended(&self, units: &[u64], before: usize, count: i32) {
+        if !self.on {
+            return;
+        }
+        #[cfg(not(test))]
+        let ids = super::uu_cases::read_records(|reader| {
+            units
+                .iter()
+                .map(|&u| super::rec::unit_in(reader.0, u).map_or(-2, |record| i64::from(record.rts.mUnitID)))
+                .collect::<Vec<_>>()
+        });
+        #[cfg(test)]
+        let ids = units.iter().map(|&u| unit_id(u)).collect::<Vec<_>>();
+        self.i(before as i64);
+        for &id in &ids[..before] {
+            self.i(id);
+        }
+        self.i(count.into()).i(ids.len() as i64);
+        for id in ids {
+            self.i(id);
+        }
+    }
+
     /// A player by id (-2: none).
     pub(crate) fn pl(&self, player: u64) -> &Self {
         if self.on {
@@ -308,6 +334,22 @@ mod tests {
 
     fn records() -> Vec<[u32; 4]> {
         notes::with(|d, _| d.utility_host.records.clone())
+    }
+
+    #[test]
+    fn append_notes_preserve_existing_units_and_missing_ids() {
+        reset(true, 101);
+        let start = records().len();
+        {
+            let n = Note::begin(40);
+            n.i(6).i(2).appended(&[42, 0, 4, 42], 2, 2);
+        }
+        set_tick(102);
+        drop(Note::begin(40));
+        let digest = fnv(&[40, 6, 2, 2, 42, (-2i32) as u32, 2, 4, 42, (-2i32) as u32, 4, 42]);
+        assert!(records().len() > start);
+        assert_eq!(records().last(), Some(&[101, 1, digest as u32, (digest >> 32) as u32]));
+        reset(false, 103);
     }
 
     #[test]
