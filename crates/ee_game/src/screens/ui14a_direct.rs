@@ -1219,7 +1219,8 @@ pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead) {
     }
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
-    r::read_unit(r::UnitKey::Handle(unit), |world, owner| {
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    r::read_unit_in(owner, r::UnitKey::Handle(unit), |world, owner| {
         let complex = world.units().get(owner.unit.mComplexUnit?)?;
         Some(i64::from(ee_sim::units::goals::queue_time_left(world, complex, queue as usize)))
     })

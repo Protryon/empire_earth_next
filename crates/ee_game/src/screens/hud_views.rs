@@ -585,16 +585,27 @@ pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Opti
     })
 }
 
-/// Resolve the assigned or staged player from the same arena as its unit.
+/// Resolve the assigned or staged player from the same arena in `owner` as its unit.
+/// Copy the requested fields before any action that can reenter the game.
+#[track_caller]
+pub(crate) fn unit_owner_in<R>(
+    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
+    key: crate::gamecpp::records::UnitKey,
+    read: impl FnOnce(&ee_sim::World, &ee_sim::world::unit::Unit, PlayerView<'_>) -> Option<R>,
+) -> Option<R> {
+    crate::gamecpp::records::read_unit_in(owner, key, |world, unit| {
+        let player = PlayerView::from_slot_in(world, unit.rts.mPlayer?)?;
+        read(world, unit, player)
+    })
+}
+
+/// Resolve the assigned or staged player from the active scope's arena as its unit.
 /// Copy the requested fields before any action that can reenter the game.
 pub(crate) fn unit_owner<R>(
     key: crate::gamecpp::records::UnitKey,
     read: impl FnOnce(&ee_sim::World, &ee_sim::world::unit::Unit, PlayerView<'_>) -> Option<R>,
 ) -> Option<R> {
-    crate::gamecpp::records::read_unit(key, |world, unit| {
-        let player = PlayerView::from_slot_in(world, unit.rts.mPlayer?)?;
-        read(world, unit, player)
-    })
+    WorldScope::with_current(|scope| unit_owner_in(scope.owner.unwrap_or_else(crate::sim_world::cell), key, read))
 }
 
 impl ScreenWorld<'_> {

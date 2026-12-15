@@ -56,8 +56,9 @@ pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
 pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead) -> bool {
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
     let Some(id) = rec.o.mPicked else { return false };
-    super::hud_views::unit_owner(crate::gamecpp::records::UnitKey::Id(id), |world, _, owner| {
+    super::hud_views::unit_owner_in(owner, crate::gamecpp::records::UnitKey::Id(id), |world, _, owner| {
         let me = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .map_or(0, |player| player.id() as usize);

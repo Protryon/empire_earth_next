@@ -181,9 +181,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 rec::pl_rts_mut(pl).mPlayerID as i64
             }
         }
-        O::DmWorldFirstUnit => {
-            rec::read_unit(rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64)).unwrap_or_default()
-        }
+        O::DmWorldFirstUnit => crate::sim_world::installed_cell()
+            .and_then(|owner| rec::read_unit_in(owner, rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64)))
+            .unwrap_or_default(),
         O::DmGoalOos => {
             let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));
             i64::from(r as i32 as u32)
@@ -204,7 +204,7 @@ pub(super) fn unit_id(u: usize) -> i64 {
 
 /// The complex unit's physical model's location (`mPhysicalModel.GetLocation()`, copied).
 pub fn location(cx: usize) -> GeTransformation {
-    gc::records::with_unit(cx, |unit| unit.physical_model.location)
+    gc::records::with_unit_in(crate::sim_world::cell(), cx, |unit| unit.physical_model.location)
 }
 
 /// The float operations answered here (as [`direct`]).

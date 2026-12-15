@@ -229,18 +229,21 @@ pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
 // ---- the units
 
 pub(crate) fn unit_has_class(unit: usize) -> bool {
-    records::try_with_unit_class(unit, |_| ()).is_some()
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_class_in(owner, unit, |_| ()).is_some()
 }
 /// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn unit_class_command(unit: usize, index: u32) -> u32 {
     crate::screens::uit_direct::mg_class_command(unit, index) as u32
 }
 pub(crate) fn sc_complex_can_be_hidden(complex: usize) -> bool {
-    records::try_with_unit(complex, |c| c.complex.mCanBeHidden).unwrap_or(false)
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_in(owner, complex, |c| c.complex.mCanBeHidden).unwrap_or(false)
 }
 /// `hidden_flags |= kHiddenFlagMoved` (the complex unit's see-through flag).
 pub(crate) fn sc_complex_mark_moved(complex: usize) {
-    records::try_with_unit(complex, |c| {
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_in(owner, complex, |c| {
         c.hidden_flags.fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed)
     });
 }

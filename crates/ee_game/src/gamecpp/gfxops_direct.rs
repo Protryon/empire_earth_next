@@ -56,6 +56,7 @@ mod stubs {
         0
     }
     pub(crate) fn weapon_point(
+        _: &crate::sim_world::WorldCell,
         _: P,
         _: i32,
         _: P,
@@ -158,12 +159,12 @@ mod imp {
         });
     }
 
-    fn physical_frame(cx: P) -> u32 {
-        rec::with_unit(cx, |u| u.physical_model.frame)
+    fn physical_frame(owner: &crate::sim_world::WorldCell, cx: P) -> u32 {
+        rec::with_unit_in(owner, cx, |u| u.physical_model.frame)
     }
 
-    fn physical_scale(cx: P) -> f32 {
-        rec::with_unit(cx, |u| u.physical_model.scale)
+    fn physical_scale(owner: &crate::sim_world::WorldCell, cx: P) -> f32 {
+        rec::with_unit_in(owner, cx, |u| u.physical_model.scale)
     }
 
     fn texture_manager() -> usize {
@@ -326,17 +327,18 @@ mod imp {
     }
 
     pub(crate) fn weapon_point(
+        owner: &crate::sim_world::WorldCell,
         cx: P,
         site: i32,
         ee_model: P,
         point: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
         has_list: bool,
     ) -> Ge3DPoint {
-        let (loc, owner) = rec::read_unit(rec::UnitKey::Handle(cx), |w, u| {
+        let (loc, recording) = rec::read_unit_in(owner, rec::UnitKey::Handle(cx), |w, u| {
             Some((u.physical_model.location, w.shared.recording.clone()))
         })
         .expect("live unit");
-        let mut input = EeCombatWeaponIn { list_present: 1, scale: physical_scale(cx), ..Default::default() };
+        let mut input = EeCombatWeaponIn { list_present: 1, scale: physical_scale(owner, cx), ..Default::default() };
         for r in 0..4 {
             for c in 0..4 {
                 input.location[r * 4 + c] = loc.m[r][c];
@@ -358,12 +360,12 @@ mod imp {
             } else {
                 input.kind = EE_COMBAT_WEAPON_KIND_POINT;
             }
-            let frame = physical_frame(cx) as usize;
+            let frame = physical_frame(owner, cx) as usize;
             exec(GfxCmd::WeaponTagChain(model, frame, index, &mut input.point, &mut chain));
             input.chain = chain.len() as i32;
         }
         let mut start = [0.0f32; 3];
-        effect_weapon_point(&owner, site, &input, &chain, &mut start);
+        effect_weapon_point(&recording, site, &input, &chain, &mut start);
         Ge3DPoint { x: start[0], y: start[1], z: start[2] }
     }
 }

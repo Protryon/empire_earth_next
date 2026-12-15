@@ -1316,15 +1316,8 @@ type TableLoad = (fn(*mut c_void) -> i32, i64);
 
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
 /// (after the terrain colours) the third.
-const TABLES_1: [TableLoad; 7] = [
-    (load_starting_resources, 909),
-    (load_unit_behavior, 917),
-    (crate::preload_media::load_sounds_file, 925),
-    (crate::preload_media::load_graphic_objects_file, 933),
-    (crate::preload_media::load_effects_file, 941),
-    (crate::preload_media::load_music_file, 949),
-    (load_world, 962),
-];
+const TABLES_1_PRE: [TableLoad; 2] = [(load_starting_resources, 909), (load_unit_behavior, 917)];
+const TABLES_1_POST: [TableLoad; 2] = [(crate::preload_media::load_music_file, 949), (load_world, 962)];
 const TABLES_2: [TableLoad; 4] = [
     (super::db_media::ee_gamecpp_db_animal_load, 1006),
     (load_color_table, 1014),
@@ -1355,7 +1348,15 @@ fn ee_gamecpp_startup_database(
 ) {
     super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
-    for (load, line) in TABLES_1 {
+    for (load, line) in TABLES_1_PRE {
+        load_table(k, load, line);
+        k += 1;
+    }
+    load_table(k, |file| crate::preload_media::load_sounds(shared, file as P), 925);
+    load_table(k + 1, |file| crate::preload_media::load_graphic_objects(shared, file as P), 933);
+    load_table(k + 2, |file| crate::preload_media::load_effects(shared, file as P), 941);
+    k += 3;
+    for (load, line) in TABLES_1_POST {
         load_table(k, load, line);
         k += 1;
     }
@@ -1541,10 +1542,11 @@ fn ee_gamecpp_startup_delete_database(
     }
     ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
-    crate::preload_media::ee_preload_unload_effects();
-    crate::preload_media::ee_preload_delete_media_table();
+    let shared = cell.shared();
+    crate::preload_media::unload_effects(&shared);
+    crate::preload_media::delete_media_table(&shared);
     crate::preload_media::clear_songs();
-    crate::preload_media::ee_preload_unload_sounds();
+    crate::preload_media::unload_sounds(&shared);
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
     ee_data::tables::ee_data_ai_targeting_unload();
@@ -1797,6 +1799,9 @@ mod tests {
 
     #[test]
     fn the_tables_are_twenty_six() {
-        assert_eq!(TABLES_1.len() + 3 + TABLES_2.len() + TABLES_3.len() + 6 + TABLES_4.len() + 1, 26);
+        assert_eq!(
+            TABLES_1_PRE.len() + 3 + TABLES_1_POST.len() + 3 + TABLES_2.len() + TABLES_3.len() + 6 + TABLES_4.len() + 1,
+            26,
+        );
     }
 }

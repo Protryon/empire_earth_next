@@ -1006,7 +1006,7 @@ pub(crate) fn unit_id(unit: P) -> i64 {
     if unit == 0 {
         0
     } else {
-        records::with_unit(unit, |u| u.rts.mUnitID as i64)
+        records::with_unit_in(crate::sim_world::cell(), unit, |u| u.rts.mUnitID as i64)
     }
 }
 
@@ -1020,7 +1020,7 @@ pub(crate) fn complex_cast(u: P) -> P {
     if u == 0 {
         return 0;
     }
-    let kind = records::with_unit(u, |unit| unit.rts.mObjectKind.mValue as usize);
+    let kind = records::with_unit_in(crate::sim_world::cell(), u, |unit| unit.rts.mObjectKind.mValue as usize);
     if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
         u
     } else {

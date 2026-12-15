@@ -9,7 +9,7 @@ use crate::screens::uit_globals::sound_manager;
 use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
-use crate::gamecpp::records::{read_unit, read_unit_in, try_with_unit, UnitKey};
+use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -116,14 +116,18 @@ pub(crate) fn aec_next_unit(unit: usize) -> usize {
     crate::gamecpp::records::unit_next(unit)
 }
 
+fn with_screen_owner<R>(f: impl FnOnce(&crate::sim_world::WorldCell) -> Option<R>) -> Option<R> {
+    dispatch(|screen| f(screen.owner?))
+}
+
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
 pub(crate) fn aec_cloakable(unit: usize) -> bool {
-    try_with_unit(unit, |u| u.complex.mIsCloakable).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloakable)).unwrap_or(false)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloaked`.
 pub(crate) fn aec_cloaked(unit: usize) -> bool {
-    try_with_unit(unit, |u| u.complex.mIsCloaked).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloaked)).unwrap_or(false)
 }
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
@@ -162,7 +166,7 @@ pub(crate) fn civh_next_unit(unit: usize) -> usize {
 
 /// `unit->mUnitClass->mUnitType`.
 pub(crate) fn civh_unit_type(unit: usize) -> u64 {
-    crate::gamecpp::records::try_with_unit_class(unit, |c| c.fields.mUnitType as u64).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_class_in(owner, unit, |c| c.fields.mUnitType as u64)).unwrap_or(0)
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
@@ -187,20 +191,22 @@ pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
 
 /// `t->mIsBuilt`.
 pub(crate) fn aeh_built(t: usize) -> bool {
-    try_with_unit(t, |u| u.complex.mIsBuilt).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.complex.mIsBuilt)).unwrap_or(false)
 }
 
 /// Copy both coordinates from the same physical-model position.
 pub(crate) fn aeh_position(t: usize, out: &mut [f32; 3]) {
-    *out = try_with_unit(t, |u| {
-        let m = &u.physical_model.location.m;
-        [m[0][3], m[1][3], m[2][3]]
+    *out = with_screen_owner(|owner| {
+        try_with_unit_in(owner, t, |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        })
     })
     .unwrap_or_default();
 }
 
 pub(crate) fn aeh_carrier(t: usize) -> usize {
-    crate::gamecpp::records::complex_of(t)
+    with_screen_owner(|owner| Some(complex_of_in(owner, t))).unwrap_or(0)
 }
 
 /// `t->mUnitClass->GetUnitType()`.
@@ -210,45 +216,57 @@ pub(crate) fn aeh_unit_type(t: usize) -> u64 {
 
 /// `t->mPlanetID`.
 pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    try_with_unit(carrier, |u| u.complex.mPlanetID as i32).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, carrier, |u| u.complex.mPlanetID as i32)).unwrap_or(0)
 }
 
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
-    try_with_unit(t, |u| u.unit.mHitPoints as i32).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
 }
 
 /// `t->mStats->mMaxHitPoints`.
 pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    read_unit(UnitKey::Handle(t), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32))
-        .unwrap_or(0)
+    with_screen_owner(|owner| {
+        read_unit_in(owner, UnitKey::Handle(t), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32)
+        })
+    })
+    .unwrap_or(0)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale))
-        .unwrap_or(0.0)
+    with_screen_owner(|cell| {
+        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale)
+        })
+    })
+    .unwrap_or(0.0)
 }
 
 /// `owner->mStats->mLeadership`.
 pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership))
-        .unwrap_or(0.0)
+    with_screen_owner(|cell| {
+        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership)
+        })
+    })
+    .unwrap_or(0.0)
 }
 
 /// `owner->mUnitClass->mGarrisonBonus`.
 pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    crate::gamecpp::records::try_with_unit_class(owner, |c| c.fields.mGarrisonBonus).unwrap_or_default()
+    with_screen_owner(|cell| try_with_unit_class_in(cell, owner, |c| c.fields.mGarrisonBonus)).unwrap_or_default()
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
 pub(crate) fn aes_unit_complex(unit: usize) -> usize {
-    crate::gamecpp::records::complex_of(unit)
+    with_screen_owner(|owner| Some(complex_of_in(owner, unit))).unwrap_or(0)
 }
 
 /// `unit->GetUnitID()`.
 pub(crate) fn aes_unit_id(unit: usize) -> u64 {
-    try_with_unit(unit, |u| u.rts.mUnitID as u64).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.rts.mUnitID as u64)).unwrap_or(0)
 }
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)

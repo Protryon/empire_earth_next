@@ -282,10 +282,13 @@ pub(crate) fn seunx(
 /// Read one selection into a private status model. The call record lives only through Fill.
 pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
     let mut model = crate::iced_ui::hud_model::HudModel::default();
+    let owner = crate::screens::editor_form_ffi::editor_owner(0);
+    let cell = owner.unwrap_or_else(crate::sim_world::cell);
     let mut call = crate::screens::hud_direct::BoxCallHead {
+        owner,
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: Default::default(),
-            mUnit: crate::gamecpp::records::arena_unit_id(unit as u64),
+            mUnit: crate::gamecpp::records::arena_unit_id_in(cell, unit as u64),
             mComplex: None,
         },
         text: Default::default(),

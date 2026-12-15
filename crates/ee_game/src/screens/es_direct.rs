@@ -791,7 +791,11 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    records::read_unit(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize)).unwrap_or_default()
+    crate::sim_world::installed_cell()
+        .and_then(|owner| {
+            records::read_unit_in(owner, records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize))
+        })
+        .unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices
@@ -1696,7 +1700,7 @@ pub fn cem_password(o: EeScreensShimOut) {
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex() -> bool {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit.is_some())
+    crate::gamecpp::records::with_unit_in(crate::sim_world::cell(), unit, |u| u.unit.mComplexUnit.is_some())
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.

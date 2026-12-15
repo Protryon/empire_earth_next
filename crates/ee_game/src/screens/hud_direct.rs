@@ -280,8 +280,15 @@ impl Drop for CallText {
 /// A status update owns its text. The group retains the box between updates.
 #[derive(Default)]
 pub(crate) struct BoxCallHead {
+    pub(super) owner: Option<&'static crate::sim_world::WorldCell>,
     pub(crate) o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects,
     pub(crate) text: CallText,
+}
+
+impl BoxCallHead {
+    pub(super) fn owner(&self) -> &'static crate::sim_world::WorldCell {
+        self.owner.unwrap_or_else(crate::sim_world::cell)
+    }
 }
 
 /// Lock the shared status fields for one GET or SET only. All other operations
