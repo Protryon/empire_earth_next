@@ -969,9 +969,9 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 }
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
-fn unit_opacity(unit: P, opacity: &mut f32) -> bool {
+fn unit_opacity(candidate: &DrawnUnit, opacity: &mut f32) -> bool {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(unit, show_hidden, opacity)
+    super::ro_units::unit_opacity(candidate.unit, candidate.scale, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -991,11 +991,11 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
     let (pool_index, out, map) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(unit, &mut fill_object_at(out).opacity)))
+        (index, out, i64::from(unit_opacity(candidate, &mut fill_object_at(out).opacity)))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(unit, &mut list_unit_at(out).head.opacity)))
+        (index, out, i64::from(unit_opacity(candidate, &mut list_unit_at(out).head.opacity)))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
@@ -1353,6 +1353,7 @@ impl Part {
 
 struct DrawnUnit {
     unit: P,
+    scale: f32,
     tree: bool,
     complex: P,
     visible: bool,
@@ -1383,7 +1384,7 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
     })?;
     let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
     let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask) && !super::picker::contains(facts.id as u32);
-    Some(DrawnUnit { unit, tree: facts.is_tree, complex, visible })
+    Some(DrawnUnit { unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
