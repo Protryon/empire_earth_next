@@ -49,33 +49,54 @@ impl<'a> ScriptInputs<'a> {
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
-    crate::cp::objects::with_objects(me as u64, |o| {
-        if o.mNextState.is_null() {
-            o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
-        }
-        o.mNextState.cast()
-    })
+    LiveNext::ensure(CpHandle::from_ptr(me)).0.cast()
 }
 
-fn uses_next(me: CpHandle) -> bool {
-    !me.is_null() && crate::cp::objects::with_objects(me.0, |o| o.mEngine == ENGINE_NEXT && !o.mNextState.is_null())
+/// A state already resolved for the immediate next operation. No call into
+/// Lua or game code may intervene between resolution and use.
+struct LiveNext(crate::cp::objects::CpNextStateHandle);
+
+impl LiveNext {
+    fn ensure(me: CpHandle) -> Self {
+        crate::cp::objects::with_objects(me.0, |o| {
+            if o.mNextState.is_null() {
+                o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
+            }
+            Self(o.mNextState)
+        })
+    }
+
+    fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
+        (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
+    }
+
+    fn active(me: CpHandle) -> Option<Self> {
+        if me.is_null() {
+            return None;
+        }
+        crate::cp::Owner::Player(me.0)
+            .read(|_, player| {
+                let objects = &player.computer().expect("computer player").objects;
+                (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
+            })
+            .expect("registered computer player")
+    }
+
+    fn apply<R>(self, f: impl FnOnce(&mut NextState) -> R) -> R {
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        f(unsafe { crate::world::unit_arrays::mut_at(self.0.cast::<NextState>() as usize) })
+    }
 }
 
 /// `EECPEngineAI`: computer player `me`'s AI id (empty: not the next engine, or no state).
 pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
     let me = CpHandle::from_ptr(me);
-    if !uses_next(me) {
-        return Vec::new();
-    }
-    with_next_mut(me, |s| s.ai.clone())
+    LiveNext::active(me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
 /// The persisted id selects capabilities even when a script override is active.
 pub(super) fn capabilities(me: CpHandle) -> Option<Capabilities> {
-    if !uses_next(me) {
-        return None;
-    }
-    with_next_mut(me, |s| s.capabilities)
+    LiveNext::active(me)?.apply(|s| s.capabilities)
 }
 
 /// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
@@ -92,8 +113,10 @@ pub fn engine_name(me: *mut c_void) -> Vec<u8> {
 const ENGINE_NEXT: u8 = 1;
 
 /// Computer player `me`'s next state (`mNextState`, null: none), read in place.
-pub(crate) fn next_state_of(me: CpHandle) -> *mut NextState {
-    crate::cp::objects::with_objects(me.0, |o| o.mNextState.cast::<NextState>())
+fn next_state_of(me: CpHandle) -> Option<LiveNext> {
+    crate::cp::Owner::Player(me.0)
+        .read(|_, player| LiveNext::existing(&player.computer().expect("computer player").objects))
+        .expect("registered computer player")
 }
 
 #[path = "next_host.rs"]
@@ -128,8 +151,7 @@ fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 }
 
 fn with_next_mut<R>(me: CpHandle, f: impl FnOnce(&mut NextState) -> R) -> R {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    f(unsafe { crate::world::unit_arrays::mut_at(state_of(me) as usize) })
+    LiveNext::ensure(me).apply(f)
 }
 
 fn with_state_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
@@ -427,11 +449,6 @@ fn rc(me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
 // ---------------------------------------------------------------------------------------------------------------
 // The state of a player
 
-/// The player's next state (`EECPNextGetState`: made when missing).
-fn state_of(me: CpHandle) -> *mut NextState {
-    next_state_get(me.as_ptr()).cast()
-}
-
 /// A new state (`new EECPNextState`).
 pub fn ee_ai_next_state_new() -> *mut c_void {
     Box::into_raw(Box::new(NextState::default())).cast()
@@ -460,15 +477,15 @@ pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
 pub(crate) fn next_income(me: CpHandle, index: i32, amount: i32) {
-    if !next_state_of(me).is_null() {
-        with_next_mut(me, |s| s.income(index, amount));
+    if let Some(state) = next_state_of(me) {
+        state.apply(|s| s.income(index, amount));
     }
 }
 
 /// `EECPNextEventAdd`.
 pub(crate) fn next_event_add(me: CpHandle, ev_kind: i32, unit_type: i32, count: i32) {
-    if !next_state_of(me).is_null() {
-        with_next_mut(me, |s| s.event_add(ev_kind, unit_type, count));
+    if let Some(state) = next_state_of(me) {
+        state.apply(|s| s.event_add(ev_kind, unit_type, count));
     }
 }
 
@@ -1559,7 +1576,7 @@ fn town_distance(me: CpHandle, x: i32, y: i32) -> i32 {
 }
 
 fn has_state(me: CpHandle) -> bool {
-    !next_state_of(me).is_null()
+    next_state_of(me).is_some()
 }
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
@@ -2075,15 +2092,21 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
     with_next_mut(me, |s| run_orders(session, me, s, &orders, "step"));
 }
 
-/// The per-unit interface was used (`EECPUnitsUsed`)
-fn units_used(me: CpHandle) -> bool {
-    crate::ai::units_bind::units_used(me)
-}
-
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
 fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
-    let Some(mut shadow) = with_next_mut(me, |s| s.shadow.take()) else { return };
-    if units_used(me) {
+    // Inspect both states under the same player borrow. Only take the shadow
+    // once that borrow ends, since even dropping an interpreter can run Lua.
+    let Some((state, used)) = crate::cp::Owner::Player(me.0)
+        .read(|world, player| {
+            let objects = &player.computer()?.objects;
+            Some((LiveNext::existing(objects)?, objects.units_state(world).is_some_and(|s| s.used)))
+        })
+        .flatten()
+    else {
+        return;
+    };
+    let Some(mut shadow) = state.apply(|s| s.shadow.take()) else { return };
+    if used {
         trace(me, None, "next.savecheck", "step skipped=units_api");
         return;
     }
@@ -2262,13 +2285,13 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
 pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
-    let Some(session) = crate::units::player::with_player(me.0, |p| {
-        (!p.computer()?.objects.mNextState.is_null()).then(|| p.ai_session().clone())
+    let Some((state, session)) = crate::units::player::with_player(me.0, |p| {
+        Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone()))
     })
     .flatten() else {
         return true;
     };
-    with_next_mut(me, |s| {
+    state.apply(|s| {
         let mut ok = true;
         let memory = if s.restore {
             s.restore_bytes.clone()

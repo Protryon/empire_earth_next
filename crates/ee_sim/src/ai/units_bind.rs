@@ -642,20 +642,11 @@ fn cell_open(cx: i32, cy: i32, sea: bool, area: u16) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The C ABI of the state (the C++'s hooks and accessors)
 
-fn with_units_state<R>(me: CpHandle, f: impl FnOnce(&UnitsState) -> R) -> Option<R> {
-    crate::ai::ai_world(|w| me.units_in(w).map(f))
-}
-
 /// Frees `me`'s per-unit state if present.
 pub(crate) fn free_state(me: CpHandle) {
     if let Some(mut st) = crate::ai::ai_world_mut(|w| me.remove_units(w)) {
         more::routes_clear(&mut st);
     }
-}
-
-/// Whether a binding was called (`EECPUnitsUsed`).
-pub(crate) fn units_used(me: CpHandle) -> bool {
-    with_units_state(me, |s| s.used).unwrap_or(false)
 }
 
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
@@ -3064,8 +3055,12 @@ pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
 pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
-    let Some((bytes, held, events, memory, trades)) =
-        with_units_state(me, |s| (s.save(), s.held.len(), s.events.len(), s.memory.len(), s.trades.len()))
+    let Some((bytes, held, events, memory, trades)) = crate::cp::Owner::Player(me.0)
+        .read(|world, player| {
+            let s = player.computer()?.objects.units_state(world)?;
+            Some((s.save(), s.held.len(), s.events.len(), s.memory.len(), s.trades.len()))
+        })
+        .flatten()
     else {
         return;
     };
