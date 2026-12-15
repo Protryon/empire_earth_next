@@ -198,7 +198,7 @@ fn a_released_resource_calls_its_waiting_gatherer() {
     set_gathered_resource(&mut h, 1, 7);
     assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
-    assert_eq!(h.ops().last(), Some(&Trace::SetGathering));
+    assert!(h.ops().ends_with(&[Trace::Link(Link::GatheredResource), Trace::ReferenceOther, Trace::SetGathering]));
 }
 
 #[test]
@@ -266,4 +266,20 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(Unit::new(false)), false);
     assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), None);
+}
+
+#[test]
+fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(id));
+    assert_eq!(world.units().holders(id), Some(2));
+    assert_eq!(world.units_mut().resource_users(resource), 1);
+    UnitStep::new(&mut world, handle, false).acquire_resource(u64::MAX);
+    assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
+    assert_eq!(world.units().holders(id), Some(2));
+    assert_eq!(world.units_mut().resource_users(resource), 1);
 }

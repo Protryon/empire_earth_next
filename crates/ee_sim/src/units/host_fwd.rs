@@ -382,11 +382,6 @@ fn continent_by_id(id: u16) -> u64 {
     })
 }
 
-/// `gWorld.GetResourceUsers(unit)` creates a zero count on first access.
-pub(crate) fn resource_users(unit: u64) -> i32 {
-    crate::units::rec::with_units_mut(|units| units.resource_users(unit) as i32)
-}
-
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
 pub(super) fn node_kind(unit: u64) -> i32 {
@@ -765,8 +760,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(unit, Movement::Show);
     }
-    fn start_gathering(&mut self, unit: u64) {
-        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, true));
+    fn start_gathering(&mut self, unit: u64, resource: u64) {
+        super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);

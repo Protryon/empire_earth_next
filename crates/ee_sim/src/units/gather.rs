@@ -237,8 +237,8 @@ pub trait GatherHost: BuildHost {
     fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool;
     /// the goal's `mIsActive`
     fn set_active(&mut self, goal: u64, active: bool);
-    /// the loaded ghost of an id (`EEFindLoadedGhostUnit`, or `EEFindLoadedGhost` for a complex unit)
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64;
+    /// Find a live unit of the requested kind or restore its loaded ghost.
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64;
     /// `IsAtResource` (the gatherer faces it), `IsAtStorage`
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool;
     fn at_storage(&mut self, unit: u64, storage: u64) -> bool;
@@ -821,10 +821,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut result = 0;
     let id = g.resource.saved_id();
     if id != u32::MAX {
-        let mut r = host.find_unit(id, false);
-        if r == 0 {
-            r = host.find_ghost(id, false);
-        }
+        let r = host.restore_target(id, false);
         change(goal, |g| g.resource = Held::of(r));
         if r != 0 {
             host.reference(r, false);
@@ -840,10 +837,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
     }
     let id = g.storage.saved_id();
     if result == 0 && id != u32::MAX {
-        let mut s = host.find_unit(id, true);
-        if s == 0 {
-            s = host.find_ghost(id, true);
-        }
+        let s = host.restore_target(id, true);
         change(goal, |g| g.storage = Held::of(s));
         if s != 0 {
             host.reference(s, false);
@@ -1076,8 +1070,11 @@ mod tests {
         fn set_active(&mut self, _g: u64, a: bool) {
             self.log.push(format!("active {a}"));
         }
-        fn find_ghost(&mut self, id: u32, c: bool) -> u64 {
-            if id == 0x0100_0004 && !c {
+        fn restore_target(&mut self, id: u32, c: bool) -> u64 {
+            let live = self.find_unit(id, c);
+            if live != 0 {
+                live
+            } else if id == 0x0100_0004 && !c {
                 R2
             } else {
                 0

@@ -112,8 +112,6 @@ pub trait MoveHost {
     fn sidestep_count(&mut self, goal: u64) -> u32;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
     fn attack_target(&mut self, goal: u64) -> u64;
-    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal;
-    fn set_group_path_state(&mut self, goal: u64, state: u8);
     fn gathers_wood(&mut self, goal: u64) -> bool;
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
@@ -142,10 +140,9 @@ pub trait MoveHost {
     fn action_changed(&mut self, class: u64, unit: u64);
     fn update_water_state(&mut self, unit: u64);
     fn cancel_paths(&mut self, unit: u64);
-    fn set_initial_contact_location(&mut self, unit: u64, point: Ge3DPoint);
-    /// `PathToGoal`'s request: an enemy-avoidance modifier when the player `AvoidsEnemies(unit)`, the goal's
-    /// `mPathAttempts++`, `gPathManager.RequestUnitPath(unit, unit tile, to, false, revs, graph, modifier, arg8)`
-    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, revs: i32, graph: bool, arg8: bool);
+    /// Stamp the initial heading and advance the group path state before
+    /// checking enemy avoidance. Charge the attempt after that callback.
+    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation);
     /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(x, y), true, true, false, 0, false, 0), keep, 0)`
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool);
 }
@@ -522,6 +519,67 @@ pub fn path_toward<H: MoveHost + ?Sized>(h: &mut H, unit: u64, from: Ge3DPoint, 
     }
 }
 
+/// Options fixed before the player's avoidance query can reenter movement.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PathOptions {
+    pub revs: i32,
+    pub graph: bool,
+    pub arg8: bool,
+}
+
+impl PathOptions {
+    fn prepare(location: bool, b1d: bool, auto_waypoint: bool, group_path_state: &mut u8) -> Self {
+        let graph = !(b1d || location && auto_waypoint);
+        if location && *group_path_state == 1 {
+            *group_path_state = 2;
+            Self { revs: 15, graph, arg8: false }
+        } else {
+            Self { revs: -1, graph, arg8: location && !graph }
+        }
+    }
+}
+
+fn set_first_contact(cx: &mut EeUnitsComplexUnitFields, location: &GeTransformation) -> bool {
+    if cx.mInitialContactHeading != MV_HEADING_UNSET {
+        return false;
+    }
+    let position = Ge3DPoint { x: location.x(), y: location.y(), z: 0.0 };
+    let direction = location.apply_vector(GeVector::new(0.0, 1.0, 0.0));
+    let heading = um_arctan2(-direction.x, direction.y);
+    if cx.mInitialContactLocation != position {
+        cx.mInitialContactLocation = position;
+    }
+    if cx.mInitialContactHeading != heading {
+        cx.mInitialContactHeading = heading;
+    }
+    true
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Use the originally requested goal even if destination callbacks have
+    /// changed the current queue. Never follow a recycled slot.
+    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (u64, PathOptions) {
+        let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
+            set_first_contact(&mut unit.complex, location);
+            unit.rts.mPlayer
+        });
+        let player = crate::units::rec::player_handle_in(self.world, owner);
+        let record = self.world.goals_mut().get_raw_mut(goal);
+        let b1d = record.as_ref().is_some_and(|g| g.b1d);
+        let location_order = record.filter(|g| i32::from(g.kind) == MV_GOAL_LOCATION);
+        let options = match location_order {
+            Some(g) => match &mut g.state {
+                crate::world::GoalKind::Location(l) => {
+                    PathOptions::prepare(true, b1d, l.auto_waypoint, &mut l.group_path_state)
+                }
+                _ => PathOptions::prepare(true, b1d, false, &mut 0),
+            },
+            None => PathOptions::prepare(false, b1d, false, &mut 0),
+        };
+        (player, options)
+    }
+}
+
 /// `EEUnitClass::PathToGoal(unit)`: a path request from the unit's tile to its goal (its paths cancelled when it
 /// stands there), the start heading when unset; physics action 4 when it has no waypoints afterwards.
 pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
@@ -537,34 +595,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if x == goal_point.x && y == goal_point.y && z == goal_point.z {
             h.cancel_paths(unit);
         } else {
-            let position = Ge3DPoint { x, y, z: 0.0 };
-            if h.cx(unit).mInitialContactHeading == MV_HEADING_UNSET {
-                let direction = location.apply_vector(GeVector::new(0.0, 1.0, 0.0));
-                let heading = um_arctan2(-direction.x, direction.y);
-                h.set_initial_contact_location(unit, position);
-                h.edit_cx(unit, |cx| {
-                    if cx.mInitialContactHeading != heading {
-                        cx.mInitialContactHeading = heading;
-                    }
-                });
-            }
-            let mut revs = -1;
-            let mut arg8 = false;
-            let graph;
-            let base = h.goal_base(goal);
-            if i32::from(base.kind) == MV_GOAL_LOCATION {
-                let location = h.location_path(goal);
-                graph = !location.auto_waypoint && !base.b1d;
-                if location.group_path_state == 1 {
-                    revs = 15;
-                    h.set_group_path_state(goal, 2);
-                } else {
-                    arg8 = !graph;
-                }
-            } else {
-                graph = !base.b1d;
-            }
-            h.request_path(unit, goal, floor_tile(goal_point), revs, graph, arg8);
+            h.request_path(unit, goal, floor_tile(goal_point), &location);
         }
     }
     if h.waypoints(unit) == 0 {

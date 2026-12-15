@@ -248,7 +248,9 @@ pub enum GoalOp {
     Hunt,
     SetGathered,
     LastWaypoint,
-    FindGhost,
+    RestoreTarget {
+        complex: bool,
+    },
     LineToUnitBlocked,
     Accessible,
     /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
@@ -432,10 +434,6 @@ pub enum GoalOp {
     FindAction,
     /// `a->SetGoal(EEUGRust::NewAttackUnit(a, b, i[0] != 0, false), 1, 0)`
     SetAttackGoal,
-    /// `EEFindLoadedGhost(a)`
-    FindLoadedGhost,
-    /// `EEFindLoadedGhostUnit(a)`
-    FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
@@ -557,6 +555,7 @@ impl BodySnapshot {
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Path(crate::units::location::PathEdit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -573,6 +572,7 @@ impl GoalUpdate {
     fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> BodySnapshot {
         use crate::world::GoalKind;
         match self {
+            Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -1013,9 +1013,6 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new()
-    }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
     }
@@ -1708,8 +1705,20 @@ impl BuildHost for OpHost<'_> {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
     }
-    fn resource_users(&mut self, unit: u64) -> i32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(unit))
+    fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
+        if unit == 0 {
+            return (EeUnitsBuildUnit::default(), 0);
+        }
+        super::step::UnitStep::live(unit, |step| {
+            let view = crate::world::UnitView::from_world_handle(step.world, unit).expect("a unit handle");
+            let fields = build_unit_in(step.world, &view, false);
+            let users = if fields.unit_type == super::gather_world::UNIT_TYPE_FARM {
+                step.world.units_mut().resource_users(unit)
+            } else {
+                0
+            };
+            (fields, users)
+        })
     }
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64 {
         crate::units::goal_calls::gather(arg, resource, storage)
@@ -1904,8 +1913,8 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply(goal);
     }
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
+        self.op(GoalOp::RestoreTarget { complex }, u64::from(id), 0) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
@@ -2249,14 +2258,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         io.i[3] = resource as i64;
         self.call(GoalOp::ResourceOfKind, unit, center, &mut io) as u64
     }
-    fn resource_class(&mut self, class: u64) -> (bool, i32) {
-        read_class(class, |c| (c.tree(), c.unit_class().fields.mAnimalID))
+    fn mine_full(&mut self, player: u64, resource: u64) -> bool {
+        super::step::UnitStep::live(resource, |step| step.mine_full(player))
     }
-    fn mining_limit(&mut self, player: u64) -> i32 {
-        read_player(player, |p| p.player().fields.mMiningLimit)
-    }
-    fn users_of(&mut self, resource: u64) -> u32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(resource)) as u32
+    fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
+        super::step::UnitStep::live(resource, |step| step.open_spot(worker, space))
     }
     fn shuffle_units(&mut self, units: &mut [u64]) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| {

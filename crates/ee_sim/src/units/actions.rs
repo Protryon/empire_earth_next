@@ -515,8 +515,9 @@ fn idle(u: &mut ActionReads<'_>) {
     u.set_physics_action(3);
     u.set_next_trigger_time(-1);
     let state = u.host.animation();
-    if u.host.swimming() {
+    let hold = if u.host.swimming() {
         u.animation(2, false);
+        None
     } else if (!u.host.land_building() || u.host.class_armed()) && state != 7 && (u.fire_over_walls() || state != 8) {
         let draw = u.host.random();
         if draw < 0.5 || u.fire_over_walls() {
@@ -524,10 +525,11 @@ fn idle(u: &mut ActionReads<'_>) {
         } else {
             u.animation(8, false);
         }
-        u.pause_animation();
-        u.random_animation_time();
-    }
-    u.drop_path();
+        Some(u.random_animation_time())
+    } else {
+        None
+    };
+    u.drop_path_after(hold);
     if u.domains() & MOVEMENT_SEA_OR_SPACE != 0 {
         u.update_water_state();
     }
@@ -875,7 +877,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             u.arrived_cleared();
             u.drop_unless_exploring();
             u.random_side();
-            u.height_here();
+            u.set_height(compound::Height::Here);
             return;
         }
         ACTION_CONTINUE_TO_TAXI
@@ -917,7 +919,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
         }
     }
     u.animation(0xd, false);
-    u.height_at_next_waypoint();
+    u.set_height(compound::Height::NextWaypoint);
 }
 
 /// `EEUCLandable::ActionChanged`: a plane's taxiing, takeoffs and landings (runway or carrier), landing requests,
@@ -971,7 +973,7 @@ fn landable(u: &mut ActionReads<'_>) {
             u.set_physics_action(0);
             u.set_physics_order(5);
             u.animation(0xd, false);
-            u.height_at_next_waypoint();
+            u.set_height(compound::Height::NextWaypoint);
         }
         ACTION_SEARCH_FOR_SECONDARY_TARGET => {
             u.set_physics_action(6);
@@ -1035,7 +1037,7 @@ fn landable(u: &mut ActionReads<'_>) {
             }
             u.landable_path();
             u.animation(0xd, false);
-            u.height_at_next_waypoint();
+            u.set_height(compound::Height::NextWaypoint);
         }
         ACTION_DYING => {
             u.death_sound();
@@ -1060,8 +1062,7 @@ fn airplane(u: &mut ActionReads<'_>) {
                 u.drop_path();
             }
             u.circle_side();
-            u.height_here();
-            u.clear_heading();
+            u.set_height(compound::Height::HereAndClearHeading);
             u.drop_unless_exploring();
         }
         ACTION_HOLDING_PATTERN => {
@@ -1091,8 +1092,7 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
                 u.drop_path();
             }
             u.random_side();
-            u.height_here();
-            u.clear_heading();
+            u.set_height(compound::Height::HereAndClearHeading);
             u.drop_unless_exploring();
         }
         ACTION_HOLDING_PATTERN => {

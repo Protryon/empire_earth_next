@@ -593,6 +593,32 @@ fn path_requests_wait_follow_and_cancel() {
 }
 
 #[test]
+fn copied_and_filled_groups_keep_the_source_formation_alive() {
+    let mut w = World::default();
+    let source = new(&mut w, GroupKind::Saved, PLAYER, 0);
+    let copied = new(&mut w, GroupKind::Saved, PLAYER, 1);
+    let active = new(&mut w, GroupKind::Active, PLAYER, 0);
+    set_formation(source as u64, crate::formations::units::FormationSource::New(6));
+    copy_units(&mut w, copied, source);
+    fill(&mut w, active, copied, 1, 1);
+    dereference(&mut w, source);
+    assert_eq!(formation_type(copied as u64), 6);
+    dereference(&mut w, copied);
+    assert_eq!(formation_type(active as u64), 6);
+    dereference(&mut w, active);
+}
+
+#[test]
+fn a_saved_group_without_a_formation_releases_the_default() {
+    let mut w = World::default();
+    let restored = restore_active(&mut w, PLAYER, &mut SavedGroup::default());
+    crate::world::game_hooks::with_world(|world| {
+        assert_eq!(formation_of_in(world, restored as u64), 0);
+    });
+    dereference(&mut w, restored);
+}
+
+#[test]
 fn active_groups_save_load_and_restore() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0b1);
@@ -644,12 +670,22 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(s.flags, [false, true, false, false]);
         assert_eq!(s.requests[0].unit_ids, vec![1, 2]);
         assert_eq!(s.formation.heading, 1.5);
+        let saved = s.formation;
         w.lists.clear();
         restore_all(&mut w, &mut lists);
         let r = w.lists[&(PLAYER, GroupList::Running)][0] as G;
         assert_eq!(units(r), vec![a, b]);
         assert_eq!(w.u(a).active_group, r as u64);
         assert_eq!(type_counts(r), vec![(7, 1), (9, 1)]);
+        crate::world::game_hooks::with_world(|world| {
+            let id = formation_of_in(world, r as u64);
+            assert_ne!(id, formation_of_in(world, g as u64));
+            let f = crate::formations::units::formation_fields_in(world, id);
+            assert_eq!(f.mOrientation.as_flattened(), &saved.orientation);
+            assert_eq!(f.mHeading, saved.heading);
+            assert_eq!(f.mCenter, saved.center);
+            assert_eq!(f.mB5C, saved.b5c);
+        });
         assert_eq!(active_group_fields(r as usize as u64).mAction, 77);
         assert!(active_group_fields(r as usize as u64).mIsQueued);
         assert_eq!(destinations(r), vec![(2, [4.0, 5.0, 6.0])]);

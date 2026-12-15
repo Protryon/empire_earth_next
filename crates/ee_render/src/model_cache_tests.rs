@@ -178,7 +178,8 @@ fn a_lazy_static_registration_equals_the_eager_one() {
     let mut eager = Renderer::new();
     let eager_id = eager.register_cem_model(&model, &[]).expect("eager");
     let cache = ModelCache::new();
-    let root = cache.store(b"tank", &model, &[]).expect("stored");
+    let owner = ee_sim::World::new();
+    let root = cache.store(&owner.shared.collision, b"tank", &model, &[]).expect("stored");
     let view = cache.draw_view(root, true).expect("live");
     assert!(view.loaded);
     let mut lazy = Renderer::new();
@@ -215,7 +216,8 @@ fn a_lazy_static_registration_equals_the_eager_one() {
 #[test]
 fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     let cache = ModelCache::new();
-    let root = cache.store(b"root", &hierarchy(), &[]).expect("stored");
+    let owner = ee_sim::World::new();
+    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
     let models = cache.model_reader();
     let info = cache.info(root).unwrap();
     assert!(Arc::ptr_eq(&models.info(root).unwrap(), &info));
@@ -260,10 +262,12 @@ fn collision_tree_and_release_stay_in_the_supplied_registry() {
 #[test]
 fn simulation_placements_share_renderer_references_and_collision_ids() {
     let cache = ModelCache::new();
+    let owner = ee_sim::World::new();
     let models = cache.model_reader();
-    let root = cache.store(b"placed", &hierarchy(), &[]).unwrap();
+    let root = cache.store(&owner.shared.collision, b"placed", &hierarchy(), &[]).unwrap();
     let id = cache.collision_id(root);
     assert!(!id.is_null());
+    assert!(owner.collision().contains(id));
     let mut slot = None;
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 2);
@@ -276,7 +280,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     assert!(slot.is_none());
     assert!(!cache.is_live(root));
     assert!(models.info(root).is_none());
-    ee_sim::world::game_hooks::with_world(|w| assert!(!w.collision().contains(id)));
+    assert!(!owner.collision().contains(id));
 }
 
 /// The references: the cache holds one on a root; above two a dereference drops one; at two or one the root leaves
@@ -284,8 +288,9 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
 #[test]
 fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     let cache = ModelCache::new();
+    let owner = ee_sim::World::new();
     let models = cache.model_reader();
-    let root = cache.store(b"root", &hierarchy(), &[]).expect("stored");
+    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
     let child = cache.sub_model(root, 0).unwrap();
     let collisions = [cache.collision_id(root), cache.collision_id(child)];
     cache.reference(root);
@@ -300,13 +305,11 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     assert!(!cache.is_live(root) && !cache.is_live(child));
     assert!(cache.info(root).is_none());
     assert!(models.info(root).is_none());
-    ee_sim::world::game_hooks::with_world(|w| {
-        for id in collisions {
-            assert!(!w.collision().contains(id));
-        }
-    });
+    for id in collisions {
+        assert!(!owner.collision().contains(id));
+    }
     // a load of the name again makes a new model; the stale handle stays stale
-    let again = cache.store(b"root", &hierarchy(), &[]).expect("stored");
+    let again = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
     assert_ne!(again, root);
     assert!(!cache.is_live(root));
     // a sub-model's dereference never uncaches anything
@@ -322,10 +325,11 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
 #[test]
 fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
+    let owner = ee_sim::World::new();
     let refused = CemModel { result: 9, ..hierarchy() };
-    assert_eq!(cache.store(b"refused", &refused, &[]), None);
-    let b = cache.store(b"b", &hierarchy(), &[]).unwrap();
-    let a = cache.store(b"a", &hierarchy(), &[]).unwrap();
+    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), None);
+    let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
+    let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
     cache.reference(b);
     let text = String::from_utf8(cache.dump_text()).unwrap();
     assert!(text.starts_with("\n\n*********Model Manager"));
@@ -342,7 +346,8 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
 fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     let (model, shared) = shared_frames();
     let cache = ModelCache::new();
-    let root = cache.store(b"shared", &model, &shared).unwrap();
+    let owner = ee_sim::World::new();
+    let root = cache.store(&owner.shared.collision, b"shared", &model, &shared).unwrap();
     let mesh = cache.mesh(root).unwrap();
     let (points, uvs) = mesh.frame0_vertices();
     let edit = an_edit(points, uvs);

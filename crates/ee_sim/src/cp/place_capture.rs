@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::app::capture::{active_recording, Recording};
+use crate::cp::Selection;
 use std::collections::HashSet;
 use std::mem::offset_of;
 use std::sync::Arc;

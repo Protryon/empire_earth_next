@@ -70,8 +70,6 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
-    /// Sim-owned collision geometry registry indexed by generational [`crate::geom::collision::CollisionModelId`].
-    collision: CollisionStore,
 
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
     /// Outlives a game ([`World::clear`] keeps it): the database's tree is loaded once.
@@ -114,7 +112,7 @@ pub struct World {
     /// Paused during load and when entering the scenario editor.
     pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
-    pub(crate) teams: crate::app::teams::Teams,
+    pub(crate) teams: std::sync::Arc<crate::app::teams::Teams>,
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
     pub(crate) formations: crate::formations::units::FormationStore,
     /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
@@ -205,7 +203,6 @@ impl Default for World {
             groups: Groups::new(),
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
-            collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
             ghosts: Arena::new(),
@@ -223,7 +220,7 @@ impl Default for World {
             app_ghosts: Vec::new(),
             ghost_units_changed: false,
             sight_updates_enabled: true,
-            teams: Vec::new(),
+            teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Default::default(),
             rmap_space_terrain: 0,
@@ -307,7 +304,7 @@ impl World {
 
     /// Shared access to the world-owned [`CollisionStore`].
     pub fn collision(&self) -> &CollisionStore {
-        &self.collision
+        &self.shared.collision
     }
 
     /// Returns whether this world currently has at least one team (`!mTeams.is_empty()`).
@@ -357,11 +354,6 @@ impl World {
             return None;
         }
         self.upgrades.remove(&handle)
-    }
-
-    /// Mutable access to the world-owned [`CollisionStore`].
-    pub fn collision_mut(&mut self) -> &mut CollisionStore {
-        &mut self.collision
     }
 
     // ---- WP-B: Players and computer players ----

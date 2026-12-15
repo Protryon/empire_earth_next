@@ -164,10 +164,8 @@ const GOAL_LOAD_GARRISON: u8 = 12;
 /// The dry building (`EEMakeBuilding` makes none) and the two dry farms (ids no unit has).
 const DRY_BUILDING: u32 = 0x7e00_0002;
 const DRY_FARMS: [u32; 2] = [0x7e00_0004, 0x7e00_0003];
-/// `kUnitTypeAirport`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
+/// `kUnitTypeAirport`
 const UNIT_TYPE_AIRPORT: u32 = 0x42;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
 #[derive(Clone, Copy)]
 struct DryGoal {
@@ -220,16 +218,8 @@ fn resolved(unit: u32) -> u32 {
 }
 
 struct DryClass {
-    category: u32,
     unit_type: u32,
-    attack_ground: bool,
     special_attack: bool,
-}
-
-impl DryClass {
-    fn citizen(self) -> bool {
-        matches!(self.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-    }
 }
 
 #[cfg(not(test))]
@@ -259,12 +249,7 @@ mod reads {
         unit(id, |u| {
             let c = u.class()?;
             let f = &c.unit_class().fields;
-            Some(super::DryClass {
-                category: f.mCategory,
-                unit_type: f.mUnitType,
-                attack_ground: f.mCanAttackGround,
-                special_attack: f.mHasSpecialAttack,
-            })
+            Some(super::DryClass { unit_type: f.mUnitType, special_attack: f.mHasSpecialAttack })
         })
         .flatten()
     }
@@ -308,7 +293,7 @@ mod reads {
         true
     }
     pub(super) fn class(_id: u32) -> Option<super::DryClass> {
-        Some(super::DryClass { category: 1, unit_type: 1, attack_ground: true, special_attack: true })
+        Some(super::DryClass { unit_type: 1, special_attack: true })
     }
     pub(super) fn max_velocity(_id: u32) -> f32 {
         1.0
@@ -377,30 +362,11 @@ impl<G> DryHost<G> {
         GoalHandle::from_ptr(self.new_goal(goal)).expect("a dry goal's handle")
     }
 
-    /// A keep over the group: `keeps` is the store's test, `object` the object's (a disagreement counts).
-    fn keep(
-        &mut self,
-        group: HostRef,
-        code: u32,
-        keeps: impl Fn(Option<&crate::units::store::EeUnitRecord>) -> bool,
-        object: impl Fn(u32) -> bool,
-    ) where
+    fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter)
+    where
         G: Host,
     {
-        let units = &mut self.groups[tag(group)];
-        let mut i = 0;
-        while i < units.len() {
-            let u = units[i];
-            let k = keeps(self.game.unit(u).as_ref());
-            if k != object(u) {
-                self.mismatches += 1;
-            }
-            if k {
-                i += 1;
-            } else {
-                remove_first(units, u);
-            }
-        }
+        self.mismatches += self.game.check_members(&mut self.groups[tag(group)], filter);
         self.log_group(code, group);
     }
 }
@@ -522,9 +488,7 @@ impl<G: Host> Host for DryHost<G> {
         h
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
-        self.keep(group, KEEP_GROUND, crate::units::group::keeps_ground_attacker, |u| {
-            reads::class(u).is_some_and(|c| c.attack_ground)
-        });
+        self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);
     }
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
         self.log(&[SEND_COMMAND, tag(group) as u32, target, pid(player), command as u32, queue as u32]);
@@ -547,8 +511,11 @@ impl<G: Host> Host for DryHost<G> {
         self.log_route(route);
         route
     }
-    fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
-        self.game.object_unit_type(unit)
+    fn command_unit_type(&mut self, unit: u32) -> i64 {
+        self.game.command_unit_type(unit)
+    }
+    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
+        self.game.check_members(ids, filter)
     }
     fn group_set_queued(&mut self, group: HostRef, queued: bool) {
         self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
@@ -569,10 +536,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[ADD_MEMBER, tag(group) as u32, unit]);
     }
     fn group_keep_non_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_NON_CITIZENS, crate::units::group::keeps_non_citizen, |u| {
-            let citizen = reads::class(u).is_some_and(DryClass::citizen);
-            reads::live_commandable(u) && !citizen
-        });
+        self.keep(group, KEEP_NON_CITIZENS, crate::units::group::MemberFilter::NonCitizens);
     }
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
         self.log(&[LONE_PATROL, pid(player), bits(x), bits(y)]);
@@ -611,10 +575,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[RESET_PATHS, tag(group) as u32]);
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_CITIZENS, crate::units::group::keeps_citizen, |u| {
-            let citizen = reads::class(u).is_some_and(DryClass::citizen);
-            reads::live_commandable(u) && citizen
-        });
+        self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
     }
     fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
         self.log(&[WALL_PLAN, pid(player), technology as u32, bits(start.0), bits(start.1), bits(end.0), bits(end.1)]);

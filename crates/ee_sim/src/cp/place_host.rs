@@ -176,6 +176,33 @@ fn corners_all(x: i32, y: i32, size: i32, out: &mut Vec<Tile>) {
     out.push([right, bottom]);
 }
 
+/// Dock searches can call into placement and terrain code while evaluating
+/// each fish. Retain handles in player-list order and only the docks' tiles.
+pub struct DockInputs {
+    pub nature: Vec<u64>,
+    pub docks: Vec<Tile>,
+    pub size: i32,
+}
+
+pub(super) fn existing_docks(class: i32, placements: Vec<OwnedPlacement>) -> Vec<Tile> {
+    placements.into_iter().filter(|p| p.unit_type == class && p.hit_points > 0).map(|p| p.tile).collect()
+}
+
+/// The terminal part is reached by following the wall's links, irrespective
+/// of the initial airport's own location and facing.
+pub(super) fn runway(airport: u64, mut unit: impl FnMut(u64) -> EeCpUnitInfo) -> (u32, Tile) {
+    let wall = unit(airport).complex;
+    let info = unit(wall);
+    let mut last = info.next_part;
+    loop {
+        let part = unit(last);
+        if part.next_part == 0 {
+            return (info.facing, part.tile);
+        }
+        last = part.next_part;
+    }
+}
+
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
 /// handles (the C++ objects' addresses; 0: none).
 pub trait PlaceHost {
@@ -228,6 +255,17 @@ pub trait PlaceHost {
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>);
     /// `gWorld.mPlayers[0]`'s units from its `mFirstUnit` (None: no player 0)
     fn nature_units(&mut self) -> Option<Vec<u64>>;
+    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
+        if !self.class_exists(class) {
+            return None;
+        }
+        let nature = self.nature_units()?;
+        let docks = existing_docks(class, self.owned_placements());
+        Some(DockInputs { nature, docks, size: self.class_tile_size(class) })
+    }
+    fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
+        runway(airport, |handle| self.unit(handle))
+    }
     /// `mTowns`: per town (None for a null entry) its `mContinent` and `GetHullCenter()`
     fn towns(&mut self) -> Vec<Option<(u16, Tile)>>;
     /// `mResourceCenters` (0 for a null entry)

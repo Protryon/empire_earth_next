@@ -76,6 +76,7 @@ pub struct EeGfxGobjHost {
 /// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
+    pub collision: &'a ee_sim::geom::collision::CollisionStore,
     pub data_path: *mut c_void,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
@@ -214,7 +215,7 @@ impl PartModels for CacheParts {
 }
 
 fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = cache().load(load.data_path as usize, name, shared)?;
+    let model = cache().load(load.collision, load.data_path as usize, name, shared)?;
     cache().reference(model);
     Some(model)
 }

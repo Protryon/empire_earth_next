@@ -42,9 +42,6 @@ impl ActionReads<'_> {
             i64::from(value),
         );
     }
-    pub(super) fn pause_animation(&mut self) {
-        self.store(PendingStore::Ready(UnitStore::Pause), ActionNote::PauseAnimation, 0);
-    }
     pub(super) fn clear_heading(&mut self) {
         self.store(PendingStore::Ready(UnitStore::ClearHeading), ActionNote::ClearHeading, 0);
     }
