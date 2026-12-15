@@ -200,11 +200,8 @@ pub trait Effect2DHost {
     fn icons_selected(&mut self) -> bool {
         false
     }
-    fn icons_owner(&mut self) -> bool {
+    fn icons_visible(&mut self, _selected: bool) -> bool {
         false
-    }
-    fn ghost_units(&mut self) -> u32 {
-        0
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -398,11 +395,11 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn icons_selected(&mut self) -> bool {
         (self.icons_selected)(self.call)
     }
-    fn icons_owner(&mut self) -> bool {
-        self.unit.with_views(|v| effect_views::icons_owner(v.world, v.source(), v.player()))
-    }
-    fn ghost_units(&mut self) -> u32 {
-        self.ask().ghost_units()
+    fn icons_visible(&mut self, selected: bool) -> bool {
+        self.unit.with_views(|v| {
+            effect_views::icons_owner(v.world, v.source(), v.player())
+                && (selected || ee_sim::app::ghosts::count_in(v.world) != 0)
+        })
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         (self.ground_point)(self.context, at)

@@ -17,7 +17,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
-    pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::player_rest::game::CloakChange;
     pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
@@ -54,7 +53,6 @@ pub(crate) fn native(
     const PAINT_TERRAIN: u32 = SEW + w::EE_SCREENS_SEW_OP_PAINT_TERRAIN;
     const SEW_CLIFFS: u32 = SEW + w::EE_SCREENS_SEW_OP_UPDATE_CLIFFS;
     const LOCAL_PLAYER: u32 = SEW + w::EE_SCREENS_SEW_OP_LOCAL_PLAYER;
-    const SEP_GHOSTS: u32 = SEP + pl::EE_SCREENS_SEP_GHOST_COUNT;
     const SEP_PITCHES: u32 = SEP + pl::EE_SCREENS_SEP_PITCHES;
     const HAS_COMPLEX: u32 = SEU + a::EE_SCREENS_SEU_HAS_COMPLEX;
     const TURNS: u32 = SEU + a::EE_SCREENS_SEU_TURNS;
@@ -136,9 +134,6 @@ pub(crate) fn native(
         }
         PLAYER_COUNT => g_rts().mNumPlayers as i32 as isize,
         LOCAL_PLAYER => crate::gamecpp::player_id(world_current_player(g_world())) as i32 as isize,
-        SEP_GHOSTS | EE_SCREENS_SEAX_GHOST_COUNT => sys::ee_app_ghost_count() as u32 as isize,
-        // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
-        EE_SCREENS_SEAX_GHOST => ee_sim::app::ghosts::at(i(0) as usize).map_or(0, |g| g.to_raw() as isize),
         SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
         HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
         TURNS => (uc(crate::gamecpp::records::unit_class(p)).mAngularAcceleration > 0.0) as isize,

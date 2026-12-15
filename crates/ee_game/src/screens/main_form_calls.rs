@@ -102,14 +102,14 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_MD_GHOST => {
             if a < 0 {
-                return Some(c.ghost_count() as i64);
+                return Some(c.ghost_count(rec) as i64);
             }
             let g = a as u32;
             match b {
-                EE_SCREENS_MF_GHOST_CAN_PLACE => c.ghost_can_place(g) as i64,
-                EE_SCREENS_MF_GHOST_TYPE => c.ghost_type(g) as i64,
-                EE_SCREENS_MF_GHOST_TILE_X => c.ghost_tile_x(g),
-                _ => c.ghost_tile_y(g),
+                EE_SCREENS_MF_GHOST_CAN_PLACE => c.ghost_can_place(rec, g) as i64,
+                EE_SCREENS_MF_GHOST_TYPE => c.ghost_type(rec, g) as i64,
+                EE_SCREENS_MF_GHOST_TILE_X => c.ghost_tile_x(rec, g),
+                _ => c.ghost_tile_y(rec, g),
             }
         }
         EE_SCREENS_MF_OP_MD_BUILD => {

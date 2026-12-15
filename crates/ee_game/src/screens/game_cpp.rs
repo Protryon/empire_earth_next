@@ -903,11 +903,11 @@ shims! {
     fn first_distance_squared(rec: &FormCallHead, x: f32, y: f32, z: f32) -> f32 = ui15a_direct::first_distance_squared;
     fn first_min_range(rec: &FormCallHead) -> f32 = ui14a_direct::first_min_range;
     fn player_add_event(x: i64, y: i64, kind: i32) = ui15a_direct::player_add_event;
-    fn ghost_count() -> u32 = uit_globals::ghost_count;
-    fn ghost_can_place(ghost: u32) -> bool = uit_direct::ghost_can_place;
-    fn ghost_type(ghost: u32) -> u32 = uit_direct::ghost_type;
-    fn ghost_tile_x(ghost: u32) -> i64 = uit_direct::ghost_tile_x;
-    fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
+    fn ghost_count(rec: &FormCallHead) -> u32 = uit_globals::ghost_count;
+    fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_can_place;
+    fn ghost_type(rec: &FormCallHead, ghost: u32) -> u32 = uit_direct::ghost_type;
+    fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_x;
+    fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
     fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;

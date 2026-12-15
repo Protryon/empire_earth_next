@@ -44,7 +44,12 @@ pub fn grid_mode() -> i32 {
 }
 
 /// The render object `kind`'s pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone).
-pub fn pass(session: &ee_sim::world::game_hooks::SharedWorld, kind: u8, which: u32) {
+pub fn pass(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    kind: u8,
+    which: u32,
+) {
     let ro = core::ptr::null_mut();
     if which == 2 && kind == TERRAIN {
         #[cfg(not(test))]
@@ -61,10 +66,10 @@ pub fn pass(session: &ee_sim::world::game_hooks::SharedWorld, kind: u8, which: u
         (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro),
         (GROUND_SHADOWS, 0) => {
             render_object::ee_gamecpp_ro_fn10c036(&session.camera);
-            render_object::ee_gamecpp_ro_fill_render_lists(session);
+            render_object::ee_gamecpp_ro_fill_render_lists(owner, session);
         }
         (GROUND_SHADOWS, 2) => ro_views::ee_gamecpp_gs_render_scene(),
-        (UNITS, 0) => render_object::ee_gamecpp_ro_fill_render_lists(session),
+        (UNITS, 0) => render_object::ee_gamecpp_ro_fill_render_lists(owner, session),
         (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(&session.camera, false),
         (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(&session.camera),
         (WATER, 0) => {

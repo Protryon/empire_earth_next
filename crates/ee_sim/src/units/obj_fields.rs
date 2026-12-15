@@ -246,10 +246,6 @@ impl GhostKey {
     pub fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
         self.read(world).map(GhostView::snapshot)
     }
-
-    pub fn snapshot(self) -> Option<GhostSnapshot> {
-        crate::app::ghosts::inspect(self, |list| list.snapshot())
-    }
 }
 
 /// Publishing appends the placement after its final edit. An orientation
