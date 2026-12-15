@@ -75,7 +75,6 @@ pub enum ClassField {
     WaterKind,
     IsWall,
     ShootsHigh,
-    BlocksTile,
     IsMelee,
     Family,
     Pitches,
@@ -107,7 +106,6 @@ impl ClassField {
             Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
-            Self::BlocksTile => i64::from(cls.fields.mBlocksTile),
             Self::IsMelee => i64::from(cls.fields.mIsMelee),
             Self::Family => i64::from(cls.fields.mFamily),
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
@@ -212,7 +210,6 @@ pub enum Query {
     GatheredValid,
     PreviousNext,
     HasClass,
-    Locked,
     Collidable,
     Deletable,
     #[cfg(test)]
@@ -607,7 +604,6 @@ impl Query {
                 linked(cx.mPreviousPart.and_then(|id| units.get(id)).and_then(|p| p.complex.mNextPart))
             }
             Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
-            Self::Locked => i64::from(cx.mIsLocked),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),
             #[cfg(test)]
@@ -1242,7 +1238,6 @@ mod recording {
         CurrentPlayerHandle,
         DropPath,
         DropFinishedGoals,
-        UnitDisabledUnprotected,
         IsTransport,
         IsAirBase,
         TileTerrain,
@@ -1278,7 +1273,6 @@ mod recording {
         PartSightOff,
         PartSightOn,
         OtherIsFoundation,
-        IsFoundationNow,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1332,7 +1326,6 @@ mod recording {
         AbandonGoal,
         QueueAbandonFront,
         SightReady,
-        GateIsSidePart,
         FreeCamera,
         CreateAreaEffect,
         UnitModelParts,

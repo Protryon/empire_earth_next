@@ -466,9 +466,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn other_is_foundation(&mut self, _unit: u64, other: u64) -> bool {
         is_foundation(other) != 0
     }
-    fn is_foundation_now(&mut self, unit: u64) -> bool {
-        is_foundation(unit) != 0
-    }
     fn add_dead_statistic(&mut self, unit: u64) -> i32 {
         crate::units::player_rest::game::ee_units_dead_unit_statistic(unit)
     }
