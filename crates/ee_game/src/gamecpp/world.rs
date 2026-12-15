@@ -1038,12 +1038,7 @@ fn world_create_players(w: P, st: P) {
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
-            crate::tech_tree::objects::tree_walk(
-                tree,
-                ee_sim::tech::nodes::EeTechTreeOp::ResetEpochRange,
-                start as i32,
-                end as i32,
-            );
+            crate::tech_tree::host::Game.tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
         while let Some(unit) = placements.queue_until_effect(sf(st).mMap as u64, !sf(st).mIsLoadedGame) {

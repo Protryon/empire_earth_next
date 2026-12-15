@@ -7,10 +7,7 @@
 use std::ffi::c_void;
 
 use ee_sim::ids::{TechNodeId, TechTreeId};
-use ee_sim::tech::nodes::{
-    ee_tech_walk_node, ee_tech_walk_tree, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechTreeFields,
-    EeTechTreeOp,
-};
+use ee_sim::tech::nodes::{ee_tech_walk_node, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechTreeFields};
 use ee_sim::tech::store;
 use ee_sim::tech::tree_objects as to;
 
@@ -154,11 +151,6 @@ pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P)
     let tree = tree_of(node);
     let actor = ee_sim::tech::nodes::WalkActor { researcher: None, player: unit };
     ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, actor)
-}
-
-/// `EETechTree::Walk`.
-pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) {
-    ee_tech_walk_tree(&super::host::Game, op, live_tree(tree), a, b, None)
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).

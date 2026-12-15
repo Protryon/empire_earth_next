@@ -154,12 +154,7 @@ fn action(action: CheatAction, player: u32) {
                 && epoch > EPOCH_PREHISTORIC
                 && epoch > crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl)) as i32
             {
-                crate::tech_tree::objects::tree_walk(
-                    crate::tech_tree::objects::player_tree(pl),
-                    ee_sim::tech::nodes::EeTechTreeOp::SetEpoch,
-                    epoch as i32,
-                    0,
-                );
+                crate::tech_tree::host::Game.tree(crate::tech_tree::objects::player_tree(pl)).set_epoch(epoch as i32);
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
