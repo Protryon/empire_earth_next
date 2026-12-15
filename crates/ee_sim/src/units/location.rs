@@ -13,7 +13,7 @@
 //! Reentrancy: no lock is held across a host call; `Start` and `FaceYaw` read the record before their host calls
 //! and write nothing.
 
-use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::{BodySnapshot, GoalAction};
 use std::f32::consts::{PI, TAU};
 
 use ee_base::math::transform::RotationOrder;
@@ -62,28 +62,12 @@ pub fn get(goal: u64) -> EeUnitsLocationGoal {
 
 pub(super) fn with_argument(goal: u64) -> (bool, EeUnitsLocationGoal) {
     let order = GoalOrder::read(goal);
-    (order.base.is_some_and(|b| b.b1c), order.point.location())
+    (order.base.is_some_and(|b| b.b1c), order.body.location())
 }
 
 /// The location body is readable directly during construction. Movement,
 /// however, also checks the base kind before following an inherited point.
-#[derive(Default)]
-pub(super) enum OrderPoint {
-    #[default]
-    None,
-    Location(EeUnitsLocationGoal),
-    Heal([u32; 3]),
-}
-
-impl OrderPoint {
-    pub(super) fn from_state(state: &GoalKind) -> Self {
-        match state {
-            GoalKind::Location(l) => Self::Location(*l),
-            GoalKind::Heal(h) => Self::Heal(h.location),
-            _ => Self::None,
-        }
-    }
-
+impl BodySnapshot {
     pub(super) fn location(&self) -> EeUnitsLocationGoal {
         match self {
             Self::Location(l) => *l,
@@ -109,11 +93,11 @@ pub(super) fn movement(goal: u64) -> EeUnitsLocationGoal {
         return EeUnitsLocationGoal::default();
     }
     let order = GoalOrder::read(goal);
-    order.base.and_then(|b| order.point.movement(b.kind)).unwrap_or_default()
+    order.base.and_then(|b| order.body.movement(b.kind)).unwrap_or_default()
 }
 
 pub(super) fn movement_of(record: &crate::world::Goal) -> Option<EeUnitsLocationGoal> {
-    OrderPoint::from_state(&record.state).movement(record.kind)
+    BodySnapshot::from_state(&record.state).movement(record.kind)
 }
 
 /// Apply an order to its live goal. In particular, a queued formation
