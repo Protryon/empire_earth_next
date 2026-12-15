@@ -1,5 +1,6 @@
 //! Technology queries for the classic Lua hosts. The player and node are already
 //! known at the binding, so look them up by typed key, without another player lookup.
+use crate::cp::Selection;
 use crate::ids::TechNodeId;
 use crate::tech::nodes::EeTechNodeOp;
 use crate::tech::tree_objects as to;

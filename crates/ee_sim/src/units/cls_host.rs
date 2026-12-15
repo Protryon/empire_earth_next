@@ -324,13 +324,8 @@ impl BuildingHost for ClsGame {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
     }
-    fn gate_unit_info(&mut self, obj: u64) -> (i32, u8, u32, f32) {
-        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
-            let c = cls?;
-            Some((u.unit.mHitPoints, c.fields.mDomains, c.fields.mUnitType, c.fields.mInnerCollisionSphere))
-        })
-        .flatten()
-        .unwrap_or((0, 0, 0, 0.0))
+    fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
+        self.0.inspect_unit(obj, Some(crate::units::uu::Overlap::Set(crate::units::cls_building::GATE_SET)))
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -366,9 +361,6 @@ impl BuildingHost for ClsGame {
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
         // EEGetUnitsNear (ee_units_uu_units_near's units)
         crate::units::uu_ffi::units_near(point, radius)
-    }
-    fn unit_set_contains(&mut self, unit_type: u32, set: i32) -> bool {
-        self.0.unit_set_contains(unit_type, set)
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.0.enemy(player, other_id)

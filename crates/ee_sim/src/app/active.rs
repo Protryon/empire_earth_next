@@ -72,15 +72,16 @@ fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bo
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn swap_kind(unit: u64) -> i32 {
-    crate::units::rec::with_world_unit(unit, |w, _, _| {
-        classify(&w.active_lists.swaps, unit as usize, |handle| {
-            let u = w.units().get_by_handle(handle as u64).expect("referenced swap unit");
-            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.complex.mIsCitizen)
-        })
+/// Resolve the first matching replacement in the caller's unit snapshot.
+/// Keep staged player handles in comparisons during load and conversion.
+pub(crate) fn swap_kind(w: &crate::World, unit: u64) -> i32 {
+    if w.units().get_by_handle(unit).is_none() {
+        return 0;
+    }
+    classify(&w.active_lists.swaps, unit as usize, |handle| {
+        let u = w.units().get_by_handle(handle as u64).expect("referenced swap unit");
+        (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.complex.mIsCitizen)
     })
-    .unwrap_or(0)
 }
 
 #[cfg(not(test))]
@@ -327,6 +328,21 @@ impl<'a> Lists<'a> {
 #[cfg(test)]
 mod swap_tests {
     use super::*;
+
+    #[test]
+    fn a_removed_handle_is_not_classified_against_the_reused_slot() {
+        let mut world = crate::World::new();
+        let (id, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (_, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.active_lists.swaps.push([old as usize, new as usize]);
+        assert_eq!(swap_kind(&world, old), 1);
+        assert_eq!(swap_kind(&world, new), 3);
+        let removed = world.units_mut().remove(id).unwrap();
+        let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        assert_eq!(swap_kind(&world, old), 0);
+        assert_eq!(swap_kind(&world, replacement), 0);
+        drop(removed);
+    }
 
     #[test]
     fn first_pair_wins_and_owner_change_precedes_citizen_change() {

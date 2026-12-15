@@ -365,7 +365,7 @@ fn hud_reads_over_the_views() {
     });
     {
         let t = WorldScope::read();
-        let cv = UnitView::of_id(t.token(), container_id).expect("arena container view");
+        let cv = UnitView::of(t.token(), container_id).expect("arena container view");
         assert_eq!(cv.location(), [4.0, 6.0, 0.0]);
     }
     let dead_id = ee_sim::world::game_hooks::with_world_mut(|w| {

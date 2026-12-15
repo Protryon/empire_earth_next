@@ -29,7 +29,7 @@ ee_base::cpp_shims! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
-    fn player_recount(player: usize) = rust::player_recount;
+    fn player_recount(roster: PopulationRoster) = rust::player_recount;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = self::player_clear;
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
@@ -79,10 +79,8 @@ mod rust {
         ee_sim::units::player_units::active_player_count(&roster.0)
     }
     /// `EEPlayer::RecountPopulation`
-    pub fn player_recount(player: usize) {
-        if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
-            ee_sim::units::player::with_ref(&refs, |p| p.recount_population());
-        }
+    pub fn player_recount(roster: super::PopulationRoster) {
+        ee_sim::units::player_units::recount_roster(&roster.0);
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(player: usize, checksum: usize) {
@@ -174,17 +172,12 @@ pub fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bo
     for i in 1..n as usize {
         roster.0[i - 1] = player(c, world, i) as u64;
     }
-    let active = if roster.0.iter().any(|&p| p != 0) { c.active_players(roster) } else { 0 };
+    let populated = roster.0.iter().any(|&p| p != 0);
+    let active = if populated { c.active_players(roster) } else { 0 };
     let r = f(c, world);
     r.mPlayerPopulationLimit = (r.mPopulationLimit as u32).checked_div(active).map_or(0, |v| v as i32);
-    if !recount {
-        return;
-    }
-    for i in 1..n as usize {
-        let p = player(c, world, i);
-        if p != 0 {
-            c.player_recount(p);
-        }
+    if recount && populated {
+        c.player_recount(roster);
     }
 }
 
@@ -380,8 +373,8 @@ mod tests {
         assert_eq!(w.mPlayerPopulationLimit, 400);
         let calls = c.calls();
         assert!(calls.contains("active_players(PopulationRoster([11, 0, 13, 0,"));
-        assert!(!calls.contains("player_recount(10)"));
-        assert_eq!(c.count("player_recount"), 2);
+        assert!(calls.contains("player_recount(PopulationRoster([11, 0, 13, 0,"));
+        assert_eq!(c.count("player_recount"), 1);
         let mut c = fake(&mut w);
         update_population_limit(&mut c, 1, false);
         assert_eq!(w.mPlayerPopulationLimit, 0, "no active player");

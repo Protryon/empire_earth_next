@@ -122,8 +122,8 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
-    /// `ee_units_pg_new()`
-    fn pg_new(&mut self) -> u64;
+    /// Allocate the route and resolve its owner's player ID.
+    fn pg_new(&mut self, player: u64) -> (u64, u32);
     /// `ee_units_pg_add_point(group, x, y, player)`
     fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32);
     /// `ee_units_pg_dereference(group)`
@@ -213,8 +213,7 @@ pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) 
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
 pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f32) {
-    let group = h.pg_new();
-    let player_id = h.player_id(player);
+    let (group, player_id) = h.pg_new(player);
     h.pg_add_point(group, x, y, player_id);
     h.add_patrol_group(player, group);
     h.pg_dereference(group);
@@ -426,7 +425,7 @@ pub(crate) fn targetable_input(
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
-/// UnitView::by_id's saved index and store fallback, even across reload.
+/// UnitView::of's saved index and store fallback, even across reload.
 pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
     if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
         return false;
@@ -610,8 +609,9 @@ pub(crate) mod game {
                 0,
             ) as u64
         }
-        fn pg_new(&mut self) -> u64 {
-            crate::units::patrol_group::ee_units_pg_new()
+        fn pg_new(&mut self, player: u64) -> (u64, u32) {
+            use crate::units::player_native::PlayerMutation;
+            crate::units::patrol_group::NewLone(player).apply()
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
             crate::units::patrol_group::game_add_point(group, x, y, player)

@@ -606,14 +606,49 @@ pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.write_record(s.unit, Change::Field(Field::ClearHeld));
 }
 
-/// `ClearBuildTargets()`: the citizen's build queue emptied, each building released.
-pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    while s.h.read_record(s.unit, Query::TargetCount) != 0 {
-        s.h.citizen_front_dereference(s.unit);
-        s.h.write_record(s.unit, Change::Field(Field::RemoveTarget(0)));
+/// The production queue and the citizen's build targets are separate.
+/// Only a production reset clears both.
+#[derive(Clone, Copy)]
+pub enum BuildQueueStep {
+    Start,
+    ResetProduction,
+    RemoveFront,
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn build_queue(self, step: BuildQueueStep) -> Option<u64> {
+        let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
+        match step {
+            BuildQueueStep::Start => {}
+            BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
+            BuildQueueStep::RemoveFront => {
+                cx.mCitizenBuildQueue.remove(0);
+            }
+        }
+        let Some(&target) = cx.mCitizenBuildQueue.first() else {
+            cx.mHasShiftQueuedBuild = false;
+            return None;
+        };
+        // Even a missing link still occupies a slot that must be removed.
+        Some(self.world.units().handle_of_opt(target))
     }
-    s.h.write_record(s.unit, Change::Field(Field::ClearShiftQueued));
+}
+
+/// Release can reenter gameplay. The front stays linked until release returns,
+/// then its removal and selection of the next live entry share a borrow.
+fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
+    while let Some(target) = h.build_queue(unit, step) {
+        h.citizen_front_dereference(unit, target);
+        step = BuildQueueStep::RemoveFront;
+    }
+}
+
+pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::Start);
+}
+
+pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
 }
 
 /// A detached list still owns each peer reference. We can unlink its
@@ -769,13 +804,11 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::PatrolGroup) as u64 != 0 {
-        s.h.patrol_dereference(s.unit);
+    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
+    if old != 0 {
+        s.h.patrol_dereference(s.unit, old);
     }
-    s.h.write_record(s.unit, Change::Field(Field::PatrolGroup(crate::ids::PatrolGroupId::from_raw(group))));
-    if group != 0 {
-        s.h.patrol_reference(s.unit, group);
-    }
+    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.

@@ -765,8 +765,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(unit, Movement::Show);
     }
-    fn start_gathering(&mut self, unit: u64) {
-        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, true));
+    fn start_gathering(&mut self, unit: u64, resource: u64) {
+        super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
@@ -896,9 +896,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn deactivate_this(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, false);
-    }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        crate::app::active::swap_kind(unit)
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_INSURANCE)

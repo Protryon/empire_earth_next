@@ -234,7 +234,7 @@ pub fn ee_sim_driver_combat_sweep(
                 ids.extend(unit.complex_unit().and_then(|u| u.unit_id()));
             }
         });
-        let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of_id(token, id)).collect();
+        let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of(token, id)).collect();
         for adjacent in all.windows(2) {
             pair(&h, adjacent[0], adjacent[1], other);
         }

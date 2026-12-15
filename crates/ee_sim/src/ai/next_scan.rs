@@ -69,7 +69,7 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
             units.get_mut(f.tree_id).unwrap().rts.mNext = None;
             units.get_mut(f.soldier_id).unwrap().rts.mNext = Some(f.cargo_id);
         });
-        let cargo = UnitView::of_id(token, f.cargo_id).unwrap().handle();
+        let cargo = UnitView::of(token, f.cargo_id).unwrap().handle();
         let mut visited = Vec::new();
         let found = cursor.next_matching(|_, u| {
             visited.push(u.handle());

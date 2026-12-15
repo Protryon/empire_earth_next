@@ -301,7 +301,7 @@ impl AgHost for AgGame {
         (io.i[0] as i32, io.i[1] as i32)
     }
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
-        crate::units::location::PathEdit::Formation { behind }.apply(goal);
+        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind }).apply(goal);
     }
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
         if goal == 0 {

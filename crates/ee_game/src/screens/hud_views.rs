@@ -18,6 +18,8 @@
 use super::world_stack;
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::units::group_host::GameGroups;
+use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
@@ -342,8 +344,8 @@ pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
 /// form's `EEMouseModeOp`; the visibility, attack, wonder set, range and caster reads stay the C++'s).
 pub(crate) fn mouse_mode(call: &super::hud_direct::FormCallHead, op: u32, a: i64) -> Option<i64> {
     use crate::screens::mouse_modes::*;
-    let picked = || UnitView::of_id(call.scope.token(), call.o.mPicked?);
-    let first = || UnitView::of_id(call.scope.token(), call.o.mFirst?);
+    let picked = || UnitView::of(call.scope.token(), call.o.mPicked?);
+    let first = || UnitView::of(call.scope.token(), call.o.mFirst?);
     let complex = || picked().and_then(|u| u.complex_unit());
     let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
@@ -402,10 +404,13 @@ pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
 pub(crate) fn selection_takes_facing() -> bool {
     WorldScope::with_current(|t| {
         let Some(player) = current(t) else { return false };
-        ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-            groups.selected_units().any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+        GameGroups.inspect(|world, _| {
+            PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
+                groups
+                    .selected_units()
+                    .any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+            })
         })
-        .unwrap_or(false)
     })
 }
 
@@ -603,10 +608,10 @@ impl ScreenWorld<'_> {
 
 /// Inspect the selection of the player already resolved by the game view.
 fn airport_selected(player: PlayerView<'_>) -> bool {
-    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-        groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT)
+    GameGroups.inspect(|world, _| {
+        PlayerGroups::in_world(world, player.handle())
+            .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
     })
-    .unwrap_or(false)
 }
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.

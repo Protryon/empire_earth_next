@@ -602,7 +602,7 @@ impl Store {
         true
     }
 
-    /// The object of the record under `id` (no read of the object: the world views' lookup, `UnitView::by_id`).
+    /// The object of the record under `id` (no read of the object: the world views' lookup, `UnitView::of`).
     pub fn object_of(&self, id: u32) -> Option<u64> {
         self.records.get(&id).map(|r| r.object)
     }
@@ -878,6 +878,12 @@ impl crate::World {
         self.unit_store.records.get(&id).map(|r| fresh(r, self.record_tables()))
     }
 
+    /// Reject a reused ID before refreshing any fields on the replacement.
+    pub(super) fn update_record(&self, id: u32, object: u64) -> Option<EeUnitRecord> {
+        let record = self.unit_store.records.get(&id)?;
+        (record.object == object).then(|| fresh(record, self.record_tables()))
+    }
+
     /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
     /// traversal of the live chain, including units absent from this store.
     pub(super) fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
@@ -895,6 +901,7 @@ impl crate::World {
 
 /// Read the current owner of an ID. Update sequences must still check that
 /// this is the object they began updating, since callbacks can reuse an ID.
+#[cfg(test)]
 pub(super) fn live_record(id: u32) -> Option<EeUnitRecord> {
     crate::world::game_hooks::with_world(|world| world.unit_record(id))
 }

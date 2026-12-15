@@ -273,8 +273,8 @@ pub trait GoalHost {
     fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
         self.unit_host().find_unit(id, complex)
     }
-    fn find_ghost(&mut self, id: u32) -> u64 {
-        crate::units::gather::GatherHost::find_ghost(&mut self.unit_host(), id, false)
+    fn restore_target(&mut self, id: u32) -> u64 {
+        crate::units::gather::GatherHost::restore_target(&mut self.unit_host(), id, false)
     }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);

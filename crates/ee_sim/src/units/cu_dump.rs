@@ -108,8 +108,8 @@ impl Report {
                 text.push_str(&format_goal(first as usize));
                 write_location(&mut text, goal(), &mut point);
                 let current = goal();
-                if goal_obj::goal_kind_at(current as usize) == crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8 {
-                    if goal_calls::ee_units_location_goal_of(current).auto_waypoint {
+                if let Some(auto) = goal_obj::GoalOrder::read(current).auto_waypoint() {
+                    if auto {
                         text.push_str("OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n");
                     } else {
                         text.push_str("OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n");
@@ -255,6 +255,13 @@ mod tests {
         let (id, unit, group, a, b) = with_world_mut(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
+            w.goals_mut().set_kind_state(
+                b.to_raw(),
+                crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
+                    auto_waypoint: true,
+                    ..Default::default()
+                }),
+            );
             let group = w.groups_mut().alloc(Default::default());
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -286,7 +293,8 @@ mod tests {
         assert!(text.contains("detail\nsecond section\nOUT OF SYNCH DUMP:  Waypoint Size:0\n"));
         assert_eq!(text.matches("Goal Location (x)").count(), 2);
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
-        assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 2);
+        assert_eq!(text.matches("Location Goal Is An AutoWaypoint").count(), 1);
+        assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
         assert!(!text.contains("Unit Area Effects Generated"));
         with_world_mut(|w| {

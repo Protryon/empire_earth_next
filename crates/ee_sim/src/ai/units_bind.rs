@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::cp::Selection;
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -231,7 +232,7 @@ pub(super) struct Game<'t> {
 
 impl<'t> Game<'t> {
     fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of_id(self.t, id)
+        UnitView::of(self.t, id)
     }
 
     pub(super) fn unit(&self, handle: u64) -> Option<UnitView<'t>> {

@@ -248,7 +248,9 @@ pub enum GoalOp {
     Hunt,
     SetGathered,
     LastWaypoint,
-    FindGhost,
+    RestoreTarget {
+        complex: bool,
+    },
     LineToUnitBlocked,
     Accessible,
     /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
@@ -432,10 +434,6 @@ pub enum GoalOp {
     FindAction,
     /// `a->SetGoal(EEUGRust::NewAttackUnit(a, b, i[0] != 0, false), 1, 0)`
     SetAttackGoal,
-    /// `EEFindLoadedGhost(a)`
-    FindLoadedGhost,
-    /// `EEFindLoadedGhostUnit(a)`
-    FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
@@ -523,20 +521,41 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
-/// Bodies that start a load by copying their current record. Capture only
-/// after the base callbacks, and never retain an arena reference while reading.
-pub(super) enum LoadBody {
+/// Copy only the fixed-size goal bodies needed after a World borrow.
+/// Manifest lists and exploration sets stay with the arena.
+pub(super) enum BodySnapshot {
     Other,
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Gather(crate::units::gather::Gather),
+    Patrol(crate::units::patrol::Patrol),
     Location(crate::units::location::EeUnitsLocationGoal),
+}
+
+impl BodySnapshot {
+    fn from_state(state: &crate::world::GoalKind) -> Self {
+        use crate::world::GoalKind;
+        match state {
+            GoalKind::Build(b) => Self::Build(*b),
+            GoalKind::Calamity(c) => Self::Calamity(*c),
+            GoalKind::Gather(g) => Self::Gather(*g),
+            GoalKind::Patrol(p) => Self::Patrol(*p),
+            GoalKind::Location(l) => Self::Location(*l),
+            _ => Self::Other,
+        }
+    }
+
+    /// Operations crossing a callback must obtain the current generation again.
+    pub(super) fn read(goal: u64) -> Self {
+        goal_obj::with_goals(|goals| goals.kind_state(goal).map_or(Self::Other, Self::from_state))
+    }
 }
 
 /// Loading the six serialized fields must preserve the runtime active flag.
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Path(crate::units::location::PathEdit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -547,12 +566,13 @@ pub(super) enum GoalUpdate {
 }
 
 impl GoalUpdate {
-    pub(super) fn apply(self, goal: u64) -> LoadBody {
+    pub(super) fn apply(self, goal: u64) -> BodySnapshot {
         goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
     }
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> LoadBody {
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> BodySnapshot {
         use crate::world::GoalKind;
         match self {
+            Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -570,23 +590,17 @@ impl GoalUpdate {
                 }
             }
             Self::Restore(f) => {
-                let Some(g) = goals.get_raw_mut(goal) else { return LoadBody::Other };
+                let Some(g) = goals.get_raw_mut(goal) else { return BodySnapshot::Other };
                 g.action = f.action;
                 g.b1c = f.b1c;
                 g.id = f.id;
                 g.b1d = f.b1d;
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
-                return match &g.state {
-                    GoalKind::Build(b) => LoadBody::Build(*b),
-                    GoalKind::Calamity(c) => LoadBody::Calamity(*c),
-                    GoalKind::Gather(g) => LoadBody::Gather(*g),
-                    GoalKind::Location(l) => LoadBody::Location(*l),
-                    _ => LoadBody::Other,
-                };
+                return BodySnapshot::from_state(&g.state);
             }
         }
-        LoadBody::Other
+        BodySnapshot::Other
     }
 }
 
@@ -999,9 +1013,6 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new()
-    }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
     }
@@ -1890,8 +1901,8 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply(goal);
     }
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
+        self.op(GoalOp::RestoreTarget { complex }, u64::from(id), 0) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
@@ -2131,14 +2142,16 @@ pub(super) fn run_record(
             return i64::from(result);
         }
         match (dispatch.1, start) {
-            (GOAL_BUILD_REPAIR, LoadBody::Build(b)) => {
+            (GOAL_BUILD_REPAIR, BodySnapshot::Build(b)) => {
                 return i64::from(crate::units::build::load_state(b, goal, version, &mut h))
             }
-            (GOAL_CAST_CALAMITY, LoadBody::Calamity(c)) => {
+            (GOAL_CAST_CALAMITY, BodySnapshot::Calamity(c)) => {
                 return i64::from(crate::units::calamity::load_state(c, goal, &mut h))
             }
-            (GOAL_GATHER, LoadBody::Gather(g)) => return i64::from(crate::units::gather::load_state(g, goal, &mut h)),
-            (GOAL_LOCATION, LoadBody::Location(l)) => {
+            (GOAL_GATHER, BodySnapshot::Gather(g)) => {
+                return i64::from(crate::units::gather::load_state(g, goal, &mut h))
+            }
+            (GOAL_LOCATION, BodySnapshot::Location(l)) => {
                 return i64::from(crate::units::location::load_state(l, goal, version, &mut h))
             }
             _ => {}
@@ -2319,14 +2332,14 @@ mod archive_tests {
         let updated = EeUnitsLocationGoal { forced_move: true, location: [9., -7., 3.], ..Default::default() };
         arena.set_kind_state(handle, GoalKind::Location(updated));
         let start = GoalUpdate::Restore(base).apply_in(&mut arena, handle);
-        assert!(matches!(start,LoadBody::Location(location) if location==updated));
+        assert!(matches!(start,BodySnapshot::Location(location) if location==updated));
         let record = arena.get(id).unwrap();
         assert!(record.is_active);
         assert_eq!(record.id, 77);
         arena.remove(id);
         let replacement = arena.alloc(GOAL_LOCATION, false, 0);
         let current_id = arena.get(replacement).unwrap().id;
-        assert!(matches!(GoalUpdate::Restore(base).apply_in(&mut arena, handle), LoadBody::Other));
+        assert!(matches!(GoalUpdate::Restore(base).apply_in(&mut arena, handle), BodySnapshot::Other));
         assert_eq!(arena.get(replacement).unwrap().id, current_id);
     }
 }

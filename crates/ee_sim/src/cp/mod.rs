@@ -67,13 +67,6 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
-}
-
 /// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
@@ -95,17 +88,35 @@ pub(crate) enum Owner {
     Slot(u32),
 }
 
-impl Owner {
-    fn in_world(self, world: &crate::World) -> Option<&crate::world::Player> {
+/// Borrow all inputs to a CP query together. A projection may borrow the
+/// selected player, class or map, but only owned results can leave the read.
+pub(crate) trait Selection: Sized {
+    type Matched<'w>;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>>;
+
+    fn read<R>(self, read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| self.select_in(world).map(|matched| read(world, matched)))
+    }
+}
+
+impl<A: Selection, B: Selection> Selection for (A, B) {
+    type Matched<'w> = (A::Matched<'w>, B::Matched<'w>);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        Some((self.0.select_in(world)?, self.1.select_in(world)?))
+    }
+}
+
+impl Selection for Owner {
+    type Matched<'w> = &'w crate::world::Player;
+
+    fn select_in(self, world: &crate::World) -> Option<&crate::world::Player> {
         match self {
             Self::Player(handle) => world.player_by_handle(handle),
             Self::Installed(handle) => world.player(world.player_id_of_addr(handle as usize)?),
             Self::Slot(index) => world.player(crate::ids::PlayerId::from_index(index as usize)?),
         }
-    }
-
-    pub(crate) fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
-        cp_world(|w| self.in_world(w).map(|owner| read(w, owner)))
     }
 }
 
@@ -135,26 +146,24 @@ impl From<crate::ids::UnitId> for UnitKey {
     }
 }
 
-impl UnitKey {
-    fn id_in(self, world: &crate::World) -> Option<crate::ids::UnitId> {
+impl Selection for UnitKey {
+    type Matched<'w> = crate::ids::UnitId;
+
+    fn select_in(self, world: &crate::World) -> Option<crate::ids::UnitId> {
         match self {
             Self::Handle(handle) => unit_id_in(world, handle),
             Self::Id(id) => Some(id),
         }
     }
+}
 
-    // Resolve the handle once and keep the generational key for the entire
-    // query. An ID from a previous callback must still match at get time.
-    fn read<R>(self, read: impl FnOnce(&crate::World, crate::ids::UnitId) -> Option<R>) -> Option<R> {
-        cp_world(|w| read(w, self.id_in(w)?))
-    }
-
+impl UnitKey {
     fn edit_in(
         self,
         world: &mut crate::World,
         change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>,
     ) -> u64 {
-        let Some(unit) = self.id_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
+        let Some(unit) = self.select_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
         let detached = change(unit);
         world.units().handle_of_opt(detached)
     }
@@ -181,7 +190,7 @@ fn read_unit<R>(
     key: impl Into<UnitKey>,
     read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
 ) -> Option<R> {
-    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?)))
+    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
 }
 
 /// Shared-read helper for a live player handle inside `cp`.
@@ -207,12 +216,12 @@ mod access_tests {
         let player = world.register_unplaced_player(Box::new(Player::new()));
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.stage_player(slot, player as usize);
-        assert_eq!(Owner::Player(player).in_world(&world).unwrap().as_handle(), player);
-        assert!(Owner::Slot(2).in_world(&world).is_none());
-        assert!(Owner::Installed(player).in_world(&world).is_none());
+        assert_eq!(Owner::Player(player).select_in(&world).unwrap().as_handle(), player);
+        assert!(Owner::Slot(2).select_in(&world).is_none());
+        assert!(Owner::Installed(player).select_in(&world).is_none());
         world.install_player_from_handle(slot, player);
-        assert_eq!(Owner::Slot(2).in_world(&world).unwrap().as_handle(), player);
-        assert_eq!(Owner::Installed(player).in_world(&world).unwrap().as_handle(), player);
+        assert_eq!(Owner::Slot(2).select_in(&world).unwrap().as_handle(), player);
+        assert_eq!(Owner::Installed(player).select_in(&world).unwrap().as_handle(), player);
     }
 
     #[test]

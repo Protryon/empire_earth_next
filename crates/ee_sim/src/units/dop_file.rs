@@ -155,7 +155,6 @@ impl RecordUpdate for ObserveUnit {
 pub(crate) mod game {
     use super::*;
     use crate::units::dop_records::ModelView;
-    use crate::units::obj_fields::with_doppelganger;
     use crate::units::{dm_body::game::Game, dm_dop};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
 
@@ -199,12 +198,11 @@ pub(crate) mod game {
         i64::from(status)
     }
     pub fn save(dop: u64, mut file: CppFile) -> i64 {
-        match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
+        let fields = match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
             Err(status) => return status,
-            Ok(false) => return 0,
-            Ok(true) => {}
-        }
-        let fields = with_doppelganger(dop, |d| d.object.complex).unwrap_or_default();
+            Ok(None) => return 0,
+            Ok(Some(fields)) => fields,
+        };
         ee_data::value_codecs::transform_save(&fields.mTransformation, file);
         let media = rec::with_graphic_fields(fields.mModel.raw() as u64, |g| g.mMediaIndex as i32).unwrap_or(0);
         i64::from(write_tail(&mut file, &fields, media))

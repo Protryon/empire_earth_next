@@ -248,12 +248,12 @@ fn overlapping_reads_can_end_in_either_order() {
     let f = fixture();
     let first = read_token();
     let second = read_token();
-    let soldier = UnitView::of_id(&second, f.soldier_id).unwrap();
+    let soldier = UnitView::of(&second, f.soldier_id).unwrap();
     drop(first);
     assert_eq!(soldier.hit_points(), 90);
     {
         let nested = read_token();
-        assert!(UnitView::of_id(&nested, f.tree_id).is_some());
+        assert!(UnitView::of(&nested, f.tree_id).is_some());
     }
     assert_eq!(soldier.id(), 0x0100_0002);
 }
@@ -262,7 +262,7 @@ fn overlapping_reads_can_end_in_either_order() {
 fn a_unit_view_reads_its_records_and_pointer_members() {
     let f = fixture();
     let t = read_token();
-    let s = UnitView::of_id(&t, f.soldier_id).unwrap();
+    let s = UnitView::of(&t, f.soldier_id).unwrap();
     assert!(s.is_unit() && s.is_complex());
     assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
     assert!(s.is_built(), "the byte 2 is true");
@@ -291,7 +291,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     let flags: u32 = s.complex().get().mFacing;
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
-    let tree = UnitView::of_id(&t, f.tree_id).unwrap();
+    let tree = UnitView::of(&t, f.tree_id).unwrap();
     assert!(tree.is_unit() && !tree.is_complex());
     assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
     assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
@@ -440,17 +440,17 @@ fn a_unit_by_id_is_the_stores_object() {
         })
     });
     let t = read_token();
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
-    assert!(UnitView::by_id(&t, id + 1).is_none());
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
+    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id + 1)).is_none());
     // Simulate a disagreement between the saved index and the plain-state
     // store, then an absent index and finally a stale store entry.
     let saved = crate::ids::SavedUnitId::new(id);
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().register_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(f.tree_addr as u64));
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(f.tree_addr as u64));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().unregister_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
-    assert!(UnitView::by_id(&t, id).is_none());
+    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).is_none());
     crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
 }
 
