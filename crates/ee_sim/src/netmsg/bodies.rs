@@ -366,9 +366,7 @@ pub trait MsgHost {
     fn land_building(&mut self, unit: u64) -> bool;
     fn as_complex(&mut self, unit: u64) -> u64;
     fn in_set(&mut self, unit: u64, set: i64) -> bool;
-    fn decision(&mut self, kind: i64, values: &[i64]) {
-        crate::netmsg::decisions::ee_netmsg_capture_decision(kind as u32, values);
-    }
+    fn decision(&mut self, kind: i64, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
