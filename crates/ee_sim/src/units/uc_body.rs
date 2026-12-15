@@ -974,17 +974,17 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected death class {class} {unit}")
     }
-    fn death_sound(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| {
-            Some(crate::units::rec::unit_view(t, unit)?.stats()?.links().mDeathSound.raw() as u64)
-        })
-        .unwrap_or_default()
-    }
-    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+    fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
-        crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
+        {
+            use crate::units::cu_records::RecordQuery;
+            crate::units::audio::UnitCue::Death.live(unit)
+        }
         #[cfg(test)]
-        panic!("unexpected sound {sound} {parameters:?}")
+        panic!("unexpected death sound for {unit}")
+    }
+    fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
+        sound.play(crate::units::audio::Playback::Spatial(parameters));
     }
     fn building_disabled(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)

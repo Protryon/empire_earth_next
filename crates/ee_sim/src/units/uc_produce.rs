@@ -364,9 +364,10 @@ pub(crate) mod game {
             use crate::units::audio::{self, Playback};
             let current = crate::units::cu_view::current_player().unwrap_or(0);
             if rec::unit_player_handle(producer) == current {
-                let sound = rec::with_unit_upgrade(created, |up| up.links.mCreationSound.raw()).unwrap_or_default();
-                if sound != 0 {
-                    audio::play(sound as u64, Playback::DefaultVolume);
+                use crate::units::cu_records::RecordQuery;
+                let cue = audio::UnitCue::Creation.live(created);
+                if cue.handle != 0 {
+                    cue.play(Playback::DefaultVolume);
                 }
             }
         }

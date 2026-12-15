@@ -83,12 +83,8 @@ impl CitizenHost for Citizen {
             ..Default::default()
         }
     }
-    fn epoch_sound(&self, _: u64, thunder: bool) -> u64 {
-        if thunder {
-            6
-        } else {
-            5
-        }
+    fn epoch_sound(&self, _: u64, thunder: bool) -> crate::units::audio::Cue {
+        crate::units::audio::Cue::mock(if thunder { 6 } else { 5 })
     }
     fn place_effect(&mut self, id: u32, _: [f32; 3]) {
         self.placed.push(id);
@@ -96,8 +92,8 @@ impl CitizenHost for Citizen {
     fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
         [0.5, 0., 1.]
     }
-    fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
-        self.sounds.push((sound, params));
+    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
+        self.sounds.push((sound.handle, params));
     }
     fn work_timer(&self, _: u64) -> i32 {
         self.timer
@@ -328,16 +324,17 @@ impl ConversionHost for Priest {
     fn started(&self, _: u64) -> bool {
         false
     }
-    fn creation_sound(&self, stats: u64) -> u64 {
+    fn conversion_sound(
+        &self,
+        _: u64,
+        ConversionSource { stats, old_player }: ConversionSource,
+    ) -> Option<crate::units::audio::Cue> {
         assert_eq!(stats, 60);
-        70
-    }
-    fn involved(&self, _: u64, old_player: u64) -> bool {
         assert_eq!(old_player, 3);
-        true
+        Some(crate::units::audio::Cue::mock(70))
     }
-    fn play_full(&mut self, sound: u64) {
-        self.events.push(Play(sound))
+    fn play_full(&mut self, sound: crate::units::audio::Cue) {
+        self.events.push(Play(sound.handle))
     }
     fn temple(&self, _: u64) -> bool {
         self.temple
@@ -348,7 +345,7 @@ impl ConversionHost for Priest {
     fn smoke(&self, _: u64) -> u32 {
         self.smoke
     }
-    fn play_tower(&mut self, _: [f32; 3]) {
+    fn play_tower(&mut self, _: u64) {
         self.events.push(Tower)
     }
     fn destroy(&mut self, handle: u32) {

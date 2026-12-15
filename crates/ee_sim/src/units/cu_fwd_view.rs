@@ -679,23 +679,20 @@ impl UnitLife for LiveUnit {
         if effect != 0 {
             unit_effect(unit, effect, false)
         }
-        let sound = || {
-            rec::with_read(|t| rec::unit_view(t, unit).and_then(|u| u.stats()).map(|s| s.links().mDeathSound))
-                .unwrap_or_default()
-        };
-        let link = sound();
-        if !link.is_null() {
+        use crate::units::cu_records::RecordQuery;
+        let link = audio::UnitCue::Death.live(unit).handle;
+        if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 p(class(unit)),
                 p(unit),
-                link.as_ptr().cast(),
+                p(link),
                 &mut volume,
                 &mut pan,
                 &mut pitch,
             );
             // Parameter lookup can invoke class behavior, so read the sound again.
-            audio::play(sound().raw() as u64, Playback::Spatial([volume, pan, pitch]));
+            audio::UnitCue::Death.live(unit).play(Playback::Spatial([volume, pan, pitch]));
         }
     }
     fn class(&self) -> (i64, i64) {

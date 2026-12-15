@@ -368,7 +368,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         use crate::units::upgrade_media::{game::sound, GroupCue};
         let sound = sound(GroupCue::Command { player, unit, cue });
         if let Some(sound) = sound {
-            crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume);
+            sound.play(crate::units::audio::Playback::DefaultVolume);
         }
     }
     fn acknowledgement_delay(&mut self) -> u32 {
