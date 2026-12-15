@@ -167,7 +167,7 @@ impl PendingStore {
         // An attempted store was recorded even if an earlier callback removed
         // its unit or class. Avoid reacquiring World just for that fallback.
         if let Some((code, a, b)) = note {
-            let notes = &mut world.unit_diagnostics.notes;
+            let mut notes = world.shared.recording.unit_notes();
             if code >= ActionNote::ReleaseHealEffect as i32 {
                 notes.action(code, a, b);
             } else {
@@ -235,7 +235,7 @@ mod tests {
 
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(47);
-        world.unit_diagnostics.notes.action_begin(47);
+        world.shared.recording.unit_notes().action_begin(47);
         for (edit, code, a, b) in [
             (UnitStore::LastHitPoints, 20, 0, 1),
             (UnitStore::WorkTimer(-3), ActionNote::SetWorkTimer as i32, -3, 0),
@@ -260,7 +260,7 @@ mod tests {
         expected.update(20, 0, 1);
         PendingStore::HealDelay.commit_in(&mut world, handle, 0, Some((ActionNote::ResetHealSearch as i32, 0, 0)));
         expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
-        let actual = &mut world.unit_diagnostics.notes;
+        let mut actual = world.shared.recording.unit_notes();
         actual.action_end();
         actual.update_commit(47);
         expected.action_end();

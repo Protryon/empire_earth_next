@@ -20,6 +20,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// The digests and the gathered operations.
 #[derive(Debug)]
 pub(crate) struct Notes {
+    pub(crate) reads: crate::units::step::Reads,
     step: u64,
     step_calls: u32,
     state: u64,
@@ -33,6 +34,7 @@ pub(crate) struct Notes {
 impl Default for Notes {
     fn default() -> Self {
         Notes {
+            reads: Default::default(),
             step: FNV_START,
             step_calls: 0,
             state: FNV_START,
@@ -126,13 +128,10 @@ impl Notes {
 /// Unit-step diagnostics belong to the world whose store and models they describe.
 #[derive(Default, Debug)]
 pub(crate) struct Diagnostics {
-    pub(crate) reads: crate::units::step::Reads,
     pub(crate) physics: crate::units::pm_note::PmStepNotes,
-    pub(crate) notes: Notes,
     most_unrecorded: u32,
-    pub(super) last_selection: Vec<String>,
     /// The last tree spot contributes to UUTL even on an unsuccessful search.
-    pub(super) gather_spot: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
+    pub(super) gather_spot: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
     pub(super) class_bodies: std::sync::OnceLock<NoteStream<64>>,
     #[cfg(test)]
     pub(super) utility_host: crate::units::uu_note::TestHost,
@@ -148,6 +147,7 @@ impl Diagnostics {
     }
 }
 
+#[cfg(test)]
 pub(super) fn with<R>(
     f: impl FnOnce(&mut Diagnostics, &std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
 ) -> R {
@@ -157,7 +157,7 @@ pub(super) fn with<R>(
 /// `EEUnitUpdateCommit(id)`: after a unit's step
 pub fn ee_units_note_update_commit(id: u32, recording: &crate::app::capture::Recording) {
     if recording.active() {
-        with(|d, _| d.notes.update_commit(id));
+        recording.unit_notes().update_commit(id);
     }
 }
 
@@ -167,7 +167,10 @@ pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Re
     if !recording.active() {
         return;
     }
-    let (mismatches, (ustm, usst)) = with(|d, _| (d.reads.mismatches, d.notes.commit(ticks)));
+    let (mismatches, (ustm, usst)) = {
+        let mut notes = recording.unit_notes();
+        (notes.reads.mismatches, notes.commit(ticks))
+    };
     if mismatches != 0 {
         eprintln!(
             "EE-UNIT-STEP: a store read (records differing from the members) of unit 0x00000000: Rust {mismatches}, \
@@ -188,13 +191,13 @@ mod tests {
     fn clearing_a_world_detaches_in_flight_notes_and_selection_history() {
         let mut world = crate::World::new();
         let d = &mut world.unit_diagnostics;
-        d.last_selection.push("units=1".into());
+        world.shared.log.last_selection.lock().unwrap().push("units=1".into());
         let utility = world.shared.recording.utilities.stream().enter(true).unwrap();
         let body = d.class_bodies.get_or_init(Default::default).enter(true).unwrap();
         utility.push(9);
         world.clear();
         let fresh = &mut world.unit_diagnostics;
-        assert!(fresh.last_selection.is_empty());
+        assert!(world.shared.log.last_selection.lock().unwrap().is_empty());
         let next_utility = world.shared.recording.utilities.stream().enter(true).unwrap();
         let next_body = fresh.class_bodies.get_or_init(Default::default).enter(true).unwrap();
         utility.finish(1, &[]);
@@ -207,25 +210,27 @@ mod tests {
     fn pending_notes_and_read_failures_are_local_to_one_world_and_one_game() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
-        first.with_unit_store_ctx(|_, d| {
-            d.reads.mismatches = 1;
-            d.notes.step(2, 7, &[9]);
+        {
+            let d = &mut first.unit_diagnostics;
+            let mut notes = first.shared.recording.unit_notes();
+            notes.reads.mismatches = 1;
+            notes.step(2, 7, &[9]);
             assert_eq!(d.physics.note(1, 3, 7, 0, &[]).record, None);
             assert_eq!(d.new_peak(7), Some(7));
             assert_eq!(d.new_peak(7), None);
             assert_eq!(d.new_peak(3), None);
-        });
+        }
 
         let assert_fresh = |world: &mut crate::World| {
-            world.with_unit_store_ctx(|_, d| {
-                assert_eq!(d.reads.mismatches, 0);
-                assert_eq!(d.new_peak(3), Some(3));
-                assert_eq!(d.physics.note(2, 3, 7, 0, &[]).record, None);
-                assert_eq!(d.notes.commit(2), Notes::default().commit(2));
-            });
+            let d = &mut world.unit_diagnostics;
+            let mut notes = world.shared.recording.unit_notes();
+            assert_eq!(notes.reads.mismatches, 0);
+            assert_eq!(d.new_peak(3), Some(3));
+            assert_eq!(d.physics.note(2, 3, 7, 0, &[]).record, None);
+            assert_eq!(notes.commit(2), Notes::default().commit(2));
         };
         assert_fresh(&mut second);
-        assert_eq!(first.unit_diagnostics.reads.mismatches, 1);
+        assert_eq!(first.shared.recording.unit_notes().reads.mismatches, 1);
         first.clear();
         assert_fresh(&mut first);
     }

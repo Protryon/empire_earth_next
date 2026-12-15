@@ -74,11 +74,17 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
 pub(crate) mod game {
     use super::*;
     use crate::units::{rec, unit_geom};
-    struct Game;
+    #[derive(Default)]
+    struct Game {
+        history: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
+    }
 
     impl GtHost for Game {
         fn load(&mut self, unit: u64) -> (i32, u32) {
-            rec::with_unit(unit, |u| (u.unit.mResourceAmount, u.unit.mResourceType)).unwrap_or_default()
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(|world, u| {
+                self.history = Some(world.unit_diagnostics.gather_spot.get_or_init(Default::default).clone());
+                u.map(|u| (u.unit.mResourceAmount, u.unit.mResourceType)).unwrap_or_default()
+            })
         }
         fn resource_type(&mut self, unit: u64) -> u32 {
             rec::with_unit(unit, |u| u.unit.mResourceType).unwrap_or_default()
@@ -87,7 +93,10 @@ pub(crate) mod game {
             crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);
         }
         fn free_spot(&mut self, unit: u64, tree: u64) -> bool {
-            crate::units::uu_note::gather_spot(|spot| crate::units::uu_ffi::find_resource_spot(unit, tree, spot))
+            crate::units::uu_note::gather_spot(
+                self.history.as_deref().expect("tree load precedes the search"),
+                |spot| crate::units::uu_ffi::find_resource_spot(unit, tree, spot),
+            )
         }
         fn animal(&mut self, resource: u64) -> bool {
             rec::with_unit_class(resource, |_, cls| cls.fields.mFamily == 0x11).unwrap_or(false)
@@ -153,7 +162,7 @@ pub(crate) mod game {
         }
     }
     pub fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
-        gather_next_tree(&mut Game, unit, resource)
+        gather_next_tree(&mut Game::default(), unit, resource)
     }
 }
 

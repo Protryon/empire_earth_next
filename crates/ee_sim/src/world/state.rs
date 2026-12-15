@@ -278,6 +278,8 @@ impl World {
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
         self.shared.recording.utilities.reset();
+        *self.shared.recording.unit_notes() = Default::default();
+        self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
         self.collision_period = 1;
     }
@@ -818,15 +820,13 @@ impl World {
     /// refreshes and saved-id syncs never re-enter `with_world`.
     pub(crate) fn with_unit_store_ctx<R>(
         &mut self,
-        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
+        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) -> R,
     ) -> R {
-        let (mut ctx, diagnostics) = self.unit_store_parts();
-        f(&mut ctx, diagnostics)
+        let (mut ctx, recording) = self.unit_store_parts();
+        f(&mut ctx, recording)
     }
 
-    pub(crate) fn unit_store_parts(
-        &mut self,
-    ) -> (crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) {
+    pub(crate) fn unit_store_parts(&mut self) -> (crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) {
         let ctx = crate::units::store::StoreCtx::new(
             &mut self.unit_store,
             &self.goals,
@@ -834,7 +834,7 @@ impl World {
             &self.unit_classes,
             &self.scripts,
         );
-        (ctx, &mut self.unit_diagnostics)
+        (ctx, &self.shared.recording)
     }
 }
 

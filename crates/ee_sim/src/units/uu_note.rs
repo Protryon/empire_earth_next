@@ -12,7 +12,9 @@
 //! audio device's real-time progress, not the game (PORT_LEARNINGS "main merge: the gates on the Lua AI"). Its own
 //! nested calls stay unnoted, as before.
 
-use super::notes::{self, Active, NoteStream};
+#[cfg(test)]
+use super::notes;
+use super::notes::{Active, NoteStream};
 use crate::app::capture::Recording;
 use std::sync::{Arc, Mutex};
 
@@ -104,9 +106,8 @@ fn publish(tick: u32, calls: u32, digest: u64) {
 /// UUTL hashes the output point even if a failed search leaves it unchanged.
 /// Preserve that history in this world's diagnostics. The search can itself
 /// record notes, so it must run with a local point and no outstanding borrow.
-pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
+pub(super) fn gather_spot(history: &Mutex<[f32; 3]>, search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
     // An in-flight search belongs to the original world even if a callback clears it.
-    let history = notes::with(|d, _| d.gather_spot.get_or_insert_with(Default::default).clone());
     let mut point = *history.lock().unwrap_or_else(|e| e.into_inner());
     let found = search(&mut point);
     *history.lock().unwrap_or_else(|e| e.into_inner()) = point;
@@ -402,6 +403,11 @@ mod tests {
             }
         }
         d
+    }
+
+    fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
+        let history = notes::with(|d, _| d.gather_spot.get_or_init(Default::default).clone());
+        super::gather_spot(&history, search)
     }
 
     fn reset(active: bool, tick: u32) {

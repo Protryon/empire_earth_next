@@ -368,6 +368,7 @@ impl OrderWorld for Game<'_> {
 /// The physics frame supplies the player selected by the message's originating
 /// slot. Resolve its group at the point of logging (after a selection executes).
 pub fn ee_units_order_log(
+    log: &crate::world::game_log::GameLog,
     t: &WorldRead,
     player: PlayerView<'_>,
     ty: u8,
@@ -383,7 +384,7 @@ pub fn ee_units_order_log(
     let id = u64::from(player.id());
     if select != 0 {
         let selected = units(&mut w);
-        super::notes::with(|d, _| select_line(&mut d.last_selection, id, &selected, u64::from(time)))
+        select_line(&mut log.last_selection.lock().unwrap_or_else(|e| e.into_inner()), id, &selected, u64::from(time))
     } else {
         order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
     }

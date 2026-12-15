@@ -8,7 +8,7 @@ use crate::units::{uai_fwd_view::action_changed, uca_air, ucb_release};
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
         if self.capture {
-            self.world.unit_diagnostics.notes.action(tag as i32, 0, 0);
+            self.world.shared.recording.unit_notes().action(tag as i32, 0, 0);
         }
     }
 
@@ -62,8 +62,8 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.host.log.push((tag, a, b));
         #[cfg(not(test))]
-        if self.capture {
-            crate::units::notes::with(|d, _| d.notes.action(tag as i32, a, b));
+        if let Some(owner) = self.capture {
+            owner.unit_notes().action(tag as i32, a, b);
         }
     }
     pub(super) fn unit_died(&mut self) {
@@ -432,7 +432,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let (key, handle) = world.units_mut().insert(unit, true);
     let mut expected = crate::units::notes::Notes::default();
     expected.action_begin(42);
-    world.unit_diagnostics.notes.action_begin(42);
+    world.shared.recording.unit_notes().action_begin(42);
     UnitStep::new(&mut world, handle, true)
         .prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
     UnitStep::new(&mut world, handle, true).start_action_goal();
@@ -480,6 +480,6 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         expected.action(tag as i32, 0, 0);
     }
     expected.action_end();
-    world.unit_diagnostics.notes.action_end();
-    assert_eq!(world.unit_diagnostics.notes.commit(99), expected.commit(99));
+    world.shared.recording.unit_notes().action_end();
+    assert_eq!(world.shared.recording.unit_notes().commit(99), expected.commit(99));
 }

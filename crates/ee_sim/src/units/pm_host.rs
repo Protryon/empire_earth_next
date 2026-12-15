@@ -157,7 +157,9 @@ impl PmHost for Game<'_> {
         self.0.is_some()
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        crate::units::notes::with(|d, _| d.notes.state(kind, id, words))
+        if let Some(owner) = self.0 {
+            owner.unit_notes().state(kind, id, words);
+        }
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
         EeUnitsPmUnit { obj }

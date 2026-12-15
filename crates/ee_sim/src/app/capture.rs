@@ -64,6 +64,7 @@ pub enum AreaTick {
 #[derive(Default)]
 pub struct Recording {
     pub(crate) clock: std::sync::Arc<crate::units::physics_save::SessionClock>,
+    unit_notes: Mutex<crate::units::notes::Notes>,
     pub(crate) utilities: crate::units::uu_note::Utilities,
     astar_events: std::sync::atomic::AtomicBool,
     pub(crate) path_query: std::sync::atomic::AtomicBool,
@@ -73,6 +74,12 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// Lock only while folding words or checking a store read. A host callback
+    /// may start another action or note on the same recording.
+    pub(crate) fn unit_notes(&self) -> std::sync::MutexGuard<'_, crate::units::notes::Notes> {
+        self.unit_notes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Include the individual A* queries in addition to their count and digest.
     pub fn set_astar_events(&self, enabled: bool) {
         self.astar_events.store(enabled, std::sync::atomic::Ordering::Relaxed);

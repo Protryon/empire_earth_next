@@ -491,7 +491,7 @@ impl TimerStep {
                 let writes = w.with_unit_store_ctx(|s, d| {
                     step::combat_countdowns(
                         s,
-                        &mut d.reads,
+                        &mut d.unit_notes().reads,
                         id,
                         handle,
                         i64::from(reload),
@@ -515,7 +515,7 @@ impl TimerStep {
                         (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
                     ] {
                         let after = written.map_or(before, |n| n as i32);
-                        w.unit_diagnostics.notes.step(
+                        w.shared.recording.unit_notes().step(
                             kind,
                             id,
                             &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
@@ -525,12 +525,14 @@ impl TimerStep {
             }
             Self::HealSearch(tick) => {
                 let before = unit.complex.mHealSearchTimer;
-                let written = w.with_unit_store_ctx(|s, d| step::step_heal(s, &mut d.reads, id, handle, before, tick));
+                let written = w.with_unit_store_ctx(|s, d| {
+                    step::step_heal(s, &mut d.unit_notes().reads, id, handle, before, tick)
+                });
                 if let Some(time) = written {
                     w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
                 }
                 if capture {
-                    w.unit_diagnostics.notes.step(
+                    w.shared.recording.unit_notes().step(
                         STEP_KIND_HEAL_SEARCH,
                         id,
                         &[
@@ -545,11 +547,15 @@ impl TimerStep {
             Self::Rotting(tick) => {
                 let before = unit.complex.mRottingAwayTime;
                 let time = w.with_unit_store_ctx(|s, d| {
-                    step::step_rotting(s, &mut d.reads, id, handle, i64::from(before), i64::from(tick))
+                    step::step_rotting(s, &mut d.unit_notes().reads, id, handle, i64::from(before), i64::from(tick))
                 }) as i32;
                 w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
                 if capture {
-                    w.unit_diagnostics.notes.step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
+                    w.shared.recording.unit_notes().step(
+                        STEP_KIND_ROTTING,
+                        id,
+                        &[before as u32, tick as u32, time as u32],
+                    );
                 }
                 return Some(time);
             }
@@ -559,7 +565,7 @@ impl TimerStep {
                 let (time, amount) = w.with_unit_store_ctx(|s, d| {
                     step::step_resources_rotting(
                         s,
-                        &mut d.reads,
+                        &mut d.unit_notes().reads,
                         id,
                         handle,
                         i64::from(before),
@@ -574,7 +580,7 @@ impl TimerStep {
                 dest.complex.mRottingAwayTime = time as i32;
                 if capture {
                     let after = dest.unit.mResourceAmount;
-                    w.unit_diagnostics.notes.step(
+                    w.shared.recording.unit_notes().step(
                         STEP_KIND_RESOURCES_ROTTING,
                         id,
                         &[before as u32, amount_before as u32, tick as u32, time as u32, after as u32],
