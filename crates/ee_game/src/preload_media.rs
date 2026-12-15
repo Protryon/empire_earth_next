@@ -76,8 +76,7 @@ fn graphic_row(handle: usize) -> Option<Arc<GraphicLease>> {
     crate::sim_world::shared().graphics.lookup(handle)
 }
 
-fn replace_graphics(file: Option<P>) -> i32 {
-    let session = crate::sim_world::shared();
+fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Option<P>) -> i32 {
     let (result, table) = match file {
         Some(file) => read_graphics(file, &session.collision),
         None => (0, Some(GraphicTable::default())),
@@ -427,9 +426,8 @@ fn sounds() -> std::sync::MutexGuard<'static, SoundTable> {
     TABLE.lock().unwrap()
 }
 
-fn replace_sounds(table: SoundTable) {
+fn replace_sounds(owner: &ee_sim::world::game_hooks::SharedWorld, table: SoundTable) {
     // Release the table lock before the old rows unload their samples.
-    let owner = crate::sim_world::shared();
     let old = {
         let mut current = sounds();
         table.publish(&owner.sounds);
@@ -532,8 +530,8 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
 }
 
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
-pub fn delete_media_table() {
-    replace_graphics(None);
+pub(crate) fn delete_media_table(session: &ee_sim::world::game_hooks::SharedWorld) {
+    replace_graphics(session, None);
 }
 
 /// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
@@ -566,8 +564,8 @@ pub fn dump_effect_ids(file: P) {
     }
 }
 
-pub fn unload_effects() {
-    crate::sim_world::shared().graphic_effects.replace(Vec::new());
+pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
+    session.graphic_effects.replace(Vec::new());
 }
 
 // ---- EESoundObject
@@ -584,8 +582,8 @@ pub fn dump_sounds(file: P) {
     }
 }
 
-pub fn unload_sounds() {
-    replace_sounds(SoundTable::default());
+pub(crate) fn unload_sounds(session: &ee_sim::world::game_hooks::SharedWorld) {
+    replace_sounds(session, SoundTable::default());
 }
 
 /// `EESoundObject::Play(volume, pan, pitch)`: loads the sample and plays it once (registered as a one-shot; the
@@ -772,7 +770,7 @@ pub(crate) fn sound_object_index(sound: P) -> i64 {
 
 /// Publish the complete table after decoding all rows. As before, a missing
 /// count leaves the old table intact and a short row is still decoded.
-pub fn load_sounds(file: P) -> i32 {
+pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
     let mut next = SoundTable::default();
     let mut started = false;
     let result = read_table(
@@ -794,7 +792,7 @@ pub fn load_sounds(file: P) -> i32 {
         },
     );
     if started {
-        replace_sounds(next);
+        replace_sounds(session, next);
     }
     result
 }
@@ -810,8 +808,8 @@ fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
 }
 
 /// A graphic is published only after its record and sound links are complete.
-pub fn load_graphic_objects(file: P) -> i32 {
-    replace_graphics(Some(file))
+pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
+    replace_graphics(session, Some(file))
 }
 
 // Keep the registry that owns this table's model IDs through deferred loads.
@@ -849,7 +847,7 @@ fn read_graphics(file: P, collision: &CollisionStore) -> (i32, Option<GraphicTab
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
-pub fn load_effects(file: P) -> i32 {
+pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: P) -> i32 {
     let mut rows = Vec::new();
     let result = read_table(
         file,
@@ -867,7 +865,7 @@ pub fn load_effects(file: P) -> i32 {
             }));
         },
     );
-    crate::sim_world::shared().graphic_effects.replace(rows);
+    session.graphic_effects.replace(rows);
     result
 }
 
@@ -943,10 +941,6 @@ pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
 
 // ---- the C++ forwards
 
-pub fn ee_preload_delete_media_table() {
-    delete_media_table()
-}
-
 pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, index: &mut u32) -> i32 {
     let mut found = 0;
     let result = find_turret_part(object as P, model, &mut found);
@@ -954,26 +948,6 @@ pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, inde
         *index = found;
     }
     result
-}
-
-pub fn ee_preload_unload_effects() {
-    unload_effects()
-}
-
-pub fn ee_preload_unload_sounds() {
-    unload_sounds()
-}
-
-pub(crate) fn load_sounds_file(file: *mut c_void) -> i32 {
-    load_sounds(file as P)
-}
-
-pub(crate) fn load_graphic_objects_file(file: *mut c_void) -> i32 {
-    load_graphic_objects(file as P)
-}
-
-pub(crate) fn load_effects_file(file: *mut c_void) -> i32 {
-    load_effects(file as P)
 }
 
 pub(crate) fn load_music_file(file: *mut c_void) -> i32 {

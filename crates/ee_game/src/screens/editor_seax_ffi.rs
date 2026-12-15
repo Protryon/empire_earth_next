@@ -5,8 +5,7 @@ use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{
-    complex_of, complex_of_in, g_fields, try_with_class, try_with_class_in, try_with_unit, try_with_unit_in,
-    unit_handle_opt, unit_handle_opt_in, with_unit_mut_in,
+    complex_of_in, g_fields, try_with_class, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
 };
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -72,22 +71,16 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    let linked = |part| match owner {
-        Some(owner) => unit_handle_opt_in(owner, part) as isize,
-        None => unit_handle_opt(part) as isize,
+    let cell = match owner {
+        Some(owner) => owner,
+        None => crate::sim_world::cell(),
     };
-    let read_u = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<isize>| match owner {
-        Some(owner) => try_with_unit_in(owner, u, f).flatten(),
-        None => try_with_unit(u, f).flatten(),
+    let linked = |part| unit_handle_opt_in(cell, part) as isize;
+    let read_u = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<isize>| try_with_unit_in(cell, u, f).flatten();
+    let read_part = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<ee_sim::ids::UnitId>| {
+        try_with_unit_in(cell, u, f).flatten()
     };
-    let read_part = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<ee_sim::ids::UnitId>| match owner {
-        Some(owner) => try_with_unit_in(owner, u, f).flatten(),
-        None => try_with_unit(u, f).flatten(),
-    };
-    let complex_handle = |u: usize| match owner {
-        Some(owner) => complex_of_in(owner, u),
-        None => complex_of(u),
-    };
+    let complex_handle = |u: usize| complex_of_in(cell, u);
     Some(match op {
         // the actions' and events' references (UReferenceCounter's: Rust's)
         #[cfg(not(test))]
@@ -126,7 +119,8 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
         EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p) as isize,
         EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => crate::screens::editor_tech::owner_id(p) as isize,
         EE_SCREENS_SEAX_ATC_REMOVE => {
-            let atc = crate::screens::hud_views::unit_owner(
+            let atc = crate::screens::hud_views::unit_owner_in(
+                cell,
                 crate::gamecpp::records::UnitKey::Handle(p),
                 |world, unit, player| {
                     let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
@@ -139,12 +133,9 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
             0
         }
         EE_SCREENS_SEAX_UNIT_COMPLEX => complex_handle(p) as isize,
-        EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => match owner {
-            Some(owner) => try_with_unit_in(owner, p, |u| unit_member(op, u)),
-            None => try_with_unit(p, |u| unit_member(op, u)),
+        EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
+            try_with_unit_in(cell, p, |u| unit_member(op, u)).flatten().unwrap_or(0)
         }
-        .flatten()
-        .unwrap_or(0),
         EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(owner, op, p as u64),
         EE_SCREENS_SEAX_SET_FACING => {
             with_unit_mut_in(owner.expect("placing editor airport"), p, |u| set_facing(u, i0));

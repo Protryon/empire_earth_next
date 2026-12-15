@@ -240,6 +240,10 @@ pub(crate) fn cell() -> &'static WorldCell {
     WORLD.get_or_init(WorldCell::new)
 }
 
+pub(crate) fn installed_cell() -> Option<&'static WorldCell> {
+    ee_sim::world::game_hooks::is_installed().then(cell)
+}
+
 /// Records that remain available during drawing and reentrant teardown.
 pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
     cell().shared()

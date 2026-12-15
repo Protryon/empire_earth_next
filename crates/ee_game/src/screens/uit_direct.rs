@@ -4,7 +4,11 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::gamecpp::records::{self, read_unit, read_unit_in, UnitKey};
+use crate::gamecpp::records::{self, read_unit_in, UnitKey};
+
+fn scope_owner() -> &'static crate::sim_world::WorldCell {
+    crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell)
+}
 
 type Cpp = *mut core::ffi::c_void;
 
@@ -30,7 +34,7 @@ use super::main_form_fields::{with_fields, with_objects};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
-    read_unit(UnitKey::Handle(unit), |w, u| {
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |w, u| {
         Some(u.unit.mHitPoints > 0 && u.rts.mTileNode.is_some() && w.units().get(u.unit.mComplexUnit?).is_some())
     })
     .unwrap_or(false)
@@ -83,7 +87,7 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
-    crate::gamecpp::records::unit_handle_opt(call.o.mUnit) as i64
+    crate::gamecpp::records::unit_handle_opt_in(call.owner(), call.o.mUnit) as i64
 }
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
@@ -138,28 +142,28 @@ macro_rules! node_data {
 }
 
 pub(crate) fn mg_unit_complex(unit: usize) -> usize {
-    records::complex_of(unit)
+    records::complex_of_in(scope_owner(), unit)
 }
 pub(crate) fn mg_unit_alive(unit: usize) -> bool {
-    records::try_with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
 }
 pub(crate) fn sh_unit_has_complex(unit: usize) -> bool {
-    records::complex_of(unit) != 0
+    records::complex_of_in(scope_owner(), unit) != 0
 }
 pub(crate) fn mg_unit_id(unit: usize) -> u32 {
-    records::try_with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.rts.mUnitID).unwrap_or(0)
 }
 pub(crate) fn mg_unit_class_type(unit: usize) -> u32 {
-    records::try_with_unit_class(unit, |c| c.fields.mUnitType as u32).unwrap_or(0)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mUnitType as u32).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: usize, index: u32) -> u64 {
-    records::try_with_unit_class(unit, |c| c.fields.mCommands.get(index as usize).copied())
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mCommands.get(index as usize).copied())
         .flatten()
         .map_or(0, |v| v as u64)
 }
 pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
-    records::try_with_unit_class(unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
@@ -177,25 +181,28 @@ pub(crate) fn mf_picked_tile_y(rec: &FormCallHead) -> i64 {
     rec.o.mPicked.and_then(|id| read_unit_in(owner, UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: usize) -> bool {
-    records::try_with_unit(complex, |u| u.complex.mIsBuilt).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), complex, |u| u.complex.mIsBuilt).unwrap_or(false)
 }
 pub(crate) fn mg_complex_commandable(complex: usize) -> bool {
-    records::try_with_unit(complex, |u| u.complex.mIsCommandable).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), complex, |u| u.complex.mIsCommandable).unwrap_or(false)
 }
 /// `(long)mPower`.
 pub(crate) fn sbt_unit_power(unit: usize) -> i64 {
-    records::try_with_unit(unit, |u| u.complex.mPower as i64).unwrap_or(0)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.complex.mPower as i64).unwrap_or(0)
 }
 pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
+    let owner = call.owner();
     call.o
         .mUnit
-        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked)))
+        .and_then(|id| {
+            read_unit_in(owner, UnitKey::Id(id), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked))
+        })
         .unwrap_or(false)
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
     let Some(id) = call.o.mUnit else { return 0 };
-    read_unit(UnitKey::Id(id), |world, unit| {
+    read_unit_in(call.owner(), UnitKey::Id(id), |world, unit| {
         let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
         let class = world.class(stats.class_id()?)?;
         class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
@@ -205,7 +212,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
 /// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
     let Some(id) = call.o.mUnit else { return 0.0 };
-    read_unit(UnitKey::Id(id), |world, unit| {
+    read_unit_in(call.owner(), UnitKey::Id(id), |world, unit| {
         let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
         stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
     })
@@ -227,8 +234,10 @@ pub(crate) fn portrait_build_scale(unit: usize, node: usize) -> Option<f32> {
 
 /// The complex unit's `mStats->mButton`.
 pub(crate) fn unit_stats_button(unit: usize) -> usize {
-    read_unit(UnitKey::Handle(unit), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize))
-        .unwrap_or(0)
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |w, u| {
+        Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize)
+    })
+    .unwrap_or(0)
 }
 
 pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
@@ -398,12 +407,16 @@ pub(crate) fn map_dimensions() -> super::mini_map::EeScreensMiniMapUpdate {
 
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: usize) -> usize {
-    records::unit_player(unit)
+    records::unit_player_in(scope_owner(), unit)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    records::try_with_unit(target, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+    let owner = match ctx.owner {
+        Some(owner) => owner,
+        None => crate::sim_world::cell(),
+    };
+    records::try_with_unit_in(owner, target, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
 pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
@@ -426,7 +439,8 @@ pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
     rec.o.mFirst.is_some()
 }
 pub(crate) fn mf_unit(rec: &FormCallHead) -> usize {
-    crate::gamecpp::records::unit_handle_opt(rec.o.mUnit)
+    let owner = rec.owner.or(rec.scope.owner).unwrap_or_else(crate::sim_world::cell);
+    crate::gamecpp::records::unit_handle_opt_in(owner, rec.o.mUnit)
 }
 pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
     rec.o.mCaster.is_some()
@@ -466,13 +480,14 @@ pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
-    let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
+    let Some(first) = rec.o.mFirst else { return false };
     let Some(caster) =
         with_objects(call_form(rec), |r| (r.mCalamity.handle() != 0).then(|| r.mCalamity.fields().mCasterID)).flatten()
     else {
         return false;
     };
-    records::try_with_unit(first, |u| u.rts.mUnitID == caster as u32).unwrap_or(false)
+    let owner = rec.owner.or(rec.scope.owner).unwrap_or_else(crate::sim_world::cell);
+    read_unit_in(owner, UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32)).unwrap_or(false)
 }
 
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
@@ -482,7 +497,7 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
 }
 
 /// The unit's class turns (`mAngularAcceleration > 0`).
@@ -494,10 +509,11 @@ pub(crate) fn mg_complex_airport(complex: usize) -> bool {
 }
 /// The status box call's unit is a gate.
 pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
+    let owner = call.owner();
     call.o
         .mUnit
         .and_then(|id| {
-            read_unit(UnitKey::Id(id), |w, u| {
+            read_unit_in(owner, UnitKey::Id(id), |w, u| {
                 Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32)
             })
         })

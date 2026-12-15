@@ -76,11 +76,6 @@ fn resolve_focus_point(focus: Option<Focus>) -> Ge3DPoint {
 
 /// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
 /// centre just above the terrain.
-#[cfg(not(test))]
-pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
-    resolve_focus_point(super::records::read_unit(key, read_focus))
-}
-
 pub(super) fn unit_point_in(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     key: super::records::UnitKey,

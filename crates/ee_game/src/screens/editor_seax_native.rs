@@ -6,9 +6,8 @@
 use core::ffi::c_void;
 
 use crate::gamecpp::records::{
-    complex_of, complex_of_in, cx, g_player, g_rts, g_world, rts, stats, try_with_class, try_with_class_in,
-    try_with_unit_class, try_with_unit_class_in, uc, uc_at, uc_at_in, un, unit_class, unit_class_in, unit_handle_opt,
-    unit_handle_opt_in, unit_player, unit_player_in, world_current_player,
+    complex_of_in, cx, g_player, g_rts, g_world, rts, stats, try_with_class, try_with_class_in, try_with_unit_class_in,
+    uc, uc_at, uc_at_in, un, unit_class_in, unit_handle_opt_in, unit_player_in, world_current_player,
 };
 use crate::screens::editor_actions as a;
 use crate::screens::editor_place as pl;
@@ -95,22 +94,17 @@ pub(crate) fn native(
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
+    let cell = match owner {
+        Some(owner) => owner,
+        None => crate::sim_world::cell(),
+    };
     let class_at = |idx: usize| match owner {
         Some(owner) => uc_at_in(owner, idx),
         None => uc_at(idx),
     };
-    let u_class = |u: usize| match owner {
-        Some(owner) => unit_class_in(owner, u),
-        None => unit_class(u),
-    };
-    let u_player = |u: usize| match owner {
-        Some(owner) => unit_player_in(owner, u),
-        None => unit_player(u),
-    };
-    let u_complex = |u: usize| match owner {
-        Some(owner) => complex_of_in(owner, u),
-        None => complex_of(u),
-    };
+    let u_class = |u: usize| unit_class_in(cell, u);
+    let u_player = |u: usize| unit_player_in(cell, u);
+    let u_complex = |u: usize| complex_of_in(cell, u);
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
         PAINT_RECT => {
@@ -165,10 +159,7 @@ pub(crate) fn native(
         SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => u_player(p) as isize,
         EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (u_player(p) == q) as isize,
         CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
-        CARGO => match owner {
-            Some(owner) => unit_handle_opt_in(owner, cx(p).mCargo[q as u32 as usize]) as isize,
-            None => unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
-        },
+        CARGO => unit_handle_opt_in(cell, cx(p).mCargo[q as u32 as usize]) as isize,
         KILL_CARGO => {
             ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
             0
@@ -218,10 +209,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(u_class(p)).mTransportCapacity > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_ROOM_FOR => (cx(p).mCargoRoom >= uc(q).mWeight) as isize,
         EE_SCREENS_SEAX_CLASS_CAN_ENTER => {
-            let other = match owner {
-                Some(owner) => try_with_unit_class_in(owner, q, |class| class.fields),
-                None => try_with_unit_class(q, |class| class.fields),
-            };
+            let other = try_with_unit_class_in(cell, q, |class| class.fields);
             let Some(other) = other else {
                 return Some(0);
             };
@@ -261,7 +249,7 @@ pub(crate) fn native(
             let animation = i(0) as i32 as i64;
             ee_sim::units::cu_body::set_animation(
                 &mut ee_sim::units::cu_body::game::Game::default(),
-                crate::gamecpp::records::complex_of(p) as u64,
+                u_complex(p) as u64,
                 animation,
                 -1,
                 false,
@@ -273,18 +261,18 @@ pub(crate) fn native(
             ee_sim::units::cu_cargo::load_cargo(
                 &mut ee_sim::units::cu_body::game::Game::default(),
                 p as u64,
-                crate::gamecpp::records::complex_of(q) as u64,
+                u_complex(q) as u64,
                 false,
                 false,
             );
             0
         }
-        EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => crate::gamecpp::records::unit_class(p) as isize,
+        EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => u_class(p) as isize,
         EE_SCREENS_SEAX_LEVEL_GROUND => {
             // the levelling's terrain handle: the map's
             let mesh = map() as u64;
             let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-            sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, &mut f[0]);
+            sys::ee_units_lv_level_ground(u_class(p) as u64, mesh, x, y, &mut f[0]);
             0
         }
         // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)
@@ -358,12 +346,9 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
         EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
-        EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
-            (land(crate::gamecpp::records::unit_class(p)) && cx(crate::gamecpp::records::complex_of(p)).mIsBuilt)
-                as isize
-        }
+        EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => (land(u_class(p)) && cx(u_complex(p)).mIsBuilt) as isize,
         EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
-            let class = crate::gamecpp::records::unit_class(p);
+            let class = u_class(p);
             (land(class) && uc(class).mAirTrafficType != 0) as isize
         }
         EE_SCREENS_SEAX_CREATE_AT => {

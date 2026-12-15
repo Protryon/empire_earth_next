@@ -701,12 +701,13 @@ pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Cal
                 for (t, &target) in targets.iter().enumerate() {
                     let (x, y) = (px as u32, py as u32);
                     let at = Ge3DPoint::new(x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, 0.0);
-                    use crate::gamecpp::records::{read_unit, UnitKey};
+                    use crate::gamecpp::records::{read_unit_in, UnitKey};
                     use ee_sim::tech::calamity_cast_world::Cast;
                     // Keep the original caster for repeat checks. A global
                     // nature check explicitly passes no caster or target.
+                    let owner = crate::sim_world::cell();
                     let cast = |unit: Option<P>, check: bool, target: P| {
-                        let (unit, request) = read_unit(UnitKey::Handle(caster), |world, source| {
+                        let (unit, request) = read_unit_in(owner, UnitKey::Handle(caster), |world, source| {
                             let unit =
                                 unit.unwrap_or_else(|| world.units().handle_of_opt(source.unit.mComplexUnit) as P);
                             Some((unit, Cast::prepare(world, [kl as u64, unit as u64, target as u64])))
@@ -964,8 +965,8 @@ pub fn ee_gamecpp_capture_cast_calamities(env: &ee_sim::world::environment::Envi
                 1 => CastTarget::Global,
                 _ => continue,
             };
-            use crate::gamecpp::records::{read_unit, UnitKey};
-            let pending = read_unit(UnitKey::Handle(caster), |world, unit| {
+            use crate::gamecpp::records::{read_unit_in, UnitKey};
+            let pending = read_unit_in(crate::sim_world::cell(), UnitKey::Handle(caster), |world, unit| {
                 CastOrder { class: row, caster: unit.rts.mUnitID, player, target }.prepare(world)
             });
             if let Some(cast) = pending {

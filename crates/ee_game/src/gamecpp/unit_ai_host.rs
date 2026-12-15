@@ -101,7 +101,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
             use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
             // Staged players may have no world slot yet. Resolve the same
             // player handle as the old unit before replacement mutates it.
-            let player = rec::read_unit(rec::UnitKey::Handle(a as P), |world, unit| {
+            let player = rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(a as P), |world, unit| {
                 let owner = world.player_handle(unit.rts.mPlayer?);
                 Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
             })

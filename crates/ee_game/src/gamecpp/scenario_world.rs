@@ -43,7 +43,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         unsafe { (*super::camera_io::fields()).mEndOffset }
     }
     fn unit_focus(unit: usize) -> Ge3DPoint {
-        super::camera_host::unit_point(super::records::UnitKey::Handle(unit))
+        super::camera_host::unit_point_in(crate::sim_world::cell(), super::records::UnitKey::Handle(unit))
     }
     fn unit_turn(unit: usize) -> GeTransformation {
         super::camera_io::unit_turn(unit)

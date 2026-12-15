@@ -302,7 +302,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     {
         return;
     }
-    if super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
+    if super::records::read_unit_in(crate::sim_world::cell(), super::records::UnitKey::Handle(u), |world, unit| {
         let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
         Some(ee_sim::units::player_lists::town_contains_in(world, local as u64, point))
     })

@@ -575,7 +575,7 @@ mod imp {
     fn unit_model(u: P) -> P {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
-            return rec::read_unit(rec::UnitKey::Handle(u), |world, unit| {
+            return rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(u), |world, unit| {
                 let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
             })
@@ -775,7 +775,7 @@ mod imp {
 
     /// Count live queues without copying their handles.
     pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32]) -> i64 {
-        rec::try_with_unit(p, |unit| {
+        rec::try_with_unit_in(crate::sim_world::cell(), p, |unit| {
             if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                 i64::from(unit.goal_queues().len() as u32)
             } else {
@@ -1766,7 +1766,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+        rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(p), |world, unit| {
             if let Some(group) = unit.complex.mActiveGroup.and_then(|id| world.groups().get(id)) {
                 if group.fields.mMovesTogether {
                     return Some(f64::from(group.fields.mSpeed));

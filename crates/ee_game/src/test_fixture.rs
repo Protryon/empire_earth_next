@@ -122,11 +122,13 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h, [c.f[0], c.f[1], c.f[2]]);
             0
         }
-        Op::PatrolAction => rec::read_unit(rec::UnitKey::Handle(c.h as usize), |world, unit| {
-            let class = world.class(unit.unit.mUnitClass?)?;
-            Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
-        })
-        .unwrap_or(0),
+        Op::PatrolAction => {
+            rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(c.h as usize), |world, unit| {
+                let class = world.class(unit.unit.mUnitClass?)?;
+                Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+            })
+            .unwrap_or(0)
+        }
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
             if rec::g_rts().mMap.is_null() {
@@ -213,7 +215,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            rec::try_with_unit(c.h as usize, |u| {
+            rec::try_with_unit_in(crate::sim_world::cell(), c.h as usize, |u| {
                 u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64
             })
             .unwrap_or(0)
@@ -339,7 +341,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     use EeSimDriverSim as O;
 
     let r = match op {
-        O::DmCxCommand => rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+        O::DmCxCommand => rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(p), |world, unit| {
             ee_sim::units::script::registered_command(world, unit.complex.mCommand)
         })
         .map_or(-1, |kind| i64::from(kind as i32)),
@@ -347,7 +349,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let Some((records, effect)) = unit_effect(p, a[0], true) else { return Some(0) };
             let unit =
                 ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(&records, effect).mUnit);
-            rec::try_with_unit(unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
+            rec::try_with_unit_in(crate::sim_world::cell(), unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
         }
         O::PlayerSetStance => {
             if p == 0 || a[0] == 0 {
@@ -413,19 +415,22 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit(p, |u| u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)).unwrap_or(0)
+            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| {
+                u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)
+            })
+            .unwrap_or(0)
         }
         O::DmCxFrame => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit(p, |u| u.physical_model.frame as i64).unwrap_or(0)
+            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| u.physical_model.frame as i64).unwrap_or(0)
         }
         O::DmCxQueues | O::DmCxQueueSize | O::DmCxGoal => {
             if p == 0 {
                 return Some(0);
             }
-            rec::try_with_unit(p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
+            rec::try_with_unit_in(crate::sim_world::cell(), p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
         }
         _ => return None,
     };
@@ -457,7 +462,7 @@ fn unit_effect(
     if unit == 0 {
         return None;
     }
-    gc::records::read_unit(gc::records::UnitKey::Handle(unit), |world, u| {
+    gc::records::read_unit_in(crate::sim_world::cell(), gc::records::UnitKey::Handle(unit), |world, u| {
         let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
         effects.items().get(index).map(|item| (world.shared.areas.clone(), item.raw()))
     })
@@ -477,7 +482,7 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            gc::records::try_with_unit(p, |u| {
+            gc::records::try_with_unit_in(crate::sim_world::cell(), p, |u| {
                 let wp = u.waypoints.as_deref()?.get(a[0] as usize)?;
                 Some(f64::from(match op {
                     O::DmCxWpX => wp.location[0],

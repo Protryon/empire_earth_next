@@ -89,6 +89,10 @@ pub(crate) fn seax(
     use crate::screens::editor_whole::*;
     let iv = |idx: usize| i[idx];
     let fv = |idx: usize| f[idx];
+    let cell = match owner {
+        Some(owner) => owner,
+        None => crate::sim_world::cell(),
+    };
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
             crate::gamecpp::app_direct_ops::w_create_influence_table(rec::g_world(), rec::g_rts().mMap as usize);
@@ -215,10 +219,7 @@ pub(crate) fn seax(
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
-            let uid = match owner {
-                Some(owner) => rec::with_unit_in(owner, p as usize, |unit| unit.rts.mUnitID),
-                None => rec::with_unit(p as usize, |unit| unit.rts.mUnitID),
-            };
+            let uid = rec::with_unit_in(cell, p as usize, |unit| unit.rts.mUnitID);
             crate::gamecpp::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageAddUnitToSelectedGroup as u8,
                 &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
@@ -270,10 +271,7 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS => {
             #[cfg(not(test))]
             {
-                let ut = match owner {
-                    Some(owner) => rec::try_with_unit_class_in(owner, q as usize, |class| class.fields.mUnitType),
-                    None => rec::try_with_unit_class(q as usize, |class| class.fields.mUnitType),
-                };
+                let ut = rec::try_with_unit_class_in(cell, q as usize, |class| class.fields.mUnitType);
                 let Some(ut) = ut else { return 0 };
                 crate::gamecpp::player_class_media(
                     p as usize,
@@ -346,10 +344,8 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_COMPLEX_LOCATION => {
-            *t.expect("placement transformation") = match owner {
-                Some(owner) => rec::with_unit_in(owner, p as usize, |unit| unit.physical_model.location),
-                None => rec::with_unit(p as usize, |unit| unit.physical_model.location),
-            };
+            *t.expect("placement transformation") =
+                rec::with_unit_in(cell, p as usize, |unit| unit.physical_model.location);
             0
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
@@ -358,10 +354,7 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {
-            let loc = match owner {
-                Some(owner) => rec::complex_location_in(owner, p as usize),
-                None => rec::complex_location(p as usize),
-            };
+            let loc = rec::complex_location_in(cell, p as usize);
             SEAX.with(|s| s.borrow_mut().t = loc);
             0
         }
@@ -375,10 +368,7 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_T_APPLY => {
             #[cfg(not(test))]
             {
-                let cx = match owner {
-                    Some(owner) => rec::complex_of_in(owner, p as usize),
-                    None => rec::complex_of(p as usize),
-                };
+                let cx = rec::complex_of_in(cell, p as usize);
                 let tr = SEAX.with(|s| s.borrow().t);
                 ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as u64, &tr.m, true);
             }
@@ -387,10 +377,7 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_COMPLEX_UNLOAD => {
             #[cfg(not(test))]
             {
-                let loc = match owner {
-                    Some(owner) => rec::with_unit_in(owner, p as usize, |u| u.physical_model.location),
-                    None => rec::with_unit(p as usize, |u| u.physical_model.location),
-                };
+                let loc = rec::with_unit_in(cell, p as usize, |u| u.physical_model.location);
                 ee_sim::units::cu_body::game::unload_cargo_at_matrix(
                     p as usize as u64,
                     q as usize as u32 as i64,

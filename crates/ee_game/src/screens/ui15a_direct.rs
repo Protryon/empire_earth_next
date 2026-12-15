@@ -771,7 +771,8 @@ pub(crate) fn sh_editor_selected(index: u32) -> usize {
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {
-    let loc = r::complex_location(unit);
+    let owner = super::editor_form_ffi::editor_owner(0).unwrap_or_else(ui15_owner);
+    let loc = r::complex_location_in(owner, unit);
     *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
 }
 
@@ -812,8 +813,12 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     geometry::SCREEN_LINE.set(line);
 }
 
+fn ui15_owner() -> &'static crate::sim_world::WorldCell {
+    crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell)
+}
+
 pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
-    let fields = r::read_unit(r::UnitKey::Handle(unit as usize), |world, u| {
+    let fields = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit as usize), |world, u| {
         let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
         Some(world.class(upgrade.class_id()?)?.fields)
     })?;
@@ -821,7 +826,7 @@ pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32) -> String {
-    r::read_unit(unit, |world, u| {
+    r::read_unit_in(ui15_owner(), unit, |world, u| {
         let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
         let class = world.class(up.class_id()?)?;
         let table = class.links.mImprovements;
@@ -871,7 +876,7 @@ pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     model
 }
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
-    r::read_unit(r::UnitKey::Handle(unit), |world, u| {
+    r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, u| {
         let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
         upgrade.levels().get(kind as i32 as usize).copied()
     })
@@ -891,14 +896,14 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
 }
 
 pub(crate) fn pt_total_cost(unit: usize) -> i64 {
-    r::read_unit(r::UnitKey::Handle(unit), |world, u| {
+    r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, u| {
         Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64)
     })
     .unwrap_or_default()
 }
 
 pub(crate) fn portrait_unit_building(unit: usize) -> bool {
-    let uc = r::unit_class(unit);
+    let uc = r::unit_class_in(ui15_owner(), unit);
     let cat = r::uc(uc).mCategory as usize;
     ee_sim::units::cls_dispatch::is_building(cat)
 }
@@ -918,7 +923,7 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 
 pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
     let rect = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
-    let Some((unit_type, unit_id)) = r::read_unit(r::UnitKey::Handle(unit), |world, unit| {
+    let Some((unit_type, unit_id)) = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, unit| {
         let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
         Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
     }) else {
@@ -982,7 +987,11 @@ pub(crate) fn cur_t_place(
     aim: crate::screens::game_cpp::EeScreensShimF32Out,
 ) {
     let target = ctx.target as u64;
-    let loc = r::complex_location(target as usize);
+    let owner = match ctx.owner {
+        Some(owner) => owner,
+        None => ui15_owner(),
+    };
+    let loc = r::complex_location_in(owner, target as usize);
     let p = loc.apply_point(Ge3DPoint { x, y, z });
     *aim.0 = [p.x, p.y, p.z];
 }
@@ -1411,11 +1420,14 @@ pub(crate) fn mg_saved_groups_reset() {
 }
 
 fn with_box_call(box_: StatusFields, unit: usize, complex: usize, f: impl FnOnce(&mut BoxCallHead)) {
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner);
+    let cell = owner.unwrap_or_else(crate::sim_world::cell);
     f(&mut BoxCallHead {
+        owner,
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: box_,
-            mUnit: r::arena_unit_id(unit as u64),
-            mComplex: r::arena_unit_id(complex as u64),
+            mUnit: r::arena_unit_id_in(cell, unit as u64),
+            mComplex: r::arena_unit_id_in(cell, complex as u64),
         },
         text: Default::default(),
     });
@@ -1473,12 +1485,12 @@ pub(crate) fn mg_verify(line: i64) {
 }
 
 fn box_unit(call: &BoxCallHead) -> usize {
-    r::unit_handle_opt(call.o.mUnit)
+    r::unit_handle_opt_in(call.owner(), call.o.mUnit)
 }
 
 /// Resolve the generation-checked unit and its live upgrade together.
 fn box_upgrade_name(call: &BoxCallHead) -> Option<Vec<u8>> {
-    r::read_unit(r::UnitKey::Id(call.o.mUnit?), |world, unit| {
+    r::read_unit_in(call.owner(), r::UnitKey::Id(call.o.mUnit?), |world, unit| {
         let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
         Some(upgrade.name().bytes_vec())
     })
@@ -1498,7 +1510,7 @@ pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead) {
 }
 
 pub(crate) fn sb_text_civ(call: &mut BoxCallHead) {
-    let pl = r::unit_player(box_unit(call));
+    let pl = r::unit_player_in(call.owner(), box_unit(call));
     let mut name = Vec::new();
     es_direct::gt_player_civilization(pl, EeScreensShimOut(&mut name));
     call.text.assign_bytes(&name);

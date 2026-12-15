@@ -102,8 +102,9 @@ pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::Scena
 /// Individual UI commands enter here. Physics and multi-stage updates
 /// reuse their session's targets through the entire operation.
 fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_>) -> R) -> R {
-    let shared = crate::sim_world::shared();
-    CameraIoHost::new(crate::sim_world::cell(), &shared.camera).apply(body)
+    let owner = crate::sim_world::cell();
+    let shared = owner.shared();
+    CameraIoHost::new(owner, &shared.camera).apply(body)
 }
 
 /// Apply one scenario command to the live camera.
@@ -228,9 +229,9 @@ pub fn set_location(location: &Ge3DPoint, immediate: bool, follow_terrain: bool)
 }
 
 /// `EECameraID`: a unit's handle id, or none.
-fn unit_id(unit: P) -> u32 {
+fn unit_id(owner: &crate::sim_world::WorldCell, unit: P) -> u32 {
     if unit != 0 {
-        crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID as u32)
+        crate::gamecpp::records::with_unit_in(owner, unit, |u| u.rts.mUnitID as u32)
     } else {
         EE_APP_CAMERA_NO_UNIT
     }
@@ -238,8 +239,10 @@ fn unit_id(unit: P) -> u32 {
 
 /// `Follow(unit, flag, duration, turn yaw, turn pitch)` (an EEUnit, or none).
 pub fn follow(unit: P, flag: bool, duration: f32, yaw: f32, pitch: f32) {
-    let id = unit_id(unit);
-    with_camera(|c, h| camera::follow(c, h, id, flag, duration, yaw, pitch));
+    let owner = crate::sim_world::cell();
+    let id = unit_id(owner, unit);
+    let shared = owner.shared();
+    CameraIoHost::new(owner, &shared.camera).apply(|c, h| camera::follow(c, h, id, flag, duration, yaw, pitch));
 }
 
 /// Replace paired targets as one follow operation. Clearing A can

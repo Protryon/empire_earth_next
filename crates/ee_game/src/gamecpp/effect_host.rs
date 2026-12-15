@@ -841,9 +841,9 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     let u = unit as P;
     let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
     let cx = unit_complex(u);
-    let (anim, index) = with_unit_in(effect_owner(), cx, |unit| {
-        (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize)
-    });
+    let owner = effect_owner();
+    let (anim, index) =
+        with_unit_in(owner, cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
     let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
         let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
         let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));
@@ -851,7 +851,7 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     })
     .unwrap_or_default();
     *super::records::at_head_mut(tagged as P, 0) = has;
-    super::gfxops_direct::weapon_point(cx, site, model, point, !test_list || has)
+    super::gfxops_direct::weapon_point(owner, cx, site, model, point, !test_list || has)
 }
 
 /// The initialized contents before the effects capture rewinds or frees its file.
