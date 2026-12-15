@@ -160,19 +160,7 @@ pub(crate) fn human(player: u64) -> i64 {
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    crate::units::host_fwd::with_class(class, |c| {
-        let (air_type, category) = (c.fields.mAirTrafficType, c.fields.mCategory);
-        if air_type == 0
-            || category == kUnitCategoryNavalBuilding as u32
-            || category == kUnitCategorySpaceBuilding as u32
-        {
-            0
-        } else {
-            i64::from(!crate::units::cls_dispatch::is_land_building(category as usize))
-        }
-    })
-    .unwrap_or(0)
+    i64::from(crate::units::host_fwd::with_class(class, crate::units::cls_dispatch::is_aircraft).unwrap_or(false))
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
