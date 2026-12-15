@@ -16,7 +16,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_PATH_RESET => c.ug_path_reset(),
         EE_SCREENS_UG_OP_SIGHT_ON => c.ug_sight_on(),
         EE_SCREENS_UG_OP_RESTART_UNITS => c.ug_restart_units(),
-        EE_SCREENS_UG_OP_LAND_CONTINENTS => c.ug_land_continents(),
         EE_SCREENS_UG_OP_RESIZE_GAME => c.ug_resize_game(ui, a != 0, b != 0),
         EE_SCREENS_UG_OP_PHYSICS_POST => c.ug_physics_post(a as u64),
         EE_SCREENS_UG_OP_MUSIC => c.ug_music(),

@@ -1954,7 +1954,6 @@ shims! {
     fn ug_path_reset() = ui15a_direct::ug_path_reset;
     fn ug_sight_on() = uit_globals::ug_sight_on;
     fn ug_restart_units() = cpp_direct::ug_restart_units;
-    fn ug_land_continents() = crate::screens::ui_manager_ffi::ee_screens_update_land_continents;
     fn ug_resize_game(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_game;
     fn ug_resize_menu(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
