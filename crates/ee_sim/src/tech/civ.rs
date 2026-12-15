@@ -176,8 +176,22 @@ pub struct CivTables {
     pub powers: Vec<EeTechCivPower>,
 }
 
+/// Share a consistent set of categories, costs, premades and powers from `owner`
+/// across a builder operation without holding a simulation borrow over UI or file calls.
+pub fn catalog_in(owner: &dyn crate::world::game_hooks::GameWorld) -> std::sync::Arc<CivTables> {
+    super::store::with_in(owner, |store, _| store.civ.clone())
+}
+
 /// Share a consistent set of categories, costs, premades and powers across a
 /// builder operation without holding a simulation borrow over UI or file calls.
+#[cfg(not(test))]
+pub fn catalog() -> std::sync::Arc<CivTables> {
+    catalog_in(&crate::astar::world_view::RegisteredWorld)
+}
+
+/// Share a consistent set of categories, costs, premades and powers across a
+/// builder operation without holding a simulation borrow over UI or file calls.
+#[cfg(test)]
 pub fn catalog() -> std::sync::Arc<CivTables> {
     super::store::with(|store, _| store.civ.clone())
 }
@@ -730,6 +744,14 @@ impl CivTables {
     }
 }
 
+pub(crate) fn upgrade_info_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    category: u32,
+    index: u32,
+) -> Option<UpgradeInfo> {
+    catalog_in(owner).upgrade_info(category, index)
+}
+
 pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
     catalog().upgrade_info(category, index)
 }
@@ -784,6 +806,18 @@ impl UpgradePlan {
         }
     }
 
+    pub fn prepare_in(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: EeTechCivUpgrade) -> Self {
+        // Rules and database tables are immutable during play. Release both
+        // guards before calling the class, sight and research services.
+        super::store::with_in(owner, |_, world| Self::in_world(world, upgrade))
+    }
+
+    #[cfg(not(test))]
+    pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
+        Self::prepare_in(&crate::astar::world_view::RegisteredWorld, upgrade)
+    }
+
+    #[cfg(test)]
     pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
         // Rules and database tables are immutable during play. Release both
         // guards before calling the class, sight and research services.
@@ -831,6 +865,12 @@ pub fn character_bytes(text: &[u8], characters: u32) -> Vec<c_char> {
         at = ee_base::plat_core::utf8::next(text, at);
     }
     out
+}
+
+/// A snapshot in index order from `owner`, so callers can resolve strings and files
+/// after releasing the World borrow, even when the catalog is reloaded.
+pub fn premade_civilizations_in(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<EeTechCivEntry> {
+    catalog_in(owner).civilizations.clone()
 }
 
 /// A snapshot in index order, so callers can resolve strings and files after

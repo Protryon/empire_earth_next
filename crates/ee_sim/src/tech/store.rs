@@ -252,14 +252,39 @@ impl TechStore {
     }
 }
 
+/// Read the technology tables and their owning world together in `owner`. Use the borrowed
+/// world for dependent lookups and defer callbacks until after this read.
+#[track_caller]
+pub fn with_in<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    f: impl FnOnce(&TechStore, &crate::World) -> R,
+) -> R {
+    owner.inspect(|w| f(w.tech(), w))
+}
+
+/// Runs `f` on `owner`'s tech store, mutably (no host call or other world access inside `f`).
+#[track_caller]
+pub fn with_mut_in<R>(owner: &dyn crate::world::game_hooks::GameWorld, f: impl FnOnce(&mut TechStore) -> R) -> R {
+    owner.update(|w| f(w.tech_mut()))
+}
+
 /// Read the technology tables and their owning world together. Use the borrowed
 /// world for dependent lookups and defer callbacks until after this read.
+#[cfg(test)]
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(|w| f(w.tech(), w))
 }
 
 /// Runs `f` on the world's tech store, mutably (no host call or other world access inside `f`).
+#[cfg(all(not(test), feature = "test-world"))]
+#[track_caller]
+pub fn with_mut<R>(f: impl FnOnce(&mut TechStore) -> R) -> R {
+    with_mut_in(&crate::astar::world_view::RegisteredWorld, f)
+}
+
+/// Runs `f` on the world's tech store, mutably (no host call or other world access inside `f`).
+#[cfg(test)]
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut TechStore) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.tech_mut()))
@@ -293,19 +318,61 @@ pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) ->
     with_mut(|s| f(s.tree_fields_mut(id)))
 }
 
+/// `EETechTree::Get` on a tree in `owner`'s tech store.
+#[track_caller]
+pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    with_in(owner, |s, _| s.tree_get(tree, id))
+}
+
 /// `EETechTree::Get` on a tree in the world's tech store.
+#[cfg(not(test))]
+#[track_caller]
+pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    tree_get_in(&crate::astar::world_view::RegisteredWorld, tree, id)
+}
+
+/// `EETechTree::Get` on a tree in the world's tech store.
+#[cfg(test)]
 #[track_caller]
 pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
     with(|s, _| s.tree_get(tree, id))
 }
 
+/// A copy of the node's plain members in `owner`'s tech store.
+#[track_caller]
+pub fn fields_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechNodeId) -> EeTechNodeFields {
+    with_in(owner, |s, _| *s.fields(id))
+}
+
 /// A copy of the node's plain members.
+#[cfg(not(test))]
+#[track_caller]
+pub fn fields(id: TechNodeId) -> EeTechNodeFields {
+    fields_in(&crate::astar::world_view::RegisteredWorld, id)
+}
+
+/// A copy of the node's plain members.
+#[cfg(test)]
 #[track_caller]
 pub fn fields(id: TechNodeId) -> EeTechNodeFields {
     with(|s, _| *s.fields(id))
 }
 
+/// A copy of the node's data's plain members in `owner`'s tech store (None: no data).
+#[track_caller]
+pub fn data_fields_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechNodeId) -> Option<EeTechNodeDataFields> {
+    with_in(owner, |s, _| s.node_data(id).map(|d| d.fields))
+}
+
 /// A copy of the node's data's plain members (None: no data).
+#[cfg(not(test))]
+#[track_caller]
+pub fn data_fields(id: TechNodeId) -> Option<EeTechNodeDataFields> {
+    data_fields_in(&crate::astar::world_view::RegisteredWorld, id)
+}
+
+/// A copy of the node's data's plain members (None: no data).
+#[cfg(test)]
 #[track_caller]
 pub fn data_fields(id: TechNodeId) -> Option<EeTechNodeDataFields> {
     with(|s, _| s.node_data(id).map(|d| d.fields))

@@ -9,6 +9,18 @@ use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeField
 use crate::tech::store;
 use crate::world::view::{PlayerView, Record, RecordRead};
 
+#[cfg(not(test))]
+#[track_caller]
+fn fallback_read<R>(f: impl FnOnce(&store::TechStore) -> R) -> R {
+    store::with_in(&crate::astar::world_view::RegisteredWorld, |s, _| f(s))
+}
+
+#[cfg(test)]
+#[track_caller]
+fn fallback_read<R>(f: impl FnOnce(&store::TechStore) -> R) -> R {
+    store::with(|s, _| f(s))
+}
+
 /// A player's tech tree: its id in the world's tech store.
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
@@ -77,7 +89,7 @@ impl<'t> TechTreeView<'t> {
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
         match self.store {
             Some(s) => f(s.tree_fields(self.id)),
-            None => store::with(|s, _| f(s.tree_fields(self.id))),
+            None => fallback_read(|s| f(s.tree_fields(self.id))),
         }
     }
     /// `mCurrentEpoch` in `world`.
@@ -96,7 +108,7 @@ impl<'t> TechTreeView<'t> {
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
         let found = match self.store {
             Some(s) => s.tree_get(self.id, id as i32),
-            None => store::tree_get(self.id, id as i32),
+            None => fallback_read(|s| s.tree_get(self.id, id as i32)),
         };
         found.map(|id| NodeView { id, store: self.store, _t: PhantomData })
     }
@@ -136,7 +148,7 @@ impl<'t> NodeView<'t> {
     pub fn fields(&self) -> EeTechNodeFields {
         match self.store {
             Some(s) => *s.fields(self.id),
-            None => store::fields(self.id),
+            None => fallback_read(|s| *s.fields(self.id)),
         }
     }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy) in `world`.
@@ -147,7 +159,7 @@ impl<'t> NodeView<'t> {
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
         match self.store {
             Some(s) => s.node_data(self.id).map(|d| d.fields),
-            None => store::data_fields(self.id),
+            None => fallback_read(|s| s.node_data(self.id).map(|d| d.fields)),
         }
     }
     /// `mData->mID` (-1 without data)

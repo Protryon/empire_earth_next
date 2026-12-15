@@ -155,11 +155,11 @@ struct LifecycleAccess<'a>(&'a dyn crate::world::game_hooks::GameWorld);
 #[cfg(not(test))]
 impl LifecycleAccess<'_> {
     fn read<R>(self, f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
-        self.0.inspect(|w| f(w.tech(), w))
+        store::with_in(self.0, f)
     }
 
     fn write<R>(self, f: impl FnOnce(&mut TechStore) -> R) -> R {
-        self.0.update(|w| f(w.tech_mut()))
+        store::with_mut_in(self.0, f)
     }
 }
 
