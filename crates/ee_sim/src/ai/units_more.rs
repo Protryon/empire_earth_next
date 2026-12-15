@@ -1932,10 +1932,7 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
-    let old = s.with_mut(|st| std::mem::take(&mut st.routes));
-    for (_, r) in old {
-        request::dereference(r);
-    }
+    s.edit(UnitsStateId::clear_routes);
     let flags =
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
     let planner = new_wall_planner(enemy as u32, 0);
@@ -1968,23 +1965,10 @@ fn route_request(_s: StateRef, _enemy: i64, _citizen: u64, _from: [i32; 2], _to:
 
 /// The route `handle`: -2 not held, -1 running, else its path's length.
 fn route_state(s: StateRef, handle: i64) -> i64 {
-    let Some(r) = s.with(|st| st.routes.get(&handle).copied()) else {
-        return -2;
-    };
-    crate::astar::request::with_request(r, |q| if q.r.done { q.path.len() as i64 } else { -1 }).unwrap_or(-1)
+    s.read(|world, st| st.route_length(world, handle))
 }
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    let r = s.with_mut(|st| {
-        st.tiles.clear();
-        st.routes.remove(&handle)
-    });
-    if let Some(r) = r {
-        let tiles: Vec<(i32, i32)> =
-            crate::astar::request::with_request(r, |q| q.path.iter().map(|t| (t[0] as i32, t[1] as i32)).collect())
-                .unwrap_or_default();
-        crate::astar::request::dereference(r);
-        s.with_mut(|st| st.tiles.extend(tiles));
-    }
+    s.edit(|key, world| key.take_route(world, handle));
 }
