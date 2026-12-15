@@ -635,3 +635,17 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(b.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::global(&read_token()).is_none());
 }
+
+#[test]
+fn player_view_validates_staged_slots_before_install() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.stage_player(slot, 1);
+    assert!(PlayerView::from_slot_in(&world, slot).is_none());
+    let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
+    world.stage_player(slot, addr as usize);
+    assert!(PlayerView::from_world(&world, slot).is_none());
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
+    world.install_player_from_handle(slot, addr);
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
+}

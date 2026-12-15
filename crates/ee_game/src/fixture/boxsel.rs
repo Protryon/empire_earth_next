@@ -25,7 +25,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_sim::world::{UnitView, WorldView};
+use ee_sim::world::UnitView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
@@ -119,10 +119,8 @@ pub fn snapshot() -> String {
     if host::state() & need != need {
         return String::new();
     }
-    let text = host::with_read_lock(|| {
-        // SAFETY: the world's read lock is held
-        let t = crate::gamecpp::records::world_read();
-        let player = WorldView::global(&t)?.current_player()?;
+    let text = host::with_read_lock(|scope| {
+        let player = scope.view()?.current_player()?;
         let handles = active_group()?;
         let mut group = Vec::new();
         let mut kinds = String::new();

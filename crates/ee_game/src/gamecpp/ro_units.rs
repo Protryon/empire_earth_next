@@ -46,12 +46,6 @@ fn opacity_model_center(_: *mut c_void, unit: u64, index: u32) -> Ge3DPoint {
 fn opacity_model_radius(_: *mut c_void, unit: u64, index: u32, frame: u32) -> f32 {
     ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
 }
-fn opacity_physical_scale(_: *mut c_void, complex: u64) -> f32 {
-    super::physical_scale(complex as P)
-}
-fn opacity_physical_frame(_: *mut c_void, complex: u64) -> u32 {
-    super::physical_frame(complex as P)
-}
 fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
     super::rast::world_terrain().mesh_z(x, y)
 }
@@ -65,8 +59,6 @@ pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: &mut f32) -> bool
         land_building: opacity_land_building,
         model_center: opacity_model_center,
         model_radius: opacity_model_radius,
-        physical_scale: opacity_physical_scale,
-        physical_frame: opacity_physical_frame,
         mesh_z: opacity_mesh_z,
     };
     let viewport = super::rast::game_viewport_ref();

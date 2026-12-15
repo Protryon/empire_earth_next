@@ -894,7 +894,7 @@ fn launch_meteor(kl: P, c: P) {
     ) as usize;
     let meteor = complex(u);
     crate::gamecpp::gameops_direct::uc_play_creation_effect(class, &[pa(meteor)], &[]);
-    crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, &[pa(class)], &[]);
+    crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, class);
     crate::gamecpp::gameops_direct::cx_set_owner(meteor, &[pa(meteor)], &[]);
     let goal = crate::gamecpp::gameops_direct::new_attack_ground(0, &[cptr(&goal_at), 0], &[]) as usize;
     crate::gamecpp::gameops_direct::cx_set_goal(meteor, &[pa(goal), 0, 0], &[]);
@@ -1122,7 +1122,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             &[floor(at.x) as i64, floor(at.y) as i64, player as i64, 0, pa(dropper)],
             &[],
         ) as usize;
-        crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), &[pa(class)], &[]);
+        crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), class);
         crate::gamecpp::gameops_direct::cx_set_owner(complex(u), &[pa(complex(u))], &[]);
         let goal = crate::gamecpp::gameops_direct::new_attack_unit(
             crate::gamecpp::gameops_direct::un_get_complex(u, &[], &[]) as usize,

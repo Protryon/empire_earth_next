@@ -272,6 +272,65 @@ pub fn is_locked_on_current_thread() -> bool {
     c.writing || c.reads > 0
 }
 
+/// Thread-bound access to the published game records. The token and all views
+/// borrowed from it expire before the corresponding lock can be released.
+pub(crate) struct WorldScope {
+    token: ee_sim::world::WorldRead,
+    _guard: Option<AccessMode>,
+}
+
+enum AccessMode {
+    Reader,
+    Writer,
+}
+
+impl Drop for AccessMode {
+    fn drop(&mut self) {
+        match self {
+            Self::Reader => read_unlock(),
+            Self::Writer => write_unlock(),
+        }
+    }
+}
+
+impl WorldScope {
+    pub(crate) fn read() -> Self {
+        Self::read_if(is_lock_ready())
+    }
+
+    fn read_if(ready: bool) -> Self {
+        let guard = ready.then(|| {
+            read_lock();
+            AccessMode::Reader
+        });
+        Self::new(guard)
+    }
+
+    pub(crate) fn write() -> Self {
+        Self::write_if(is_lock_ready())
+    }
+
+    fn write_if(ready: bool) -> Self {
+        let guard = ready.then(|| {
+            write_lock();
+            AccessMode::Writer
+        });
+        Self::new(guard)
+    }
+
+    fn new(guard: Option<AccessMode>) -> Self {
+        Self { token: crate::gamecpp::records::world_read(), _guard: guard }
+    }
+
+    pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {
+        &self.token
+    }
+
+    pub(crate) fn view(&self) -> Option<ee_sim::world::WorldView<'_>> {
+        ee_sim::world::WorldView::global(self.token())
+    }
+}
+
 /// RAII guard marking Graphics Passes 1–3 (`scene_starting`, `render_scene`, `frame_done`), during
 /// which the graphics thread holds no [`World`] lock and must never read [`World`].
 pub struct RenderDrawPassGuard {
@@ -395,30 +454,18 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
 
-    struct ScopedRead;
-    impl ScopedRead {
-        fn new() -> Self {
-            read_lock();
-            Self
-        }
-    }
-    impl Drop for ScopedRead {
-        fn drop(&mut self) {
-            read_unlock();
-        }
-    }
-
-    struct ScopedWrite;
-    impl ScopedWrite {
-        fn new() -> Self {
-            write_lock();
-            Self
-        }
-    }
-    impl Drop for ScopedWrite {
-        fn drop(&mut self) {
-            write_unlock();
-        }
+    #[test]
+    fn scoped_access_releases_only_its_own_locks_on_unwind() {
+        let _inactive = WorldScope::write_if(false);
+        assert_eq!(held_depths(), (0, 0));
+        let result = std::panic::catch_unwind(|| {
+            let _outer = WorldScope::write_if(true);
+            let _reader = WorldScope::read_if(true);
+            assert_eq!(held_depths(), (1, 1));
+            panic!("leave the scope early");
+        });
+        assert!(result.is_err());
+        assert_eq!(held_depths(), (0, 0));
     }
 
     struct ScopedEnforce(Option<bool>);
@@ -437,7 +484,7 @@ mod tests {
 
     #[test]
     fn world_persists_wp_d_arenas_and_resets() {
-        let _w = ScopedWrite::new();
+        let _w = WorldScope::write_if(true);
         reset_world();
         let (goal_id, group_id) = with_world_mut(|w| {
             let gid = w.goals_mut().alloc(6, true, 500);
@@ -461,11 +508,11 @@ mod tests {
         assert_eq!(held_depths(), (0, 0));
         assert!(!is_locked_on_current_thread());
         {
-            let _r1 = ScopedRead::new();
+            let _r1 = WorldScope::read_if(true);
             assert_eq!(held_depths(), (1, 0));
             assert!(is_locked_on_current_thread());
             {
-                let _r2 = ScopedRead::new();
+                let _r2 = WorldScope::read_if(true);
                 assert_eq!(held_depths(), (2, 0));
                 let _enforced = ScopedEnforce::enable();
                 with_world(|w| {
@@ -477,10 +524,10 @@ mod tests {
         assert_eq!(held_depths(), (0, 0));
 
         {
-            let _w = ScopedWrite::new();
+            let _w = WorldScope::write_if(true);
             assert_eq!(held_depths(), (0, 1));
             {
-                let _r = ScopedRead::new();
+                let _r = WorldScope::read_if(true);
                 assert_eq!(held_depths(), (1, 1));
                 let _enforced = ScopedEnforce::enable();
                 with_world(|w| {
@@ -500,11 +547,11 @@ mod tests {
         let barrier = Arc::new(Barrier::new(2));
         let b2 = Arc::clone(&barrier);
         let handle = std::thread::spawn(move || {
-            let _r = ScopedRead::new();
+            let _r = WorldScope::read_if(true);
             b2.wait();
             with_world(|w| w.goals().len())
         });
-        let _r = ScopedRead::new();
+        let _r = WorldScope::read_if(true);
         barrier.wait();
         let _ = with_world(|w| w.goals().len());
         let _ = handle.join().expect("reader thread panicked");
@@ -512,7 +559,7 @@ mod tests {
 
     #[test]
     fn with_world_mut_under_read_guard_succeeds_during_wave1_transition() {
-        let _r = ScopedRead::new();
+        let _r = WorldScope::read_if(true);
         let _enforced = ScopedEnforce::enable();
         with_world_mut(|w| {
             let _ = w.goals_mut().len();
@@ -522,14 +569,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "attempted WorldCell::write_lock while holding WorldCell::read_lock")]
     fn write_lock_under_read_lock_panics() {
-        let _r = ScopedRead::new();
+        let _r = WorldScope::read_if(true);
         write_lock();
     }
 
     #[test]
     #[should_panic(expected = "attempted recursive WorldCell::write_lock")]
     fn recursive_write_lock_panics() {
-        let _w = ScopedWrite::new();
+        let _w = WorldScope::write_if(true);
         write_lock();
     }
 
@@ -573,7 +620,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "nested World access on same thread")]
     fn nested_with_world_panics() {
-        let _r = ScopedRead::new();
+        let _r = WorldScope::read_if(true);
         with_world(|_| {
             with_world(|_| {});
         });
@@ -599,7 +646,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "Graphics Passes 1-3 (unlocked draw) entered World")]
     fn render_draw_pass_entering_world_panics() {
-        let _r = ScopedRead::new();
+        let _r = WorldScope::read_if(true);
         let _draw = enter_render_draw_pass();
         with_world(|_| {});
     }
@@ -661,7 +708,7 @@ mod tests {
 
     #[test]
     fn has_teams_tracks_world_team_state() {
-        let _w = ScopedWrite::new();
+        let _w = WorldScope::write_if(true);
         ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
         assert!(!has_teams());
         ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Append(vec![vec![1]]));

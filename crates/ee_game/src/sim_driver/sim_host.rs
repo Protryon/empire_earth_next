@@ -357,19 +357,6 @@ pub fn world_map_and_lock() -> (usize, bool) {
     (0, false)
 }
 
-/// [`crate::sim_world::WorldCell`]'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock).
-pub fn world_lock(op: i32) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    match op {
-        EE_SIM_DRIVER_WRITE_LOCK => crate::sim_world::write_lock(),
-        EE_SIM_DRIVER_WRITE_UNLOCK => crate::sim_world::write_unlock(),
-        EE_SIM_DRIVER_READ_LOCK => crate::sim_world::read_lock(),
-        _ => crate::sim_world::read_unlock(),
-    }
-}
-
 /// --dump-load: the state dump of `path` at the loaded game's first tick, after the load's own fix-ups (was
 /// EESim.cpp's HostDumpAfterLoad: `EEAfterLoad`).
 pub fn dump_after_load(path: &str) {
@@ -626,8 +613,7 @@ fn missile_sweep() {
                 crate::gamecpp::gameops_direct::pw_cx_set_placement(m, &start);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    &[if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) } as i64],
-                    &[],
+                    if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) },
                 );
                 crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];
