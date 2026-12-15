@@ -127,6 +127,9 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn side_scroll_speed() -> f32 {
         gobj::with_pref(|p| p.mSideScrollSpeed)
     }
+    fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+        camera_io::scenario_controls()
+    }
     fn camera_set_start(x: f32, y: f32) {
         let mut s = g_rts().mLine.start;
         s.x = x;
