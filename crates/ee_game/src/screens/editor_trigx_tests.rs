@@ -137,9 +137,9 @@ fn handle(op: u32) -> usize {
 // ---- the generic host
 
 #[test]
-fn an_op_the_cpp_answers_is_not_composed() {
+fn unknown_and_inapplicable_operations_are_ignored() {
     let (r, fake) = with(&[], |x| {
-        seet(x, false, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
+        seet(x, false, i32::MAX, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
