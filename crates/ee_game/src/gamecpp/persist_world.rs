@@ -25,6 +25,7 @@ use ee_sim::cp::player_game::{apply_loaded_zones, experiment_timers, resource_st
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::world_save::*;
+use ee_sim::world::game_hooks::{LoadPhase, LoadQueue, SharedWorld};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
@@ -51,11 +52,22 @@ pub struct EePWorldHelperFields {
 
 /// The host's context: the file and its version (null at the first tick's restore).
 #[derive(Default)]
-struct PwCtx {
+struct PwCtx<'a> {
+    fixups: Option<&'a LoadQueue>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: P,
     major: u32,
     minor: u32,
+}
+
+impl<'a> PwCtx<'a> {
+    fn loading(file: P, major: u32, minor: u32, destination: &'a SharedWorld) -> Self {
+        Self { file, major, minor, areas: Some(destination.areas.clone()), fixups: Some(&destination.fixups) }
+    }
+
+    fn fixups(&self) -> &LoadQueue {
+        self.fixups.expect("only a load may defer world restoration")
+    }
 }
 
 /// `EEPWorldHelper::mScenarioManager` (after the tag; EESaveLoad.cpp's static_assert).
@@ -146,7 +158,7 @@ pub fn ee_gamecpp_pwh_load(
     major: u32,
     minor: u32,
     file: *mut c_void,
-    areas: std::sync::Arc<ee_sim::tech::area_records::AreaRecords>,
+    destination: &SharedWorld,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
@@ -169,7 +181,7 @@ pub fn ee_gamecpp_pwh_load(
         file.read_bool(&mut f.mUsingCarbon);
     }
     if EESaveHasLiveState(major, minor) {
-        let mut ctx = PwCtx { file: file.0, major, minor, areas: Some(areas) };
+        let mut ctx = PwCtx::loading(file.0, major, minor, destination);
         load_live(&mut ctx);
     }
     chat_log_io(file, false);
@@ -241,7 +253,7 @@ pub fn ee_gamecpp_pwh_save(
         if areas.is_none() {
             return super::persistent::PF_FAILED as i32;
         }
-        let mut ctx = PwCtx { file: file.0, major, minor, areas };
+        let mut ctx = PwCtx { file: file.0, major, minor, areas, fixups: None };
         save_live(&mut ctx);
     }
     chat_log_io(file, true);
@@ -301,7 +313,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
 /// another part. A save's result is 0.
-fn area_effects_part(ctx: &PwCtx, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+fn area_effects_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
         return None;
     }
@@ -311,6 +323,7 @@ fn area_effects_part(ctx: &PwCtx, file: *mut c_void, load: bool, which: WorldPar
             return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(
                 ctx.areas.clone().expect("loaded world owner"),
                 file,
+                ctx.fixups(),
             ) as i64);
         }
         let areas = ctx.areas.as_ref().expect("live save owner");
@@ -331,7 +344,7 @@ enum WorldBlock {
     Resources { file: u64, load: bool },
 }
 impl WorldBlock {
-    fn transfer(self) -> i32 {
+    fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
         let (status, loaded) = crate::sim_world::with_world_mut(|world| {
             match self {
                 Self::Ghosts(records) => install_ghost_records(world, records),
@@ -342,7 +355,7 @@ impl WorldBlock {
             (0, None)
         });
         if let Some(block) = loaded {
-            ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
+            ctx.fixups().after_load_world(Box::new(move |w| match block {
                 LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
                 LoadedCpBlock::Claims(zones) => {
                     w.cp_timers.apply_loaded_claims();
@@ -358,10 +371,10 @@ impl WorldBlock {
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
-fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(load_part(part, CppFile(file)).err().unwrap_or(0))
+            i64::from(load_part(part, CppFile(file), ctx.fixups()).err().unwrap_or(0))
         } else {
             save_part(part, CppFile(file));
             0
@@ -379,7 +392,7 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
         WorldPart::ContinentRegions => {
             // A short read still replaces the old block with an empty one.
             let (status, bytes) = cm_file::load(&mut CppFile(file));
-            WorldBlock::Regions(bytes).transfer();
+            WorldBlock::Regions(bytes).transfer(ctx);
             i64::from(status)
         }
         WorldPart::ExperimentTimers | WorldPart::ResourceState => {
@@ -388,14 +401,14 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             } else {
                 WorldBlock::Resources { file: file as u64, load }
             };
-            let status = block.transfer();
+            let status = block.transfer(ctx);
             if load {
                 i64::from(status)
             } else {
                 0
             }
         }
-        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file, ctx.fixups()) }) as i64,
         WorldPart::ActiveGroups => {
             ee_units_groups_save_active(file);
             0
@@ -404,21 +417,21 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     })
 }
 
-fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
+fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 {
     #[cfg(test)]
     let _ = town_areas;
     let file = Pf(ctx.file);
     match which {
         WorldPart::TechAllowed => {
             if load {
-                return load_tech_allowed(file);
+                return load_tech_allowed(file, ctx.fixups());
             }
             save_tech_allowed(file);
             0
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(file);
+                return load_tile_types(file, ctx.fixups());
             }
             save_tile_types(file);
             0
@@ -428,9 +441,7 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
-                crate::physics::after_load_world_rust(ee_sim::world::game_hooks::WorldFixup::Apply(Box::new(
-                    ee_sim::units::town_save::clear_pending,
-                )));
+                ctx.fixups().after_load_world(Box::new(ee_sim::units::town_save::clear_pending));
             }
             r as i64
         }
@@ -439,18 +450,18 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
             ee_sim::units::town_save::save_file(file.0);
             0
         }
-        _ => rust_part(file.0 as *mut c_void, load, which)
+        _ => rust_part(ctx, file.0 as *mut c_void, load, which)
             .or_else(|| area_effects_part(ctx, file.0 as *mut c_void, load, which))
             .unwrap_or(0),
     }
 }
 
-impl ee_sim::units::save_prim::SaveIo for PwCtx {
+impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
     }
 }
-impl WorldHost for PwCtx {
+impl WorldHost for PwCtx<'_> {
     fn has(&self, feature: SaveFeature) -> bool {
         predicate(feature)(self.major, self.minor)
     }
@@ -462,10 +473,7 @@ impl WorldHost for PwCtx {
     }
     fn after_load(&mut self, pending: Pending) {
         // Only the owned record survives until the first tick. The file has closed.
-        ee_sim::world::game_hooks::after_load(
-            ee_sim::world::game_hooks::LoadPhase::Restore,
-            Box::new(move || restore(&mut PwCtx::default(), &pending)),
-        );
+        self.fixups().after_load(LoadPhase::Restore, Box::new(move || restore(&mut PwCtx::default(), &pending)));
     }
     fn debug(&mut self, text: &str) {
         ee_base::error::debug_out(text.as_bytes());
@@ -554,7 +562,7 @@ impl WorldHost for PwCtx {
         cm_io::area_tile_count(forest) as usize
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
-        schedule::queue_restore(saved);
+        schedule::queue_restore(saved, self.fixups());
     }
     fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
         TileLists::capture(map() as u64, saved)
@@ -600,8 +608,8 @@ impl WorldHost for PwCtx {
         ghost
     }
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
-        WorldBlock::Ghosts(records).transfer();
-        crate::physics::after_load_ghosts();
+        WorldBlock::Ghosts(records).transfer(self);
+        crate::physics::after_load_ghosts(self.fixups());
     }
     fn player_count(&self) -> u32 {
         num_players()
@@ -727,7 +735,7 @@ fn apply_tech_allowed(lists: &[Vec<i32>]) {
     }
 }
 
-fn load_tech_allowed(file: Pf) -> i64 {
+fn load_tech_allowed(file: Pf, fixups: &LoadQueue) -> i64 {
     let mut lists: Vec<Vec<i32>> = Vec::new();
     let mut players: u32 = 0;
     let mut r = file.read_ulong(&mut players);
@@ -750,7 +758,7 @@ fn load_tech_allowed(file: Pf) -> i64 {
     if r != PF_OK {
         return r;
     }
-    crate::physics::after_load_rust(Box::new(move || apply_tech_allowed(&lists)));
+    fixups.after_load(LoadPhase::Restore, Box::new(move || apply_tech_allowed(&lists)));
     PF_OK
 }
 
@@ -770,7 +778,7 @@ fn save_tile_types(file: Pf) -> i64 {
     r
 }
 
-fn load_tile_types(file: Pf) -> i64 {
+fn load_tile_types(file: Pf, fixups: &LoadQueue) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
     if r != PF_OK {
@@ -799,13 +807,29 @@ fn load_tile_types(file: Pf) -> i64 {
         return r;
     }
     restore_terrain(map() as u64, &types);
-    crate::physics::after_load_rust(Box::new(move || restore_terrain(map() as u64, &types)));
+    fixups.after_load(LoadPhase::Restore, Box::new(move || restore_terrain(map() as u64, &types)));
     PF_OK
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_restore_belongs_to_the_session_receiving_the_world_chunk() {
+        let destination = SharedWorld::default();
+        let other = SharedWorld::default();
+        {
+            let mut ctx = PwCtx::loading(0, 0, 283, &destination);
+            assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
+            ctx.after_load_ai_schedule(SavedSchedule::default());
+        }
+        other.fixups.run(|_| panic!("work leaked to another session"));
+        let mut tasks = 0;
+        destination.fixups.run(|_| tasks += 1);
+        assert_eq!(tasks, 1);
+        destination.fixups.run(|_| panic!("repeated restoration"));
+    }
 
     #[test]
     fn the_helper_fields_mirror_the_class() {
