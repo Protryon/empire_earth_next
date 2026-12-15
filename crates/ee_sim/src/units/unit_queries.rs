@@ -122,11 +122,44 @@ impl UnitQueries {
     pub(crate) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
         self.inspect_target(|target| f(target.world, target.unit()))
     }
-    pub(crate) fn inspect<R>(
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(crate) struct ActionQueries<'a> {
+    pub unit: u64,
+    pub class: u64,
+    pub owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+}
+
+#[cfg(not(test))]
+impl ActionQueries<'_> {
+    fn queries(&self) -> UnitQueries {
+        UnitQueries { unit: self.unit, class: self.class }
+    }
+    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
+        self.queries().resolve(world)
+    }
+    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.inspect(|world| read(self.resolve(world))),
+            None => self.queries().inspect_target(read),
+        }
+    }
+    pub(super) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
+        self.inspect_target(|target| f(target.world, target.unit()))
+    }
+    fn inspect<R>(
         &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
     ) -> Option<R> {
         self.inspect_target(|target| target.inspect_class(f))
+    }
+    pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.update(|world| apply(super::step::UnitStep::for_tick(world, self.unit))),
+            None => super::step::UnitStep::live(self.unit, apply),
+        }
     }
     pub(crate) fn animation(&self) -> u32 {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
@@ -141,7 +174,10 @@ impl UnitQueries {
         })
     }
     pub(crate) fn swimming(&self) -> bool {
-        crate::units::pm_host::is_swimming(self.unit)
+        match self.owner {
+            Some(owner) => owner.inspect(|w| crate::units::pm_host::is_swimming_in(w, self.unit)),
+            None => crate::units::pm_host::is_swimming(self.unit),
+        }
     }
     pub(crate) fn can_idle_armed(&self) -> bool {
         self.inspect(|_, _, _, host| {
@@ -179,7 +215,8 @@ impl UnitQueries {
         self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
     }
     pub(crate) fn queued_goals(&self) -> bool {
-        crate::units::goals::queue_len(self.unit, 0).is_some_and(|n| n > 1)
+        self.inspect_link(|_, u| u.and_then(|u| u.owned_goal_queue(0)).map(crate::units::goals::EeUnitsGoalQueue::len))
+            .is_some_and(|n| n > 1)
     }
     pub(crate) fn death_effect(&self) -> bool {
         self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
@@ -232,7 +269,10 @@ impl UnitQueries {
         .unwrap_or_default()
     }
     pub(crate) fn waypoints(&self) -> usize {
-        crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0)
+        self.inspect_link(|_, u| {
+            u.and_then(|u| u.waypoints.as_deref()).map(crate::units::waypoints::EeUnitsWaypoints::len)
+        })
+        .unwrap_or(0)
     }
     pub(crate) fn home_base(&self) -> bool {
         self.inspect_link(|_, u| u.is_some_and(|u| u.complex.mHomeBase.is_some()))

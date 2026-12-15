@@ -144,7 +144,7 @@ mod live {
             });
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-            rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type())).flatten()
+            self.owner.inspect(|w| rec::MapSource::Active(0).select(w)?.tile(x, y).map(|t| t.terrain_type()))
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {
             crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)
@@ -170,9 +170,12 @@ mod live {
             if p.class.handle == 0 {
                 return false;
             }
-            let tile = rec::MapSource::Active(0)
-                .read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
-                .unwrap_or(0);
+            let tile = self.owner.inspect(|w| {
+                rec::MapSource::Active(0)
+                    .select(w)
+                    .and_then(|m| m.tile(x.into(), y.into()))
+                    .map_or(0, |t| t.as_handle())
+            });
             crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
         }
         fn edge(&self, x: i32, y: i32) -> bool {
@@ -197,16 +200,17 @@ mod live {
             (if airport { ucn_noted::facing_quarter(x, y) } else { ucn_noted::dock_facing(x, y) }) as usize
         }
         fn overlaps(&mut self, g: u64, unit: u64) -> bool {
-            rec::with_unit_and_class(unit, |w, _, cls| {
+            self.owner.inspect(|w| {
+                let cls = rec::unit_in(w, unit).and_then(|u| w.class(u.unit.mUnitClass?));
                 let set = ghost_id(g).and_then(|id| w.ghost(id)).map_or(0, |o| o.fields.mUnitSet);
                 cls.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
             })
-            .unwrap_or(false)
         }
         fn units(&self, x: i32, y: i32) -> Vec<u64> {
-            rec::MapSource::Active(0)
-                .read(|_, m| m.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
-                .flatten()
+            self.owner
+                .inspect(|w| {
+                    rec::MapSource::Active(0).select(w)?.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot)
+                })
                 .unwrap_or_default()
         }
         fn in_view(&self) -> bool {
@@ -231,8 +235,10 @@ mod live {
             self.queries.pick_unit()
         }
         fn wall(&self, unit: u64) -> Option<Wall> {
-            rec::with_unit_and_class(unit, |w, u, cls| {
-                if !cls?.fields.mIsWall {
+            self.owner.inspect(|w| {
+                let u = rec::unit_in(w, unit)?;
+                let cls = w.class(u.unit.mUnitClass?)?;
+                if !cls.fields.mIsWall {
                     return None;
                 }
                 Some(Wall {
@@ -245,7 +251,6 @@ mod live {
                         .map(|cx| cx.complex.mGateDirection as i64),
                 })
             })
-            .flatten()
         }
         fn release(&mut self, unit: u64) {
             crate::units::cu_fwd_view::release_unit_ref(unit);

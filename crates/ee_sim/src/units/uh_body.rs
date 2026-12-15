@@ -655,12 +655,15 @@ pub(crate) mod game {
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
             // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
-            let class = crate::world::RecordRead::scope(|t| {
-                let c = crate::units::rec::unit_view(t, transport)?.class()?;
-                let kinds = crate::units::kinds::class_kinds_of(c.category() as u32);
-                (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.handle())
-            })
-            .unwrap_or(0);
+            let class = self
+                .0
+                .inspect(|w| {
+                    let u = crate::units::rec::unit_in(w, transport)?;
+                    let c = w.class(u.unit.mUnitClass?)?;
+                    let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory);
+                    (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.as_handle())
+                })
+                .unwrap_or(0);
             crate::units::ucn_noted::filter_loadable_list(class, units, transport, rejected);
         }
     }

@@ -6,7 +6,7 @@ use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
-    rec::{self, with_unit},
+    rec,
     uai_fwd_view::{self as live, p},
     ucn_noted,
 };
@@ -133,7 +133,7 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.note(tag, 0, 0);
         #[cfg(not(test))]
-        crate::units::step::UnitStep::live(self.host.unit, |step| step.capture_contact(tag));
+        self.host.step(|step| step.capture_contact(tag));
     }
     pub(super) fn contact_check_range(&mut self) {
         self.remember_contact(ActionNote::ContactCheckRange);
@@ -146,8 +146,9 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            if let Some((at, heading)) =
-                with_unit(unit, |u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading))
+            if let Some((at, heading)) = self
+                .host
+                .inspect_link(|_, u| u.map(|u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading)))
             {
                 let goal = crate::units::goal_calls::ee_units_goal_new_location(
                     false, at.x, at.y, at.z, false, true, heading, false, 0,
@@ -160,26 +161,19 @@ impl ActionReads<'_> {
         self.note(ActionNote::NextPartAction, i64::from(action), 0);
         #[cfg(not(test))]
         {
-            let part = match self.owner {
-                Some(owner) => owner.inspect(|world| door(world, self.host.resolve(world).unit(), false)),
-                None => self.host.inspect_link(|world, unit| door(world, unit, false)),
-            };
+            let part = self.host.inspect_link(|world, unit| door(world, unit, false));
             live::start_action(part, i64::from(action));
-            let current = |world: &crate::World, unit: Option<&crate::world::Unit>| {
-                let next = next_part(world, unit)?;
-                let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
-                Some((next.as_handle(), class))
-            };
+            let (part, class) = self
+                .host
+                .inspect_link(|world, unit| {
+                    let next = next_part(world, unit)?;
+                    let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
+                    Some((next.as_handle(), class))
+                })
+                .unwrap_or_default();
             match self.owner {
-                Some(owner) => {
-                    let (part, class) =
-                        owner.inspect(|world| current(world, self.host.resolve(world).unit())).unwrap_or_default();
-                    crate::units::uck_kinds::game::action_for_owner(owner, class, part);
-                }
-                None => {
-                    let (part, class) = self.host.inspect_link(current).unwrap_or_default();
-                    live::action_changed(class, part);
-                }
+                Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, part),
+                None => live::action_changed(class, part),
             }
         }
     }
@@ -232,7 +226,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             use crate::units::cu_records::{FloatField, RecordQuery};
-            let sight = FloatField::LineOfSight.live(unit);
+            let sight = self.host.inspect_target(|t| FloatField::LineOfSight.resolve(t.world, unit));
             crate::units::uc_rest::find_target_near(&mut crate::units::uc_body::game::Game::default(), unit, sight)
         }
     }
@@ -251,7 +245,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            let cue = audio::UnitCue::Death.live(self.host.unit);
+            let cue = self.host.inspect_target(|t| audio::UnitCue::Death.resolve(t.world, self.host.unit));
             cue.play(Playback::Spatial(self.sound_parameters(cue.handle)));
         }
     }
@@ -328,11 +322,10 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            use crate::units::step::UnitStep;
             let unit = self.host.unit;
-            if let Some([x, y, z]) = UnitStep::live(unit, |step| step.height_point(height)) {
+            if let Some([x, y, z]) = self.host.step(|step| step.height_point(height)) {
                 let value = ucn_noted::ee_units_ucn_height_at(self.host.class, unit, x, y, z);
-                UnitStep::live(unit, |step| step.finish_height(height, value));
+                self.host.step(|step| step.finish_height(height, value));
             }
         }
     }

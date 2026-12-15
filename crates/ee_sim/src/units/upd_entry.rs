@@ -43,7 +43,8 @@ impl UpdateTarget {
         class: u64,
         sequence: crate::units::actions::ActionSequence,
     ) {
-        let host = crate::units::unit_queries::UnitQueries { unit, class };
+        let queries = crate::units::unit_queries::UnitQueries { unit, class };
+        let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
         let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),
@@ -51,10 +52,7 @@ impl UpdateTarget {
                 t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
             )
         };
-        let (target, random, capture) = match owner {
-            Some(owner) => owner.inspect(|world| snapshot(host.resolve(world))),
-            None => host.inspect_target(snapshot),
-        };
+        let (target, random, capture) = host.inspect_target(snapshot);
         action_scope(
             target,
             |id| {
@@ -65,7 +63,7 @@ impl UpdateTarget {
             |target| {
                 sequence.run(host, owner, &random, capture.as_deref(), &mut || match owner {
                     Some(owner) => owner.inspect(|world| world.update_record(target.id, target.unit)),
-                    None => target.record(host),
+                    None => target.record(queries),
                 });
             },
             || {

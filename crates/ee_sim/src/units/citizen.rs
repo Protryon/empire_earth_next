@@ -60,10 +60,12 @@ pub struct EeUnitsCzUnit {
 pub trait CzHost {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit;
     /// `gUnitClassTable[unit_type]->GetTileSize()`
+    #[cfg(test)]
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
     /// `gMapWidth`, `gMapHeight`
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>);
     /// `EEGetSquareRingTiles(x, y, radius, tiles)`
+    #[cfg(test)]
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
     /// `EEGetSideTiles(x, y, size, tiles)` into `tiles` as it was
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>);
@@ -74,9 +76,12 @@ pub trait CzHost {
     /// `EEAIRandomShuffle(tiles)`
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream);
     /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`; of a unit
+    #[cfg(test)]
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
+    #[cfg(test)]
     fn unit_continent(&mut self, u: u64) -> u16;
     /// `EEBlockTakes(u, unit type, x, y, size, size, 0)`
+    #[cfg(test)]
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
     /// `gWorld.mMap->GetTile(x, y)`
     fn tile(&mut self, x: i32, y: i32) -> u64;
@@ -115,6 +120,7 @@ pub trait CzHost {
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
+#[cfg(test)]
 pub fn find_wood_site<H: CzHost + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
     let s = h.unit(u);

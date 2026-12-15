@@ -1160,14 +1160,46 @@ pub mod game {
 
     use crate::units::eu_more::UnitRecords;
 
-    pub(in crate::units) struct Game<C> {
+    pub(in crate::units) struct Game<'a, C> {
+        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
         lifecycle: crate::units::eu_more::Game,
         commands: C,
     }
 
-    impl<C> Game<C> {
+    impl<'a, C> Game<'a, C> {
         pub(in crate::units) fn new(commands: C) -> Self {
-            Self { commands, lifecycle: crate::units::eu_more::Game }
+            Self { owner: None, commands, lifecycle: crate::units::eu_more::Game }
+        }
+
+        pub(in crate::units) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, commands: C) -> Self {
+            Self { owner: Some(owner), commands, lifecycle: crate::units::eu_more::Game }
+        }
+
+        fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+            match self.owner {
+                Some(owner) => owner.inspect(read),
+                None => crate::units::uu_cases::read_records(|v| read(v.0)),
+            }
+        }
+
+        fn edit_world<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+            match self.owner {
+                Some(owner) => owner.update(change),
+                None => self.lifecycle.records(change),
+            }
+        }
+
+        fn step_unit<R>(&mut self, unit: u64, apply: impl FnOnce(crate::units::step::UnitStep<'_>) -> R) -> R {
+            match self.owner {
+                Some(owner) => owner.update(|w| apply(crate::units::step::UnitStep::for_tick(w, unit))),
+                None => crate::units::step::UnitStep::live(unit, apply),
+            }
+        }
+    }
+
+    impl<C> UnitRecords for Game<'_, C> {
+        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.edit_world(change)
         }
     }
 
@@ -1180,10 +1212,17 @@ pub mod game {
         [x, y]: [i32; 2],
         mut commands: impl FnMut(UnitAction),
     ) -> u64 {
-        make_building(&mut Game::new(&mut commands), player, unit_type.into(), x.into(), y.into(), |_, player| {
-            crate::units::player_units::add_pending_units(player, false, true);
-            crate::units::placement::flush_in(owner);
-        })
+        make_building(
+            &mut Game::for_owner(owner, &mut commands),
+            player,
+            unit_type.into(),
+            x.into(),
+            y.into(),
+            |_, player| {
+                crate::units::player_units::add_pending_units(player, false, true);
+                crate::units::placement::flush_in(owner);
+            },
+        )
     }
 
     /// A scenario conversion and all of its passenger conversions submit to
@@ -1221,7 +1260,7 @@ pub mod game {
         }
     }
 
-    impl<C: FnMut(UnitAction)> ConstructionHost for Game<&mut C> {
+    impl<C: FnMut(UnitAction)> ConstructionHost for Game<'_, &mut C> {
         fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
             use crate::units::player::PlayerQuery;
             let (player, purchases, class) =
@@ -1275,7 +1314,7 @@ pub mod game {
             }
         }
         fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: &[u8]) {
-            let sender = crate::units::step::UnitStep::live(grant.source, |step| {
+            let sender = self.step_unit(grant.source, |step| {
                 grant.restore(step.world);
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
@@ -1293,10 +1332,11 @@ pub mod game {
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
+            let owner = self.owner;
             crate::units::unit_calls::game::copy_from(unit, source, |other, owners| {
                 let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
-                let mut child = Game::new(&mut *self.commands);
+                let mut child = Game { owner, commands: &mut *self.commands, lifecycle: crate::units::eu_more::Game };
                 move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
                         let id = i64::from(h.player_id(player));
@@ -1316,8 +1356,8 @@ pub mod game {
         }
 
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
-            use crate::units::{cu_body, step::UnitStep};
-            let state = UnitStep::live(new, |step| step.conversion_state(unit, class));
+            use crate::units::cu_body;
+            let state = self.step_unit(new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::default();
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1328,11 +1368,13 @@ pub mod game {
             }
         }
         fn replace_children(&mut self, unit: u64, new: u64) {
-            crate::units::ucb_gate::game::on_replaced(unit, new, |request| replace(self, request, false));
+            let owner = self.owner;
+            crate::units::ucb_gate::game::on_replaced(owner, unit, new, |request| replace(self, request, false));
         }
 
         fn replant(&mut self, unit: u64) {
-            let unit_id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).expect("live farm");
+            let unit_id =
+                self.inspect_world(|w| crate::units::rec::unit_in(w, unit).map(|u| u.rts.mUnitID)).expect("live farm");
             (self.commands)(UnitAction::Replant { unit_id });
         }
     }
@@ -1362,9 +1404,9 @@ pub mod game {
         );
     }
 
-    impl<C> UbHost for Game<C> {
+    impl<C> UbHost for Game<'_, C> {
         fn health(&self, unit: u64) -> Health {
-            crate::units::player_units::UnitQuery::Unit(unit).read(Health::read).unwrap_or_default()
+            self.inspect_world(|w| Health::read(w, unit))
         }
 
         fn set_hit_points(&mut self, unit: u64, value: i32) {
@@ -1409,7 +1451,7 @@ pub mod game {
         }
 
         fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {
-            self.lifecycle.records(|world| {
+            self.edit_world(|world| {
                 let old = Placement::read(world, unit).complex;
                 let first_part = Placement::read(world, old).previous == 0;
                 let cell = std::cell::RefCell::new(world);
@@ -1428,7 +1470,7 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ProductionTime(0))));
+            self.step_unit(unit, |mut step| step.change(Change::Field(Field::ProductionTime(0))));
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {
@@ -1464,10 +1506,10 @@ pub mod game {
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let target = uu_cases::read_records(|v| uu_cases::Attachment::capture(v.0, unit));
+            let target = self.inspect_world(|w| uu_cases::Attachment::capture(w, unit));
             let created = target.create(id, false);
             if !created.handle.is_none() {
-                target.commit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
+                target.commit(self, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 
@@ -1480,14 +1522,17 @@ pub mod game {
             crate::units::host_fwd::pay_class(player, class);
         }
         fn pay_placed_site(&mut self, unit: u64) {
-            crate::units::step::UnitStep::live(unit, |step| step.pay_placed_site());
+            self.step_unit(unit, |step| step.pay_placed_site());
         }
 
         fn start_action(&mut self, unit: u64, action: i64) {
             crate::units::uai_fwd_view::start_action(unit, action);
         }
         fn action_changed(&mut self, class: u64, unit: u64) {
-            crate::units::uai_fwd_view::action_changed(class, unit);
+            match self.owner {
+                Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, unit),
+                None => crate::units::uai_fwd_view::action_changed(class, unit),
+            }
         }
         fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
             use crate::units::{goal_calls, goals};
@@ -1499,7 +1544,10 @@ pub mod game {
             goals::ee_units_unit_set_goal(worker, goal, false, 0);
         }
         fn attack_target(&self, goal: u64) -> u64 {
-            crate::units::rec::complex_handle(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+            let target = crate::combat::goal_attack::ee_combat_attack_of(goal).target;
+            self.inspect_world(|w| {
+                crate::units::rec::UnitKey::ComplexOf(target).resolve(w).map_or(0, |(_, u)| u.as_handle())
+            })
         }
         fn replace_goal_target(&mut self, goal: u64, [old, new]: [u64; 2]) {
             crate::units::goal_calls::ee_units_goal_call3(
@@ -1511,9 +1559,9 @@ pub mod game {
         }
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            self.lifecycle.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
+            self.edit_world(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
             cu_world::set_blocking_unit(&mut cu_body::game::Game::default(), unit, 0);
-            self.lifecycle.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
+            self.edit_world(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::ee_units_waypoints_drop(unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
@@ -1561,29 +1609,32 @@ pub mod game {
                 .unwrap_or(0)
         }
         fn placement(&self, unit: u64) -> Placement {
-            crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
+            self.inspect_world(|w| Placement::read(w, unit))
         }
         fn player_id(&self, player: u64) -> u32 {
-            crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
+            self.inspect_world(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
         fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
-            crate::units::rec::MapSource::Active(0).read(|_, m| m.tile(x.into(), y.into()).is_some()).unwrap_or(false)
+            self.inspect_world(|w| {
+                crate::units::rec::MapSource::Active(0).select(w).is_some_and(|m| m.tile(x.into(), y.into()).is_some())
+            })
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
             crate::units::eu_body::game::move_to(unit, (x.into(), y.into()), true);
         }
         fn waypoint_height(&self, unit: u64) -> Option<f32> {
-            let (class, [x, y, z]) = crate::units::rec::with_unit_class(unit, |u, c| {
+            let (class, [x, y, z]) = self.inspect_world(|w| {
+                let u = crate::units::rec::unit_in(w, unit)?;
+                let c = w.class(u.unit.mUnitClass?)?;
                 if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
                     return None;
                 }
                 Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
-            })??;
+            })?;
             Some(crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z))
         }
         fn set_height(&mut self, unit: u64, height: f32) {
-            self.lifecycle
-                .records(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
+            self.edit_world(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
         }
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
@@ -1645,10 +1696,10 @@ pub mod game {
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
-            use crate::units::rec::{self, UnitKey};
-            if let Some(complex) =
-                rec::with_unit(UnitKey::ComplexOf(unit), |u| (u.unit.mHitPoints > 0).then(|| u.as_handle())).flatten()
-            {
+            use crate::units::rec::UnitKey;
+            if let Some(complex) = self.inspect_world(|w| {
+                UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
+            }) {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::default(),
                     complex,
@@ -1665,7 +1716,8 @@ pub mod game {
         fn unload_last(&mut self, container: u64) -> Option<u64> {
             const OFF_MAP: [[f32; 4]; 4] =
                 [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-            let count = crate::units::rec::with_unit(container, |u| u.complex.mCargo.len() as u32)?;
+            let count = self
+                .inspect_world(|w| crate::units::rec::unit_in(w, container).map(|u| u.complex.mCargo.len() as u32))?;
             let index = count.checked_sub(1)?;
             Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP))
         }
@@ -1700,7 +1752,12 @@ pub mod game {
             crate::units::host_fwd::create_unit_effect(provider, unit, effect.raw() as u64, false);
         }
         fn unit_class(&self, unit: u64) -> ClassSummary {
-            crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()
+            self.inspect_world(|w| {
+                crate::units::rec::unit_in(w, unit)
+                    .and_then(|u| w.class(u.unit.mUnitClass?))
+                    .map(ClassSummary::read)
+                    .unwrap_or_default()
+            })
         }
         fn class(&self, handle: u64) -> ClassSummary {
             ClassSummary::lookup(handle)
@@ -1724,12 +1781,14 @@ pub mod game {
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-            crate::units::rec::with_unit_and_class(unit, |_, u, class| {
+            self.inspect_world(|w| {
+                let u = crate::units::rec::unit_in(w, unit)?;
+                let class = u.unit.mUnitClass.and_then(|id| w.class(id));
                 let foundation =
                     u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation;
                 let hp = u.unit.mHitPoints;
                 (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
-            })?
+            })
         }
 
         fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
@@ -1741,7 +1800,7 @@ pub mod game {
                 crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
             } else {
                 use crate::units::uc_body::{EditTarget, UnitEdit};
-                EditTarget::Direct(unit).edit(&mut self.lifecycle, UnitEdit::Transform(*matrix));
+                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
             }
         }
 
@@ -1749,8 +1808,10 @@ pub mod game {
             crate::units::host_fwd::unit_transform(unit)
         }
         fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
-                TargetProfile::read(world, unit, class).search(tile, scale, |player, area| {
+            self.inspect_world(|world| {
+                let u = crate::units::rec::unit_in(world, unit)?;
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
                     let Some((table, size)) =
                         crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
                     else {
@@ -1758,7 +1819,7 @@ pub mod game {
                     };
                     influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
                 })
-            })?
+            })
         }
         fn search_regions(
             &mut self,
@@ -1809,6 +1870,14 @@ pub mod game {
     /// command stream as the parent.
     pub fn replace_for_player(request: Replacement, mut commands: impl FnMut(UnitAction)) -> u64 {
         replace(&mut Game::new(&mut commands), request, true)
+    }
+
+    pub(crate) fn replace_for_owner(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        request: Replacement,
+        mut commands: impl FnMut(UnitAction),
+    ) -> u64 {
+        replace(&mut Game::for_owner(owner, &mut commands), request, true)
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
