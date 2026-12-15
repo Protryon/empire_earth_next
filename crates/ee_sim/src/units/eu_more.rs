@@ -397,8 +397,41 @@ pub(super) fn unlink_unit(
     units.remove(id)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+pub(crate) struct OwnedGame<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+}
+
+impl UnitRecords for OwnedGame<'_> {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.owner.update(change)
+    }
+}
+
+impl OwnedGame<'_> {
+    #[cfg(not(test))]
+    pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
+        destroy(self, id);
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Game;
+
+impl Game {
+    pub(crate) fn for_owner(owner: &dyn crate::world::game_hooks::GameWorld) -> OwnedGame<'_> {
+        OwnedGame { owner }
+    }
+}
+
+#[cfg(not(test))]
+impl UnitRecords for Game {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        Self::for_owner(&crate::astar::world_view::RegisteredWorld).records(change)
+    }
+}
+
+#[cfg(test)]
 impl UnitRecords for Game {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         crate::world::game_hooks::with_world_mut(change)
@@ -410,8 +443,8 @@ pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view as fwd, host_fwd};
 
-    pub(crate) use super::Game;
-    impl Lifecycle for Game {
+    pub(crate) use super::{Game, OwnedGame};
+    impl Lifecycle for OwnedGame<'_> {
         fn reset_complex(&mut self, unit: u64) {
             crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
         }
@@ -443,7 +476,36 @@ pub mod game {
             fwd::unit_reference(unit);
         }
     }
-    impl Forest for Game {
+    impl Lifecycle for Game {
+        fn reset_complex(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).reset_complex(unit)
+        }
+        fn move_to(&mut self, unit: u64, tile: (i32, i32)) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).move_to(unit, tile)
+        }
+        fn free_node(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).free_node(unit)
+        }
+        fn retire(&mut self, id: crate::ids::UnitId) {
+            self.retire_unit(id)
+        }
+        fn removed(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).removed(unit)
+        }
+        fn media(&mut self, unit: u64, load: bool, background: bool) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).media(unit, load, background)
+        }
+        fn invalidate(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).invalidate(unit)
+        }
+        fn release(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).release(unit)
+        }
+        fn reference(&mut self, unit: u64) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).reference(unit)
+        }
+    }
+    impl Forest for OwnedGame<'_> {
         fn kind(&self, unit: u64) -> u32 {
             fwd::unit_type(unit) as u32
         }
@@ -459,7 +521,10 @@ pub mod game {
             })
         }
         fn citizen(&self, by: u64) -> bool {
-            rec::with_unit_class(by, |_, c| matches!(c.fields.mCategory, 6 | 0x16)).unwrap_or(false)
+            rec::with_unit_and_class_in(self.owner, by, |_, _, c| {
+                c.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
+            })
+            .unwrap_or(false)
         }
         fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
             let (x, y) = site.tile;
@@ -467,6 +532,23 @@ pub mod game {
         }
         fn renew(&mut self, forest: u64, next: u32) {
             crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);
+        }
+    }
+    impl Forest for Game {
+        fn kind(&self, unit: u64) -> u32 {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).kind(unit)
+        }
+        fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).due_forest(unit)
+        }
+        fn citizen(&self, by: u64) -> bool {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).citizen(by)
+        }
+        fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).regrow(site, radius, count);
+        }
+        fn renew(&mut self, forest: u64, next: u32) {
+            Self::for_owner(&crate::astar::world_view::RegisteredWorld).renew(forest, next);
         }
     }
     pub fn new_unit() -> u64 {

@@ -348,11 +348,8 @@ pub mod game {
             unit: u64,
             f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R,
         ) -> Option<R> {
-            match self.world_owner() {
-                Some(owner) => owner.inspect(|w| crate::world::UnitView::from_world_handle(w, unit).map(|u| f(w, &u))),
-                None => crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                    .inspect_target(|t| t.view().map(|u| f(t.world, &u))),
-            }
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target_for_owner(self.world_owner(), |t| t.view().map(|u| f(t.world, &u)))
         }
         fn inspect_world<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
             match self.world_owner() {
@@ -430,12 +427,8 @@ pub mod game {
         let check = |class: &crate::world::UnitClass| {
             (class_kinds_of(class.fields.mCategory) & EE_CLASS_KIND_GATE != 0).then(|| class.as_handle())
         };
-        let class = match owner {
-            Some(owner) => {
-                owner.inspect(|w| rec::unit_in(w, gate).and_then(|u| w.class(u.unit.mUnitClass?)).and_then(check))
-            }
-            None => crate::units::rec::with_unit_class(gate, |_, class| check(class)).flatten(),
-        };
+        let world_owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        let class = rec::with_unit_and_class_in(world_owner, gate, |_, _, class| class.and_then(check)).flatten();
         if let Some(class) = class {
             match owner {
                 Some(owner) => {
@@ -536,12 +529,8 @@ pub mod game {
             .unwrap_or_default()
         }
         fn complex(&mut self, unit: u64) -> u64 {
-            match self.world_owner() {
-                Some(owner) => {
-                    owner.inspect(|w| rec::UnitKey::ComplexOf(unit).resolve(w).map_or(0, |(_, u)| u.as_handle()))
-                }
-                None => rec::complex_handle(unit),
-            }
+            let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+            owner.inspect(|w| rec::complex_handle_in(w, unit))
         }
         fn part(&mut self, class: u64, gate: u64, index: i32) -> u64 {
             ucn_noted::ee_units_ucn_gate_part(class, gate, index)

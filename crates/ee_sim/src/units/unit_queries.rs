@@ -12,7 +12,7 @@ pub struct UnitQueries {
 
 /// Resolve a handle once for this borrow. The class dispatching the action
 /// may still exist after a unit vanishes, or differ from its current class.
-pub(super) struct Target<'w> {
+pub(crate) struct Target<'w> {
     pub world: &'w crate::World,
     unit: Option<crate::ids::UnitId>,
     dispatch: u64,
@@ -102,6 +102,10 @@ impl UnitMembership {
         self.matches(UnitQueries { unit: self.unit, class: 0 }.resolve(world))
     }
 
+    pub fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        UnitQueries { unit: self.unit, class: 0 }.inspect_target_for(owner, |target| self.matches(target))
+    }
+
     pub fn read(self) -> bool {
         UnitQueries { unit: self.unit, class: 0 }.inspect_target(|target| self.matches(target))
     }
@@ -112,6 +116,39 @@ impl UnitQueries {
         Target { world, unit: world.units().id_of_handle(self.unit), dispatch: self.class }
     }
 
+    pub(crate) fn inspect_target_for<R>(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        read: impl FnOnce(Target<'_>) -> R,
+    ) -> R {
+        owner.inspect(|world| read(self.resolve(world)))
+    }
+
+    pub(crate) fn inspect_target_for_owner<R>(
+        &self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        read: impl FnOnce(Target<'_>) -> R,
+    ) -> R {
+        match owner {
+            Some(owner) => self.inspect_target_for(owner, read),
+            None => self.inspect_target(read),
+        }
+    }
+
+    pub(crate) fn inspect_link_for<R>(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R,
+    ) -> R {
+        self.inspect_target_for(owner, |target| f(target.world, target.unit()))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
+        self.inspect_target_for(&crate::astar::world_view::RegisteredWorld, read)
+    }
+
+    #[cfg(test)]
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(self.resolve(world)))
     }
@@ -120,7 +157,7 @@ impl UnitQueries {
 #[cfg(not(test))]
 impl UnitQueries {
     pub(crate) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
-        self.inspect_target(|target| f(target.world, target.unit()))
+        self.inspect_link_for(&crate::astar::world_view::RegisteredWorld, f)
     }
 }
 
@@ -141,10 +178,7 @@ impl ActionQueries<'_> {
         self.queries().resolve(world)
     }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(|world| read(self.resolve(world))),
-            None => self.queries().inspect_target(read),
-        }
+        self.queries().inspect_target_for_owner(self.owner, read)
     }
     pub(super) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
         self.inspect_target(|target| f(target.world, target.unit()))
@@ -403,5 +437,85 @@ mod tests {
         assert!(target.view().is_none());
         assert!(target.dispatch().unwrap().unit.is_none());
         drop(retained);
+    }
+
+    #[test]
+    fn explicit_owners_isolate_queries_records_and_unit_edits_across_identical_slots() {
+        use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
+        use crate::units::cu_records::{FloatField, Query, RecordQuery};
+        use crate::units::eu_more::{self, record::UnitEdit, UnitRecords};
+        use crate::units::uc_create::ClassProfile;
+        use crate::world::game_hooks::GameWorld;
+
+        struct StandaloneOwner(std::sync::Mutex<World>);
+        impl GameWorld for StandaloneOwner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+                f(&self.0.try_lock().expect("non-reentrant World read"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+                f(&mut self.0.try_lock().expect("non-reentrant World write"));
+            }
+        }
+
+        let owner_a = StandaloneOwner(std::sync::Mutex::new(World::new()));
+        let owner_b = StandaloneOwner(std::sync::Mutex::new(World::new()));
+
+        let setup = |owner: &StandaloneOwner, (unit_type, hp, growth): (u32, i32, f32)| {
+            eu_more::Game::for_owner(owner).records(|world| {
+                let mut set = DbUnitSet { mID: 1, ..Default::default() };
+                set.mUnitTypes[0] = 7;
+                ReplaceSets(&[set]).apply_in(world);
+                let cid = ClassId::new(1);
+                let mut cls = UnitClass::new();
+                cls.fields.mUnitType = unit_type;
+                let class = world.unit_classes_mut().insert(cid, cls);
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                unit.unit.mUnitClass = Some(cid);
+                unit.unit.mHitPoints = hp;
+                unit.complex.mGrowth = growth;
+                let (id, handle) = world.units_mut().insert(unit, true);
+                (id, handle, class)
+            })
+        };
+
+        let (id_a, unit_a, class_a) = setup(&owner_a, (7, 45, 1.5));
+        let (id_b, unit_b, class_b) = setup(&owner_b, (9, 80, 3.25));
+        assert_eq!(id_a, id_b, "both worlds occupy the same initial arena slot and generation");
+
+        // Mutate owner_a through eu_more::Game::for_owner without touching owner_b.
+        eu_more::Game::for_owner(&owner_a).records(|world| {
+            UnitEdit::HitPoints(60).apply_in(world, unit_a);
+        });
+
+        // RecordQuery::live_in reads each owner independently and never bleeds across worlds.
+        assert_eq!(Query::HitPoints.live_in(&owner_a, unit_a), 60);
+        assert_eq!(Query::HitPoints.live_in(&owner_b, unit_b), 80);
+        assert_eq!(Query::HitPoints.live_in(&owner_b, unit_a), 0);
+        assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
+        assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
+
+        // UnitQueries::{inspect_target_for, inspect_target_for_owner, inspect_link_for} and ClassProfile::read_for.
+        let qa = UnitQueries { unit: unit_a, class: class_a };
+        let qb = UnitQueries { unit: unit_b, class: class_b };
+        assert_eq!(
+            qa.inspect_target_for(&owner_a, |t| (
+                t.unit().unwrap().unit.mHitPoints,
+                t.dispatch().unwrap().class.fields.mUnitType
+            )),
+            (60, 7),
+        );
+        assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
+        assert_eq!(qb.inspect_target_for_owner(Some(&owner_b), |t| t.view().unwrap().hit_points()), 80,);
+        assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
+        assert_eq!(ClassProfile::read_for(&owner_a, ClassId::new(1)).unwrap().unit_type, 7);
+        assert_eq!(ClassProfile::read_for(&owner_b, ClassId::new(1)).unwrap().unit_type, 9);
+
+        // UnitMembership::read_for and Query::InUnitSet isolate set membership per owner.
+        assert!(UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_a));
+        assert!(!UnitMembership { unit: unit_b, index: 0 }.read_for(&owner_b));
+        assert!(!UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_b));
+        assert_eq!(Query::InUnitSet(0).live_in(&owner_a, unit_a), 1);
+        assert_eq!(Query::InUnitSet(0).live_in(&owner_b, unit_b), 0);
     }
 }
