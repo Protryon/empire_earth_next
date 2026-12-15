@@ -51,13 +51,10 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
 }
 
 /// The hidden-unit test must observe the new coordinates and the old tile.
-/// Most moves need no such callback, so the tile can be resolved immediately.
-pub(super) enum TileChange {
-    Finished(Option<bool>),
-    CheckHidden,
-}
-
-pub(super) fn link_destination(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
+        crate::units::hidden::update_hidden_in(world, unit);
+    }
     crate::units::rec::unit_in(world, unit)?;
     let map = crate::world::WorldView::from_world(world)?.rts().get().mMap;
     if map.is_null() {
@@ -67,31 +64,15 @@ pub(super) fn link_destination(world: &mut crate::World, unit: u64, to: (i64, i6
     Some(crate::units::rec::unit_in(world, unit)?.rts.mTile.is_some())
 }
 
-pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> TileChange {
-    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
-        TileChange::CheckHidden
-    } else {
-        TileChange::Finished(link_destination(world, unit, to))
-    }
-}
-
-enum MoveStart {
-    Finished,
-    CheckHidden,
-    Update(MoveOrigin),
-}
-
-fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> MoveStart {
+fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> Option<MoveOrigin> {
     let record = crate::units::rec::unit_in(world, unit);
     let coords = record.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
     if coords == to {
-        return MoveStart::Finished;
+        return None;
     }
     if !update {
-        return match write_position(world, unit, to) {
-            TileChange::Finished(_) => MoveStart::Finished,
-            TileChange::CheckHidden => MoveStart::CheckHidden,
-        };
+        write_position(world, unit, to);
+        return None;
     }
     let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
     // Off-map list changes can release a reference. Only ordinary moves can
@@ -99,7 +80,7 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
     if origin.complex && origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
         crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
     }
-    MoveStart::Update(origin)
+    Some(origin)
 }
 
 /// Each phase releases its world borrow before a callback can reenter movement.
@@ -312,12 +293,8 @@ pub mod game {
     pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
         use crate::units::eu_more::{Game, UnitRecords};
         let mut live = LiveUnit(unit);
-        match Game.records(|world| begin_move(world, unit, to, update)) {
-            MoveStart::Finished => {}
-            MoveStart::CheckHidden => {
-                live.refresh_hidden_tile(to);
-            }
-            MoveStart::Update(origin) => update_move(&mut live, origin, to),
+        if let Some(origin) = Game.records(|world| begin_move(world, unit, to, update)) {
+            update_move(&mut live, origin, to);
         }
     }
     pub fn set_hit_points(unit: u64, points: i64) {

@@ -107,14 +107,14 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     unit.rts.mTileY = 4;
     unit.unit.mComplexUnit = Some(key);
     unit.complex.mCollisionResolutionCount = 7.0;
-    assert!(matches!(begin_move(&mut world, handle, (3, 4), true), MoveStart::Finished));
-    assert!(matches!(begin_move(&mut world, handle, (5, 6), false), MoveStart::Finished));
+    assert!(begin_move(&mut world, handle, (3, 4), true).is_none());
+    assert!(begin_move(&mut world, handle, (5, 6), false).is_none());
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
     assert_eq!(unit.complex.mCollisionResolutionCount, 7.0);
-    assert!(matches!(begin_move(&mut world, handle, (OFF_MAP, 6), true), MoveStart::Update(_)));
+    assert!(begin_move(&mut world, handle, (OFF_MAP, 6), true).is_some());
     assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 7.0);
-    let MoveStart::Update(origin) = begin_move(&mut world, handle, (8, 9), true) else { panic!() };
+    let origin = begin_move(&mut world, handle, (8, 9), true).unwrap();
     assert_eq!(origin.coords, (5, 6));
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.complex.mF24C, unit.complex.mCollisionResolutionCount), (7.0, 0.0));
@@ -264,7 +264,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
 }
 
 #[test]
-fn a_stationary_obstacle_defers_tile_linking_and_rechecks_after_removal() {
+fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut item = crate::world::UnitClass::new();
@@ -276,12 +276,16 @@ fn a_stationary_obstacle_defers_tile_linking_and_rechecks_after_removal() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     let old = crate::ids::TilePos::new(2, 3);
     unit.rts.mTile = Some(old);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
     let (key, handle) = world.units_mut().insert(unit, true);
-    assert!(matches!(begin_move(&mut world, handle, (9, 7), false), MoveStart::CheckHidden));
+    use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
+    use std::sync::atomic::Ordering;
+    world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
+    assert!(begin_move(&mut world, handle, (9, 7), false).is_none());
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY, unit.rts.mTile), (9, 7, Some(old)));
+    assert_eq!(unit.hidden_flags.load(Ordering::Relaxed) & EE_UNITS_HIDDEN_HIDDEN, 0);
     world.units_mut().remove(key);
-    assert_eq!(link_destination(&mut world, handle, (9, 7)), None);
-    assert!(matches!(write_position(&mut world, handle, (4, 5)), TileChange::Finished(None)));
+    assert_eq!(write_position(&mut world, handle, (4, 5)), None);
 }
