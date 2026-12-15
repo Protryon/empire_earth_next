@@ -568,8 +568,7 @@ pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm
         cinematic: w.in_cinematic(),
         ..Default::default()
     };
-    let environment = fields.mEnvironmentManager as u64;
-    state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
+    state.weather = w.weather_enabled();
     if let Some(camera) = CAMERA.get() {
         (state.keys, state.path) = (camera.path_progress)();
     }
@@ -830,21 +829,6 @@ pub fn register_camera(camera: ScenarioCamera) {
 #[cfg(not(test))]
 pub(crate) fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<()> {
     CAMERA.get().map(|camera| (camera.command)(command))
-}
-
-/// Whether the weather manager `manager` is enabled (`static_cast<EeEnvironmentFields*>(manager)->mIsEnabled`).
-pub type EeScenarioEnvironmentFn = fn(manager: u64) -> bool;
-static ENVIRONMENT: std::sync::OnceLock<EeScenarioEnvironmentFn> = std::sync::OnceLock::new();
-
-/// ee_game's weather-enabled query (its first registration stands).
-pub fn register_environment(f: EeScenarioEnvironmentFn) {
-    let _ = ENVIRONMENT.set(f);
-}
-
-/// Whether weather is enabled on `manager` (`None` before `ee_game` registered the query).
-#[cfg(not(test))]
-fn environment_enabled(manager: u64) -> Option<bool> {
-    ENVIRONMENT.get().map(|f| f(manager))
 }
 
 #[cfg(not(test))]

@@ -10,7 +10,9 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+#[cfg(not(test))]
 use ee_render::gfx::sim_effects::RenderEffects;
+#[cfg(not(test))]
 use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectRequest};
 use std::ffi::c_void;
 
@@ -54,8 +56,10 @@ use super::P;
 
 /// The simulation asks for effects synchronously on the current game
 /// thread. Creation may call back into the simulation between unit reads.
+#[cfg(not(test))]
 pub(crate) struct GameEffects;
 
+#[cfg(not(test))]
 impl ee_sim::world::effects::Effects for GameEffects {
     fn create(&self, request: &EffectRequest) -> EffectCreated {
         crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.token(), request))

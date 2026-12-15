@@ -469,6 +469,7 @@ pub(crate) fn linked_carrier(u: P) -> Option<P> {
 }
 
 /// Preserve staged player handles while reading the class of the same unit.
+#[cfg(not(test))]
 pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
     read_unit(UnitKey::Handle(u), |world, unit| {
         let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
