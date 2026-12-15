@@ -35,7 +35,7 @@ impl crate::world::Map {
 
 /// Resolve the slope first, then record it after releasing the map.
 pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = map.read(|m| slope(&m.terrain, transform, axis)).expect("terrain map");
+    let result = map.read(|_, m| slope(&m.terrain, transform, axis)).expect("terrain map");
     capture_slope(axis, transform, result);
     result
 }
@@ -44,14 +44,14 @@ pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTran
 pub(crate) fn project(map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
     let at = Ge3DPoint::new(x, y, z);
     let point =
-        crate::units::rec::MapSource::terrain(map).read(|m| ground_point(&m.terrain, &at)).expect("terrain map");
+        crate::units::rec::MapSource::terrain(map).read(|_, m| ground_point(&m.terrain, &at)).expect("terrain map");
     [point.x, point.y, point.z]
 }
 
 #[cfg(not(test))]
 pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
     crate::units::rec::MapSource::terrain(0)
-        .read(|m| {
+        .read(|_, m| {
             let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
             let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
             (handle, tx, ty)
@@ -61,7 +61,7 @@ pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
 
 #[cfg(not(test))]
 pub(crate) fn mesh_z(x: f32, y: f32) -> f32 {
-    crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.mesh_z(x, y)).expect("terrain map")
+    crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
 }
 
 /// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).

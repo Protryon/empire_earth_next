@@ -53,7 +53,7 @@ pub(crate) use crate::units::player::with_player;
 /// Runs `f` on the [`crate::world::map::Tile`] identified by `tile`, if present.
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(&crate::world::map::Tile) -> R) -> Option<R> {
     crate::units::rec::MapSource::Active(0)
-        .read(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f))
+        .read(|_, m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f))
         .flatten()
 }
 
@@ -128,7 +128,7 @@ fn unit_class_media(unit: u64, media_op: crate::units::upgrade_media::Request) {
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
 pub(crate) fn is_space_map() -> bool {
-    crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_map()).unwrap_or(false)
+    crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_space_map()).unwrap_or(false)
 }
 
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
@@ -461,7 +461,7 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
-    let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
+    let Some(m) = crate::units::rec::MapSource::Active(0).read(|_, m| m.rts) else {
         return false;
     };
     crate::terrain::ground::is_edge_tile(&m, x, y)

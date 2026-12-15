@@ -614,7 +614,7 @@ mod game {
         let mut i = 0;
         while i < points.len() {
             if crate::units::rec::MapSource::Active(0)
-                .read(|map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
+                .read(|_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
                 .unwrap_or(false)
             {
                 return Some(i);
