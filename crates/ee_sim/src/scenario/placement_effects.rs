@@ -117,7 +117,7 @@ mod live {
 
     impl<G: ScenarioGame> PlacementEffects for EeScenarioHost<'_, G> {
         fn create_effect_units(&mut self) {
-            entry::ee_scenario_en_effect_create_units::<G>(self.ctx.host().effect);
+            entry::ee_scenario_en_effect_create_units::<G>(self.scene, self.ctx.host().effect);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
@@ -194,6 +194,7 @@ mod live {
             if off_map() || {
                 let kind = rec::with_unit_class(world_unit(id), |_, k| k.fields.mUnitType).unwrap_or_default();
                 entry::ee_scenario_en_find_placement::<G>(
+                    self.scene,
                     core::ptr::with_exposed_provenance_mut(object.to_raw() as usize),
                     kind,
                     &mut s.mPlace.x,
@@ -322,10 +323,10 @@ mod live {
         units::uck_kinds::game::action_changed(class, cx);
     }
 
-    fn is_wall(player: i32, class: u64) -> bool {
+    fn is_wall(scene: views::ScenarioContext<'_>, player: i32, class: u64) -> bool {
         use crate::tech::tree_objects as tree;
         let tech = rec::with_class(class, |k| k.unit_class().fields.mTechnology).unwrap_or(0);
-        let owner = tree::world_player(i64::from(player));
+        let owner = scene.player(player as usize).unwrap_or_default() as usize;
         tree::tree_get(tree::player_tree(owner), tech)
             .and_then(|n| tree::with_node_data(n, |d| d.fields.mKind == 6))
             .unwrap_or(false)
@@ -337,7 +338,12 @@ mod live {
         });
     }
 
-    fn create_wall<G: ScenarioGame>(run: &mut EeScenarioRun, class: u64, player: i32) -> u64 {
+    fn create_wall<G: ScenarioGame>(
+        scene: views::ScenarioContext<'_>,
+        run: &mut EeScenarioRun,
+        class: u64,
+        player: i32,
+    ) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
@@ -347,7 +353,7 @@ mod live {
             point.x,
             point.y,
             class,
-            views::player_handle(i64::from(player)).unwrap_or_default(),
+            scene.player(player as usize).unwrap_or_default(),
             units::uu_world::WallPlacement::Complete(&mut finish_building::<G>),
             true,
             &mut run.wall_pieces,
@@ -435,6 +441,7 @@ mod live {
         };
         let point = &mut run.state.mCreateLocation;
         if !entry::ee_scenario_en_find_placement::<G>(
+            host.scene,
             run.ctx.object,
             unit_type as u32,
             &mut point.x,
@@ -443,8 +450,8 @@ mod live {
         ) {
             return;
         }
-        let unit = if is_wall(player, class) {
-            create_wall::<G>(run, class, player)
+        let unit = if is_wall(host.scene, player, class) {
+            create_wall::<G>(host.scene, run, class, player)
         } else {
             units::uck_dispatch::game::create_unit(class, 0, [point.x as i32, point.y as i32], player, false) as u64
         };
@@ -458,11 +465,7 @@ mod live {
         if placed() {
             set_initial_power(unit);
         }
-        units::player_units::add_pending_units(
-            views::player_handle(i64::from(player)).unwrap_or_default(),
-            false,
-            true,
-        );
+        units::player_units::add_pending_units(host.scene.player(player as usize).unwrap_or_default(), false, true);
         units::placement::flush();
         units::cu_more::game::place_unit_on_ground(unit);
         if let Some(o) =

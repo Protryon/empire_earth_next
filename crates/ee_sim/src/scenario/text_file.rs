@@ -17,6 +17,7 @@ pub trait FormatError {
 }
 
 pub struct Document<'a, F> {
+    pub(super) scene: world_views::ScenarioContext<'a>,
     pub manager: ScenarioManagerId,
     pub file: &'a mut EeFsSpec,
     pub eof: bool,
@@ -66,13 +67,13 @@ impl<F: FormatError> Text for Document<'_, F> {
         element_text(slot, element, |s| s.assign_bytes(before_nul(text)));
     }
     fn players(&mut self) -> u32 {
-        world_views::scenario_context().players as u32
+        self.scene.players() as u32
     }
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
-        world_views::player_handle(player as i64).map(crate::units::player_objects::player_name)
+        self.scene.player(player as usize).map(crate::units::player_objects::player_name)
     }
     fn set_player_name(&mut self, player: u32, name: &[u8]) {
-        if let Some(handle) = world_views::player_handle(player as i64) {
+        if let Some(handle) = self.scene.player(player as usize) {
             crate::units::player_objects::set_player_name(handle, before_nul(name));
         }
     }
@@ -154,7 +155,13 @@ mod tests {
         file.0.file.assign_bytes(filename.as_bytes());
         let manager = store::new_manager();
         assert_eq!(file.0.fopen(c"wb"), status::OK);
-        let mut doc = Document::<Format> { file: &mut file.0, manager, eof: false, format: std::marker::PhantomData };
+        let mut doc = Document::<Format> {
+            scene: Default::default(),
+            file: &mut file.0,
+            manager,
+            eof: false,
+            format: std::marker::PhantomData,
+        };
         assert!(doc.write(&[b'x'; 511]));
         assert!(doc.write(b"end\n\0ignored"));
         let extra = b"part\0tail\nlast";
@@ -170,6 +177,27 @@ mod tests {
         assert_eq!(doc.file.close(), status::OK);
         store::remove_manager(manager);
         std::fs::remove_file(dir.join(filename)).unwrap();
+    }
+
+    #[test]
+    fn text_transfer_uses_its_own_published_player_slots() {
+        let mut file = ee_base::fs::spec::TempSpec::new();
+        let manager = store::new_manager();
+        let mut world = crate::world::view_tests::FakeWorld::default();
+        world.rts.mNumPlayers = 4;
+        let mut doc = Document::<Format> {
+            scene: crate::world::WorldView::fixture(&world).into(),
+            file: &mut file.0,
+            manager,
+            eof: false,
+            format: std::marker::PhantomData,
+        };
+        assert_eq!(doc.players(), 4);
+        doc.set_player_name(1, b"missing");
+        assert_eq!(doc.player_name(1), None);
+        doc.scene = Default::default();
+        assert_eq!(doc.players(), 0);
+        store::remove_manager(manager);
     }
 
     #[test]

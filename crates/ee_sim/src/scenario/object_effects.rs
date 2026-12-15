@@ -18,19 +18,23 @@ pub(super) fn evaluate_indexed(
 }
 
 #[cfg(not(test))]
-pub(super) fn evaluate<G: super::entry::ScenarioGame>(id: crate::ids::ScenarioElementId) -> bool {
-    super::entry::ee_scenario_en_object_evaluate::<G>(super::entry::elem_ptr(id), false)
+pub(super) fn evaluate<G: super::entry::ScenarioGame>(
+    scene: super::world_views::ScenarioContext<'_>,
+    id: crate::ids::ScenarioElementId,
+) -> bool {
+    super::entry::ee_scenario_en_object_evaluate::<G>(scene, super::entry::elem_ptr(id), false)
 }
 
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> ObjectEffects for super::host::EeScenarioHost<'_, G> {
     fn evaluate_object(&mut self, index: u32) -> Option<bool> {
-        evaluate_indexed(index, super::entry::current_element, evaluate::<G>)
+        evaluate_indexed(index, super::entry::current_element, |id| evaluate::<G>(self.scene, id))
     }
 
     fn pick_object_class(&mut self, index: u32) -> Option<u32> {
         let id = super::entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
-        u32::try_from(super::entry::ee_scenario_en_object_pick_unit_type::<G>(super::entry::elem_ptr(id))).ok()
+        u32::try_from(super::entry::ee_scenario_en_object_pick_unit_type::<G>(self.scene, super::entry::elem_ptr(id)))
+            .ok()
     }
 }
 
