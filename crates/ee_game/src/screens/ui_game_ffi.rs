@@ -13,6 +13,20 @@ impl ui_game::GameLoader for GameHost<'_> {
     }
 }
 
+impl ui_game::CivilizationBuilder for GameHost<'_> {
+    fn edit_civilization(&mut self) {
+        super::civ_whole::edit_civilization(&mut super::civ_host::Host::default(), &self.0.session.camera);
+    }
+    fn create_civilization(&mut self, civ: usize, reload: bool) {
+        super::civ_whole::create_civilization(
+            &mut super::civ_host::Host::default(),
+            &self.0.session.camera,
+            civ,
+            reload,
+        );
+    }
+}
+
 impl ui_game::UiQueue for GameHost<'_> {
     fn free_camera(&mut self) -> bool {
         self.0.session.camera.free()

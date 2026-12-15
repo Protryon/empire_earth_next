@@ -276,9 +276,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_player(&mut self, unit: u64) -> u64 {
         self.record(Trace::UnitPlayer, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn has_player(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasPlayer, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn location_x(&mut self, unit: u64) -> f32 {
         f32::from_bits(self.record(Trace::LocationX, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
@@ -560,9 +557,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn scenario_game(&mut self, unit: u64) -> bool {
         self.record(Trace::ScenarioGame, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn random(&mut self, unit: u64) -> f32 {
-        f32::from_bits(self.record(Trace::Random, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
     fn transport_class(&mut self, unit: u64) -> u64 {
         self.record(Trace::TransportClass, unit, 0, 0, 0, &mut [0.0; 4]) as u64

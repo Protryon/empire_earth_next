@@ -153,7 +153,7 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 pub struct EeScenarioRoundHost<'w, G> {
     /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
     /// Preparing or destroying detached managers requires no world.
-    world: Option<crate::world::WorldView<'w>>,
+    pub(crate) scene: super::world_views::ScenarioContext<'w>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,
     game: std::marker::PhantomData<G>,
@@ -162,12 +162,12 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
     pub(crate) fn new(
         manager: crate::ids::ScenarioManagerId,
         difficulty: Option<i32>,
-        world: Option<crate::world::WorldView<'w>>,
+        scene: super::world_views::ScenarioContext<'w>,
     ) -> Self {
-        Self { manager, difficulty, world, game: std::marker::PhantomData }
+        Self { manager, difficulty, scene, game: std::marker::PhantomData }
     }
     pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
-        self.world.expect("active scenario round")
+        self.scene.view.expect("active scenario round")
     }
     pub(crate) fn difficulty(&self) -> i32 {
         self.difficulty.expect("trigger evaluation during update")
@@ -189,8 +189,8 @@ mod tests {
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
         let mid = crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap();
-        let first = EeScenarioRoundHost::<()>::new(mid, Some(2), None);
-        let second = EeScenarioRoundHost::<()>::new(mid, Some(1), None);
+        let first = EeScenarioRoundHost::<()>::new(mid, Some(2), Default::default());
+        let second = EeScenarioRoundHost::<()>::new(mid, Some(1), Default::default());
         assert_eq!(first.difficulty(), 2);
         assert_eq!(second.difficulty(), 1);
         assert_eq!(first.difficulty(), 2);

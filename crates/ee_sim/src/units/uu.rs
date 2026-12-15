@@ -552,9 +552,6 @@ pub trait UuHost {
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
     /// Inspect a tile occupant and the farm it links to under the same owner.
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
-    /// `gPhysics->GetRandom(min, max)` (the `long` and the `float` forms)
-    fn random_long(&mut self, min: i32, max: i32) -> i32;
-    fn random_float(&mut self, min: f32, max: f32) -> f32;
     /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
     /// true)`
     fn location(&mut self, complex: u64) -> GeTransformation;

@@ -121,6 +121,12 @@ impl ElevationSite {
     }
 }
 
+/// The source can be missing, but even the fallback path still draws from the session.
+pub struct VolcanoSite {
+    pub site: Option<([f32; 2], [f32; 3])>,
+    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
@@ -153,10 +159,12 @@ pub trait UcRestRust {
 
     fn group_speed_inverse(&mut self, unit: u64) -> Option<f32>;
     fn stats_speed_inverse(&mut self, unit: u64) -> f32;
-    fn volcano_site(&mut self, unit: u64) -> Option<([f32; 2], [f32; 3])>;
+    fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
-    fn volcano_draw(&mut self) -> f32;
+    fn volcano_draw(&mut self, stream: &ee_base::random::RandomStream) -> f32 {
+        stream.generate()
+    }
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
     /// Replace one media slot, releasing or loading the object as needed.
@@ -385,14 +393,15 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     use ee_base::math::um::{floor, um_cos};
     let s = UnitContext { h, class, unit };
-    let ([min, max], center) = s.h.volcano_site(unit).unwrap_or_else(|| {
+    let VolcanoSite { site, random } = s.h.volcano_site(unit);
+    let ([min, max], center) = site.unwrap_or_else(|| {
         s.h.missing_volcano();
         ([0.; 2], s.h.world_position(unit))
     });
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
     let point = loop {
-        let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
-        let fraction = s.h.volcano_draw();
+        let angle = s.h.volcano_draw(&random) * std::f32::consts::TAU - std::f32::consts::PI;
+        let fraction = s.h.volcano_draw(&random);
         let distance = (1.0 - fraction) * min + fraction * max;
         let x = um_cos(angle) * distance + center[0];
         let y = um_cos(std::f32::consts::FRAC_PI_2 - angle) * distance + center[1];
@@ -790,15 +799,17 @@ pub mod game {
             crate::units::uc_host_fwd::erupt_at(unit, point);
         }
 
-        fn volcano_site(&mut self, unit: u64) -> Option<([f32; 2], [f32; 3])> {
+        fn volcano_site(&mut self, unit: u64) -> VolcanoSite {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
-            super::super::unit_geom::geometry(unit, |world, view| {
-                let class = world.shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
-                Some((class.radii, super::super::unit_geom::position(view)))
+            let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+            query.inspect_target(|target| {
+                let shared = &target.world.shared;
+                let site = target.view().and_then(|view| {
+                    let class = shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
+                    Some((class.radii, super::super::unit_geom::position(&view)))
+                });
+                VolcanoSite { site, random: shared.random.clone() }
             })
-        }
-        fn volcano_draw(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
         }
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
             crate::units::rec::MapSource::Active(0)

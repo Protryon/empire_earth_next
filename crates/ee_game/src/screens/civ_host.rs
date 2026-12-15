@@ -175,7 +175,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             }
             0
         }
-        EE_SCREENS_CBW_FREE_CAMERA => c.cbh_free_camera() as i64,
         EE_SCREENS_CBW_CAN_BUY => c.cbh_can_buy() as i64,
         EE_SCREENS_CBW_CAMPAIGN_NAME => {
             c.cbh_string_clear();

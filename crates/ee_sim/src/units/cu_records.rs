@@ -261,6 +261,24 @@ pub trait RecordQuery: Copy {
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
 }
 
+/// Keep the session stream alive until after the record borrow ends.
+/// A draw may invoke the trace observer, which can inspect the simulation.
+pub(super) enum PendingDraw {
+    Stream(std::sync::Arc<ee_base::random::RandomStream>),
+    #[cfg(test)]
+    Recorded(f32),
+}
+
+impl PendingDraw {
+    pub(super) fn generate(self) -> f32 {
+        match self {
+            Self::Stream(random) => random.generate(),
+            #[cfg(test)]
+            Self::Recorded(value) => value,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum FloatField {
     Scale,
@@ -277,6 +295,28 @@ pub enum FloatField {
     LineOfSight,
     InverseMaxVelocity,
     ConversionResistance,
+}
+
+#[cfg(not(test))]
+impl RecordQuery for crate::tech::area_effect::UnitEffectList {
+    type Value = Option<crate::tech::area_records::AreaLinks>;
+    fn resolve(self, world: &World, unit: u64) -> Self::Value {
+        crate::tech::area_records::AreaLinks::capture(world, unit, self)
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct AreaChecksum(pub crate::tech::area_effect::UnitEffectList, pub usize);
+
+#[cfg(not(test))]
+impl RecordQuery for AreaChecksum {
+    type Value = i32;
+    fn resolve(self, world: &World, unit: u64) -> i32 {
+        let u = rec::unit_in(world, unit).expect("live effect owner");
+        let handle = self.0.get(&u.complex).items()[self.1];
+        crate::tech::area_records::AreaRecords::checksum_in(world, handle)
+    }
 }
 
 impl RecordQuery for FloatField {

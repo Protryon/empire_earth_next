@@ -197,7 +197,7 @@ fn random_of(list: &[u64], draw: impl FnOnce() -> f32) -> u64 {
 
 /// `GetRandomArea(kind, random, continent)`: one of the serial table's areas of that type whose hull center is on
 /// that continent (any for 0).
-pub fn random_area(r: &EeAStarCmRecord, kind: i32, continent: u16) -> u64 {
+pub fn random_area(r: &EeAStarCmRecord, kind: i32, continent: u16, random: &ee_base::random::RandomStream) -> u64 {
     let mut list = Vec::new();
     for a in &r.tables().areas {
         let Some((area_type, center)) = objects::with_area(a.area, |rec, _| (rec.area_type, rec.hull_center)) else {
@@ -207,12 +207,12 @@ pub fn random_area(r: &EeAStarCmRecord, kind: i32, continent: u16) -> u64 {
             list.push(a.area);
         }
     }
-    random_of(&list, crate::world::game_hooks::physics_generate)
+    random_of(&list, || random.generate())
 }
 
 /// `GetRandomContinent(kind, random)`: one of the continents (from the last) of that category (any but the map
 /// edge for none).
-pub fn random_continent(r: &EeAStarCmRecord, kind: u8) -> u64 {
+pub fn random_continent(r: &EeAStarCmRecord, kind: u8, random: &ee_base::random::RandomStream) -> u64 {
     let mut list = Vec::new();
     for &c in r.tables().tables[EeAStarCmTable::Continents as usize].iter().rev() {
         let Some(category) = objects::with_continent(c, |rec| rec.category) else {
@@ -222,7 +222,7 @@ pub fn random_continent(r: &EeAStarCmRecord, kind: u8) -> u64 {
             list.push(c);
         }
     }
-    random_of(&list, crate::world::game_hooks::physics_generate)
+    random_of(&list, || random.generate())
 }
 
 /// `RemoveForestTile`'s change once the tile has no wood left (`empty`): the tile leaves its forest, the AI values

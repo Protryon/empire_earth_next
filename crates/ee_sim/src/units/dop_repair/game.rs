@@ -207,9 +207,17 @@ impl Repair {
     }
 
     fn effects_and_goals(&self, auto: bool) {
-        let (hp, saved) = self.read(|u| (u.unit.mHitPoints, u.complex.mNumAreaEffects));
-        if hp < 1 {
-            crate::tech::area_records::release_list(self.unit, crate::tech::area_effect::UnitEffectList::Generated);
+        use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+        let (saved, expired) =
+            crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }.inspect_target(|target| {
+                let u = target.unit().expect("live effect owner");
+                let expired = (u.unit.mHitPoints < 1).then(|| {
+                    AreaLinks::capture(target.world, self.unit, UnitEffectList::Generated).expect("live effect owner")
+                });
+                (u.complex.mNumAreaEffects, expired)
+            });
+        if let Some(links) = expired {
+            links.release();
             self.edit(UnitEdit::ClearReleasedEffects);
         } else {
             crate::units::cu_world::make_area_effects(&mut Game::default(), self.unit);

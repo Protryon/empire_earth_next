@@ -171,19 +171,10 @@ pub fn ee_screens_ael_remove(records: &AreaRecords, unit: usize, kind: i32) -> b
 
 // ---- the builder's entry points
 
-/// `CivBuilderEditCivilization`.
-pub fn ee_screens_cb_edit_civilization() -> i32 {
-    civ_whole::edit_civilization(&mut Host::default())
-}
-
-/// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
-pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> i32 {
-    civ_whole::create_civilization(&mut Host::default(), civ, reload)
-}
-
 /// `EEProcessTimerExpired`.
 pub fn ee_screens_cb_timer_expired() -> i32 {
-    civ_whole::process_timer_expired(&mut Host::default())
+    let Some(manager) = super::ui_objects::manager() else { return 0 };
+    civ_whole::process_timer_expired(&mut Host::default(), &manager.session.camera)
 }
 
 /// `EESetCivBuilderButtonBlinking`.

@@ -322,8 +322,9 @@ impl StepInputs {
 /// The C++ the models call. Units are `EEComplexUnit*` (`obj`), plain units `EEUnit*`, tiles `RTSTile*`, nodes the
 /// lists' node pointers (walked live, as the C++ walked them).
 pub trait PmHost {
-    /// `gPhysics->GetRandom()`
-    fn random(&mut self) -> f32;
+    /// Read the original pose and class, then draw from the owning session
+    /// outside the unit borrow. Returns the proposed pose and gate flag.
+    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool);
     /// the capture runs (the USST notes)
     fn noting(&mut self) -> bool;
     fn note(&mut self, kind: u32, id: u32, words: &[u32]);
