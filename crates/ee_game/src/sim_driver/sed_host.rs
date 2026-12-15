@@ -1046,9 +1046,9 @@ pub fn sm_names(which: ee_sim::scenario::lists::NameList) -> Vec<String> {
     }
     #[cfg(not(test))]
     {
-        use ee_sim::scenario::lists::{names, LiveLists};
+        use ee_sim::scenario::lists::names;
         let mid = ee_sim::ids::ScenarioManagerId::from_raw(sm() as u64).expect("live manager");
-        let names = names(&mut LiveLists::new(mid), which);
+        let names = names(mid, which);
         names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
     }
 }

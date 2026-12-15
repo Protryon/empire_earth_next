@@ -602,14 +602,14 @@ mod tests {
     fn search_follows_tile_node_links_in_both_directions() {
         let mut w = World::new();
         let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, false), 0);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), w.units().get_by_handle(unit).unwrap(), false), 0);
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         u.tile_node = Some(crate::world::unit::RtsUnitLink { next: 0x100, prev: 0x200 });
-        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, false), 0x100);
-        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, true), 0x200);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), w.units().get_by_handle(unit).unwrap(), false), 0x100);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), w.units().get_by_handle(unit).unwrap(), true), 0x200);
         w.units_mut().remove(id);
-        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, true), 0);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), w.units().get_by_handle(unit).unwrap(), true), 0);
     }
 
     #[test]

@@ -270,10 +270,41 @@ impl GhostKey {
     }
 }
 
-/// Mutable checked access to a live [`GhostObj`] by handle.
-pub fn with_ghost_mut<R>(handle: u64, f: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
-    let id = ghost_id(handle)?;
-    crate::world::game_hooks::with_world_mut(|w| w.ghost_mut(id).map(f))
+/// Publishing appends the placement after its final edit. An orientation
+/// callback can remove the original ghost, leaving a stale list entry
+/// that clear() must skip without editing the replacement generation.
+#[derive(Clone, Copy)]
+pub enum GhostEdit {
+    Update(u64),
+    Publish(u64),
+}
+
+impl From<u64> for GhostEdit {
+    fn from(handle: u64) -> Self {
+        Self::Update(handle)
+    }
+}
+
+impl GhostEdit {
+    pub(super) fn handle(self) -> u64 {
+        match self {
+            Self::Update(g) | Self::Publish(g) => g,
+        }
+    }
+    fn apply<R>(self, world: &mut crate::World, id: GhostId, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+        let result = world.ghost_mut(id).map(edit);
+        if matches!(self, Self::Publish(_)) {
+            crate::app::ghosts::push_in(world, id);
+        }
+        result
+    }
+}
+
+/// Mutable checked access to a live ghost, optionally publishing it in the same borrow.
+pub fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+    let target = target.into();
+    let id = ghost_id(target.handle())?;
+    crate::world::game_hooks::with_world_mut(|w| target.apply(w, id, edit))
 }
 
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).

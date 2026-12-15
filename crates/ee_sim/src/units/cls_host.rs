@@ -579,7 +579,7 @@ use crate::units::uai_cond;
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
     use crate::units::goal_obj::GoalLink;
-    let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+    let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
         if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }

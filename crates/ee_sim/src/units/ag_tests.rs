@@ -132,9 +132,24 @@ impl AgHost for Mock {
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         self.say(format!("send {g} {target} {command:#x}"));
     }
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
+    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Arrangement {
         self.say(format!("arrange {g} {center:?} {yaw:?}"));
-        self.slots.clone()
+        let group = &self.groups[&g];
+        let members = group
+            .units
+            .iter()
+            .map(|&unit| {
+                let s = &self.units[&unit];
+                FormationMember {
+                    unit,
+                    location: s.location,
+                    position: s.location,
+                    max_velocity: s.class_max_velocity,
+                    inner_sphere: s.inner_sphere,
+                }
+            })
+            .collect();
+        Arrangement { slots: self.slots.clone(), members, speed: group.values[0], moves_together: group.moves_together }
     }
     fn new_group(&mut self, _g: u64) -> u64 {
         let ng = self.obj();
@@ -221,9 +236,6 @@ impl AgHost for Mock {
     }
     fn num_cargo(&mut self, _u: u64) -> u32 {
         1
-    }
-    fn position(&mut self, u: u64) -> [f32; 3] {
-        self.units[&u].location
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         if from[1] < to[1] {

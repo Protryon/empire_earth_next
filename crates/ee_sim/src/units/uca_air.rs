@@ -608,7 +608,7 @@ pub(crate) mod game {
 
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::rec::with_world_unit(unit, |world, plane| {
+        let flight = crate::units::rec::with_world_unit(unit, |world, _, plane| {
             let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
             let location = &plane.physical_model.location.m;
             let instruction = crate::units::script::departure(&world.scripts, action)?;

@@ -189,28 +189,49 @@ pub mod game {
         let report = crate::world::game_hooks::with_world(|w| Report::snapshot(w, unit))?;
         Some(report.render(unit, format_goal))
     }
+}
 
-    /// `EEComplexUnit::Describe(text)` on `unit`.
-    pub fn ee_units_cu_describe(unit: crate::ids::UnitId, text: &mut ee_base::ustring::EeUWideStringObj) {
-        use crate::units::eu_describe;
-        let Some((base, action, tile, collision_state, velocity, goal)) = crate::world::game_hooks::with_world(|w| {
-            let record = w.units().get(unit)?;
-            let cx = &record.complex;
-            Some((
-                eu_describe::DescribeFields::read(w, record, false),
-                cx.mCommand.map(|_| crate::world::UnitView::from_world_id(w, unit).map_or(0, |u| u.command_type())),
-                (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
-                cx.mCollisionState,
-                cx.mVelocity,
-                cx.mGoalState,
-            ))
-        }) else {
-            return;
-        };
-        text.append_str(&eu_describe::describe_text(&base));
-        let action = action.map(action_name);
-        text.append_str(&describe_text(action.as_deref(), collision_state, tile, velocity));
-        if let Some(goal) = goal {
+/// Owned fields of `EEComplexUnit::Describe(text)`. Read these alongside the
+/// caller's unit diagnostics, then release the world before formatting the goal.
+pub struct Description {
+    base: crate::units::eu_describe::DescribeFields,
+    action: Option<u32>,
+    tile: (i32, i32),
+    collision_state: u16,
+    velocity: f32,
+    goal: Option<GoalId>,
+}
+
+impl Description {
+    pub fn read(world: &crate::World, unit: crate::ids::UnitId) -> Option<Self> {
+        let record = world.units().get(unit)?;
+        let cx = &record.complex;
+        Some(Self {
+            base: crate::units::eu_describe::DescribeFields::read(world, record, false),
+            action: cx
+                .mCommand
+                .map(|_| crate::world::UnitView::from_world_id(world, unit).map_or(0, |u| u.command_type())),
+            tile: (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
+            collision_state: cx.mCollisionState,
+            velocity: cx.mVelocity,
+            goal: cx.mGoalState,
+        })
+    }
+
+    fn lines(&self) -> [String; 2] {
+        let action = self.action.map(action_name);
+        [
+            crate::units::eu_describe::describe_text(&self.base),
+            describe_text(action.as_deref(), self.collision_state, self.tile, self.velocity),
+        ]
+    }
+
+    /// The goal's debug callback may reenter the simulation.
+    pub fn append_to(self, text: &mut ee_base::ustring::EeUWideStringObj) {
+        for line in self.lines() {
+            text.append_str(&line);
+        }
+        if let Some(goal) = self.goal {
             use crate::units::rust_goal::EeUnitsGoalContext;
             let context = EeUnitsGoalContext { text: std::ptr::from_mut(text).cast(), ..Default::default() };
             crate::units::goal_obj::call_in(
@@ -300,6 +321,35 @@ mod tests {
         w.groups_mut().remove(group);
         assert_eq!(report.group_action, Some(-7));
         assert_eq!(report.action, 0);
+    }
+
+    #[test]
+    fn description_outlives_the_unit_and_keeps_the_original_goal_generation() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(6, false, 0);
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.mUnitID = 0x0200_000b;
+        record.rts.mTileX = 3;
+        record.rts.mTileY = -1;
+        record.unit.mResourceType = 1;
+        record.unit.mResourceAmount = 4;
+        record.unit.mHitPoints = 12;
+        record.complex.mGoalState = Some(goal);
+        record.complex.mCollisionState = 2;
+        record.complex.mCollisionTile.mX = 7;
+        record.complex.mCollisionTile.mY = -6;
+        record.complex.mVelocity = -0.25;
+        let (id, _) = world.units_mut().insert(record, true);
+        let description = Description::read(&world, id).unwrap();
+        world.units_mut().remove(id);
+        world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.goals_mut().remove(goal);
+        let replacement = world.goals_mut().alloc(6, false, 0);
+        assert!(Description::read(&world, id).is_none());
+        assert_eq!(description.goal, Some(goal));
+        assert_ne!(description.goal, Some(replacement));
+        assert_eq!(description.lines(), ["uid 11, at 3,-1:res 1 / 4:obj 0:hp 12:", "coll 2 / tile(7,-6):vel -0.2500:"]);
     }
 
     #[test]

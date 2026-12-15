@@ -58,12 +58,14 @@ struct LiveNext(crate::cp::objects::CpNextStateHandle);
 
 impl LiveNext {
     fn ensure(me: CpHandle) -> Self {
-        crate::cp::objects::with_objects(me.0, |o| {
-            if o.mNextState.is_null() {
-                o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
-            }
-            Self(o.mNextState)
-        })
+        crate::cp::objects::with_objects(me.0, Self::ensure_in)
+    }
+
+    fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> Self {
+        if objects.mNextState.is_null() {
+            objects.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
+        }
+        Self(objects.mNextState)
     }
 
     fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
@@ -2349,11 +2351,10 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle) -> Option<MicroDeadline> {
+fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHost) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
-    let mut lua = with_next_mut(cp, |s| s.lua.take())?;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
     with_next_mut(cp, |s| s.lua = Some(lua));

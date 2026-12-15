@@ -353,12 +353,16 @@ pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64,
 
 enum Dispatch {
     Kind(u8),
+    Archive(u8, crate::units::rust_goal::GoalBase),
     Gather(crate::units::gather::GatherRead, crate::units::gather::Gather),
     Location(crate::units::location::LocationRead, crate::units::location::EeUnitsLocationGoal),
 }
 
 fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> Dispatch {
     let Some(record) = record else { return Dispatch::Kind(0) };
+    if matches!(action, GoalAction::Save | GoalAction::Load) && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT {
+        return Dispatch::Archive(record.kind, snapshot(record).into());
+    }
     match (record.kind, &record.state) {
         (GOAL_GATHER, crate::world::GoalKind::Gather(g)) => {
             if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
@@ -422,6 +426,9 @@ impl GoalCall {
         use crate::units::rust_goal::{run_goal, OpHost};
         match self.dispatch {
             Dispatch::Kind(kind) => run_goal((self.action, kind), self.goal, targets, io, host),
+            Dispatch::Archive(kind, base) => {
+                crate::units::rust_goal::run_record((self.action, kind), self.goal, targets, io, host, base)
+            }
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
         }
@@ -832,8 +839,15 @@ mod tests {
             resolve_dispatch(goals.get(id), GoalAction::Destination),
             Dispatch::Location(LocationRead::Destination, point) if point == location
         ));
+        let heal = goals.alloc(crate::units::rust_goal::GOAL_HEAL_UNIT, true, 0);
         for action in [GoalAction::Save, GoalAction::Load] {
-            assert!(matches!(resolve_dispatch(goals.get(id), action), Dispatch::Kind(GOAL_LOCATION)));
+            let Dispatch::Archive(GOAL_LOCATION, base) = resolve_dispatch(goals.get(id), action) else { panic!() };
+            assert_eq!(base.id, goals.get(id).unwrap().id);
+            assert!(base.b1c);
+            assert!(matches!(
+                resolve_dispatch(goals.get(heal), action),
+                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+            ));
         }
     }
 

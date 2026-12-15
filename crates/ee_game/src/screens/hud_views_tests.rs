@@ -318,11 +318,10 @@ fn hud_reads_over_the_views() {
         assert!(screen.in_cinematic());
         let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()));
         assert_eq!(owner, Some(1));
-        let selected = |player| airport_selected(&token, player);
-        assert!(world.current_player().is_some_and(selected));
-        assert!(world.player(1).is_some_and(selected));
-        assert!(!world.player(2).is_some_and(selected));
-        assert!(!world.player(17).is_some_and(selected));
+        assert!(world.current_player().is_some_and(airport_selected));
+        assert!(world.player(1).is_some_and(airport_selected));
+        assert!(!world.player(2).is_some_and(airport_selected));
+        assert!(!world.player(17).is_some_and(airport_selected));
         use super::super::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
         for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
             let mut snapshot = EeScreensGameView::default();
@@ -415,6 +414,12 @@ fn hud_reads_over_the_views() {
     assert_eq!(units[1], EeScreensHotKeyUnit { unit_id: 88, ..Default::default() });
     assert_eq!(hot_key_units(false, [0.0; 2], &mut keep)[0].distance, 0);
 
+    // A stale next link ends the walk. The removed record must
+    // not leave an extra handle in the companion list.
+    assert!(ee_sim::world::game_hooks::with_world_mut(|w| w.units_mut().remove(dead_id).is_some()));
+    assert_eq!(hot_key_units(true, [1.0, 2.0], &mut keep), vec![u]);
+    assert_eq!(keep, vec![citizen_h]);
+
     // the sends' reads: the current player's index, a unit's id
     assert_eq!((current_player_index(), unit_id(c), unit_id(0)), (1, 77, 0));
 
@@ -431,7 +436,6 @@ fn hud_reads_over_the_views() {
         w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);
-        w.units_mut().remove(dead_id);
     });
     // Nested callbacks may have removed the picked object while the action
     // remains live. The old ID must not be converted into a replacement handle.

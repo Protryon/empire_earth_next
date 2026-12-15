@@ -488,6 +488,18 @@ impl PlayerGroups<'_> {
         members.iter().map(|&handle| self.world.units().get_by_handle(handle).expect("live group member").rts.mUnitID)
     }
 
+    /// The UI selection may differ from the active command group. Resolve
+    /// members against this arena and skip stale handles in list order.
+    pub fn selected_units(&self) -> impl Iterator<Item = crate::world::UnitView<'_>> + '_ {
+        let selected = self.player.objects.mSelectedGroup.raw() as u64;
+        self.world
+            .groups()
+            .get_raw(selected)
+            .into_iter()
+            .flat_map(|group| &group.units)
+            .filter_map(|&handle| crate::world::UnitView::from_world_handle(self.world, handle))
+    }
+
     pub fn dump(self) -> GroupDump {
         let selected = self.player.objects.mActiveGroup.raw() as u64;
         let running = self.player.group_lists.as_ref().map_or(&[][..], |lists| lists.running.as_slice());
@@ -526,6 +538,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     player.rts.mPlayerID = 3;
     player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
     player.group_lists = Some(EeUnitsPlayerGroups { running: vec![0, id.to_raw()], ..Default::default() });
+    let selected = world.groups_mut().alloc(Group { units: vec![0, second, first, second], ..Group::default() });
+    player.objects.mSelectedGroup =
+        crate::units::player_objects::SelectedGroupHandle::from_raw(selected.to_raw() as usize);
+    let ids: Vec<_> = PlayerGroups { world: &world, player: &player }.selected_units().map(|u| u.id()).collect();
+    assert_eq!(ids, [7, u32::MAX - 1, 7]);
     let expected = vec![u32::MAX - 1, 7, u32::MAX - 1];
     let dump = PlayerGroups { world: &world, player: &player }.dump();
     assert_eq!(dump.running, [Vec::new(), expected.clone()]);
@@ -782,6 +799,38 @@ pub(super) fn path_for_member(group: &Group, id: u32) -> u64 {
 /// The path requests (tests, the save).
 pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
     with_group_ref(g, |gr| gr.requests.iter().map(|(&k, r)| (k, r.clone())).collect())
+}
+
+/// Capture the geometry that belongs to this placement. Angle notes and
+/// goal callbacks run only after the formation and group are released.
+#[cfg(not(test))]
+pub(crate) fn arrange(group: u64, center: [f32; 3], yaw: Option<f32>) -> super::ag::Arrangement {
+    with_groups_mut(|world| arrange_in(world, group, center, yaw))
+}
+
+fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>) -> super::ag::Arrangement {
+    use super::ag::{Arrangement, FormationMember, Slot};
+    let slots = formations::place_at_in(world, center, group, yaw)
+        .into_iter()
+        .map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading })
+        .collect();
+    let active = world.groups().get_raw(group).expect("live group");
+    let members = active
+        .units
+        .iter()
+        .map(|&unit| {
+            let view = crate::world::UnitView::from_world_handle(world, unit).expect("live group member");
+            let class = view.class_in(world);
+            FormationMember {
+                unit,
+                location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
+                position: super::unit_geom::position_in(world, &view),
+                max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
+                inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
+            }
+        })
+        .collect();
+    Arrangement { slots, members, speed: active.fields.mSpeed, moves_together: active.fields.mMovesTogether }
 }
 
 /// `SetFormation(formation)`: the reference moves.
@@ -2360,4 +2409,40 @@ fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
     assert_eq!(order.len(), 22);
     assert_eq!(&order[..2], &[5, 7]);
     assert_eq!((order[4], order[21]), (30, 30));
+}
+
+#[test]
+fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::world::{unit::Unit, unit_class::UnitClass};
+    let mut w = World::new();
+    let f = formations::formation_new_in(&mut w, 0);
+    let id = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mMaxVelocity = 0.75;
+    class.fields.mInnerCollisionSphere = 0.125;
+    class.fields.mOuterCollisionSphere = 0.25;
+    w.unit_classes_mut().insert(id, class);
+    let mut complex = Box::new(Unit::new(true));
+    complex.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    complex.unit.mUnitClass = Some(id);
+    complex.physical_model.location.m[0][3] = 6.25;
+    let (link, c) = w.units_mut().insert(complex, false);
+    w.units_mut().get_mut(link).unwrap().unit.mComplexUnit = Some(link);
+    let mut simple = Box::new(Unit::new(false));
+    simple.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    simple.rts.mTileX = 3;
+    simple.rts.mTileY = 4;
+    simple.unit.mUnitClass = Some(id);
+    simple.unit.mComplexUnit = Some(link);
+    let (_, s) = w.units_mut().insert(simple, false);
+    let g = w.groups_mut().alloc(Group { formation: f, units: vec![c, s, c], ..Default::default() }).to_raw();
+    let layout = arrange_in(&mut w, g, [8.0, 9.0, 0.0], None);
+    assert_eq!(layout.slots.len(), 3);
+    assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), [c, s, c]);
+    assert_eq!(layout.members[0].position[0], 6.25);
+    assert_eq!(layout.members[1].position, [3.5, 4.5, 0.0]);
+    assert_eq!(layout.members[1].location[0], 6.25);
+    assert_eq!(layout.members[2].max_velocity, 0.75);
+    assert_eq!(layout.members[2].inner_sphere, 0.125);
 }
