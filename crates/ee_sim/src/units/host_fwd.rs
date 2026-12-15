@@ -364,7 +364,7 @@ impl UnitMedia {
                 let player = record
                     .and_then(|u| u.rts.mPlayer)
                     .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
-                    .map_or(0, |p| p.raw_id() as i32);
+                    .map_or(0, |p| p.player().raw_id() as i32);
                 let (message, value) = match self {
                     Self::Class { load } => {
                         let class = record.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
