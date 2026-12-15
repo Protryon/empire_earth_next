@@ -337,4 +337,18 @@ mod tests {
         assert_eq!(r.hull_points().len(), 3);
         r.free();
     }
+
+    #[test]
+    fn a_borrowed_area_resolves_its_hull_only_until_retirement() {
+        use crate::astar::{cm::EeAStarCmTable, objects};
+        let h = objects::new_object(EeAStarCmTable::RectangleAreas);
+        let p = EeHullPoint::new;
+        objects::set_hull(h, &[p(0, 0), p(4, 0), p(4, 4), p(0, 4)]);
+        let inside = p(2, 2);
+        let query =
+            || crate::world::game_hooks::with_world(|w| (hull_contains_in(w, h, inside), closest_in(w, h, inside)));
+        assert_eq!(query(), (true, Some(inside)));
+        objects::free_object(h);
+        assert_eq!(query(), (false, None));
+    }
 }
