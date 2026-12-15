@@ -8,9 +8,10 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::detach;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -55,21 +56,15 @@ pub(super) const EMPTY: Cast =
     Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
 fn get(goal: u64) -> Cast {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Calamity(c)) => *c,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Calamity(state) => state,
         _ => EMPTY,
-    })
+    }
 }
 
 fn put(goal: u64, state: Cast) {
-    let _ = replace(goal, Some(state));
-}
-
-fn replace(goal: u64, state: Option<Cast>) -> Option<Cast> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Calamity))) {
-        Some(GoalKind::Calamity(previous)) => Some(previous),
-        _ => None,
-    }
+    GoalUpdate::Calamity(state).apply(goal);
 }
 
 /// One immutable class read per goal decision. The node's calamity index and the
@@ -145,7 +140,7 @@ pub fn create_empty(goal: u64) {
 
 /// The destructor: the source and the target released.
 pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
-    if let Some(state) = replace(goal, None) {
+    if let Some(GoalKind::Calamity(state)) = detach(goal) {
         release(state, host);
     }
 }
@@ -193,7 +188,9 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost) 
 
 /// `GetGoalLocation`: the target unit's position, else the tile's location.
 pub fn goal_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
-    let c = get(goal);
+    goal_location_of(get(goal), host)
+}
+fn goal_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
     match c.target {
         Held::Object(t) => host.unit_position(t),
         _ => host.tile_location(i64::from(c.x), i64::from(c.y)),
@@ -203,7 +200,9 @@ pub fn goal_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
 /// Where the calamity goes: the target unit, the source itself for two technologies, else the tile; at the source's
 /// height when it flies.
 pub fn target_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
-    let c = get(goal);
+    target_location_of(get(goal), host)
+}
+fn target_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
     let mut p = if let Held::Object(t) = c.target {
         host.unit_position(t)
     } else if c.technology == TECH_AT_SOURCE_A || c.technology == TECH_AT_SOURCE_B {
@@ -405,7 +404,10 @@ pub fn save(goal: u64, host: &mut dyn CalamityHost) -> i32 {
 /// `Load`'s part after the base goal's: the two ids (resolved by `repair`), the tile, the technology; the first
 /// failing status (the fields read so far kept).
 pub fn load(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    let mut c = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost) -> i32 {
     let mut id = u32::MAX;
     let mut result = host.read_u32(&mut id);
     if result == 0 {
@@ -459,31 +461,69 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
     result
 }
 
+/// These operations consume the current body immediately. None can read
+/// the goal after first invoking a callback.
+pub(super) enum CastRead {
+    Clone,
+    Location,
+    CalamityTargetLocation,
+    Destination,
+    CalamityFields,
+}
+impl CastRead {
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
+        Some(match action {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Location => Self::Location,
+            GoalAction::CalamityTargetLocation => Self::CalamityTargetLocation,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::CalamityFields => Self::CalamityFields,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn run(self, c: Cast, (a, b): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn CalamityHost) -> i64 {
+        use crate::units::rust_goal::*;
+        let point = |io: &mut EeUnitsGoalIo, p: [f32; 3]| io.f[..3].copy_from_slice(&p);
+        match self {
+            Self::Clone => {
+                let copy = host.new_goal(GOAL_CAST_CALAMITY, b != 0);
+                create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host);
+                return copy as i64;
+            }
+            Self::Location => point(io, goal_location_of(c, host)),
+            Self::CalamityTargetLocation => point(io, target_location_of(c, host)),
+            Self::Destination => {
+                let p = target_location_of(c, host);
+                point(io, p);
+                host.tell_group(a, p);
+            }
+            Self::CalamityFields => {
+                let (technology, x, y, target) = (c.technology, c.x, c.y, c.target.object());
+                io.i[0] = i64::from(technology);
+                io.i[1] = i64::from(x);
+                io.i[2] = i64::from(y);
+                return target as i64;
+            }
+        }
+        0
+    }
+}
+
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn CalamityHost) -> i64 {
     use crate::units::rust_goal::*;
-    let point = |io: &mut EeUnitsGoalIo, p: [f32; 3]| io.f[..3].copy_from_slice(&p);
+    if let Some(read) = CastRead::for_action(op) {
+        return read.run(get(goal), (a, b), io, host);
+    }
     match op {
         GoalAction::NewCalamity => create(goal, a, b, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host),
         GoalAction::CalamityNewEmpty => create_empty(goal),
         GoalAction::Destroy => destroy(goal, host),
-        GoalAction::Clone => {
-            let c = get(goal);
-            let copy = host.new_goal(GOAL_CAST_CALAMITY, b != 0);
-            create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host);
-            return copy as i64;
-        }
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),
         GoalAction::DebugText => debug_text(goal, host),
-        GoalAction::Location => point(io, goal_location(goal, host)),
-        GoalAction::CalamityTargetLocation => point(io, target_location(goal, host)),
-        GoalAction::Destination => {
-            let p = target_location(goal, host);
-            point(io, p);
-            host.tell_group(a, p);
-        }
         GoalAction::StartAction => return ACTION_REACQUIRE_GOAL,
         GoalAction::SetOwner => set_owner(goal, a, host),
         GoalAction::Step => step(goal, a, host),
@@ -492,13 +532,6 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::Repair => return i64::from(repair(goal, host)),
         GoalAction::Evaluate => return i64::from(evaluate(goal, a, b as i64, host)),
         GoalAction::ReplaceUnit => replace_unit(goal, a, b, host),
-        GoalAction::CalamityFields => {
-            let (technology, x, y, target) = fields(goal);
-            io.i[0] = i64::from(technology);
-            io.i[1] = i64::from(x);
-            io.i[2] = i64::from(y);
-            return target as i64;
-        }
         // GoalAction::Start: the original's is empty
         _ => {}
     }

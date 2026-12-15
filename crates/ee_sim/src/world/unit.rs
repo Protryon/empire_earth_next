@@ -24,7 +24,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 /// Select one record from a single arena. Only the legacy saved-ID lookup
 /// may fall back to the plain-state store. A retained ID never does.
 #[derive(Clone, Copy)]
-pub(crate) enum UnitKey {
+pub enum UnitKey {
     Handle(u64),
     Id(UnitId),
     SavedOrLegacy(SavedUnitId),
@@ -33,6 +33,18 @@ pub(crate) enum UnitKey {
 impl From<u64> for UnitKey {
     fn from(handle: u64) -> Self {
         Self::Handle(handle)
+    }
+}
+
+impl From<UnitId> for UnitKey {
+    fn from(id: UnitId) -> Self {
+        Self::Id(id)
+    }
+}
+
+impl From<SavedUnitId> for UnitKey {
+    fn from(id: SavedUnitId) -> Self {
+        Self::SavedOrLegacy(id)
     }
 }
 

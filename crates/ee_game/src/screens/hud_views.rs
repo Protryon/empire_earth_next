@@ -18,6 +18,8 @@
 use super::world_stack;
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::units::group_host::GameGroups;
+use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
@@ -44,11 +46,7 @@ const EPOCH_ATOMIC_WW2: i64 = 10;
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 const RESOURCE_FOOD: usize = 2;
 
-/// The token of one read (the caller holds the world: see the module's threads).
-pub(super) fn token() -> WorldRead {
-    // SAFETY: the HUD's hosts run on the UI thread holding the world's read or write lock
-    crate::gamecpp::records::world_read()
-}
+use crate::sim_world::WorldScope;
 
 /// One synchronous HUD read or game action. The published world is a
 /// fixed-address object. Its player slots, map and units may all be replaced
@@ -59,8 +57,8 @@ pub(super) struct ScreenWorld<'t> {
 }
 
 impl<'t> ScreenWorld<'t> {
-    pub(super) fn new(token: &'t WorldRead) -> Self {
-        Self { token, live: ee_sim::world::WorldView::global(token) }
+    pub(super) fn new(scope: &'t WorldScope) -> Self {
+        Self { token: scope.token(), live: scope.view() }
     }
 
     pub(super) fn in_cinematic(&self) -> bool {
@@ -137,41 +135,47 @@ fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldG
 /// One invocation owns its token, including when a nested game action reenters
 /// the HUD. Drop the host before returning to the outer action or releasing the frame.
 pub(super) fn dispatch<R>(run: impl FnOnce(&mut ScreenWorld<'_>) -> R) -> R {
-    let t = token();
-    run(&mut ScreenWorld::new(&t))
+    WorldScope::with_current(|scope| run(&mut ScreenWorld::new(scope)))
 }
 
 /// `gWorld.GetCurrentPlayer()`.
-fn current(t: &WorldRead) -> Option<PlayerView<'_>> {
+fn current(t: &WorldScope) -> Option<PlayerView<'_>> {
     ScreenWorld::new(t).hud()?.current_player()
 }
 
-fn current_handle(t: &WorldRead) -> u64 {
+fn current_handle(t: &WorldScope) -> u64 {
     current(t).map_or(0, |p| p.handle())
 }
 
 /// Snapshot the local selection before picking can re-enter the HUD.
-pub(crate) fn cursor_selection(t: &WorldRead) -> Option<super::hud_direct::EeScreensCursorRead<'_>> {
+pub(crate) fn cursor_selection(t: &WorldScope) -> Option<super::hud_direct::EeScreensCursorRead<'_>> {
     let player = current(t)?;
     let selected = player.selected_group()?;
     let player = player.handle() as *mut _;
     let group = selected.handle() as *mut _;
     let first = selected.first_unit_handle() as *mut _;
-    Some(super::hud_direct::EeScreensCursorRead { token: t, player, group, first, target: core::ptr::null_mut() })
+    Some(super::hud_direct::EeScreensCursorRead {
+        token: t.token(),
+        player,
+        group,
+        first,
+        target: core::ptr::null_mut(),
+    })
 }
 
 pub(crate) fn local_player_id() -> i32 {
-    current(&token()).map_or(0, |player| player.id() as i32)
+    WorldScope::with_current(|t| current(t).map_or(0, |player| player.id() as i32))
 }
 
 pub(crate) fn hot_key_group(index: u32) -> usize {
-    current(&token()).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)
+    WorldScope::with_current(|t| current(t).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize))
 }
 
 pub(crate) fn computer_player(index: u32) -> Option<u64> {
-    let t = token();
-    let player = ScreenWorld::new(&t).hud()?.player(index as usize)?;
-    player.has_computer_player().then(|| player.computer_player_handle())
+    WorldScope::with_current(|t| {
+        let player = ScreenWorld::new(t).hud()?.player(index as usize)?;
+        player.has_computer_player().then(|| player.computer_player_handle())
+    })
 }
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
@@ -185,16 +189,16 @@ pub(crate) fn portrait_queue(handle: usize) -> (Option<u32>, f32) {
 }
 
 /// The current player's `mSelectedGroup`.
-fn group(t: &WorldRead) -> Option<GroupView<'_>> {
+fn group(t: &WorldScope) -> Option<GroupView<'_>> {
     current(t)?.selected_group()
 }
 
-fn unit(t: &WorldRead, handle: i64) -> Option<UnitView<'_>> {
-    UnitView::of(t, handle as u64)
+fn unit(t: &WorldScope, handle: i64) -> Option<UnitView<'_>> {
+    UnitView::of(t.token(), handle as u64)
 }
 
 /// The unit's `mPlayer == gWorld.GetCurrentPlayer()`.
-fn is_local(t: &WorldRead, u: &UnitView<'_>) -> bool {
+fn is_local(t: &WorldScope, u: &UnitView<'_>) -> bool {
     u.player().map_or(0, |p| p.handle()) == current_handle(t)
 }
 
@@ -209,18 +213,16 @@ fn unit_type(u: &UnitView<'_>) -> u64 {
 
 /// `gWorld.mCurrentPlayer` (0 without a world).
 pub(crate) fn current_player_index() -> i64 {
-    let t = token();
-    ScreenWorld::new(&t).hud().map_or(0, |w| w.current_player_index())
+    WorldScope::with_current(|t| ScreenWorld::new(t).hud().map_or(0, |w| w.current_player_index()))
 }
 
 /// The unit `handle`'s `GetUnitID()` (0 for none).
 pub(crate) fn unit_id(handle: i64) -> i64 {
-    let t = token();
-    unit(&t, handle).map_or(0, |u| u.id() as i64)
+    WorldScope::with_current(|t| unit(t, handle).map_or(0, |u| u.id() as i64))
 }
 
 /// The main panel group's host (`ee_screenscpp_main_group`): its world reads.
-pub(crate) fn main_group(t: &WorldRead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn main_group(t: &WorldScope, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     let complex = || unit(t, a).and_then(|u| u.complex_unit());
     Some(match op {
         EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
@@ -272,51 +274,54 @@ pub(crate) fn main_group(t: &WorldRead, op: u32, a: i64, b: i64, c: i64) -> Opti
 
 /// The icon bar's own ops (`EEUICUnitIconBar::RustOp`, `op` without `EE_SCREENS_HC_CLASS`): its world reads.
 pub(crate) fn icon_bar(op: u32, a: i64, b: i64) -> Option<i64> {
-    let t = token();
-    Some(match op {
-        EE_SCREENS_IB_OP_GROUP_COUNT => group(&t).map_or(-1, |g| g.len() as i64),
-        EE_SCREENS_IB_OP_GROUP_UNIT => group(&t).map_or(0, |g| g.unit_handle(a as usize) as i64),
-        EE_SCREENS_IB_OP_CARGO_COUNT => unit(&t, a).map_or(0, |u| u.cargo_len() as i64),
-        EE_SCREENS_IB_OP_CARGO => unit(&t, a).map_or(0, |u| u.cargo_handle(b as usize) as i64),
-        EE_SCREENS_IB_OP_UNIT_ID => unit(&t, a).map_or(0, |u| u.id() as i64),
-        EE_SCREENS_IB_OP_UNIT_TYPE => unit(&t, a).map_or(0, |u| unit_type(&u) as i64),
-        EE_SCREENS_IB_OP_TILE => unit(&t, a).map_or(0, |u| {
-            let (x, y) = u.tile_xy();
-            (x as u32) as i64 | y << 32
-        }),
-        EE_SCREENS_IB_OP_HIT_POINTS => unit(&t, a).map_or(0, |u| u.hit_points()),
-        EE_SCREENS_IB_OP_MAX_HIT_POINTS => unit(&t, a).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points()),
-        EE_SCREENS_IB_OP_BUTTON => unit(&t, a).and_then(|u| u.stats()).map_or(0, |s| s.button_handle() as i64),
-        _ => return None,
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_IB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
+            EE_SCREENS_IB_OP_GROUP_UNIT => group(t).map_or(0, |g| g.unit_handle(a as usize) as i64),
+            EE_SCREENS_IB_OP_CARGO_COUNT => unit(t, a).map_or(0, |u| u.cargo_len() as i64),
+            EE_SCREENS_IB_OP_CARGO => unit(t, a).map_or(0, |u| u.cargo_handle(b as usize) as i64),
+            EE_SCREENS_IB_OP_UNIT_ID => unit(t, a).map_or(0, |u| u.id() as i64),
+            EE_SCREENS_IB_OP_UNIT_TYPE => unit(t, a).map_or(0, |u| unit_type(&u) as i64),
+            EE_SCREENS_IB_OP_TILE => unit(t, a).map_or(0, |u| {
+                let (x, y) = u.tile_xy();
+                (x as u32) as i64 | y << 32
+            }),
+            EE_SCREENS_IB_OP_HIT_POINTS => unit(t, a).map_or(0, |u| u.hit_points()),
+            EE_SCREENS_IB_OP_MAX_HIT_POINTS => unit(t, a).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points()),
+            EE_SCREENS_IB_OP_BUTTON => unit(t, a).and_then(|u| u.stats()).map_or(0, |s| s.button_handle() as i64),
+            _ => return None,
+        })
     })
 }
 
 /// The portrait's own ops (`EEUICPortrait::RustOp`, `op` without `EE_SCREENS_HC_CLASS`): its reads of the unit `a`
 /// (an `EEComplexUnit*`).
 pub(crate) fn portrait(op: u32, a: i64) -> Option<i64> {
-    let t = token();
-    Some(match op {
-        EE_SCREENS_PT_OP_LOCAL => unit(&t, a).is_some_and(|u| is_local(&t, &u)) as i64,
-        EE_SCREENS_PT_OP_PRODUCTION => unit(&t, a).map_or(0, |u| u.complex_fields().mProductionTime as i64),
-        EE_SCREENS_PT_OP_RESEARCH => unit(&t, a).map_or(0, |u| u.current_research()),
-        _ => return None,
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_PT_OP_LOCAL => unit(t, a).is_some_and(|u| is_local(t, &u)) as i64,
+            EE_SCREENS_PT_OP_PRODUCTION => unit(t, a).map_or(0, |u| u.complex_fields().mProductionTime as i64),
+            EE_SCREENS_PT_OP_RESEARCH => unit(t, a).map_or(0, |u| u.current_research()),
+            _ => return None,
+        })
     })
 }
 
 /// The improvement button's host (`ee_screenscpp_upgrade`): the selection's reads.
 pub(crate) fn upgrade(op: u32) -> Option<i64> {
-    let t = token();
-    Some(match op {
-        EE_SCREENS_UP_OP_HAS_GROUP => group(&t).is_some() as i64,
-        EE_SCREENS_UP_OP_FIRST_UNIT => group(&t).map_or(0, |g| g.first_unit_handle() as i64),
-        EE_SCREENS_UP_OP_GROUP_COUNT => group(&t).map_or(0, |g| g.len() as i64),
-        EE_SCREENS_UP_OP_GROUP_UNIT => group(&t).map_or(0, |g| g.unit_handle(0) as i64),
-        _ => return None,
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_UP_OP_HAS_GROUP => group(t).is_some() as i64,
+            EE_SCREENS_UP_OP_FIRST_UNIT => group(t).map_or(0, |g| g.first_unit_handle() as i64),
+            EE_SCREENS_UP_OP_GROUP_COUNT => group(t).map_or(0, |g| g.len() as i64),
+            EE_SCREENS_UP_OP_GROUP_UNIT => group(t).map_or(0, |g| g.unit_handle(0) as i64),
+            _ => return None,
+        })
     })
 }
 
 /// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's and the class table's reads.
-pub(crate) fn status_button(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
+pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
     let selected = || group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64));
     Some(match op {
         EE_SCREENS_SB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
@@ -339,8 +344,8 @@ pub(crate) fn status_button(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
 /// form's `EEMouseModeOp`; the visibility, attack, wonder set, range and caster reads stay the C++'s).
 pub(crate) fn mouse_mode(call: &super::hud_direct::FormCallHead, op: u32, a: i64) -> Option<i64> {
     use crate::screens::mouse_modes::*;
-    let picked = || UnitView::of_id(&call.token, call.o.mPicked?);
-    let first = || UnitView::of_id(&call.token, call.o.mFirst?);
+    let picked = || UnitView::of(call.scope.token(), call.o.mPicked?);
+    let first = || UnitView::of(call.scope.token(), call.o.mFirst?);
     let complex = || picked().and_then(|u| u.complex_unit());
     let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
@@ -380,29 +385,33 @@ pub(crate) fn mouse_mode(call: &super::hud_direct::FormCallHead, op: u32, a: i64
 }
 
 pub(crate) fn own_live(handle: usize) -> bool {
-    let t = token();
-    unit(&t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(&t, &u))
+    WorldScope::with_current(|t| unit(t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(t, &u)))
 }
 
 /// The box selection's reads (`EEUICSelectUnits::RustOp`): of the unit `a` (an `EEUnit*`).
 #[cfg(test)]
 pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
     use crate::screens::select_units::{EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
-    let t = token();
-    Some(match op {
-        EE_SCREENS_SU_OWN_LIVE => own_live(a as usize) as i64,
-        EE_SCREENS_SU_HAS_COMPLEX => unit(&t, a).is_some_and(|u| u.complex_unit_handle() != 0) as i64,
-        _ => return None,
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_SU_OWN_LIVE => own_live(a as usize) as i64,
+            EE_SCREENS_SU_HAS_COMPLEX => unit(t, a).is_some_and(|u| u.complex_unit_handle() != 0) as i64,
+            _ => return None,
+        })
     })
 }
 
 pub(crate) fn selection_takes_facing() -> bool {
-    let t = token();
-    let Some(player) = current(&t) else { return false };
-    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-        groups.selected_units().any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+    WorldScope::with_current(|t| {
+        let Some(player) = current(t) else { return false };
+        GameGroups.inspect(|world, _| {
+            PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
+                groups
+                    .selected_units()
+                    .any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+            })
+        })
     })
-    .unwrap_or(false)
 }
 
 /// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
@@ -410,18 +419,19 @@ pub(crate) fn selection_takes_facing() -> bool {
 #[cfg(test)]
 pub(crate) fn command_units(op: u32, a: i64) -> Option<i64> {
     use crate::screens::command_units::{EE_SCREENS_CU_CATEGORY, EE_SCREENS_CU_GROUP_COUNT};
-    let t = token();
-    Some(match op {
-        EE_SCREENS_CU_GROUP_COUNT => group(&t).map_or(0, |g| g.len() as i64),
-        EE_SCREENS_CU_CATEGORY => {
-            group(&t).and_then(|g| unit(&t, g.unit_handle(a as usize) as i64)).map_or(0, |u| category(&u) as i64)
-        }
-        _ => return None,
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_CU_GROUP_COUNT => group(t).map_or(0, |g| g.len() as i64),
+            EE_SCREENS_CU_CATEGORY => {
+                group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64)).map_or(0, |u| category(&u) as i64)
+            }
+            _ => return None,
+        })
     })
 }
 
 /// The main game form's host (`EEUIFMainGame::HostOp`): its reads of the world and the local player.
-pub(crate) fn main_form(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
+pub(crate) fn main_form(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_MF_OP_HAS_PLAYER => current(t).is_some() as i64,
         EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
@@ -442,111 +452,113 @@ pub(crate) fn main_form(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
 pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Vec<u64>) -> Vec<EeScreensHotKeyUnit> {
     use crate::gamecpp::records::{read_unit, UnitKey};
     complexes.clear();
-    let t = token();
-    let Some(player) = current(&t) else { return Vec::new() };
-    let first = player.player().objects.mFirstUnit.raw();
-    let group = player.selected_group_handle();
-    let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
-    // The selection, unit chain and all related views belong to one world.
-    // No host calls or world reacquisition during the walk.
-    read_unit(UnitKey::Handle(first), |world, head| {
-        let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-        let mut out = Vec::new();
-        let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
-        for u in chain {
-            let mut r = EeScreensHotKeyUnit { unit_id: u.rts.mUnitID, ..Default::default() };
-            let complex = u.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id));
-            complexes.push(complex.map_or(0, |c| c.handle()));
-            let Some(c) = complex else {
-                out.push(r);
-                continue;
-            };
-            r.flags |= EE_SCREENS_HK_F_COMPLEX;
-            if u.unit.mHitPoints > 0 {
-                r.flags |= EE_SCREENS_HK_F_ALIVE;
-            }
-            if u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some() {
-                r.flags |= EE_SCREENS_HK_F_ON_TILE;
-            }
-            if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
-                == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
-            {
-                // the unit selection's fields
-                r.complex_id = c.id();
-                if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
-                    r.unit_type = class.fields.mUnitType as i32;
-                    r.category = class.fields.mCategory as u32;
+    WorldScope::with_current(|t| {
+        let Some(player) = current(t) else { return Vec::new() };
+        let first = player.player().objects.mFirstUnit.raw();
+        let group = player.selected_group_handle();
+        let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
+        // The selection, unit chain and all related views belong to one world.
+        // No host calls or world reacquisition during the walk.
+        read_unit(UnitKey::Handle(first), |world, head| {
+            let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+            let mut out = Vec::new();
+            let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
+            for u in chain {
+                let mut r = EeScreensHotKeyUnit { unit_id: u.rts.mUnitID, ..Default::default() };
+                let complex = u.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id));
+                complexes.push(complex.map_or(0, |c| c.handle()));
+                let Some(c) = complex else {
+                    out.push(r);
+                    continue;
+                };
+                r.flags |= EE_SCREENS_HK_F_COMPLEX;
+                if u.unit.mHitPoints > 0 {
+                    r.flags |= EE_SCREENS_HK_F_ALIVE;
                 }
-                r.command = c.command_type();
-                r.max_velocity = u
-                    .unit
+                if u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some() {
+                    r.flags |= EE_SCREENS_HK_F_ON_TILE;
+                }
+                if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
+                    == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
+                {
+                    // the unit selection's fields
+                    r.complex_id = c.id();
+                    if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
+                        r.unit_type = class.fields.mUnitType as i32;
+                        r.category = class.fields.mCategory as u32;
+                    }
+                    r.command = c.command_type();
+                    r.max_velocity = u
+                        .unit
+                        .mStats
+                        .and_then(|id| world.upgrade(id.raw() as u64))
+                        .map_or(0, |s| s.fields.mMaxVelocity.to_bits());
+                }
+                if selected.contains(&c.handle()) {
+                    r.flags |= EE_SCREENS_HK_F_SELECTED;
+                }
+                // the aircraft's fields (of the complex unit)
+                let cc = c.class();
+                r.c_category = cc.map_or(0, |k| k.category() as u32);
+                r.c_hit_points = c.hit_points() as i32;
+                if c.commandable() {
+                    r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
+                }
+                if c.tile_xy().0 != -10000 {
+                    r.flags |= EE_SCREENS_HK_F_C_TILE;
+                }
+                if c.container_id().is_some() {
+                    r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
+                }
+                if c.complex_fields().mIsDisabled {
+                    r.flags |= EE_SCREENS_HK_F_C_DISABLED;
+                }
+                if c.previous_part_handle() != 0 {
+                    r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
+                }
+                if let Some((kind, _)) = c.goal() {
+                    r.flags |= EE_SCREENS_HK_F_C_GOAL;
+                    r.c_goal_kind = kind as u32;
+                }
+                r.c_family = cc.map_or(0, |k| k.family() as u32);
+                r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
+                r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
+                r.c_max_hit_points = c
+                    .unit_fields()
                     .mStats
                     .and_then(|id| world.upgrade(id.raw() as u64))
-                    .map_or(0, |s| s.fields.mMaxVelocity.to_bits());
+                    .map_or(0, |s| s.fields.mMaxHitPoints as i32);
+                if aircraft {
+                    let at = c.container().unwrap_or(c).location();
+                    r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
+                }
+                out.push(r);
             }
-            if selected.contains(&c.handle()) {
-                r.flags |= EE_SCREENS_HK_F_SELECTED;
-            }
-            // the aircraft's fields (of the complex unit)
-            let cc = c.class();
-            r.c_category = cc.map_or(0, |k| k.category() as u32);
-            r.c_hit_points = c.hit_points() as i32;
-            if c.commandable() {
-                r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
-            }
-            if c.tile_xy().0 != -10000 {
-                r.flags |= EE_SCREENS_HK_F_C_TILE;
-            }
-            if c.container_id().is_some() {
-                r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
-            }
-            if c.complex_fields().mIsDisabled {
-                r.flags |= EE_SCREENS_HK_F_C_DISABLED;
-            }
-            if c.previous_part_handle() != 0 {
-                r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
-            }
-            if let Some((kind, _)) = c.goal() {
-                r.flags |= EE_SCREENS_HK_F_C_GOAL;
-                r.c_goal_kind = kind as u32;
-            }
-            r.c_family = cc.map_or(0, |k| k.family() as u32);
-            r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
-            r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
-            r.c_max_hit_points = c
-                .unit_fields()
-                .mStats
-                .and_then(|id| world.upgrade(id.raw() as u64))
-                .map_or(0, |s| s.fields.mMaxHitPoints as i32);
-            if aircraft {
-                let at = c.container().unwrap_or(c).location();
-                r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
-            }
-            out.push(r);
-        }
-        Some(out)
+            Some(out)
+        })
+        .unwrap_or_default()
     })
-    .unwrap_or_default()
 }
 
 /// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
 /// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
 pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Option<EeScreensDiplomacyPlayer> {
-    let t = token();
-    let p = ScreenWorld::new(&t).hud()?.player(index as usize)?;
-    let saved = &p.player().saved;
-    let caps: [i32; 7] = saved.mResourceCaps;
-    let enemies: [u32; 17] = saved.mEnemies;
-    Some(EeScreensDiplomacyPlayer {
-        player_id: p.id(),
-        game_result: saved.mGameResult,
-        observer: p.observer(),
-        human: human(),
-        slot: p.slot(),
-        resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
-        enemies,
-        send_chat: saved.mSendChatMessage,
-        tribute_fee: p.player().fields.mTributeFee,
+    WorldScope::with_current(|t| {
+        let p = ScreenWorld::new(t).hud()?.player(index as usize)?;
+        let saved = &p.player().saved;
+        let caps: [i32; 7] = saved.mResourceCaps;
+        let enemies: [u32; 17] = saved.mEnemies;
+        Some(EeScreensDiplomacyPlayer {
+            player_id: p.id(),
+            game_result: saved.mGameResult,
+            observer: p.observer(),
+            human: human(),
+            slot: p.slot(),
+            resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
+            enemies,
+            send_chat: saved.mSendChatMessage,
+            tribute_fee: p.player().fields.mTributeFee,
+        })
     })
 }
 
@@ -596,10 +608,10 @@ impl ScreenWorld<'_> {
 
 /// Inspect the selection of the player already resolved by the game view.
 fn airport_selected(player: PlayerView<'_>) -> bool {
-    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-        groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT)
+    GameGroups.inspect(|world, _| {
+        PlayerGroups::in_world(world, player.handle())
+            .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
     })
-    .unwrap_or(false)
 }
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
@@ -757,56 +769,57 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
-    let t = token();
-    Some(match op {
-        EE_SCREENS_UG_OP_NUM_PLAYERS => ScreenWorld::new(&t).hud().map_or(0, |w| w.num_players() as i64),
-        EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_EXISTS => {
-            ScreenWorld::new(&t).hud().and_then(|w| w.player(a as usize)).is_some() as i64
-        }
-        EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
-            ScreenWorld::new(&t).hud().and_then(|w| w.player(a as usize)).is_some_and(|p| p.has_computer_player())
-                as i64
-        }
-        EE_SCREENS_UG_OP_CIV_CHOSEN => current(&t).is_some_and(|p| p.player().saved.mCivilizationChosen) as i64,
-        // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
-        EE_SCREENS_UG_OP_SWAP_SPLASH => {
-            crate::iced_ui::navigate(FORM_SPLASH, true);
-            0
-        }
-        EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
-            if op == EE_SCREENS_UG_OP_SWAP_ID && a == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY {
-                // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
+    WorldScope::with_current(|t| {
+        Some(match op {
+            EE_SCREENS_UG_OP_NUM_PLAYERS => ScreenWorld::new(t).hud().map_or(0, |w| w.num_players() as i64),
+            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_EXISTS => {
+                ScreenWorld::new(t).hud().and_then(|w| w.player(a as usize)).is_some() as i64
+            }
+            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
+                ScreenWorld::new(t).hud().and_then(|w| w.player(a as usize)).is_some_and(|p| p.has_computer_player())
+                    as i64
+            }
+            EE_SCREENS_UG_OP_CIV_CHOSEN => current(t).is_some_and(|p| p.player().saved.mCivilizationChosen) as i64,
+            // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
+            EE_SCREENS_UG_OP_SWAP_SPLASH => {
+                crate::iced_ui::navigate(FORM_SPLASH, true);
+                0
+            }
+            EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
+                if op == EE_SCREENS_UG_OP_SWAP_ID && a == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY {
+                    // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
+                    while crate::iced_ui::nav_pop_swapped() {}
+                }
+                crate::iced_ui::navigate(a as u32, op == EE_SCREENS_UG_OP_SWAP_ID);
+                0
+            }
+            EE_SCREENS_UG_OP_POP => {
+                world_stack::pop();
+                0
+            }
+            EE_SCREENS_UG_OP_SWAP => {
+                // leave_map has unwound the toolkit to the game form. Discard its model-backed
+                // overlays without resuming play, then replace the game form itself. A push
+                // would reopen the HUD on summary exit after the world has been cleared.
                 while crate::iced_ui::nav_pop_swapped() {}
+                world_stack::swap(a as world_stack::Handle);
+                0
             }
-            crate::iced_ui::navigate(a as u32, op == EE_SCREENS_UG_OP_SWAP_ID);
-            0
-        }
-        EE_SCREENS_UG_OP_POP => {
-            world_stack::pop();
-            0
-        }
-        EE_SCREENS_UG_OP_SWAP => {
-            // leave_map has unwound the toolkit to the game form. Discard its model-backed
-            // overlays without resuming play, then replace the game form itself. A push
-            // would reopen the HUD on summary exit after the world has been cleared.
-            while crate::iced_ui::nav_pop_swapped() {}
-            world_stack::swap(a as world_stack::Handle);
-            0
-        }
-        EE_SCREENS_UG_OP_FORM => world_stack::form_by_id(a as u32) as i64,
-        EE_SCREENS_UG_OP_PUSH => {
-            world_stack::push(a as world_stack::Handle);
-            0
-        }
-        EE_SCREENS_UG_OP_COPY_LOCK => {
-            if a != 0 {
-                crate::frame::enter();
-            } else {
-                crate::frame::leave();
+            EE_SCREENS_UG_OP_FORM => world_stack::form_by_id(a as u32) as i64,
+            EE_SCREENS_UG_OP_PUSH => {
+                world_stack::push(a as world_stack::Handle);
+                0
             }
-            0
-        }
-        _ => return None,
+            EE_SCREENS_UG_OP_COPY_LOCK => {
+                if a != 0 {
+                    crate::frame::enter();
+                } else {
+                    crate::frame::leave();
+                }
+                0
+            }
+            _ => return None,
+        })
     })
 }
 
@@ -814,89 +827,90 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
 pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScreensHudUnit {
     use crate::gamecpp::records::{read_unit, UnitKey};
-    let t = token();
-    let published = ScreenWorld::new(&t).hud();
-    read_unit(UnitKey::Handle(handle as usize), |world, u| {
-        let class = world.class(u.unit.mUnitClass?)?;
-        let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;
-        let sc = stats.class_id().and_then(|id| world.class(id));
-        let c = &class.fields;
-        let s = &stats.fields;
-        let mut v = EeScreensHudUnit {
-            category: c.mCategory,
-            unit_type: c.mUnitType,
-            class_hit_points: c.mHitPoints,
-            hit_points: u.unit.mHitPoints,
-            max_hit_points: s.mMaxHitPoints,
-            ..Default::default()
-        };
-        macro_rules! scf {
-            ($f:ident, $d:expr) => {
-                sc.map_or($d, |x| x.fields.$f)
+    WorldScope::with_current(|t| {
+        let published = ScreenWorld::new(t).hud();
+        read_unit(UnitKey::Handle(handle as usize), |world, u| {
+            let class = world.class(u.unit.mUnitClass?)?;
+            let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;
+            let sc = stats.class_id().and_then(|id| world.class(id));
+            let c = &class.fields;
+            let s = &stats.fields;
+            let mut v = EeScreensHudUnit {
+                category: c.mCategory,
+                unit_type: c.mUnitType,
+                class_hit_points: c.mHitPoints,
+                hit_points: u.unit.mHitPoints,
+                max_hit_points: s.mMaxHitPoints,
+                ..Default::default()
             };
-        }
-        v.stats_class_hit_points = scf!(mHitPoints, 0);
-        v.class_attack = c.mAttack;
-        v.stats_attack = s.mAttack;
-        v.stats_class_attack = scf!(mAttack, 0);
-        v.class_range = c.mRange;
-        v.stats_range = s.mRange;
-        v.stats_class_range = scf!(mRange, 0.0);
-        v.class_speed = c.mMaxVelocity;
-        v.stats_speed = s.mMaxVelocity;
-        v.stats_class_speed = scf!(mMaxVelocity, 0.0);
-        v.class_area_effect = c.mAreaEffect;
-        v.stats_area_effect = s.mAreaEffect;
-        v.stats_class_area_effect = scf!(mAreaEffect, 0.0);
-        v.class_repair = c.mRepairRate;
-        v.stats_repair = s.mRepairRate;
-        v.stats_class_repair = scf!(mRepairRate, 0);
-        v.upgrades_range = c.mUpgradesRange;
-        v.upgrades_area_effect = c.mUpgradesAreaEffect;
-        v.upgrades_repair = c.mUpgradesRepair;
-        v.upgrades_armor = [
-            c.mUpgradesShockArmor,
-            c.mUpgradesPierceArmor,
-            c.mUpgradesArrowArmor,
-            c.mUpgradesGunArmor,
-            c.mUpgradesMissileArmor,
-            c.mUpgradesLaserArmor,
-        ];
-        v.class_transport = c.mTransportCapacity;
-        v.class_flight_time = c.mFlightTime;
-        v.class_garrison = c.mGarrisonCapacity;
-        if fill && (v.class_transport > 0 || v.class_garrison > 0) {
-            let me = published.and_then(|w| w.current_player());
-            let owner = u.rts.mPlayer.and_then(|id| PlayerView::of(&t, world.player_handle(id)));
-            v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
-                || match (owner, me) {
-                    (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
-                    _ => false,
+            macro_rules! scf {
+                ($f:ident, $d:expr) => {
+                    sc.map_or($d, |x| x.fields.$f)
                 };
-        }
-        if let Some(cu) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
-            let cc = cu.unit.mUnitClass.and_then(|id| world.class(id));
-            let x = &cu.complex;
-            v.complex = true;
-            v.complex_class_transport = cc.map_or(0, |k| k.fields.mTransportCapacity);
-            v.complex_class_garrison = cc.map_or(0, |k| k.fields.mGarrisonCapacity);
-            v.cargo_room = x.mCargoRoom;
-            v.flight_time = x.mFlightTime;
-            v.stats_flight_time = s.mFlightTime;
-            v.stats_class_flight_time = scf!(mFlightTime, 0);
-            v.power = x.mPower;
-            v.stats_power = s.mPower;
-            v.stats_class_power = scf!(mPower, 0);
-            v.garrison_count = x.mGarrisonCount;
-        }
-        v.two_bars = two_bars;
-        v.resource_type = u.unit.mResourceType;
-        v.resource_amount = u.unit.mResourceAmount;
-        v.carry_amount = s.mCarryAmount;
-        v.using_carbon = published.is_some_and(|w| w.using_carbon());
-        Some(v)
+            }
+            v.stats_class_hit_points = scf!(mHitPoints, 0);
+            v.class_attack = c.mAttack;
+            v.stats_attack = s.mAttack;
+            v.stats_class_attack = scf!(mAttack, 0);
+            v.class_range = c.mRange;
+            v.stats_range = s.mRange;
+            v.stats_class_range = scf!(mRange, 0.0);
+            v.class_speed = c.mMaxVelocity;
+            v.stats_speed = s.mMaxVelocity;
+            v.stats_class_speed = scf!(mMaxVelocity, 0.0);
+            v.class_area_effect = c.mAreaEffect;
+            v.stats_area_effect = s.mAreaEffect;
+            v.stats_class_area_effect = scf!(mAreaEffect, 0.0);
+            v.class_repair = c.mRepairRate;
+            v.stats_repair = s.mRepairRate;
+            v.stats_class_repair = scf!(mRepairRate, 0);
+            v.upgrades_range = c.mUpgradesRange;
+            v.upgrades_area_effect = c.mUpgradesAreaEffect;
+            v.upgrades_repair = c.mUpgradesRepair;
+            v.upgrades_armor = [
+                c.mUpgradesShockArmor,
+                c.mUpgradesPierceArmor,
+                c.mUpgradesArrowArmor,
+                c.mUpgradesGunArmor,
+                c.mUpgradesMissileArmor,
+                c.mUpgradesLaserArmor,
+            ];
+            v.class_transport = c.mTransportCapacity;
+            v.class_flight_time = c.mFlightTime;
+            v.class_garrison = c.mGarrisonCapacity;
+            if fill && (v.class_transport > 0 || v.class_garrison > 0) {
+                let me = published.and_then(|w| w.current_player());
+                let owner = u.rts.mPlayer.and_then(|id| PlayerView::of(t.token(), world.player_handle(id)));
+                v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
+                    || match (owner, me) {
+                        (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
+                        _ => false,
+                    };
+            }
+            if let Some(cu) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
+                let cc = cu.unit.mUnitClass.and_then(|id| world.class(id));
+                let x = &cu.complex;
+                v.complex = true;
+                v.complex_class_transport = cc.map_or(0, |k| k.fields.mTransportCapacity);
+                v.complex_class_garrison = cc.map_or(0, |k| k.fields.mGarrisonCapacity);
+                v.cargo_room = x.mCargoRoom;
+                v.flight_time = x.mFlightTime;
+                v.stats_flight_time = s.mFlightTime;
+                v.stats_class_flight_time = scf!(mFlightTime, 0);
+                v.power = x.mPower;
+                v.stats_power = s.mPower;
+                v.stats_class_power = scf!(mPower, 0);
+                v.garrison_count = x.mGarrisonCount;
+            }
+            v.two_bars = two_bars;
+            v.resource_type = u.unit.mResourceType;
+            v.resource_amount = u.unit.mResourceAmount;
+            v.carry_amount = s.mCarryAmount;
+            v.using_carbon = published.is_some_and(|w| w.using_carbon());
+            Some(v)
+        })
+        .unwrap_or_default()
     })
-    .unwrap_or_default()
 }
 
 #[cfg(test)]

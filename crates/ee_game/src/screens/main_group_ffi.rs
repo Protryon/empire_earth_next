@@ -5,7 +5,7 @@ use crate::screens::main_group::{self, GroupHost};
 
 pub(super) struct Panel<'a> {
     pub(super) group: usize,
-    pub(super) token: &'a ee_sim::world::WorldRead,
+    pub(super) scope: &'a crate::sim_world::WorldScope,
 }
 
 impl GroupHost for Panel<'_> {
@@ -21,7 +21,7 @@ impl GroupHost for Panel<'_> {
         if op == main_group::EE_SCREENS_MGR_OP_UI_STATE {
             return super::main_form_fields::with_fields(owner, |fields| i64::from(fields.mUIState)).unwrap_or(0);
         }
-        if let Some(r) = crate::screens::hud_views::main_group(self.token, op, a, b, c) {
+        if let Some(r) = crate::screens::hud_views::main_group(self.scope, op, a, b, c) {
             return r;
         }
         if op == main_group::EE_SCREENS_MGR_OP_REMOVE_HOT_KEYS {
@@ -44,8 +44,9 @@ impl GroupHost for Panel<'_> {
 
 /// A network message refreshes the shown unit and its buttons together.
 pub(crate) fn show_selected_commands(group: usize) {
-    let token = super::hud_views::token();
-    let mut panel = Panel { group, token: &token };
-    let unit = main_group::selected_unit(&mut panel) as usize;
-    super::main_group_calls::show_commands(&mut super::game_cpp::Ffi, group, unit, &mut panel);
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let mut panel = Panel { group, scope };
+        let unit = main_group::selected_unit(&mut panel) as usize;
+        super::main_group_calls::show_commands(&mut super::game_cpp::Ffi, group, unit, &mut panel);
+    });
 }

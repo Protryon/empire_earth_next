@@ -18,7 +18,27 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn build_target_dereference(&mut self, unit: u64, index: i64) {
         self.record(Trace::BuildTargetDereference, unit, 0, index, 0, &mut [0.0; 4]);
     }
-    fn citizen_front_dereference(&mut self, unit: u64) {
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
+        use crate::units::cu_records::{Change, Field, Query};
+        use crate::units::cu_world::BuildQueueStep;
+        match step {
+            BuildQueueStep::Start => {}
+            BuildQueueStep::ResetProduction => {
+                self.write_record(unit, Change::Field(Field::ClearQueue));
+            }
+            BuildQueueStep::RemoveFront => {
+                self.write_record(unit, Change::Field(Field::RemoveTarget(0)));
+            }
+        }
+        if self.read_record(unit, Query::TargetCount) == 0 {
+            self.write_record(unit, Change::Field(Field::ClearShiftQueued));
+            None
+        } else {
+            // The recorder identifies the front by its owner, without a target read.
+            Some(0)
+        }
+    }
+    fn citizen_front_dereference(&mut self, unit: u64, _target: u64) {
         self.record(Trace::CitizenFrontDereference, unit, 0, 0, 0, &mut [0.0; 4]);
     }
     fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
@@ -831,9 +851,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn deactivate_this(&mut self, unit: u64) {
         self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        self.record(Trace::SwapKind, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0

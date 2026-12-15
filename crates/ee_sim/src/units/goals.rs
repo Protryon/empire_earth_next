@@ -748,12 +748,9 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
     if let Some(Front { goal: mut front, automatic: true, .. }) = prepare_front(unit, 0, QueueCheck::Finished).flatten()
     {
-        loop {
-            let Some(next) =
-                delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
-            else {
-                break;
-            };
+        while let Some(next) =
+            delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
+        {
             let auto = next.automatic;
             front = next.goal;
             if start_all || !auto {

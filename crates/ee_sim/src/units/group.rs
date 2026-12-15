@@ -647,28 +647,12 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         let Some(&first) = ids.first() else { continue };
         let spec = EeGoalSpec::Unload { first, tile: [x as f32, y as f32], b1c: false };
         let goal = host.goal_new(&spec);
-        let mut unit = first;
-        let mut can_unload = false;
-        for &id in &ids {
-            if can_unload {
-                break;
-            }
-            unit = id;
-            can_unload = host.unit_can_unload(unit);
-        }
+        let selected = host.choose_transport(&ids, goal.as_ref());
+        // Failed searches acknowledge the last unit tested, including
+        // when the unload goal constructor returned no goal.
+        let unit = selected.unwrap_or_else(|| *ids.last().unwrap());
         if let Some(goal) = goal {
-            let mut given = None;
-            if can_unload {
-                host.goal_set_transport(&goal, unit);
-                if host.goal_can_unload(&goal) {
-                    given = Some(goal);
-                } else {
-                    host.goal_release(goal);
-                }
-            } else {
-                host.goal_release(goal);
-            }
-            if let Some(goal) = given {
+            if selected.is_some() && host.goal_can_unload(&goal) {
                 host.group_clear_goal(group);
                 host.group_set_goal(group, goal, false);
                 host.group_set_action(group, EE_ACTION_UNLOAD_TRANSPORT);
@@ -676,6 +660,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
                 host.acknowledge_unit(player, unit);
                 continue;
             }
+            host.goal_release(goal);
         }
         if host.unit_can_unload(unit) {
             host.unload_warning(player, x, y);

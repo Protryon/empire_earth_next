@@ -110,15 +110,15 @@ impl ShimArg for EeAreaEffectList {}
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 #[cfg(test)]
-impl fmt::Debug for FormCallHead {
+impl fmt::Debug for FormCallHead<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("form")
     }
 }
 #[cfg(test)]
-impl ShimArg for &FormCallHead {}
+impl ShimArg for &FormCallHead<'_> {}
 #[cfg(test)]
-impl ShimArg for &mut FormCallHead {}
+impl ShimArg for &mut FormCallHead<'_> {}
 
 #[cfg(test)]
 impl fmt::Debug for BoxCallHead {

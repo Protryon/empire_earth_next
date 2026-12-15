@@ -8,8 +8,9 @@
 //! The group and the point are reference-counted C++ objects held by handle (their addresses); between `Load` and
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::detach;
 use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -36,17 +37,15 @@ impl Patrol {
 }
 
 fn get(goal: u64) -> Patrol {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Patrol(p)) => *p,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Patrol(state) => state,
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
-    })
+    }
 }
 
-fn replace(goal: u64, state: Option<Patrol>) -> Option<Patrol> {
-    match with_goals_mut(|g| g.replace_kind_state(goal, state.map(GoalKind::Patrol))) {
-        Some(GoalKind::Patrol(p)) => Some(p),
-        _ => None,
-    }
+fn put(goal: u64, state: Patrol) {
+    GoalUpdate::Patrol(state).apply(goal);
 }
 
 pub(super) fn order_point(world: &crate::World, goal: u64) -> u64 {
@@ -81,7 +80,7 @@ pub trait PatrolHost: GoalHost {
 /// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
-    let _ = replace(goal, Some(Patrol::empty(group)));
+    put(goal, Patrol::empty(group));
 }
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
@@ -92,12 +91,12 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
     if target != 0 {
         host.reference(target, false);
     }
-    let _ = replace(goal, Some(Patrol { group: Held::of(group), target: Held::of(target), forward: true }));
+    put(goal, Patrol { group: Held::of(group), target: Held::of(target), forward: true });
 }
 
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
-    let Some(p) = replace(goal, None) else { return };
+    let Some(GoalKind::Patrol(p)) = detach(goal) else { return };
     release(p, host);
 }
 
@@ -143,7 +142,7 @@ fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
         host.reference(new, true);
     }
     p.group = group;
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     p
 }
 
@@ -199,7 +198,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
     };
     // (the direction is the goal's even when no point follows)
     if next == 0 || current != 0 {
-        let _ = replace(goal, Some(p));
+        put(goal, p);
     }
     if next == 0 {
         return;
@@ -208,7 +207,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
         host.dereference(current, false);
     }
     p.target = Held::Object(next);
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     host.reference(next, false);
     host.reset_path_attempts(goal);
     host.start_action(unit, ACTION_PREPARE_TO_MOVE);
@@ -221,14 +220,14 @@ pub fn start(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
         host.dereference(t, false);
     }
     p.target = Held::None;
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     let (x, y) = host.unit_tile(unit);
     let nearest = host.group_nearest(p.group.object(), x, y);
     if nearest == 0 {
         return;
     }
     p.target = Held::Object(nearest);
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     host.reference(nearest, false);
     host.start_action(unit, ACTION_PREPARE_TO_MOVE);
 }
@@ -273,7 +272,7 @@ pub fn load(goal: u64, host: &mut dyn PatrolHost) -> i32 {
         result = host.read_bool(&mut forward);
         p.forward = forward;
     }
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     result
 }
 
@@ -309,7 +308,7 @@ pub fn repair(goal: u64, host: &mut dyn PatrolHost) -> i32 {
         result = 3;
         p.group = Held::None;
     }
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     result
 }
 
@@ -355,36 +354,69 @@ pub fn debug_text(goal: u64, host: &mut dyn PatrolHost) {
     host.append(" )\n");
 }
 
+/// These operations consume the current body immediately. None can read
+/// the goal after first invoking a callback.
+pub(super) enum PatrolRead {
+    Clone,
+    Location,
+    Destination,
+    PatrolTarget,
+    PatrolGroup,
+}
+impl PatrolRead {
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
+        Some(match action {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Location => Self::Location,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::PatrolTarget => Self::PatrolTarget,
+            GoalAction::PatrolGroup => Self::PatrolGroup,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn run(self, p: Patrol, (a, b): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
+        use crate::units::rust_goal::*;
+        match self {
+            Self::Clone => {
+                let group = p.group.object();
+                let start = if group != 0 { host.group_previous(group, p.target.object()) } else { 0 };
+                let copy = host.new_goal(GOAL_PATROL, b != 0);
+                create(copy, group, start, host);
+                return copy as i64;
+            }
+            Self::Location | Self::Destination => {
+                let target = p.target_handle();
+                if target != 0 {
+                    let p = host.unit_position(target);
+                    io.f[..3].copy_from_slice(&p);
+                }
+                if matches!(self, Self::Destination) {
+                    host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
+                }
+            }
+            Self::PatrolTarget => return p.target_handle() as i64,
+            Self::PatrolGroup => return p.group_handle() as i64,
+        }
+        0
+    }
+}
+
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
     use crate::units::rust_goal::*;
+    if let Some(read) = PatrolRead::for_action(op) {
+        return read.run(get(goal), (a, b), io, host);
+    }
     match op {
         GoalAction::PatrolNewEmpty => create_empty(goal, host),
         GoalAction::NewPatrol => create(goal, a, b, host),
         GoalAction::Destroy => destroy(goal, host),
         GoalAction::PatrolSetGroup => set_group(goal, a, host),
-        GoalAction::Clone => {
-            let p = get(goal);
-            let group = p.group.object();
-            let start = if group != 0 { host.group_previous(group, p.target.object()) } else { 0 };
-            let copy = host.new_goal(GOAL_PATROL, b != 0);
-            create(copy, group, start, host);
-            return copy as i64;
-        }
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),
         GoalAction::DebugText => debug_text(goal, host),
-        GoalAction::Location | GoalAction::Destination => {
-            let target = target(goal);
-            if target != 0 {
-                let p = host.unit_position(target);
-                io.f[..3].copy_from_slice(&p);
-            }
-            if op == GoalAction::Destination {
-                host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
-            }
-        }
         GoalAction::StartAction => return ACTION_GET_NEXT_PATROL_POINT,
         GoalAction::Step => step(goal, a, host),
         GoalAction::Start => start(goal, a, host),
@@ -392,8 +424,6 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::Load => return i64::from(load(goal, host)),
         GoalAction::Repair => return i64::from(repair(goal, host)),
         GoalAction::Evaluate => return i64::from(base_condition(b as i64)),
-        GoalAction::PatrolTarget => return target(goal) as i64,
-        GoalAction::PatrolGroup => return self::group(goal) as i64,
         _ => {}
     }
     0

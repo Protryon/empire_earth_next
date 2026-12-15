@@ -10,6 +10,19 @@ use crate::screens::civ_load::load_civilization;
 use crate::screens::civ_whole::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
+/// One builder operation reads a single snapshot, initialized on the first
+/// database query. A subsequent operation observes any intervening reload.
+#[derive(Default)]
+pub(crate) struct Host {
+    tables: std::cell::OnceCell<std::sync::Arc<civ::CivTables>>,
+}
+
+impl Host {
+    pub(super) fn tables(&self) -> &civ::CivTables {
+        self.tables.get_or_init(civ::catalog)
+    }
+}
+
 /// The text up to its first NUL (the C++ cases' `UWideString(theBytes.c_str())`).
 fn c_str(text: &[u8]) -> &[u8] {
     text.iter().position(|&b| b == 0).map_or(text, |n| &text[..n])
@@ -29,7 +42,7 @@ fn main_button(which: i64) -> u32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op<C: Cpp + ?Sized>(
     c: &mut C,
-    host: &super::civ_whole_ffi::Host,
+    host: &Host,
     op: u32,
     p: usize,
     a: i64,
