@@ -34,9 +34,9 @@ pub(super) enum GoalTargetKind {
     Build,
 }
 
-pub(super) fn stderr_write(text: &str) {
+pub(super) fn stderr_write(stream: &std::io::Stderr, text: &str) {
     use std::io::Write;
-    let mut e = std::io::stderr();
+    let mut e = stream.lock();
     let _ = e.write_all(text.as_bytes());
     let _ = e.flush();
 }

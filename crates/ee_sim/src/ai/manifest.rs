@@ -6,14 +6,15 @@ use crate::ai::json::Value;
 
 /// The engine log uses a 900-byte C string buffer, including the terminator.
 /// Write the debugger and game line before mirroring it to the simulator.
-pub fn write_engine_log(text: &[u8], emit: impl FnOnce(&[u8])) {
+pub fn write_engine_log(log: &crate::world::game_log::GameLog, text: &[u8], debug: impl FnOnce(&[u8])) {
     let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
     let text = &text[..text.len().min(899)];
     let line = [b"EE-AI engine ".as_slice(), text, b"\n"].concat();
-    emit(&line);
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    debug(&line);
+    log.line(&line);
+    if let Some(stream) = log.sim_stderr() {
         use std::io::Write;
-        let mut e = std::io::stderr().lock();
+        let mut e = stream.lock();
         let _ = e.write_all(b"SIM ");
         let _ = e.write_all(&line);
         let _ = e.flush();
@@ -205,6 +206,15 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_diagnostics_keep_the_original_buffer_and_nul_boundaries() {
+        let log = crate::world::game_log::GameLog::default();
+        write_engine_log(&log, b"one\0two", |line| assert_eq!(line, b"EE-AI engine one\n"));
+        write_engine_log(&log, &[b'a'; 900], |line| {
+            assert_eq!(line, [b"EE-AI engine ".as_slice(), &[b'a'; 899], b"\n"].concat());
+        });
+    }
 
     #[test]
     fn game_text() {

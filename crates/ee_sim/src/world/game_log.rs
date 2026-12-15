@@ -62,6 +62,7 @@ impl Default for LogState {
 
 #[derive(Debug)]
 pub struct GameLog {
+    sim_stderr: std::sync::OnceLock<std::io::Stderr>,
     state: Mutex<LogState>,
     open: AtomicBool,
     totals: [Counters; MAX_PLAYERS],
@@ -70,6 +71,7 @@ pub struct GameLog {
 impl Default for GameLog {
     fn default() -> Self {
         Self {
+            sim_stderr: std::sync::OnceLock::new(),
             state: Mutex::default(),
             open: AtomicBool::new(false),
             totals: std::array::from_fn(|_| Counters::default()),
@@ -78,6 +80,16 @@ impl Default for GameLog {
 }
 
 impl GameLog {
+    /// The simulator mirrors AI diagnostics even when the regular game log is closed.
+    /// Attach the stream before loading the AI catalog or starting the physics loop.
+    pub fn attach_sim_stderr(&self, stream: std::io::Stderr) {
+        self.sim_stderr.set(stream).expect("simulator stderr already attached");
+    }
+
+    pub(crate) fn sim_stderr(&self) -> Option<&std::io::Stderr> {
+        self.sim_stderr.get()
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.load(Ordering::SeqCst)
     }
@@ -228,6 +240,18 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, Unit, UnitClass};
+
+    #[test]
+    fn only_the_drivers_session_mirrors_ai_diagnostics() {
+        let mut simulator = crate::World::new();
+        let game = crate::World::new();
+        assert!(simulator.ai_session.shared.log.sim_stderr().is_none());
+        simulator.shared.log.attach_sim_stderr(std::io::stderr());
+        simulator.clear();
+        assert!(simulator.ai_session.shared.log.sim_stderr().is_some());
+        assert!(!simulator.shared.log.is_open());
+        assert!(game.ai_session.shared.log.sim_stderr().is_none());
+    }
 
     #[test]
     fn session_orders_lines_and_drains_income_only_once() {
