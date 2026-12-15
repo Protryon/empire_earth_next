@@ -403,11 +403,17 @@ pub trait PlayerHost {
     fn container_category(&mut self, unit: u64) -> i32 {
         panic!("no container category for {unit}");
     }
-    fn generate(&mut self) -> f32 {
-        #[cfg(not(test))]
-        return super::uc_view::physics_generate();
-        #[cfg(test)]
-        panic!("test requested the live random stream")
+    /// Draw exactly once per matching producer. Release the world before
+    /// advancing the stream, since its trace observer may reenter the game.
+    fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|world, handle| {
+                let unit = crate::world::UnitView::from_world_handle(world, handle)?;
+                let class = unit.class_in(world)?;
+                (class.unit_type() as u32 == producer).then(|| world.shared.random.clone())
+            })
+            .flatten()
+            .map(|random| random.generate())
     }
     /// Snapshot of unit `unit` for player bookkeeping.
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {

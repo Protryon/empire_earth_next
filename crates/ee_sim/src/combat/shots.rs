@@ -28,6 +28,10 @@ const OFF_MAP: i32 = -10000;
 pub(super) struct IgnitionRoll(f32);
 
 impl IgnitionRoll {
+    pub(super) fn from_draw(value: f32) -> Self {
+        Self(value * 100.)
+    }
+
     pub(super) fn succeeds(self, chance: f32) -> bool {
         self.0 <= chance
     }
@@ -126,9 +130,10 @@ fn projectile_action(shot: &mut Shot) {
             if sight {
                 shot.sight_here(true);
             }
-            if shot.flight().unit_type == TYPE_FLAMING_ARROW && shot.flammable() {
-                let roll = IgnitionRoll(shot.random() * 100.);
-                shot.try_fire(roll);
+            if shot.flight().unit_type == TYPE_FLAMING_ARROW {
+                if let Some(roll) = shot.ignition_roll() {
+                    shot.try_fire(roll);
+                }
             }
             let action = if shot.flight().goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);

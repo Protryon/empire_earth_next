@@ -781,13 +781,13 @@ fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
 pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major: u32, minor: u32, file: Pf) -> i32 {
-    let list = pch(helper).calamities_new();
+    let list = pch(helper).staged.insert(Vec::new());
     let mut count: i32 = 0;
     file.read_long(&mut count);
     for _ in 0..count {
-        let calamity = crate::gamecpp::calamity_objects::calamity_new(0, 0, false);
-        // SAFETY: a new calamity and the open file (EECalamity::Load)
-        super::calamity_io_call(db, calamity, file.0, true);
+        let mut calamity = super::calamity_objects::empty_calamity();
+        // Load fills only the record. No address escapes the file operation.
+        super::calamity_io_call(db, std::ptr::from_mut(&mut calamity).expose_provenance(), file.0, true);
         list.push(calamity);
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
@@ -803,16 +803,20 @@ pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
 pub fn pch_repair(helper: P) -> i32 {
-    let Some(list) = pch(helper).calamities() else {
+    let Some(staged) = pch(helper).staged.take() else {
         return 0;
     };
-    for slot in list.iter_mut() {
-        let calamity = *slot;
-        let mut error = 0;
-        let class = super::records::cal_links(calamity).mClass as P;
+    let mut list = Vec::with_capacity(staged.len());
+    for record in staged {
+        let class = record.links.mClass as P;
         if class == 0 {
-            error = 3;
+            // Contagion references are by slot. Preserve the hole and drop
+            // the record before any media lookup or live-unit reference.
+            list.push(0);
+            continue;
         }
+        let calamity = Box::into_raw(Box::new(record)) as P;
+        let mut error = 0;
         let caster_id = cal(calamity).mOriginatingUnitID;
         let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
         super::calamity_objects::calamity_set_unit(calamity, caster, false);
@@ -839,12 +843,14 @@ pub fn pch_repair(helper: P) -> i32 {
         }
         if error == 0 {
             super::calamity_objects::calamity_play_sound(calamity);
+            list.push(calamity);
         } else {
             super::calamity_objects::calamity_delete(calamity);
-            *slot = 0;
+            list.push(0);
         }
     }
     let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
+    pch(helper).calamities = Some(list);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
     pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::GameContagion, &ids);
     0
@@ -897,6 +903,9 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
 pub(super) struct PchRecord {
     tag: i32,
     pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
+    // Owned only until repair. Failed or interrupted loads drop these records directly.
+    staged: Option<Vec<ee_sim::world::heads::CalamityHead>>,
+    // Repaired handles are transferred to the live manager by the world.
     calamities: Option<Vec<P>>,
     contagion: Option<Box<ContagionManager>>,
 }
@@ -917,10 +926,6 @@ impl PchRecord {
     pub(super) fn calamities(&mut self) -> Option<&mut Vec<P>> {
         self.calamities.as_mut()
     }
-    /// The list deleted (not its calamities) and a new empty one made (Load's clear and new).
-    fn calamities_new(&mut self) -> &mut Vec<P> {
-        self.calamities.insert(Vec::new())
-    }
     /// The contagion manager (`mContagionManager`).
     pub(super) fn contagion_manager(&mut self) -> &mut ContagionManager {
         self.contagion.as_mut().expect("a chunk always holds its manager")
@@ -929,6 +934,7 @@ impl PchRecord {
     /// (`fresh`: a new contagion manager); Reset does both.
     pub(super) fn reset(&mut self, clear: bool, fresh: bool) {
         if clear {
+            self.staged = None;
             self.calamities = None;
             self.contagion = None;
         }
@@ -943,6 +949,7 @@ pub(super) fn new_calamities() -> P {
     let mut c = Box::new(PchRecord {
         tag: super::persist_save::PS_TAG_CALAMITIES as i32,
         owner: None,
+        staged: None,
         calamities: None,
         contagion: None,
     });
@@ -1069,6 +1076,21 @@ mod tests {
         assert_eq!(hdr_mut(b.0).mName.bytes(), b"Load game name");
         assert_eq!(hdr_media(b.0, |media| media[6].length()), 0);
         assert!(hdr_tags(b.0).is_empty());
+    }
+
+    #[test]
+    fn repair_preserves_missing_class_slots_without_loading_media() {
+        let helper = new_calamities();
+        let missing = super::super::calamity_objects::empty_calamity();
+        let mut missing_with_caster = super::super::calamity_objects::empty_calamity();
+        missing_with_caster.fields.mOriginatingUnitID = 123;
+        pch(helper).staged = Some(vec![missing, missing_with_caster]);
+        assert_eq!(pch_repair(helper), 0);
+        assert!(pch(helper).staged.is_none());
+        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
+        assert_eq!(pch_repair(helper), 0);
+        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
+        delete_calamities(helper);
     }
 
     #[test]
