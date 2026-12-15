@@ -282,9 +282,28 @@ pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>,
 /// can, 3: those that can move on terrain 12). An empty list leaves the rectangle.
 pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &mut [f32; 4], filter: i32) {
     let Some(&first) = units.first() else { return };
-    let f = view(h, first);
-    let (x, y) = (f.tile_x() as f32, f.tile_y() as f32);
-    *bounds = [x, y, x, y];
+    let mut include_tile = |v: UuView, start: bool| {
+        let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
+        if start {
+            *bounds = [x, y, x, y];
+            return;
+        }
+        bounds[0] = if bounds[0] < x { bounds[0] } else { x };
+        bounds[2] = if bounds[2] > x { bounds[2] } else { x };
+        bounds[1] = if bounds[1] < y { bounds[1] } else { y };
+        bounds[3] = if bounds[3] > y { bounds[3] } else { y };
+    };
+    // Only the filtered case calls a virtual terrain test between units.
+    if !(1..=3).contains(&filter) {
+        h.read_placement(|reader| {
+            include_tile(reader.record(first), true);
+            for &u in &units[1..] {
+                include_tile(reader.record(u), false);
+            }
+        });
+        return;
+    }
+    include_tile(view(h, first), true);
     for &u in &units[1..] {
         let v = view(h, u);
         let include = match filter {
@@ -296,20 +315,19 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
         if !include {
             continue;
         }
-        let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
-        bounds[0] = if bounds[0] < x { bounds[0] } else { x };
-        bounds[2] = if bounds[2] > x { bounds[2] } else { x };
-        bounds[1] = if bounds[1] < y { bounds[1] } else { y };
-        bounds[3] = if bounds[3] > y { bounds[3] } else { y };
+        include_tile(v, false);
     }
 }
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
 /// tenth from the side.
 pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 {
-    let o = h.unit(other).location;
-    let u = h.unit(unit);
-    let heading = h.location(u.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
+    let (o, u, transform) = h.read_placement(|reader| {
+        let o = reader.record(other).0.location;
+        let u = reader.record(unit).0;
+        (o, u, reader.transform(u.complex))
+    });
+    let heading = transform.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let facing = um_arctan2(-heading.x, heading.y);
     let delta = facing - um_arctan2(o[0] - u.location[0], -(o[1] - u.location[1]));
     let mut angle = if delta < 0.0 { -delta } else { delta };

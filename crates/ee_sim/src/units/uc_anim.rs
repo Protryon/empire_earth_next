@@ -58,16 +58,20 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    pub(super) model: Option<u64>,
+    model: Option<u64>,
+    fallback_model: u64,
+    foundation: bool,
     input: EeUnitsAnimateIn,
 }
 
 impl AnimationSnapshot {
     pub(super) fn sample(class: u64, unit: u64) -> Self {
-        crate::world::game_hooks::with_world(|world| {
-            let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
-            Self::read(world, world.units().get_by_handle(unit), class, tick)
-        })
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, handle| {
+                let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+                Self::read(world, world.units().get_by_handle(handle), class, tick)
+            })
+            .expect("animation requires a live world")
     }
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
@@ -81,8 +85,15 @@ impl AnimationSnapshot {
             }
             _ => None,
         };
+        let fallback_model = model.unwrap_or_else(|| unit.map_or(0, |u| animation_graphic(w, u, stats)));
+        let foundation = unit.is_some_and(|u| {
+            use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
+            u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
+        });
         Self {
             model,
+            fallback_model,
+            foundation,
             input: EeUnitsAnimateIn {
                 paused: unit.is_some_and(|u| u.complex.mIsAnimationPaused),
                 state: unit.map_or(0, |u| u.complex.mAnimation),
@@ -97,6 +108,28 @@ impl AnimationSnapshot {
                 ..Default::default()
             },
         }
+    }
+
+    pub(super) fn for_tick(class: u64, unit: u64) -> Option<EeUnitsAnimateIn> {
+        let before = Self::sample(class, unit);
+        if let Some(model) = before.model {
+            // The normal case freezes the entire clock before looking up the graphic.
+            // A missing graphic still enters the legacy retry after any reentrant edits.
+            return crate::units::rec::with_graphic_fields(model, |g| before.input(g));
+        }
+        let mut input =
+            EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
+        crate::units::rec::with_graphic_fields(before.fallback_model, |g| apply_animation_model(&mut input, g));
+        // Keep the state and pause decision, but read the clock after the lookup.
+        let after = Self::sample(class, unit);
+        after.complete_late(&mut input);
+        Some(input)
+    }
+
+    fn complete_late(self, input: &mut EeUnitsAnimateIn) {
+        input.can_fire_over_walls = input.paused && input.loops && input.state == 8 && self.input.can_fire_over_walls;
+        input.foundation = !input.paused && !input.loops && self.foundation;
+        self.apply_clock(input);
     }
 
     pub(super) fn apply_clock(self, input: &mut EeUnitsAnimateIn) {
@@ -139,15 +172,25 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
     input.sound2_frame = graphic.mSound2Frames[i];
 }
 
+/// Foundation graphics use the actual unit class even when a different
+/// class dispatched Animate. The clock still uses the dispatching class.
+fn animation_graphic(
+    world: &crate::World,
+    u: &crate::world::Unit,
+    stats: Option<&crate::world::UnitClassUpgrade>,
+) -> u64 {
+    if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
+    } else {
+        stats.map_or(0, |s| s.model_handle())
+    }
+}
+
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    // The animation clock tests the unit itself, not its complex link.
-    let model = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
-        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
-            crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
-        } else {
-            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.model_handle())
-        }
+    let model = crate::units::rec::with_unit_and_class(unit, |world, u, _| {
+        animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
     })
     .unwrap_or(0);
     crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
@@ -232,14 +275,11 @@ pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut frames = EeUnitsAnimateIn { state: index, ..Default::default() };
     h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = h.animation_frame(unit);
-    if h.animation_state(unit) == index
-        && steps != 0
-        && !h.animation_paused(unit)
-        && ((first > frame && (old >= first || old <= frame))
-            || (frame > first && (old <= frame && old >= first))
-            || (last > frame && (old >= last || old <= frame))
-            || (frame > last && (old <= frame && old >= last)))
+    let Some(old) = h.advancing_attack_frame(unit, index, steps != 0) else { return };
+    if (first > frame && (old >= first || old <= frame))
+        || (frame > first && (old <= frame && old >= first))
+        || (last > frame && (old >= last || old <= frame))
+        || (frame > last && (old <= frame && old >= last))
     {
         h.fire_shot(class, unit);
     }

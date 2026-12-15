@@ -373,6 +373,8 @@ pub trait PlacementReader {
     fn occupants(&mut self, map: u64, at: Tile) -> Vec<u64>;
     fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool;
+    fn gate_points(&mut self, gate: u64) -> [[f32; 3]; 2];
+    fn transform(&mut self, complex: u64) -> GeTransformation;
     fn record(&mut self, obj: u64) -> UuView {
         UuView(self.placed(obj, None).0)
     }
@@ -381,40 +383,48 @@ pub trait PlacementReader {
     }
 }
 
-impl PlacementReader for &crate::World {
+impl PlacementReader for super::uu_cases::View<'_> {
     fn map_handle(&mut self) -> u64 {
-        crate::units::rec::MapSource::Published.select(self).map_or(0, |map| map.as_handle())
+        crate::units::rec::MapSource::Published.select(self.0).map_or(0, |map| map.as_handle())
     }
     fn tile_handle(&mut self, map: u64, [x, y]: Tile) -> u64 {
         crate::units::rec::MapSource::Active(map)
-            .select(self)
+            .select(self.0)
             .and_then(|m| m.tile(x.into(), y.into()))
             .map_or(0, |t| t.as_handle())
     }
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
-        let class = crate::units::rec::ClassRef::at(slot)?.resolve(self)?;
+        let class = crate::units::rec::ClassRef::at(slot)?.resolve(self.0)?;
         Some(class_record(&ClassView::from_class(class)))
     }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
         // A published map can differ from the active editor map. Match
         // the original GetTile handle check before walking the tile.
         let Some(tile) =
-            crate::units::rec::MapSource::Active(map).select(self).and_then(|m| m.tile(x.into(), y.into()))
+            crate::units::rec::MapSource::Active(map).select(self.0).and_then(|m| m.tile(x.into(), y.into()))
         else {
             return Vec::new();
         };
-        crate::world::TileView::from_tile(tile).units_in(self).map(|u| u.map_or(0, |u| u.handle())).collect()
+        crate::world::TileView::from_tile(tile).units_in(self.0).map(|u| u.map_or(0, |u| u.handle())).collect()
     }
     fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
-        inspect_unit(self, obj, overlap)
+        inspect_unit(self.0, obj, overlap)
     }
     fn id(&mut self, obj: u64) -> u32 {
-        UnitView::from_world_handle(self, obj)
+        UnitView::from_world_handle(self.0, obj)
             .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().mUnitID as u32)
     }
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool {
-        let group = self.groups().get_raw(group).expect("live group handle");
-        crate::units::ag::is_reserved(self, group, point)
+        let group = self.0.groups().get_raw(group).expect("live group handle");
+        crate::units::ag::is_reserved(self.0, group, point)
+    }
+    fn gate_points(&mut self, gate: u64) -> [[f32; 3]; 2] {
+        super::uu_world_ops::Records::gate_positions(self, gate)
+    }
+    fn transform(&mut self, complex: u64) -> GeTransformation {
+        GeTransformation {
+            m: UnitView::from_world_handle(self.0, complex).map(|u| u.transform_in(self.0)).unwrap_or_default(),
+        }
     }
 }
 
@@ -442,6 +452,12 @@ impl<H: UuHost> PlacementReader for H {
     }
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool {
         self.reserved(group, point)
+    }
+    fn gate_points(&mut self, gate: u64) -> [[f32; 3]; 2] {
+        self.gate_ends(gate)
+    }
+    fn transform(&mut self, complex: u64) -> GeTransformation {
+        self.location(complex)
     }
 }
 
@@ -580,6 +596,7 @@ pub trait UuHost {
     /// `gContinentManager.GetPathAreaAt(U2DPoint(x, y))`'s id (0: none)
     fn path_area_id(&mut self, x: i32, y: i32) -> u16;
     /// a gate's two ends: the positions of its outermost carrier's last linked carrier and last linked piece
+    #[cfg(test)]
     fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2];
     /// sets `mLaunchYaw` on a complex unit
     fn set_launch_yaw(&mut self, _unit: u64, _yaw: f32) {}

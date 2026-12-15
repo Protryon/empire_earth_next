@@ -6,7 +6,9 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
-use crate::units::uu::{pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, UuHost, UuView};
+use crate::units::uu::{
+    pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, PlacementRead, UuHost, UuView,
+};
 use crate::units::uu_tiles::{tiles_near_point, Tile};
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint};
 use ee_base::math::um::floor;
@@ -210,14 +212,16 @@ pub fn find_next_free_tile<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64
 /// through the line's ends and a point 10 above the last (a wall's line from its tile, extended, when longer than
 /// three tiles).
 pub fn wall_side_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, tiles: &mut Vec<Tile>) {
-    let t = UuView(h.unit(target));
+    let (t, endpoints) = h.read_placement(|view| {
+        let t = view.record(target);
+        let gate = t.class().category() == crate::units::uu::k::UU_CATEGORY_GATE;
+        (t, gate.then(|| view.gate_points(target)))
+    });
     let cls = t.class();
-    let gate = cls.category() == crate::units::uu::k::UU_CATEGORY_GATE;
-    if !gate && !cls.is_wall() {
+    if endpoints.is_none() && !cls.is_wall() {
         return;
     }
-    let (first, second) = if gate {
-        let ends = h.gate_ends(target);
+    let (first, second) = if let Some(ends) = endpoints {
         (ends[0], ends[1])
     } else {
         let mut line = Vec::new();

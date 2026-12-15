@@ -118,6 +118,10 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+        let player = self.players[&index];
+        (player, self.purchases(player), self.unit_class(unit))
+    }
     fn purchases(&self, player: u64) -> Purchases {
         if player == PLAYER {
             self.recipient.clone()
@@ -215,9 +219,6 @@ impl UbHost for Mock {
     fn placement(&self, unit: u64) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()
     }
-    fn player_at(&self, index: i64) -> u64 {
-        self.players[&index]
-    }
     fn player_id(&self, _player: u64) -> u32 {
         0
     }
@@ -244,8 +245,8 @@ impl UbHost for Mock {
     fn tech_available(&self, _player: u64, _technology: i64) -> bool {
         false
     }
-    fn production_classes(&self, _player: u64, _technology: i32) -> Vec<u32> {
-        self.producers.clone()
+    fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
+        (self.class(class).technology, self.producers.clone())
     }
     fn append_units(&mut self, _player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
         if unit_type == 0 {
@@ -943,4 +944,27 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     grant.restore(&mut world);
     assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
+}
+
+#[test]
+fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
+    use crate::units::player::PlayerQuery;
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(2);
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 73;
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = Box::new(Unit::new(false));
+    unit.unit.mUnitClass = Some(id);
+    let unit = world.units_mut().insert(unit, false).1;
+    let mut recipient = Box::new(Player::new());
+    recipient.civilization.mAvailablePoints = 17;
+    let staged = world.register_unplaced_player(recipient);
+    let (player, purchases, source) = ConversionSource(unit).read(&world, staged);
+    assert_eq!(player, staged);
+    assert_eq!(purchases.unwrap().points, 17);
+    assert_eq!(source.technology, 73);
+    assert_eq!(Producers(source.handle).read(&world, staged), (73, Vec::new()));
+    assert_eq!(Producers(0).read(&world, 0), (0, Vec::new()));
 }

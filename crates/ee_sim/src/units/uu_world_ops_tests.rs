@@ -407,6 +407,6 @@ fn path_area_and_gate_ends() {
     assert_eq!(path_area_id(&mut m, 1, 2), 9);
     assert_eq!(m.log.last().unwrap(), &('s', PathAreaId, 0x1234, 0));
     let mut m = Mock::default();
-    assert_eq!(gate_ends(&mut m, 5), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(m.read(|r| r.gate_positions(5)), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
     assert_eq!(m.reads, 1);
 }

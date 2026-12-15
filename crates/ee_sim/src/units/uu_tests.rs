@@ -931,12 +931,12 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
         tile.add_unit_raw(unit);
     }
     let map = w.install_map(map);
-    assert_eq!((&w).map_handle(), 0);
-    assert_eq!((&w).occupants(map, [4, 5]), [second, 0, 0, first]);
-    assert!((&w).occupants(map, [-1, 5]).is_empty());
+    assert_eq!(crate::units::uu_cases::View(&w).map_handle(), 0);
+    assert_eq!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]), [second, 0, 0, first]);
+    assert!(crate::units::uu_cases::View(&w).occupants(map, [-1, 5]).is_empty());
     let mut units = vec![second, first];
-    sort_unique_by_id_descending(&mut &w, &mut units);
+    sort_unique_by_id_descending(&mut crate::units::uu_cases::View(&w), &mut units);
     assert_eq!(units, [second]);
     w.install_map(Box::new(Map::new(2.0)));
-    assert!((&w).occupants(map, [4, 5]).is_empty());
+    assert!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]).is_empty());
 }
