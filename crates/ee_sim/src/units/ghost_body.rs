@@ -75,7 +75,7 @@ pub trait GhostHost {
     fn in_view(&self) -> bool;
     fn ground(&mut self) -> (bool, [f32; 3]);
     fn land_building(&self, class: Class) -> bool;
-    fn move_farm(&mut self, g: u64, direction: i32);
+    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn locate(&mut self, g: u64, position: [f32; 3]);
     fn pick(&self) -> u64;
     fn wall(&self, unit: u64) -> Option<Wall>;
@@ -304,7 +304,8 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     while i < h.count() {
         let g = h.at(i);
         h.edit(g, |o| o.tile(x, y));
-        let class = h.placement(g).class;
+        let initial = h.placement(g);
+        let class = initial.class;
         match class.kind {
             UNIT_TYPE_AIRPORT => {
                 let half = (h.class(UNIT_TYPE_AIRPORT).size / 2) as i32;
@@ -323,7 +324,10 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
                     _ => {}
                 });
             }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if h.count() != 1 => h.move_farm(g, i as i32),
+            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if h.count() != 1 => {
+                let [tx, ty] = h.farm_slot(initial.tile, i as i32);
+                h.edit(g, |o| o.tile(tx, ty));
+            }
             _ => {}
         }
         let p = h.placement(g);

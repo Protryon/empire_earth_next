@@ -204,8 +204,8 @@ mod live {
         fn land_building(&self, class: Class) -> bool {
             crate::units::cls_dispatch::class_is_land_building(class.handle)
         }
-        fn move_farm(&mut self, g: u64, direction: i32) {
-            crate::units::ghost_more::move_to_farm_slot(g, direction);
+        fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
+            crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
             let p = self.placement(g);
