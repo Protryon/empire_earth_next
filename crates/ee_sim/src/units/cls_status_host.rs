@@ -9,6 +9,18 @@ use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
+impl crate::units::cu_records::RecordQuery for crate::tech::area_records::ModifierPass {
+    type Value = Option<(Self, Option<crate::tech::area_records::ModifierGraphic>)>;
+    fn resolve(mut self, world: &crate::World, unit: u64) -> Self::Value {
+        let unit = crate::units::rec::unit_in(world, unit)?;
+        if !self.has_cloak(world, unit) {
+            return None;
+        }
+        let graphic = self.advance(world, unit);
+        Some((self, graphic))
+    }
+}
+
 impl StatusHost for ClsGame {
     fn status(&mut self, obj: u64) -> st::StatusFields {
         crate::units::rec::with_unit(obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
@@ -47,9 +59,14 @@ impl StatusHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        let (_, records) =
-            crate::units::cu_world::matching_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8)?;
-        Some(i64::from(records.apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak)))
+        use crate::units::cu_records::RecordQuery;
+        let mut pass = crate::tech::area_records::ModifierPass::cloak();
+        loop {
+            let (progress, graphic) = pass.live(unit)?;
+            let Some(graphic) = graphic else { return Some(progress.value.into()) };
+            graphic.show();
+            pass = progress;
+        }
     }
     fn camouflage_timing(&mut self) -> f32 {
         crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)

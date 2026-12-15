@@ -14,11 +14,91 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
-/// The two operations applied to a unit's entire list. Cloak starts
-/// with no strength, damage starts with the unmodified hit.
-pub(crate) enum Modifier {
-    Damage(i32),
-    Cloak,
+/// A modifier walk pauses for each graphic. On resume the caller resolves
+/// the same unit and borrows its current affecting list, not a saved copy.
+#[derive(Clone, Copy)]
+pub(crate) struct ModifierPass {
+    index: usize,
+    kind: i32,
+    original: i32,
+    pub(crate) value: i32,
+}
+
+pub(crate) struct ModifierGraphic {
+    effects: crate::world::effects::Provider,
+    graphic: AreaGraphicHandle,
+    unit: u64,
+}
+
+impl ModifierGraphic {
+    pub(crate) fn show(self) {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        self.effects.create(&EffectRequest {
+            graphic_effect: self.graphic.raw() as u64,
+            place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+    }
+}
+
+impl ModifierPass {
+    pub(crate) fn damage(hit: i32) -> Self {
+        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_DAMAGE, original: hit, value: hit }
+    }
+
+    pub(crate) fn cloak() -> Self {
+        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_CLOAK, original: 0, value: 0 }
+    }
+
+    pub(crate) fn advance(&mut self, world: &crate::World, unit: &crate::world::Unit) -> Option<ModifierGraphic> {
+        let records = &world.shared.areas;
+        for &effect in unit.complex.mAffectingAreaEffects.items.iter().skip(self.index) {
+            self.index += 1;
+            let e = records.fields(effect.raw());
+            let (template, graphic) = records
+                .templates
+                .read(e.mTemplate.expect("live template").raw(), |t| (t.fields, t.links.mGraphicEffect));
+            let mut source = ModifierOwner { world, owner: e.mUnit };
+            if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
+                self.value = modified;
+                if let Some(graphic) = graphic {
+                    return Some(ModifierGraphic { effects: world.shared.effects, graphic, unit: unit.as_handle() });
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn has_cloak(&self, world: &crate::World, unit: &crate::world::Unit) -> bool {
+        self.index != 0
+            || unit
+                .complex
+                .mAffectingAreaEffects
+                .items
+                .iter()
+                .any(|&effect| world.shared.areas.affecting_template(effect).0 == ae::EE_AREA_EFFECT_CLOAKING)
+    }
+}
+
+struct ModifierOwner<'a> {
+    world: &'a crate::World,
+    owner: Option<AreaOwnerHandle>,
+}
+impl ae::AreaEffectHost for ModifierOwner<'_> {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        let mut reply = ae::EeAreaEffectReply::default();
+        let Some(unit) = self.owner.and_then(|owner| rec::unit_in(self.world, owner.raw() as u64)) else {
+            return reply;
+        };
+        match call.op {
+            ae::EeAreaEffectOp::OwnerHitPoints => reply.value = unit.unit.mHitPoints,
+            ae::EeAreaEffectOp::OwnerLeadership => {
+                reply.x =
+                    unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())).map_or(0., |s| s.fields.mLeadership)
+            }
+            _ => unreachable!("unexpected damage or cloak owner query"),
+        }
+        reply
+    }
 }
 
 pub struct AreaRecords {
@@ -649,36 +729,6 @@ impl AreaRecords {
         self.winners(&list.items)
     }
 
-    /// Every modifier sees the original value. A graphic can re-enter the
-    /// simulation, so re-resolve the next entry after each application.
-    pub(crate) fn apply_modifiers(&self, unit: u64, request: Modifier) -> i32 {
-        let (kind, value) = match request {
-            Modifier::Damage(hit) => (ae::EE_AREA_EFFECT_MODIFY_DAMAGE, hit),
-            Modifier::Cloak => (ae::EE_AREA_EFFECT_MODIFY_CLOAK, 0),
-        };
-        use crate::world::effects::{EffectPlace, EffectRequest};
-        let mut out = value;
-        let mut index = 0;
-        while let Some((effect, effects)) = rec::with_world_unit(unit, |world, _, u| {
-            u.complex.mAffectingAreaEffects.items.get(index).map(|&id| (id, world.shared.effects))
-        })
-        .expect("live unit")
-        {
-            let e = self.fields(effect.raw());
-            if let Some(modified) = ae::modify(&mut Owner(e.mUnit), &e, &self.template(&e), kind, value) {
-                out = modified;
-                if let Some(graphic) = self.templates.read(e.mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect) {
-                    effects.create(&EffectRequest {
-                        graphic_effect: graphic.raw() as u64,
-                        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-                    });
-                }
-            }
-            index += 1;
-        }
-        out
-    }
-
     pub fn level(&self, effect: usize) -> i32 {
         let e = self.fields(effect);
         ae::level(&mut Owner(e.mUnit), &e, &self.template(&e))
@@ -1015,7 +1065,8 @@ mod tests {
 
     #[test]
     fn strongest_groups_preserve_ties_apply_unsigned_order_and_append_winners() {
-        let records = AreaRecords::default();
+        let world = crate::World::new();
+        let records = &world.shared.areas;
         let make = |kind, level| {
             let t = records.templates.insert(AreaEffectTemplateHead {
                 count: EeAreaEffectCount { mReferenceCount: 1 },
@@ -1041,17 +1092,27 @@ mod tests {
             let got = records.winners(&[first, other, next]);
             assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
         }
-        let (_, unit) = crate::world::game_hooks::with_world_mut(|w| {
-            let mut u = Box::new(crate::world::Unit::new(true));
-            u.complex.mAffectingAreaEffects.items = vec![first, other, make(ae::EE_AREA_EFFECT_MORALE, 5)];
-            w.units_mut().insert(u, false)
-        });
-        assert_eq!(records.apply_modifiers(unit, Modifier::Damage(100)), 50);
-        assert_eq!(records.apply_modifiers(unit, Modifier::Cloak), 0);
-        crate::world::game_hooks::with_world_mut(|w| {
-            let id = w.units().id_of_handle(unit).unwrap();
-            w.units_mut().remove(id);
-        });
+        let mut unit = crate::world::Unit::new(true);
+        unit.complex.mAffectingAreaEffects.items = vec![first, other, make(ae::EE_AREA_EFFECT_MORALE, 5)];
+        let mut damage = ModifierPass::damage(100);
+        assert!(damage.advance(&world, &unit).is_none());
+        assert_eq!(damage.value, 50);
+        let mut cloak = ModifierPass::cloak();
+        assert!(!cloak.has_cloak(&world, &unit));
+        assert!(cloak.advance(&world, &unit).is_none());
+        assert_eq!(cloak.value, 0);
+
+        // Pause before the graphic callback, then see the updated list.
+        // The replacement modifies the original 100, not the first result.
+        let template = records.fields(first.raw()).mTemplate.unwrap();
+        records.templates.update(template.raw(), |t| t.links.mGraphicEffect = AreaGraphicHandle::from_raw(7));
+        let mut pass = ModifierPass::damage(100);
+        let graphic = pass.advance(&world, &unit).unwrap();
+        assert_eq!(pass.value, 70);
+        graphic.show();
+        unit.complex.mAffectingAreaEffects.items[2] = make(ae::EE_AREA_EFFECT_MORALE, 2);
+        assert!(pass.advance(&world, &unit).is_none());
+        assert_eq!(pass.value, 80);
     }
 
     #[test]
