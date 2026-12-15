@@ -392,7 +392,7 @@ fn add_created<H: UcHost + ?Sized>(
     }
     let (provider, profile) = h.attachment_profile(class);
     if profile.attached_effect != 0 {
-        h.attach_effect(class, unit, provider, profile.attached_effect, keep);
+        h.attach_effect(unit, provider, profile.attached_effect, keep);
     }
 }
 
@@ -661,7 +661,7 @@ fn arm_shot<H: UcHost + ?Sized>(
 ) {
     let (provider, profile) = h.attachment_profile(class);
     if profile.creation_effect != 0 {
-        h.attach_effect(class, shot, provider, profile.creation_effect, false);
+        h.attach_effect(shot, provider, profile.creation_effect, false);
     }
     let complex = h.complex_handle(shot);
     h.edit_unit(complex, UnitEdit::Launcher(class));
@@ -864,7 +864,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
         let (provider, profile) = h.attachment_profile(class);
         if profile.death_effect != 0 {
-            h.attach_effect(class, unit, provider, profile.death_effect, false);
+            h.attach_effect(unit, provider, profile.death_effect, false);
         }
         let cue = h.death_sound(unit);
         let sound = cue.handle;
