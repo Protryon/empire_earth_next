@@ -234,10 +234,10 @@ fn the_status_box_fields_and_formats() {
 fn the_main_game_events_ops_on_the_form_record() {
     use crate::screens::main_form_fields::*;
     use crate::screens::main_game::*;
-    let form = crate::screens::world_form::register_hud(crate::screens::world_form::FormSpec {
-        form_id: crate::iced_ui::FORM_MAIN_GAME,
-        ..Default::default()
-    });
+    let form = crate::screens::world_form::register_hud(
+        crate::screens::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        Default::default(),
+    );
     with_fields(form as usize, |fields| fields.mUIState = 6);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0), Some(6));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1), Some(0));

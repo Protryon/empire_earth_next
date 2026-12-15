@@ -1566,7 +1566,7 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(_manager: usize) {
+pub(crate) fn um_load_database(manager: usize) {
     use crate::gamecpp::db_text;
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
@@ -1576,7 +1576,8 @@ pub(crate) fn um_load_database(_manager: usize) {
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
-                        super::ui_make::new_hud(layout);
+                        let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
+                        super::ui_make::new_hud(layout, owner.session.clone());
                         0
                     }
                     Ok(None) => 0,

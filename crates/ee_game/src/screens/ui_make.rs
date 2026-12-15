@@ -67,8 +67,8 @@ pub(crate) fn drop_form(form: *mut c_void) {
     }
 }
 
-pub(crate) fn new_hud(data: FormSpec) -> usize {
-    let form = world_form::register_hud(data);
+pub(crate) fn new_hud(data: FormSpec, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
+    let form = world_form::register_hud(data, session);
     super::main_form_ffi::construct(form);
     form as usize
 }
@@ -93,9 +93,9 @@ pub(crate) fn um_delete_editor(manager: usize) {
 }
 
 /// Allocate the UI manager and register it before the first form opens.
-pub(crate) fn ui_manager_new() -> *mut c_void {
+pub(crate) fn ui_manager_new(session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> *mut c_void {
     super::world_stack::reset();
-    super::ui_manager_ffi::new_manager().cast()
+    super::ui_manager_ffi::new_manager(session).cast()
 }
 
 /// Retain the manager across editor and HUD teardown. The global was already taken.

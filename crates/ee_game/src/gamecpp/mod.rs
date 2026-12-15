@@ -1160,10 +1160,12 @@ pub(crate) fn mouse_delete() {
 }
 
 /// Creates `gUIManager`.
-pub(crate) fn new_ui_manager() {
+pub(crate) fn new_ui_manager(session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+    #[cfg(test)]
+    drop(session);
     #[cfg(not(test))]
     {
-        let mgr = crate::screens::ui_make::ui_manager_new();
+        let mgr = crate::screens::ui_make::ui_manager_new(session);
         globals::set!(gUIManager, mgr);
     }
 }
