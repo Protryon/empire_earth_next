@@ -42,7 +42,7 @@ impl AgHost for AgGame {
         })
     }
     fn group_unit(&mut self, g: u64, i: u32) -> u64 {
-        go::unit_at(g as usize as go::G, i as usize)
+        GameGroups.inspect(|w, _| go::unit_at(w, g as usize as go::G, i as usize))
     }
     fn member(&mut self, g: u64, i: u32) -> (u64, EeUnitsAgUnit) {
         GameGroups.inspect(|world, _| {
@@ -66,9 +66,9 @@ impl AgHost for AgGame {
         go::request_paths(&mut GameGroups, g as go::G, units);
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
-        let player = go::player_of(g);
-        let id = GameGroups.player_id(player);
         if let Some(send) = self.0 {
+            let id = GameGroups
+                .inspect(|w, _| w.player_by_handle(go::player_of_in(w, g)).map_or(0, crate::world::Player::raw_id));
             send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
         }
     }
@@ -76,7 +76,7 @@ impl AgHost for AgGame {
         go::Arrange { group, center, facing }.apply()
     }
     fn new_group(&mut self, g: u64) -> u64 {
-        let player = go::player_of(g);
+        let player = GameGroups.inspect(|w, _| go::player_of_in(w, g));
         go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add(&mut self, g: u64, u: u64) {
@@ -87,7 +87,7 @@ impl AgHost for AgGame {
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
-        let player = go::player_of(g);
+        let player = GameGroups.inspect(|w, _| go::player_of_in(w, g));
         go::order_goal(&mut GameGroups, ng as go::G, goal, queued, Some(action));
         GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
@@ -99,7 +99,7 @@ impl AgHost for AgGame {
         if count > 0 {
             // A draw can invoke the trace observer. Read the member again afterwards.
             let i = random.generate_int(0, (count - 1) as i32);
-            let unit = go::unit_at(ng as go::G, i as usize);
+            let unit = GameGroups.inspect(|w, _| go::unit_at(w, ng as go::G, i as usize));
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
     }

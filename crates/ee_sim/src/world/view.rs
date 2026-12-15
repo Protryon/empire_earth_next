@@ -1167,32 +1167,32 @@ impl<'t> StatsView<'t> {
 // WP-D: Goals and groups (`GroupView`)
 // ============================================================================
 
-/// A unit group (`EEGroup`: a Rust object, ee_sim units group_obj.rs; its handle is the group's address, a player's
-/// `mSelectedGroup`, a unit's `mActiveGroup`).
+/// A generation-checked group link. Resolve it against the token on every
+/// access because selection callbacks can change membership or retire it.
 #[derive(Clone, Copy)]
 pub struct GroupView<'t> {
-    object: usize,
-    _t: PhantomData<&'t RecordRead>,
+    handle: u64,
+    token: &'t RecordRead,
 }
 
 impl<'t> GroupView<'t> {
-    fn at(object: usize) -> Option<Self> {
-        (object != 0).then_some(GroupView { object, _t: PhantomData })
-    }
-    /// The view of the group `handle` (an `EEGroup*`; None for 0).
     pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
-        let _ = token;
-        Self::at(handle as usize)
+        (handle != 0).then_some(Self { handle, token })
     }
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.handle
     }
-    fn group(&self) -> crate::units::group_obj::G {
-        self.object as crate::units::group_obj::G
+    pub fn kind_flags(&self) -> i32 {
+        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.kind_flags)).unwrap_or(0)
+    }
+    pub fn unit_type_count(&self, unit_type: i32) -> i32 {
+        self.token
+            .inspect(|w| w.groups().get_raw(self.handle)?.type_counts.get(&i64::from(unit_type)).copied())
+            .unwrap_or(0) as i32
     }
     /// `GetNumUnits()`
     pub fn len(&self) -> usize {
-        crate::units::group_obj::len(self.group())
+        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.units.len())).unwrap_or(0)
     }
     /// `GetNumUnits() == 0`
     pub fn is_empty(&self) -> bool {
@@ -1200,7 +1200,7 @@ impl<'t> GroupView<'t> {
     }
     /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; 0 past the end, where the C++ read past it)
     pub fn unit_handle(&self, i: usize) -> u64 {
-        crate::units::group_obj::unit_at(self.group(), i)
+        self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied()).unwrap_or(0)
     }
     /// `GetFirstUnit()`'s handle (0 when empty)
     pub fn first_unit_handle(&self) -> u64 {
@@ -1208,7 +1208,7 @@ impl<'t> GroupView<'t> {
     }
     /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `mUnits`)
     pub fn contains(&self, unit: u64) -> bool {
-        (0..self.len()).any(|i| self.unit_handle(i) == unit)
+        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.units.contains(&unit))).unwrap_or(false)
     }
 }
 
@@ -1300,8 +1300,8 @@ impl<'t> PlayerView<'t> {
         self.player().objects.mSelectedGroup.raw() as u64
     }
     /// `mSelectedGroup`
-    pub fn selected_group(&self) -> Option<GroupView<'t>> {
-        GroupView::at(self.selected_group_handle() as usize)
+    pub fn selected_group(&self, token: &'t RecordRead) -> Option<GroupView<'t>> {
+        GroupView::of(token, self.selected_group_handle())
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn viewed_unit_handle(&self) -> u64 {

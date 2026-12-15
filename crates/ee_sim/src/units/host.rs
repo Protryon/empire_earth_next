@@ -499,7 +499,7 @@ pub mod game {
         }
         fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
             // SAFETY: a live group the host handed out
-            let unit = go::unit_at(grp(group), index as usize);
+            let unit = GameGroups.inspect(|w, _| go::unit_at(w, grp(group), index as usize));
             crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, unit)
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host

@@ -611,7 +611,7 @@ fn find_button(button: i64) -> Option<Point> {
 fn selected(ids: &[i64]) -> bool {
     let group = host::with_read_lock(|scope| {
         let mut group = Vec::new();
-        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group()) {
+        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group(scope.token())) {
             for i in 0..g.len() {
                 let h = g.unit_handle(i);
                 if h != 0 {

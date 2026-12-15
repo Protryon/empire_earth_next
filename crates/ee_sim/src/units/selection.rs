@@ -46,6 +46,11 @@ fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
     h.player_selection(player).active as G
 }
 
+fn first_selected<H: SelectionHost>(h: &mut H, player: u64) -> u64 {
+    let g = active(h, player);
+    h.inspect(|w, _| go::first_unit(w, g))
+}
+
 /// `UpdateSelection(unit, flag)`: a unit with the flag empties the selection first; the unit becomes the viewed one
 /// (the reference moves).
 pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) {
@@ -73,11 +78,11 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
             if u.has_tile_node {
                 update_selection(h, player, 0, true);
                 let g = active(h, player);
-                if !go::contains(g, u.complex) {
+                if !h.inspect(|w, _| go::contains(w, g, u.complex)) {
                     go::add(h, g, u.complex);
                 }
             }
-        } else if go::first_unit(active(h, player)) != 0 {
+        } else if first_selected(h, player) != 0 {
             result = false;
         } else {
             update_selection(h, player, unit, true);
@@ -85,11 +90,14 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
     } else if u.has_tile_node {
         update_selection(h, player, 0, true);
         let g = active(h, player);
-        if !go::contains(g, u.complex) {
+        if !h.inspect(|w, _| go::contains(w, g, u.complex)) {
             go::add(h, g, u.complex);
         }
-    } else if go::len(active(h, player)) == 0 {
-        update_selection(h, player, unit, true);
+    } else {
+        let g = active(h, player);
+        if h.inspect(|world, _| go::len(world, g)) == 0 {
+            update_selection(h, player, unit, true);
+        }
     }
     result
 }
@@ -139,7 +147,7 @@ pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, f
     };
     let owner_id = h.player_id(owner);
     let new_group = flag && {
-        let first = go::first_unit(active(h, player));
+        let first = first_selected(h, player);
         owner_id != h.player_id(player) || first == 0 || {
             let first_owner = h.unit(first).player;
             h.player_id(first_owner) != owner_id
@@ -225,7 +233,8 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let (last_group, last_time) = h.acknowledged(player);
-    let change = go::change_time_of(active(h, player) as usize as u64);
+    let g = active(h, player);
+    let change = h.inspect(|w, _| go::change_time_of(w, g as u64));
     let mut group = last_group;
     if last_group == change {
         let delay = h.acknowledgement_delay();
