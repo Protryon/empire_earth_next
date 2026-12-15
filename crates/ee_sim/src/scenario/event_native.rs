@@ -15,7 +15,7 @@ pub fn set_events_enabled(enabled: bool) {
 
 impl From<&crate::world::UnitClass> for EventClass {
     fn from(class: &crate::world::UnitClass) -> Self {
-        Self { handle: class.as_handle(), unit_type: class.fields.mUnitType, technology: class.fields.mTechnology }
+        Self { handle: class.as_handle(), unit_type: class.fields.mUnitType }
     }
 }
 
@@ -75,6 +75,12 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn first_unit(&mut self, player: u64) -> u64 {
         crate::units::rec::with_player(player, |p| p.first_unit().map_or(0, |u| u.handle())).unwrap_or_default()
     }
+    fn unit_handles(&mut self, player: u64) -> Vec<u64> {
+        crate::scenario::world_views::read_world(|w| {
+            let Some(p) = w.player_by_handle(player) else { return Vec::new() };
+            crate::world::PlayerView::from_player(p).units_in(w).map(|u| u.handle()).collect()
+        })
+    }
     fn pending(&mut self, player: u64, index: usize) -> Option<u64> {
         crate::units::rec::with_player(player, |p| {
             (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
@@ -90,8 +96,13 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn node_kind(&mut self, node: TechNodeId) -> i32 {
         to::with_node_data(node, |d| d.fields.mKind).expect("live node data")
     }
-    fn delay(&mut self, node: TechNodeId) {
-        to::with_node_mut(node, |n| n.mResearchDelay = n.mResearchDelay.wrapping_add(1));
+    fn prepare_conversion(
+        &mut self,
+        source: ClassTarget,
+        to: u32,
+        mode: crate::tech::effects::EeTechConversion,
+    ) -> u64 {
+        crate::world::game_hooks::with_world_mut(|w| prepare_conversion(w, source, to, mode))
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
         to::walk_node(node, crate::tech::nodes::EeTechNodeOp::Research, 0, false, 0)
@@ -228,13 +239,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             class,
             i64::from(technology),
         );
-    }
-    fn move_queued(&mut self, target: ClassTarget, to: u32) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(p) = w.player_by_handle_mut(target.player) {
-                p.fields.mQueued.move_improvements(target.unit_type, to);
-            }
-        });
     }
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
         crate::units::uu_body::game::replace_for_player(request, &mut C::unit_action)
