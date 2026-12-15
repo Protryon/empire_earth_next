@@ -1657,7 +1657,7 @@ pub mod game {
         }
 
         fn mark_area_effects(&mut self, unit: u64) {
-            crate::world::game_hooks::area_records().mark_generated_dirty(unit);
+            crate::tech::area_records::AreaRecords::mark_generated_dirty(unit);
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {

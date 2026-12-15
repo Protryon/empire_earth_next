@@ -615,18 +615,6 @@ impl AreaRecords {
         self.winners(&list.items)
     }
 
-    /// Retain the entire replacement before releasing any original reference.
-    /// The caller installs the result after the final destructor returns.
-    #[cfg(not(test))]
-    pub(crate) fn replace_affecting(&self, unit: u64) -> ae::EeAreaEffectList {
-        let kept = self.strongest(unit);
-        for effect in &kept.items {
-            self.effects.retain(effect.raw());
-        }
-        release_list(unit, UnitEffectList::Affecting);
-        kept
-    }
-
     /// Every modifier sees the original value. A graphic can re-enter the
     /// simulation, so re-resolve the next entry after each application.
     pub(crate) fn apply_modifiers(&self, unit: u64, request: Modifier) -> i32 {
@@ -665,10 +653,10 @@ impl AreaRecords {
     pub fn mark_dirty(&self, effect: usize) {
         self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
     }
-    pub fn mark_generated_dirty(&self, unit: u64) {
-        rec::with_unit(unit, |u| {
+    pub fn mark_generated_dirty(unit: u64) {
+        rec::with_world_unit(unit, |world, _, u| {
             for effect in u.complex.mAreaEffects.items() {
-                self.mark_dirty(effect.raw());
+                world.shared.areas.mark_dirty(effect.raw());
             }
         })
         .expect("live effect owner");
@@ -688,20 +676,45 @@ impl AreaRecords {
     }
 }
 
-/// Keep the complete list visible during callbacks. Release in list order.
-/// The caller re-resolves the unit after the last destructor and clears its list.
-#[cfg(not(test))]
-pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
-    let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
-    release_effects(items);
+/// The handles are meaningful only in their original area table. Copy them
+/// in list order so media callbacks can re-enter the unit arena.
+#[derive(Default)]
+pub struct AreaLinks {
+    pub records: std::sync::Arc<AreaRecords>,
+    pub items: Vec<AreaEffectHandle>,
 }
 
-#[cfg(not(test))]
-pub(crate) fn release_effects(items: Vec<AreaEffectHandle>) {
-    let records = crate::world::game_hooks::area_records();
-    for effect in items {
-        records.release(effect);
+impl AreaLinks {
+    pub(crate) fn read(unit: u64, kind: UnitEffectList) -> Option<Self> {
+        rec::with_world_unit(unit, |world, _, u| Self {
+            records: world.shared.areas.clone(),
+            items: kind.get(&u.complex).items.clone(),
+        })
     }
+    /// Keep every winner alive before the first release. Callers install
+    /// the replacement only once the final destructor returns.
+    #[cfg(not(test))]
+    pub(crate) fn replace_affecting(self) -> ae::EeAreaEffectList {
+        let kept = self.records.winners(&self.items);
+        for effect in &kept.items {
+            self.records.effects.retain(effect.raw());
+        }
+        self.release();
+        kept
+    }
+    #[cfg(not(test))]
+    pub(crate) fn release(self) {
+        for effect in self.items {
+            self.records.release(effect);
+        }
+    }
+}
+
+/// Keep the complete list visible during callbacks. The caller re-resolves
+/// the unit after the last destructor and clears its list.
+#[cfg(not(test))]
+pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
+    AreaLinks::read(unit, kind).expect("live effect owner").release();
 }
 
 /// The four lines of an area effect in an out-of-sync report.
@@ -913,7 +926,10 @@ mod tests {
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
-        records.mark_generated_dirty(unit);
+        AreaRecords::mark_generated_dirty(unit);
+        let links = AreaLinks::read(unit, UnitEffectList::Generated).unwrap();
+        assert_eq!(links.items, [morale, healing]);
+        assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
         assert_eq!(records.checksum(morale), 0x123 + 5);

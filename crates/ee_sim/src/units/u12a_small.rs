@@ -210,11 +210,15 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
-            (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
+        fn affecting_effects(&mut self, _: u64) -> Option<crate::tech::area_records::AreaLinks> {
+            Some(crate::tech::area_records::AreaLinks {
+                records: Default::default(),
+                items: (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect(),
+            })
         }
         fn affecting_template(
             &mut self,
+            _records: &crate::tech::area_records::AreaRecords,
             effect: crate::ids::AreaEffectHandle,
         ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
             self.templates.push(effect.raw());

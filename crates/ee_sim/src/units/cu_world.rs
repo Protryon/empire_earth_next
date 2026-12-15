@@ -545,20 +545,33 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 #[cfg(not(test))]
 pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
     use crate::units::player_units::UnitQuery;
-    let records = crate::world::game_hooks::area_records();
-    let source =
-        UnitQuery::Unit(unit).read(|world, source| area_collect::Collection::read(world, source, &records)).flatten();
-    if let Some((area, count)) = source {
+    let source = UnitQuery::Unit(unit)
+        .read(|world, source| {
+            let records = &world.shared.areas;
+            let (area, count) = area_collect::Collection::read(world, source, records)?;
+            Some((area, count, records.clone()))
+        })
+        .flatten();
+    if let Some((area, count, records)) = source {
         area.run(&records, count);
     }
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    for effect in h.affecting_effects(unit) {
-        let (effect_kind, graphic) = h.affecting_template(effect);
+    matching_effect(h, unit, kind).map(|(graphic, _)| graphic)
+}
+
+pub(super) fn matching_effect<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    kind: i64,
+) -> Option<(usize, std::sync::Arc<crate::tech::area_records::AreaRecords>)> {
+    let links = h.affecting_effects(unit)?;
+    for effect in links.items {
+        let (effect_kind, graphic) = h.affecting_template(&links.records, effect);
         if i64::from(effect_kind) == kind {
-            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
+            return Some((crate::ids::AreaGraphicHandle::opt_raw(graphic), links.records));
         }
     }
     None

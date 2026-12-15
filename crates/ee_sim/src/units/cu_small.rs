@@ -113,9 +113,9 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle
             None => return,
             Some(Detached::Effects(items)) => {
                 #[cfg(not(test))]
-                crate::tech::area_records::release_effects(items);
+                items.release();
                 #[cfg(test)]
-                assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
+                assert!(items.items.is_empty(), "a fixture with live effects needs an effect manager");
             }
             Some(Detached::Model(model, models)) => {
                 #[cfg(not(test))]
@@ -142,7 +142,7 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle
 
 enum Detached {
     Base(BaseDestruction),
-    Effects(Vec<crate::ids::AreaEffectHandle>),
+    Effects(crate::tech::area_records::AreaLinks),
     Model(Option<ModelHandle>, crate::geom::model_library::ModelReader),
     Queues(std::vec::IntoIter<Box<crate::units::goals::EeUnitsGoalQueue>>),
 }
@@ -171,7 +171,10 @@ fn detach(
     for kind in effects {
         let items = std::mem::take(&mut kind.get_mut(&mut u.complex).items);
         if !items.is_empty() {
-            return Some(Detached::Effects(items));
+            return Some(Detached::Effects(crate::tech::area_records::AreaLinks {
+                records: world.shared.areas.clone(),
+                items,
+            }));
         }
     }
     crate::world::unit_arrays::free(&mut u.complex);
@@ -522,12 +525,14 @@ mod tests {
         cx.mAreaEffects.items = vec![b];
         cx.mBuildQueue.push(Default::default());
         let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
-        assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items==[a,b,a]));
+        assert!(
+            matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items.items==[a,b,a])
+        );
         // A release callback may still observe or change generated effects.
         let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         assert_eq!(cx.mBuildQueue.len(), 1);
         cx.mAreaEffects.items.push(a);
-        assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items==[b,a]));
+        assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items.items==[b,a]));
         assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
         let old = ModelHandle::from_raw(1 << 32 | 4);
         let u = world.units_mut().get_mut(id).unwrap();

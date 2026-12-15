@@ -47,13 +47,9 @@ impl StatusHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        let covered = crate::units::u12a_small::has_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8);
-        covered.then(|| {
-            i64::from(
-                crate::world::game_hooks::area_records()
-                    .apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak),
-            )
-        })
+        let (_, records) =
+            crate::units::cu_world::matching_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8)?;
+        Some(i64::from(records.apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak)))
     }
     fn camouflage_timing(&mut self) -> f32 {
         crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
