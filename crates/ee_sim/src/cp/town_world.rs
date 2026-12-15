@@ -103,9 +103,8 @@ pub(crate) mod game {
     }
     pub(crate) fn set_patrol(f: &EeTownFields, points: &[Point]) {
         let player = f.mPlayer.raw() as u64;
-        let id = crate::world::RecordRead::scope(|t| crate::cp::cp_player_view(t, player).map_or(0, |p| p.id()));
         let pairs: Vec<(i64, i64)> = points.iter().map(|&(x, y)| (x as i64, y as i64)).collect();
-        game_set_points(f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, id);
+        game_set_points(f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, player);
     }
     pub(crate) fn drop_patrol(f: &mut EeTownFields) {
         if let Some(g) = f.mPatrolGroup.take() {
