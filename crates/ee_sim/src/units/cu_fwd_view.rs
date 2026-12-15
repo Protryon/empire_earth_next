@@ -439,7 +439,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_reset(unit);
+        eu_more::Lifecycle::rts_reset(&mut Simple, unit);
     }
     fn generated_count(&mut self, unit: u64) -> usize {
         with_unit(unit, |u| u.complex.mAreaEffects.len()).unwrap_or(0)
@@ -573,7 +573,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         unit_dereference(other);
     }
     fn unit_free_node(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_free_node(unit);
+        eu_more::rts_free_node(&mut Simple, unit);
     }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()

@@ -116,22 +116,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
         after_load: physics::after_load_sim,
         after_load_world: physics::after_load_world_rust,
-        rts_free_node: |unit| {
-            rts::units::ffi::ee_rts_unit_free_node(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
-                unit as usize,
-            ))
-        },
-        rts_reset: |unit| {
-            rts::units::ffi::ee_rts_unit_reset(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
-                unit as usize,
-            ))
-        },
-        rts_initialize: |unit, linked| {
-            rts::units::ffi::ee_rts_unit_initialize(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(unit as usize),
-                linked as i32,
-            )
-        },
         msg_group_command: |group, target, player_id, command, queue| {
             gamecpp::message::ee_gamecpp_msg_group_command(
                 core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),

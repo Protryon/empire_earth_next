@@ -29,6 +29,73 @@ pub(super) trait Lifecycle: UnitRecords {
     fn reference(&mut self, unit: u64);
 }
 
+/// RTSUnit::Reset preserves dynamic kind and store membership.
+fn reset_rts(u: &mut crate::world::Unit) {
+    let f = &mut u.rts;
+    f.mUnitID = u32::MAX;
+    f.mTileNode = None;
+    f.mTile = None;
+    f.mTileX = -10000;
+    f.mTileY = -10000;
+    f.mNext = None;
+    f.mPrevious = None;
+    f.mPlayer = None;
+    f.mIsQueuedForDelete = false;
+    f.mIsEditorSelected = false;
+    f.mIsValid = false;
+    f.mIsNodeFreed = false;
+    u.tile_node = None;
+}
+
+fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
+    let id = rec::unit_id_in(w, unit).expect("live unit");
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    reset_rts(u);
+    if linked {
+        u.tile_node = Some(Default::default());
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    }
+    u.rts.mIsValid = true;
+}
+
+/// Invalidation removes the live ID. Final release clears its deferred entry.
+/// A failed check can reenter and replace the unit. Only retry on the same generation.
+fn release_node(
+    w: &mut crate::World,
+    unit: u64,
+    verified: Option<crate::ids::UnitId>,
+) -> Result<(), crate::ids::UnitId> {
+    let id = if let Some(id) = verified {
+        if w.units().handle_of(id) != Some(unit) {
+            return Ok(());
+        }
+        id
+    } else {
+        rec::unit_id_in(w, unit).expect("live unit")
+    };
+    let record = w.units().get(id).expect("live unit");
+    if verified.is_none() && record.rts.mIsValid {
+        return Err(id);
+    }
+    let key = record.rts.mUnitID;
+    if key != u32::MAX {
+        w.unit_ids.unregister(key, unit as usize);
+    }
+    w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    u.tile_node = None;
+    u.rts.mTileNode = None;
+    u.rts.mIsNodeFreed = true;
+    Ok(())
+}
+
+pub(super) fn rts_free_node(h: &mut impl UnitRecords, unit: u64) {
+    if let Err(id) = h.records(|w| release_node(w, unit, None)) {
+        ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+        h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
+    }
+}
+
 fn reset_in(w: &mut crate::World, unit: u64) {
     use UnitEdit::*;
     for edit in [Class(0), ClearComplex, ResourceAmount(0), ClearResourceType, HitPoints(0), ClearHidden, ClearStats] {
@@ -276,13 +343,13 @@ pub mod game {
     pub(crate) use super::Game;
     impl Lifecycle for Game {
         fn rts_reset(&mut self, unit: u64) {
-            crate::world::game_hooks::rts_reset(unit);
+            self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
         }
         fn reset_complex(&mut self, unit: u64) {
             crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
         }
         fn initialize(&mut self, unit: u64, linked: bool) {
-            crate::world::game_hooks::rts_initialize(unit, i64::from(linked));
+            self.records(|w| initialize_rts(w, unit, linked));
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
             crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)

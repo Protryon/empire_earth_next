@@ -1,28 +1,18 @@
-//! RTS unit initialization, tile updates and object lifetime. The simulation owns the player lists.
+//! RTS tile updates and unit IDs. The simulation owns unit initialization and lifetime.
 
-use ee_sim::world::unit::RtsUnitLink;
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 ee_base::cpp_shims! {
     trait UnitsCppShims;
-    // a unit
-    fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
-    fn unregister(unit: usize) = registry::unregister;
     fn map_tile(map: usize, x: i32, y: i32) -> usize = registry::map_tile;
 }
 
-/// Game map and registry access for unit cleanup.
+/// Game map access for tile updates.
 #[cfg(not(test))]
 mod registry {
     /// `map->GetTile(x, y)` (0 off the map; was EEComplexUnit.cpp's `ee_rtsucpp_map_tile`)
     pub(super) fn map_tile(map: usize, x: i32, y: i32) -> usize {
         crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
-    }
-    pub(super) fn unregister(unit: usize) {
-        let id = crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID);
-        if id != super::NO_ID {
-            ee_sim::units::ffi::ee_units_unregister(id, unit as *mut core::ffi::c_void);
-        }
     }
 }
 
@@ -36,15 +26,6 @@ pub trait UnitsCpp: UnitsCppShims {
     fn with_unit_fields_mut<R>(&mut self, unit: usize, f: impl FnOnce(&mut EeUnitsRtsUnitFields) -> R) -> R {
         crate::gamecpp::records::with_unit_mut(unit, |u| f(&mut u.rts))
     }
-    /// Sets or clears the unit's owned tile-chain link (`Unit::tile_node`) and keeps `mTileNode` in sync.
-    fn set_unit_tile_link(&mut self, unit: usize, link: Option<RtsUnitLink>) {
-        crate::gamecpp::records::with_units_mut(|units| {
-            let id = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live unit");
-            let u = units.get_mut(id).expect("live unit");
-            u.tile_node = link;
-            u.rts.mTileNode = link.and_then(|_| ee_sim::ids::TileNodeHandle::from_u64(id.to_raw()));
-        });
-    }
 }
 
 #[cfg(not(test))]
@@ -52,68 +33,6 @@ impl UnitsCpp for ee_base::shim::ShimFfi {}
 
 /// No tile (`-10000`).
 const OFF_MAP: i32 = -10000;
-
-/// `RTSUnit::Reset`: no id, no node, tile or neighbours, off the map, no owner, flags cleared.
-pub fn reset<C: UnitsCpp>(c: &mut C, unit: usize) {
-    c.with_unit_fields_mut(unit, |f| {
-        f.mUnitID = 0xffff_ffff;
-        f.mTileNode = None;
-        f.mTile = None;
-        f.mTileX = OFF_MAP;
-        f.mTileY = OFF_MAP;
-        f.mNext = None;
-        f.mPrevious = None;
-        f.mPlayer = None;
-        f.mIsQueuedForDelete = false;
-        f.mIsEditorSelected = false;
-        f.mIsValid = false;
-        f.mIsNodeFreed = false;
-    });
-    c.set_unit_tile_link(unit, None);
-}
-
-/// `RTSUnit::RTSUnit`'s body: reset, not valid, the node freed.
-pub fn construct<C: UnitsCpp>(c: &mut C, unit: usize) {
-    c.with_unit_fields_mut(unit, |f| {
-        f.mObjectKind.mValue = 0;
-        f.mInUnitStore = false;
-    });
-    reset(c, unit);
-    c.with_unit_fields_mut(unit, |f| {
-        f.mIsValid = false;
-        f.mIsNodeFreed = true;
-    });
-}
-
-/// `RTSUnit::Initialize`: reset, valid, a new link unless `linked` is 0.
-pub fn initialize<C: UnitsCpp>(c: &mut C, unit: usize, linked: i32) {
-    reset(c, unit);
-    c.set_unit_tile_link(unit, (linked != 0).then(RtsUnitLink::default));
-    c.with_unit_fields_mut(unit, |f| {
-        f.mIsValid = true;
-        f.mIsNodeFreed = false;
-    });
-}
-
-/// `ESVERIFY_AT` of RTSUnit.cpp.
-fn verify(ok: bool, line: u32, expression: &core::ffi::CStr) {
-    if ok {
-        return;
-    }
-    #[cfg(not(test))]
-    ee_base::error::verify_bytes(b"C:\\EEX\\RTS Engine\\Units\\RTSUnit.cpp", line, expression.to_bytes());
-    #[cfg(test)]
-    panic!("verify {line}: {expression:?}");
-}
-
-/// `RTSUnit::FreeNode`: out of the registry and the store, the link deleted.
-pub fn free_node<C: UnitsCpp>(c: &mut C, unit: usize) {
-    verify(!c.with_unit_fields(unit, |f| f.mIsValid), 119, c"this->mIsValid == false");
-    c.unregister(unit);
-    c.store_remove(unit);
-    c.set_unit_tile_link(unit, None);
-    c.with_unit_fields_mut(unit, |f| f.mIsNodeFreed = true);
-}
 
 /// `RTSUnit::UpdateTile`: the map's tile at the unit's tile coordinates (off the map: none; no such tile: off the
 /// map).
@@ -140,21 +59,6 @@ pub(crate) mod ffi {
     use super::*;
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;
-
-    /// `RTSUnit::Initialize`.
-    pub fn ee_rts_unit_initialize(unit: *mut c_void, linked: i32) {
-        initialize(&mut Ffi, unit as usize, linked)
-    }
-
-    /// `RTSUnit::Reset`.
-    pub fn ee_rts_unit_reset(unit: *mut c_void) {
-        reset(&mut Ffi, unit as usize)
-    }
-
-    /// `RTSUnit::FreeNode`.
-    pub fn ee_rts_unit_free_node(unit: *mut c_void) {
-        free_node(&mut Ffi, unit as usize)
-    }
 
     /// `RTSUnit::UpdateTile`.
     pub fn ee_rts_unit_update_tile(unit: *mut c_void, map: *mut c_void) {
@@ -212,15 +116,11 @@ mod tests {
     }
 
     use super::*;
-    use std::cell::RefCell;
     use std::collections::BTreeMap;
 
-    /// A small world: units with records and links, and a log of the virtual calls.
     #[derive(Default)]
     struct World {
         fields: BTreeMap<usize, Box<EeUnitsRtsUnitFields>>,
-        links: BTreeMap<usize, Option<RtsUnitLink>>,
-        log: RefCell<Vec<String>>,
     }
 
     impl World {
@@ -231,9 +131,6 @@ mod tests {
             let f = EeUnitsRtsUnitFields { mIsValid: true, ..Default::default() };
             self.fields.insert(u, Box::new(f));
         }
-        fn note(&self, s: String) {
-            self.log.borrow_mut().push(s);
-        }
     }
 
     impl UnitsCpp for World {
@@ -243,21 +140,9 @@ mod tests {
         fn with_unit_fields_mut<R>(&mut self, unit: usize, f: impl FnOnce(&mut EeUnitsRtsUnitFields) -> R) -> R {
             f(self.fields.get_mut(&unit).unwrap())
         }
-        fn set_unit_tile_link(&mut self, unit: usize, link: Option<RtsUnitLink>) {
-            self.links.insert(unit, link);
-            let id_raw = ee_sim::ids::UnitId::from_parts(unit as u32, 1).to_raw();
-            self.fields.get_mut(&unit).unwrap().mTileNode =
-                link.and_then(|_| ee_sim::ids::TileNodeHandle::from_u64(id_raw));
-        }
     }
 
     impl UnitsCppShims for World {
-        fn store_remove(&mut self, unit: usize) {
-            self.note(format!("store_remove({unit})"));
-        }
-        fn unregister(&mut self, unit: usize) {
-            self.note(format!("unregister({unit})"));
-        }
         fn map_tile(&mut self, _map: usize, x: i32, _y: i32) -> usize {
             if x < 0 {
                 0
@@ -268,17 +153,9 @@ mod tests {
     }
 
     #[test]
-    fn free_node_and_update_tile() {
+    fn update_tile_tracks_coordinates_and_off_map() {
         let mut w = World::new();
-        for u in [0x10, 0x12] {
-            w.unit(u);
-            initialize(&mut w, u, 1);
-        }
-        w.fields.get_mut(&0x10).unwrap().mIsValid = false;
-        free_node(&mut w, 0x10);
-        assert!(w.fields[&0x10].mIsNodeFreed);
-        assert_eq!(w.fields[&0x10].mTileNode, None);
-        // the tile
+        w.unit(0x12);
         w.fields.get_mut(&0x12).unwrap().mTileX = 4;
         w.fields.get_mut(&0x12).unwrap().mTileY = 5;
         update_tile(&mut w, 0x12, 1);
