@@ -53,10 +53,7 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
         return None;
     }
     let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
-    crate::astar::objects::with_area(area as u64, |a, _| {
-        let q = crate::astar::area_ops::closest_hull_point(a, p);
-        (q.x, q.y)
-    })
+    crate::astar::world_view::read_world(|w| crate::astar::area_ops::closest_in(w, area as u64, p)).map(|q| (q.x, q.y))
 }
 
 pub(super) fn forests_len() -> usize {
@@ -77,16 +74,18 @@ pub(super) fn forest_point(index: usize, tile: [i32; 2], hull: bool) -> (i32, i3
     if h == 0 {
         return (0, 0);
     }
-    crate::astar::objects::with_area(h, |a, tiles| {
+    crate::astar::world_view::read_world(|w| {
+        let area = crate::astar::objects::area_ref_in(w.areas(), w.towns(), h)?;
         if hull {
             let q = crate::astar::area_ops::closest_hull_point(
-                a,
+                &w.shared.recording,
+                &area.area,
                 crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] },
             );
-            (q.x, q.y)
+            Some((q.x, q.y))
         } else {
-            let q = tiles.set.closest_point(crate::astar::continent_grid::EePoint { x: tile[0], y: tile[1] });
-            (q.x, q.y)
+            let q = area.tiles.set.closest_point(crate::astar::continent_grid::EePoint { x: tile[0], y: tile[1] });
+            Some((q.x, q.y))
         }
     })
     .unwrap_or((0, 0))

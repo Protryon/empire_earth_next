@@ -97,7 +97,7 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
         TileQuery::Town(a, b) => {
             let points = crate::scenario::world_views::read_world(|w| {
                 let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
-                Some(crate::astar::area_ops::area_get_tiles(area, 0))
+                Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
             })
             .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();

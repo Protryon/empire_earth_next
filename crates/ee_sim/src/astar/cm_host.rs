@@ -18,10 +18,7 @@ fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
 
 /// `EEAIArea::Contains(tile)`: the hull (its HULL record), then the tile set.
 pub fn contains(h: u64, x: i32, y: i32) -> bool {
-    objects::with_area(h, |a, tiles| {
-        crate::astar::area_ops::hull_contains(a, EeHullPoint::new(x, y)) && tiles.set.contains(EePoint { x, y })
-    })
-    .unwrap_or(false)
+    read_world(|world| super::area_ops::area_contains_in(world, h, EePoint { x, y }))
 }
 
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
@@ -48,17 +45,14 @@ pub fn ee_astar_area_create_of(h: u64, points: &[EeHullPoint]) {
 
 /// `EEAIArea::RemoveTile(tile)` of the kind (a forest's count of the tile's wood kind drops).
 pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
-    let Some((removed, is_forest)) = objects::with_area(h, |a, tiles| {
-        let removed = crate::astar::area_ops::remove_tile_captured(a, tiles, EeHullPoint::new(x, y));
-        (removed, a.area_type == AREA_FOREST)
-    }) else {
+    let Some(kind) = objects::remove_tile(h, EeHullPoint::new(x, y)) else {
         return false;
     };
-    if removed && is_forest {
+    if kind == AREA_FOREST {
         let kind = read_world(|world| crate::astar::world_view::tile_resource_kind_in(world, tile(world, x, y)));
         objects::with_forest(h, |f| f.remove_resource(kind));
     }
-    removed
+    true
 }
 
 /// `EEAIGetTileKind(tile)`.

@@ -65,7 +65,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
             let inside = crate::scenario::world_views::read_world(|w| {
                 let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as usize)?;
-                Some(crate::astar::area_ops::ee_astar_area_hull_contains(area, pt))
+                Some(crate::astar::area_ops::hull_contains(&w.shared.recording, area, pt))
             });
             i64::from(inside.unwrap_or(false))
         }
