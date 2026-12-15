@@ -1997,7 +1997,7 @@ pub fn save_part(part: SavedPart, file: CppFile) {
 
 /// Reads the game's manager's part `part` from the C++ file; the file's error when it fails. A loaded running
 /// state and tile searches go back at the loaded game's first tick.
-pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
+pub fn load_part(part: SavedPart, file: CppFile, fixups: &crate::world::game_hooks::LoadQueue) -> Result<(), i32> {
     let mut file = CFile(file);
     let r = with_manager(|m, _| match part {
         SavedPart::Running => m.load_running(&mut file),
@@ -2013,7 +2013,7 @@ pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
         SavedPart::Searches => PathCall::RestoreSearches,
         SavedPart::GraphSearches => return Ok(()),
     };
-    crate::world::game_hooks::after_load(
+    fixups.after_load(
         crate::world::game_hooks::LoadPhase::Restore,
         Box::new(move || {
             call(restore);

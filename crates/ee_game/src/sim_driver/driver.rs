@@ -1299,7 +1299,7 @@ impl Driver {
             (count, current)
         };
         if loaded {
-            let p = self.game.physics();
+            let (p, queue) = self.game.loaded_physics();
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1317,7 +1317,13 @@ impl Driver {
                 }
             }
             if !self.process.dump_load.is_empty() {
-                self.game.dump_after_load(&self.process.dump_load);
+                if let Some(queue) = queue {
+                    let path = self.process.dump_load.clone();
+                    queue.after_load(
+                        ee_sim::world::game_hooks::LoadPhase::Restore,
+                        Box::new(move || super::dump::dump_state(&path)),
+                    );
+                }
             }
         } else {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless

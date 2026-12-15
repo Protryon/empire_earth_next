@@ -18,13 +18,11 @@ fn not_here() {
 #[test]
 fn the_hot_keys_and_chat() {
     let mut f = Fake::default();
-    f.out("hot_key_location", 0).out("hot_key_location", 2).out("hot_key_location", 3);
-    run(&mut f, EE_SCREENS_GAME_HK_CENTER, 4, 0, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "hot_key_location(4, [0.0, 0.0, 0.0])\ncamera_set_changed()\n\
-         camera_set_location(0.0, 2.0, 3.0, false, true)\nmini_map_refresh()\nset_camera_following(false)"
-    );
+    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_following(true);
+    center(&mut f, &camera, [0., 2., 3.]);
+    assert_eq!(f.calls(), "camera_set_changed()\ncamera_set_location(0.0, 2.0, 3.0, false, true)\nmini_map_refresh()");
+    assert!(!camera.following());
     let mut f = Fake::default();
     f.answer("hot_key_new", &[7]).answer("screen_event_new", &[8]);
     assert_eq!(run(&mut f, EE_SCREENS_OP_CH_SEND_KEYS, 0x33, 0, 0, 0), None);
@@ -57,7 +55,7 @@ fn the_main_game() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0), Some(6));
     assert_eq!(
         f.calls(),
-        "protocol_clear()\nghosts_lock_enter()\nworld_clear_ghosts()\nghosts_lock_leave()\nprotocol_load()\n\
+        "protocol_clear()\nsc_mg_clear_ghosts(256)\nprotocol_load()\n\
          world_move_player_to_editor()\nphysics_post(1026)\npost_enter_scenario_editor()\npost_pause_information(true)"
     );
     let mut f = Fake::default();

@@ -702,14 +702,10 @@ shims! {
     fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    fn hot_key_location(index: u32, location: &mut [f32; 3]) = es_direct::hot_key_location;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
-    fn set_camera_following(following: bool) = es_direct::set_camera_following;
-    fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
-    fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
-    fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
+    fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
     fn spec_delete_file(spec: usize) -> i32 = fs_direct::spec_delete_file;
     fn spec_create(spec: usize) = fs_direct::spec_create;
     fn spec_fopen_append(spec: usize) -> i32 = fs_direct::spec_fopen_append;
@@ -1661,8 +1657,6 @@ shims! {
     fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
-    fn sh_ghosts_enter() = es_direct::ghosts_lock_enter;
-    fn sh_ghosts_leave() = es_direct::ghosts_lock_leave;
     fn sh_ghost_turns(index: u32) -> bool = ui15a_direct::sh_ghost_turns;
     fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
@@ -1773,8 +1767,6 @@ shims! {
     fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
     fn hk_target_x() -> f32 = es_direct::hk_target_x;
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
-    fn hk_units_clear() = es_direct::hk_units_clear;
-    fn hk_units_push(unit: u64) = es_direct::hk_units_push;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
     fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;
@@ -1850,7 +1842,6 @@ shims! {
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
     fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
-    fn civh_variant_factor(kind: i64) -> f32 = civ_direct2::civh_variant_factor;
     fn civh_hit_points(player: i32, kind: i64, factor: f32) = civ_direct2::civh_hit_points;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
@@ -1928,7 +1919,6 @@ shims! {
     fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_chat_type() = civ_direct2::civf_chat_type;
     fn civf_chat() = civ_direct2::civf_chat;
-    fn civf_random() = civ_direct2::civf_random;
     fn civf_strings_clear() = str_direct::civf_strings_clear;
     fn civf_text_clear() = str_direct::civf_text_clear;
     // EEAreaEffect.cpp's host (area_effect_host.rs)

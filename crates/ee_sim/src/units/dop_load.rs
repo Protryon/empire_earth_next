@@ -293,12 +293,11 @@ fn live_apply(
 }
 
 #[cfg(not(test))]
-pub(crate) fn queue(unit: u64, saved_id: u32, state: EeUnitsLiveState) {
+pub(super) fn restore_state(unit: u64, saved_id: u32, state: EeUnitsLiveState) -> crate::world::game_hooks::WorldFixup {
     crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
         let current = crate::units::uu_cases::world_unit_in(world, saved_id);
         live_apply(world, unit, current, state, move || crate::units::dop_repair::game::model_parts(unit) as usize)
     }))
-    .queue();
 }
 
 #[cfg(test)]

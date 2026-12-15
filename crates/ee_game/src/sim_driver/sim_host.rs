@@ -138,17 +138,34 @@ pub fn control_with_event(form: u32, code: u32) -> i32 {
     crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32)
 }
 
-/// The physics' clock and state.
-pub fn physics() -> EeSimDriverPhysics {
-    let mut p = EeSimDriverPhysics { present: gc::globals::have!(gPhysics), ..Default::default() };
-    if !p.present {
-        return p;
+fn sample_physics<R>(
+    absent: R,
+    sample: impl FnOnce(EeSimDriverPhysics, &ee_sim::world::game_hooks::SharedWorld) -> R,
+) -> R {
+    let handle = gc::globals::get!(gPhysics) as usize;
+    if handle == 0 {
+        return absent;
     }
-    p.timer_running = crate::gamecpp::records::g_physics_rts().timer_running();
-    p.game_over = (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0;
-    p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
-    p.pt = physics_record().mNumTicksDone;
-    p
+    let object = gc::records::physics_obj(handle);
+    let saved = object.shared.clock.saved();
+    sample(
+        EeSimDriverPhysics {
+            present: true,
+            timer_running: object.rts.timer_running(),
+            game_over: saved.mGameOver as i64 != 0,
+            game_ms: saved.mGameTime as i32,
+            pt: saved.mNumTicksDone,
+        },
+        &object.shared,
+    )
+}
+
+pub fn physics() -> EeSimDriverPhysics {
+    sample_physics(Default::default(), |state, _| state)
+}
+
+pub fn loaded_physics() -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
+    sample_physics(Default::default(), |state, shared| (state, Some(shared.fixups.clone())))
 }
 
 /// The scenario editor on top with a map.
@@ -354,13 +371,6 @@ pub fn world_map_and_lock() -> (usize, bool) {
     }
     #[cfg(test)]
     (0, false)
-}
-
-/// --dump-load: the state dump of `path` at the loaded game's first tick, after the load's own fix-ups (was
-/// EESim.cpp's HostDumpAfterLoad: `EEAfterLoad`).
-pub fn dump_after_load(path: &str) {
-    let path = path.to_string();
-    crate::physics::after_load_rust(Box::new(move || super::dump::dump_state(&path)));
 }
 
 /// The saved game's (0) or the scenario's (1) file extension (`gSavedGameExtension`, `gScenarioExtension`: constants

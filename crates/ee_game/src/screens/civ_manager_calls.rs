@@ -40,8 +40,8 @@ impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
         stat.write(Roster::Slot(player as usize), unit);
     }
-    fn variant_factor(&mut self, unit: i64) -> f32 {
-        self.c.civh_variant_factor(unit)
+    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
+        EeTechCivStats::hit_point_factor(Roster::Slot(player as usize), unit)
     }
     fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
         self.c.civh_hit_points(player, unit, value)

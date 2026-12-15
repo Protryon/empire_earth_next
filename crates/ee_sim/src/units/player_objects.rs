@@ -195,6 +195,31 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
     false
 }
 
+/// The denial chat and the synchronization draw belong to the same game.
+/// Keep owned names and the stream across both reentrant sends.
+pub struct CivRefusal {
+    pub requester: Vec<u8>,
+    pub local: Vec<u8>,
+    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+struct RefusalNames(u64);
+
+impl super::player::PlayerQuery for RefusalNames {
+    type Output = CivRefusal;
+    fn read(self, world: &crate::World, requester: u64) -> CivRefusal {
+        let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
+        CivRefusal { requester: name(requester), local: name(self.0), random: world.shared.random.clone() }
+    }
+}
+
+impl CivRefusal {
+    pub fn snapshot(requester: u64, local: u64) -> Self {
+        use super::player::PlayerQuery;
+        RefusalNames(local).query(requester)
+    }
+}
+
 enum PlayerText {
     Name,
     HumanName,
@@ -383,6 +408,26 @@ mod tests {
         assert_eq!(player.civilization.mPurchasedUpgrades.mCount, 0);
         assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
         assert_eq!(player.civilization.mDeferredUpgrades.as_slice(), &[11]);
+    }
+
+    #[test]
+    fn refusal_keeps_the_names_and_stream_across_chat_callbacks() {
+        use crate::units::player::PlayerQuery;
+        let mut game = crate::World::new();
+        let mut requester = Box::<crate::world::Player>::default();
+        requester.names.mName = WideText::new();
+        requester.names.mName.assign_bytes(b"requester");
+        let remote = game.register_unplaced_player(requester);
+        let mut local = Box::<crate::world::Player>::default();
+        local.names.mName = WideText::new();
+        local.names.mName.assign_bytes(b"local");
+        let current = game.register_unplaced_player(local);
+        let snapshot = RefusalNames(current).read(&game, remote);
+        let random = game.shared.random.clone();
+        drop(game);
+        assert_eq!(snapshot.requester, b"requester");
+        assert_eq!(snapshot.local, b"local");
+        assert!(std::sync::Arc::ptr_eq(&snapshot.random, &random));
     }
 
     #[test]

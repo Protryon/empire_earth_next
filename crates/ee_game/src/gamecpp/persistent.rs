@@ -123,11 +123,6 @@ impl Pf {
     }
 }
 
-/// A Rust callback the loaded game runs at its first tick (`EEAfterLoad`): `run(data)`, which owns `data`.
-pub fn after_load(run: extern "C" fn(usize), data: usize) {
-    crate::physics::ee_physics_after_load_call(false, run, data);
-}
-
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
 
@@ -396,9 +391,7 @@ fn persistent_io(
             let areas = super::records::ref_of(p.cast::<WorldChunk>()).areas.clone();
             ee_gamecpp_pwh_save(p, major, minor, file, areas)
         }
-        PS_TAG_WORLD => {
-            ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination").areas.clone())
-        }
+        PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),
         PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file as P)),
         PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file as P)),
         PS_TAG_CALAMITIES if save => pch_save(major, minor, Pf(file as P)),

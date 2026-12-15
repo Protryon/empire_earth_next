@@ -313,7 +313,7 @@ pub trait Host {
     /// The player's node of the technology (`player->GetTechTree()->Get(technology)`), None when it has none
     fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode>;
     /// `gWorld.mGameOptions.mIsScenarioGame`
-    fn scenario_game(&mut self) -> bool;
+    fn scenario_game(&mut self, player: HostRef) -> bool;
     /// `unit->mUnitClass->SharesResearch(unit_type)`
     fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool;
     /// `unit->GetBuildQueueSize()`, `mCurrentResearch`, `mIsDisabled`
@@ -1029,8 +1029,8 @@ pub mod game {
                 epoch: bits & EE_UNITS_RESEARCH_EPOCH != 0,
             })
         }
-        fn scenario_game(&mut self) -> bool {
-            crate::world::view::world_options(false).mIsScenarioGame
+        fn scenario_game(&mut self, player: HostRef) -> bool {
+            crate::units::player::scenario_for_player(player.0 as usize as u64)
         }
         fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
             view_of(unit, |u| {
@@ -1844,7 +1844,7 @@ pub(crate) mod tests {
         fn research_node(&mut self, _player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
             self.research_nodes.get(&technology).copied()
         }
-        fn scenario_game(&mut self) -> bool {
+        fn scenario_game(&mut self, _player: HostRef) -> bool {
             self.scenario
         }
         fn unit_shares_research(&mut self, unit: u32, _unit_type: i64) -> bool {
