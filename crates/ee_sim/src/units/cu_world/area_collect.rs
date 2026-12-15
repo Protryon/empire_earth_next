@@ -62,7 +62,7 @@ impl Collection {
 
     #[cfg(not(test))]
     pub(super) fn run(&self, records: &AreaRecords, count: usize) {
-        use crate::units::{rec, unit_geom::with_unit, uu_ffi};
+        use crate::units::{step::UnitStep, unit_geom::with_unit, uu_ffi};
         let mut alive = Vec::new();
         uu_ffi::collect_units(
             self.rect(),
@@ -76,44 +76,74 @@ impl Collection {
             else {
                 continue;
             };
-            let visit = |target| {
-                if !records.covers(effect.raw(), self.player, target, self.point) {
-                    return;
-                }
-                let graphic = rec::with_units_mut(|units| scope.apply(records, units, effect, self.source, target));
-                if let Some(g) = graphic {
-                    crate::units::host_fwd::create_unit_effect(target, g.raw() as u64, false);
-                }
-            };
             match scope {
                 Scope::AllPlayers { players } => {
-                    // No region, alive, or self-healing filter for the global pass.
-                    use crate::units::{player::PlayerQuery, player_units::Roster};
-                    struct FirstUnit;
-                    impl PlayerQuery for FirstUnit {
-                        type Output = u64;
-                        fn read(self, world: &crate::World, player: u64) -> u64 {
-                            crate::units::player_units::next_unit_in(world, player, 0).unwrap_or(0)
+                    // This pass has no continent or graphics callbacks. Retain
+                    // each effect before resolving the next live player link.
+                    UnitStep::live(self.source, |step| {
+                        for i in 1..players {
+                            let player = crate::units::player_units::Roster::Slot(i as usize).resolve(step.world);
+                            self.apply_roster(step.world, records, effect, scope, player);
                         }
-                    }
-                    for i in 1..players {
-                        let mut unit = FirstUnit.query(Roster::Slot(i as usize));
-                        while unit != 0 {
-                            let target = rec::complex_handle(unit);
-                            if target != 0 {
-                                visit(target);
-                            }
-                            // Resolve the link after application, as in the other manager passes.
-                            unit = with_unit(unit, |u| u.next().map_or(0, |n| n.handle())).unwrap_or(0);
-                        }
-                    }
+                    });
                 }
                 Scope::Nearby { .. } => {
                     for &u in &alive {
-                        visit(rec::complex_handle(u));
+                        let Some((key, target, check)) = UnitQuery::Unit(u)
+                            .read(|world, unit| {
+                                let key = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
+                                let target = world.units().get(key)?.as_handle();
+                                let check = records.coverage_in(
+                                    world,
+                                    effect.raw(),
+                                    target,
+                                    Some((self.player, self.point)),
+                                )?;
+                                Some((key, target, check))
+                            })
+                            .flatten()
+                        else {
+                            continue;
+                        };
+                        // The region lookups can emit capture records. Both
+                        // those and the graphic must run outside the arena.
+                        if !check.covers() {
+                            continue;
+                        }
+                        let graphic = UnitStep::live(target, |step| {
+                            if step.key != Some(key) {
+                                return None;
+                            }
+                            scope.apply(records, step.world.units_mut(), effect, self.source, target)
+                        });
+                        if let Some(g) = graphic {
+                            crate::units::host_fwd::create_unit_effect(target, g.raw() as u64, false);
+                        }
                     }
                 }
             }
+        }
+    }
+
+    fn apply_roster(
+        &self,
+        world: &mut crate::World,
+        records: &AreaRecords,
+        effect: AreaEffectHandle,
+        scope: Scope,
+        player: u64,
+    ) {
+        use crate::units::player_units::next_unit_in;
+        let mut unit = next_unit_in(world, player, 0).unwrap_or(0);
+        while unit != 0 {
+            let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
+            if let Some(target) = target.map(crate::world::Unit::as_handle) {
+                let check = records.coverage_in(world, effect.raw(), target, Some((self.player, self.point)));
+                if check.is_some_and(|check| check.covers_global()) {
+                    scope.apply(records, world.units_mut(), effect, self.source, target);
+                }
+            }
+            unit = next_unit_in(world, player, unit).unwrap_or(0);
         }
     }
 }
@@ -239,6 +269,56 @@ mod tests {
         assert!(matches!(scope, Scope::AllPlayers { .. }));
         assert_eq!(scope.apply(&records, &mut units, effect, source, source), None);
         assert_eq!(units.get_by_handle(source).unwrap().complex.mAffectingAreaEffects.items, [effect]);
+    }
+
+    #[test]
+    fn global_pass_follows_the_roster_across_simple_units_and_checks_built_state() {
+        use crate::app::unit_sets;
+        use crate::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle};
+        let records = AreaRecords::default();
+        let mut world = crate::World::new();
+        let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
+        unit_sets::load_record_in(&mut world, &row);
+        row[0x68] = 1;
+        unit_sets::load_record_in(&mut world, &row);
+        unit_sets::link_in(&mut world);
+        let effect = make(
+            &records,
+            EeAreaEffectTemplateFields {
+                mKind: crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY,
+                mMode: 4,
+                mUnitSet: 1,
+                ..Default::default()
+            },
+        );
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (a, head) = insert();
+        let (b, _) = insert();
+        let (c, _) = insert();
+        let (d, _) = insert();
+        for (id, next) in [(a, Some(b)), (b, Some(c)), (c, Some(d)), (d, None)] {
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.rts.mNext = next;
+            u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mComplexUnit = (id != b).then_some(id);
+            u.complex.mIsBuilt = id != c;
+        }
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        world.set_player(pid, p);
+        let player = world.player_handle(pid);
+        let collection = Collection { source: head, radius: 0., point: Ge2DPoint::default(), player: 1 };
+        collection.apply_roster(&mut world, &records, effect, Scope::AllPlayers { players: 2 }, player);
+        for id in [a, b, c, d] {
+            let effects = &world.units().get(id).unwrap().complex.mAffectingAreaEffects.items;
+            if id == a || id == d {
+                assert_eq!(effects, &[effect]);
+            } else {
+                assert!(effects.is_empty());
+            }
+        }
+        assert_eq!(records.effects.read(effect.raw(), |e| e.count.mReferenceCount), 3);
     }
 
     #[test]
