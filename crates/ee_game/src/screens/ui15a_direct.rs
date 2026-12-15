@@ -1152,8 +1152,7 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
 }
 
 pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32) {
-    let unit = ee_sim::units::player_units::player_unit(es_direct::current_player() as u64, unit);
-    call.o.mUnit = r::arena_unit_id(unit);
+    call.o.mUnit = super::hud_views::local_unit(call.scope, unit).map(|(_, generation)| generation);
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
@@ -1455,10 +1454,6 @@ pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
 
 pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText) {
     crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
-}
-
-pub(crate) fn mg_player_unit(id: u32) -> usize {
-    ee_sim::units::player_units::player_unit(es_direct::current_player() as u64, id) as usize
 }
 
 pub(crate) fn mg_verify(line: i64) {
