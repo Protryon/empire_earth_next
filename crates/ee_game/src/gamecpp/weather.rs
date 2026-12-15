@@ -105,9 +105,11 @@ fn effect_record<'a>(s: P) -> &'a mut EeGfxEffectRecord {
 }
 
 /// `new EEEMStorm(kind, manager)`.
-fn new_storm(env: &Environment, storm_type: i32, manager: P) -> P {
+fn new_storm(storm_type: i32, manager: P) -> P {
     let s = Box::into_raw(Box::new(Storm { manager, ..Storm::default() })) as P;
-    storm_init(env, s, storm_type);
+    *fields(s) = st::new_fields(storm_type);
+    *effect(s) = 0;
+    *request(s) = 0;
     s
 }
 
@@ -124,17 +126,6 @@ fn is_rain(storm_type: i32) -> bool {
 
 fn is_snow(storm_type: i32) -> bool {
     storm_type == STORM_SNOW || storm_type == STORM_BLIZZARD
-}
-
-/// EEEMStorm's constructor: the step's members for the kind, no effect or request, the kind's name; a known kind
-/// begins.
-fn storm_init(env: &Environment, s: P, storm_type: i32) {
-    *fields(s) = st::new_fields(storm_type);
-    *effect(s) = 0;
-    *request(s) = 0;
-    if storm_type != STORM_UNKNOWN {
-        storm_begin(env, s);
-    }
 }
 
 fn largest_continent(continent_type: i32) -> P {
@@ -187,7 +178,11 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// `Begin`: the goal in a random player's town (else the largest land, else any continent), the start over the
 /// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
 /// effect over the tiles it visited, the route request; state 2.
-fn storm_begin(env: &Environment, s: P) {
+fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
+    let sample = |area: P| {
+        let p = ee_sim::astar::cm_inline::sample_point(world, area as u64);
+        [p.mX, p.mY]
+    };
     let pl = super::app_direct::random_player(&env.random);
     let mut a: P = 0;
     let town = pl != 0 && player_op(pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
@@ -200,7 +195,7 @@ fn storm_begin(env: &Environment, s: P) {
             a = largest_continent(0);
         }
     }
-    sm(s).goal = super::app_direct::area_random_point(a);
+    sm(s).goal = sample(a);
     let kind = fields(s).mType;
     a = 0;
     if is_rain(kind) {
@@ -215,7 +210,7 @@ fn storm_begin(env: &Environment, s: P) {
     if a == 0 {
         a = largest_continent(0);
     }
-    sm(s).start = super::app_direct::area_random_point(a);
+    sm(s).start = sample(a);
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;
@@ -556,7 +551,7 @@ fn capture_storm(s: P, phase: u32, time: u32, recording: &Recording) {
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-pub fn ee_gamecpp_capture_storm_sweep(recording: &Recording) {
+pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::GameWorld, recording: &Recording) {
     let m = super::records::g_fields().mEnvironmentManager as P;
     if !recording.active() || m == 0 {
         return;
@@ -564,7 +559,8 @@ pub fn ee_gamecpp_capture_storm_sweep(recording: &Recording) {
     ee_gamecpp_env_set_enabled(m as *mut c_void, true);
     let env = owner(m).expect("live weather manager");
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
-        let s = new_storm(&env, kind, m);
+        let s = new_storm(kind, m);
+        storm_begin(world, &env, s);
         capture_storm(s, 0, 0, recording);
         let storm = sm(s);
         env.add_storm(m, s, &storm.fields, storm.area.clone());
@@ -718,7 +714,7 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
     let env = owner(m).expect("live weather manager");
     env.clear_storms(m);
     for _ in 0..count {
-        let s = new_storm(&env, STORM_UNKNOWN, m);
+        let s = new_storm(STORM_UNKNOWN, m);
         if r == 0 {
             r = storm_load(s, f) as i64;
         }

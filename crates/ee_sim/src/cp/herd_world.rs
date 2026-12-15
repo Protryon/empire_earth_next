@@ -312,10 +312,7 @@ pub mod game {
         MapSource::Active(0).read(|_, map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
 
-    impl<T> AreaHost for Game<T> {
-        fn has_map(&mut self) -> bool {
-            MapSource::Active(0).read(|_, _| ()).is_some()
-        }
+    impl<T> AreaBounds for Game<T> {
         fn hull_bounds(&mut self) -> EeHerdRect {
             bounds(self.herd)
         }
@@ -324,16 +321,6 @@ pub mod game {
         }
         fn map_tile(&mut self, x: i32, y: i32) -> bool {
             map_at(x, y).is_some()
-        }
-        fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-            let p = crate::astar::hull::EeHullPoint::new(x, y);
-            crate::astar::world_view::read_world(|w| crate::astar::area_ops::hull_contains_in(w, self.herd, p))
-        }
-        fn base_point(&mut self) -> EeHerdPoint {
-            use crate::astar::cm_inline::{area_sample, AreaSample};
-            let AreaSample::Tiles { set, .. } = area_sample(self.herd, true) else { unreachable!("base area") };
-            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd, set, false, &self.assets.random);
-            EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
     impl<T> HerdHost for Game<T> {
@@ -400,9 +387,6 @@ pub mod game {
             }
             let rect = bounds(c);
             Some((i64::from(objects::with_continent(c, |co| co.category).unwrap_or(0)), rect))
-        }
-        fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            crate::cp::town_game::ee_cp_area_random_point(std::ptr::with_exposed_provenance_mut(area as usize))
         }
         fn area(&mut self, id: u32) -> u64 {
             crate::astar::world_view::cm().map_or(0, |r| r.tables().area(id))
@@ -577,6 +561,9 @@ pub mod game {
     }
 
     impl HerdTickHost for Game<&dyn crate::world::game_hooks::GameWorld> {
+        fn area_point(&mut self, area: u64) -> EeHerdPoint {
+            crate::astar::cm_inline::sample_point(self.tick, area)
+        }
         fn set_grow_time(&mut self, u: u64, t: u32) {
             self.tick.write(std::panic::Location::caller(), &mut |world| {
                 if let Some(unit) = world.units_mut().get_by_handle_mut(u) {

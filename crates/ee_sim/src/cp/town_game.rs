@@ -3,9 +3,6 @@
 
 #![cfg(not(test))]
 
-use std::ffi::c_void;
-
-use super::herd::EeHerdPoint;
 use super::town::{EeTownFields, EeTownUnit, Point, Town, TownHost};
 use super::town_world;
 use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects};
@@ -116,15 +113,6 @@ impl TownHost for Game {
     }
 }
 
-fn town_random_point(town: u64, assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> EeHerdPoint {
-    super::herd::random_area_point(&mut super::herd_world::Game {
-        tick: (),
-        assets,
-        herd: town,
-        runtime: Default::default(),
-    })
-}
-
 fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> (u64, R) {
     edit.run(|town, fields, runtime| {
         let mut game = Game { town, transition: runtime.transition };
@@ -172,21 +160,6 @@ pub(crate) fn update_near_water(town: u64) -> bool {
 /// `EETown::RefreshPatrolGroup`.
 pub fn ee_cp_town_refresh_patrol_group(town: u64) {
     with_town(town, |t| t.refresh_patrol_group())
-}
-
-/// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
-/// area's own). Was EEAIRectangleArea.cpp's.
-pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
-    use crate::astar::cm_inline::{area_sample, AreaSample};
-    let h = area as u64;
-    match area_sample(h, false) {
-        AreaSample::Town(assets) => town_random_point(h, assets),
-        AreaSample::Herd => super::herd_game::herd_random_point(h),
-        AreaSample::Tiles { set, on_map, random } => {
-            let p = crate::astar::cm_world::ee_astar_area_random_point(h, set, on_map, &random);
-            EeHerdPoint { mX: p.x, mY: p.y }
-        }
-    }
 }
 
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the

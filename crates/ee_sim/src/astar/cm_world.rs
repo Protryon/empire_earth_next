@@ -43,22 +43,3 @@ pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i
     }
     true
 }
-
-/// Draw from the area first. Only rectangles try the shuffled on-map fallback.
-/// Both random draws happen after releasing the world.
-pub(crate) fn ee_astar_area_random_point(
-    area: u64,
-    set: Option<ee_base::sparse::set::SparseArray>,
-    on_map: bool,
-    random: &RandomStream,
-) -> crate::astar::hull::EeHullPoint {
-    use crate::astar::cm_inline::{area_random_point, rect_candidates, rect_on_map_point};
-    let first = area_random_point(set, || random.generate());
-    if on_map {
-        let tiles = crate::world::game_hooks::with_world(|world| rect_candidates(world, area, first));
-        if let Some(p) = rect_on_map_point(tiles, |min, max| random.generate_int(min, max)) {
-            return crate::astar::hull::EeHullPoint::new(p.x, p.y);
-        }
-    }
-    first
-}
