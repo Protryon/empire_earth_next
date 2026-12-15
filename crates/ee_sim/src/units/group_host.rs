@@ -165,6 +165,12 @@ impl GroupHost for GameGroups {
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(world, world))
     }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> go::AddedMember {
+        super::step::UnitStep::live(unit, |step| {
+            let member = go::GroupRecords::snapshot(step.world, unit);
+            step.append_member(group, &member, sort)
+        })
+    }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
     }

@@ -136,6 +136,13 @@ impl GroupHost for World {
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(world, self))
     }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> AddedMember {
+        let member = self.snapshot(unit);
+        self.reference_unit(unit);
+        crate::world::game_hooks::with_world_mut(|world| {
+            super::step::UnitStep::new(world, unit, false).append_member(group, &member, sort)
+        })
+    }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
     }
@@ -1724,6 +1731,23 @@ fn the_complex_unit_walk_skips_the_plain_units() {
     w.log.clear();
     damage_taken(&mut w, PLAYER, 0, 30);
     assert_eq!(bodies(&w.log), vec!["body damage_add 0x0 0 30".to_owned()]);
+}
+
+#[test]
+fn member_addition_retains_the_unit_in_the_groups_world() {
+    use crate::world::{group::Group, unit::Unit};
+    let mut world = crate::World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let count = world.units().holders(id).unwrap();
+    let group = world.groups_mut().alloc(Group { kind: GroupKind::Selected, ..Default::default() });
+    let member = GroupUnit { unit_type: 17, kind_flags: 4, ..Default::default() };
+    super::step::UnitStep::new(&mut world, handle, false).append_member(group.to_raw(), &member, true);
+    let selection = world.groups().get(group).unwrap();
+    assert_eq!(selection.units, [handle]);
+    assert_eq!(selection.kind_flags, 4);
+    assert_eq!(selection.type_counts.get(&17), Some(&1));
+    assert!(selection.needs_sort);
+    assert_eq!(world.units().holders(id), Some(count + 1));
 }
 
 #[test]

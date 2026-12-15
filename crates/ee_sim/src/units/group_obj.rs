@@ -336,6 +336,28 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// Only copy the UI owner if the saved group's first member needs a refresh.
+pub struct AddedMember {
+    player: u64,
+    refresh: Option<(std::sync::Arc<SharedWorld>, i32)>,
+}
+
+impl super::step::UnitStep<'_> {
+    /// Retaining a unit only increments its arena holder count, so publish its
+    /// membership and update the type counts under the same world borrow.
+    pub(super) fn append_member(mut self, group: u64, unit: &GroupUnit, sort: bool) -> AddedMember {
+        self.world.groups_mut().get_raw_mut(group).expect("live group handle").units.push(self.handle);
+        self.retain();
+        let gr = self.world.groups_mut().get_raw_mut(group).expect("live group handle");
+        gr.kind_flags |= unit.kind_flags as i32;
+        *gr.type_counts.entry(unit.unit_type).or_insert(0) += 1;
+        gr.needs_sort |= sort;
+        let player = gr.player;
+        let button = (gr.kind == GroupKind::Saved && gr.units.first() == Some(&self.handle)).then_some(gr.index);
+        AddedMember { player, refresh: button.map(|index| (self.world.shared.clone(), index)) }
+    }
+}
+
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     type Records: GroupRecords;
@@ -343,6 +365,7 @@ pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> AddedMember;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// Store the unit's link and update the group in the same arena. Return the unit's RTS id.
@@ -705,30 +728,19 @@ pub fn type_counts(g: G) -> Vec<(i64, i64)> {
 
 /// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
 pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let u = h.unit(unit);
-    with_group(g, |gr| gr.units.push(unit));
-    h.reference_unit(unit);
-    with_group(g, |gr| {
-        gr.kind_flags |= u.kind_flags as i32;
-        *gr.type_counts.entry(u.unit_type).or_insert(0) += 1;
-    });
+    h.append_member(raw_of(g), unit, false);
 }
 
 /// `Add(unit)` (virtual): a hot-key group takes a living unit and refreshes its button when it became the first; a
 /// selection adds a valid unit not in it yet (`AddIfAbsent(unit, true)`); an active group takes it as a member
 /// without moving it out of its old group (`AddMember(unit, false)`).
 pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    match with_group(g, |gr| gr.kind) {
+    match with_group_ref(g, |gr| gr.kind) {
         GroupKind::Saved => {
             if h.unit(unit).hit_points <= 0 {
                 return;
             }
-            base_add(h, g, unit);
-            let notice = try_group(raw_of(g), |gr, world| {
-                (unit == gr.units.first().copied().unwrap_or(0)).then(|| (world.shared.clone(), gr.index))
-            })
-            .expect("live saved group");
-            if let Some((owner, index)) = notice {
+            if let Some((owner, index)) = h.append_member(raw_of(g), unit, false).refresh {
                 h.post_saved_group(&owner, index);
             }
         }
@@ -1628,11 +1640,7 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
 /// and the outlines refreshed; the time stamped.
 pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    base_add(h, g, unit);
-    let player = with_group(g, |gr| {
-        gr.needs_sort |= sort;
-        gr.player
-    });
+    let player = h.append_member(raw_of(g), unit, sort).player;
     if let Some(owner) = h.selection_owner(player) {
         h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
