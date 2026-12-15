@@ -12,7 +12,7 @@ use ee_render::geval::viewport_ffi::{ee_ge_viewport_default, ee_ge_viewport_frus
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_render::model_cache::set_placed_model;
-use ee_sim::geom::collision::CollisionModelId;
+use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -22,6 +22,8 @@ use super::P;
 struct PickerFields {
     viewport: GeViewport,
     entries: Box<[EeGfxPickEntry]>,
+    /// Registry that issued this frame's collision IDs, bound at the first admitted entry.
+    models: WeakCollisionStore,
     count: u32,
     show_hidden: i32,
     orthographic: bool,
@@ -82,6 +84,7 @@ pub fn reset() {
         e.collision_model = set_entry_model(&mut e.model, None);
     }
     k.count = 0;
+    k.models = WeakCollisionStore::default();
     k.viewport = super::rast::frame_viewport();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_pref(|p| p.mL5BC);
@@ -94,7 +97,7 @@ pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
     let mut picker = unit_picker();
     let index = picker.count;
     let free_camera = crate::sim_world::shared().camera.free();
-    let (add, id, model) = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
+    let (admitted, id, model) = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
         let class = &world.class(u.unit.mUnitClass?)?.fields;
         let add = EeGfxPickAdd {
             count: index as u32,
@@ -109,10 +112,14 @@ pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
             let pm = &cx.physical_model;
             (pm.model, pm.built_volumes, pm.collision_model, pm.scale, pm.frame)
         });
-        Some((add, u.rts.mUnitID, model))
+        let admitted = admits(&add);
+        if admitted && index == 0 {
+            picker.models = world.collision().downgrade();
+        }
+        Some((admitted, u.rts.mUnitID, model))
     })
     .expect("live picker unit");
-    if !admits(&add) {
+    if !admitted {
         return;
     }
     let entry = &mut picker.entries[index as usize];
@@ -279,14 +286,10 @@ impl PickerFields {
     }
 }
 
-fn collision_models() -> ee_sim::geom::collision::CollisionStore {
-    crate::sim_world::with_world(|w| w.collision().shared())
-}
-
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
 fn find_unit(point: Ge2DPoint, prefer_resources: i32) -> P {
-    let models = collision_models();
     let mut k = unit_picker();
+    let Some(models) = k.models.upgrade() else { return 0 };
     let view = EeGfxPickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
@@ -315,7 +318,14 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
                 unit_id: 0,
             };
             let entries = vec![empty; 0x600].into_boxed_slice();
-            Mutex::new(PickerFields { viewport: vp, entries, count: 0, show_hidden: 0, orthographic: false })
+            Mutex::new(PickerFields {
+                viewport: vp,
+                entries,
+                models: WeakCollisionStore::default(),
+                count: 0,
+                show_hidden: 0,
+                orthographic: false,
+            })
         })
         .lock()
         .unwrap()
@@ -325,9 +335,9 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
 /// rectangle's frustum (`all`: every pickable unit, else `player`'s of a type).
 pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
-    let models = collision_models();
     let _guard = PickGuard::acquire();
     let mut picker = unit_picker();
+    let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk();
     if !entries.is_empty() {
         let mut planes = [Ge3DPlane::default(); 6];
