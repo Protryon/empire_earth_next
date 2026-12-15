@@ -853,6 +853,38 @@ impl RegisterPlayer {
     }
 }
 
+/// Initial game options. Loaded players retain the values read from their save instead.
+pub struct StartingResources {
+    pub citizens: i32,
+    pub civ_points: Option<u32>,
+    pub caps: [i32; 5],
+}
+
+struct StagePlayer {
+    index: usize,
+    handle: u64,
+    initial: Option<StartingResources>,
+}
+
+impl StagePlayer {
+    fn stage(self, world: &mut crate::World) {
+        // A previous game may still occupy this slot. Always initialize the
+        // exact new allocation, independently of which player is visible.
+        if let Some(initial) = self.initial {
+            let player = world.player_by_handle_mut(self.handle).expect("new player registered before staging");
+            if let Some(points) = initial.civ_points {
+                player.civilization.mMaxPoints = points;
+                player.civilization.mAvailablePoints = points;
+            }
+            player.fields.mMaxStartingCitizens = initial.citizens;
+            player.saved.mResourceCaps[2..].copy_from_slice(&initial.caps);
+        }
+        if let Some(id) = crate::ids::PlayerId::from_index(self.index) {
+            world.stage_player(id, self.handle as usize);
+        }
+    }
+}
+
 struct RetirePlayer(u64);
 
 impl RetirePlayer {
@@ -887,6 +919,17 @@ pub mod game {
             self.install(w)
         }
     }
+    impl PlayerMutation for StagePlayer {
+        type Output = ();
+        fn apply_in(self, world: &mut crate::World) {
+            self.stage(world);
+        }
+    }
+
+    pub fn stage_player(index: usize, handle: u64, initial: Option<StartingResources>) {
+        StagePlayer { index, handle, initial }.apply();
+    }
+
     impl PlayerMutation for RetirePlayer {
         type Output = Option<Box<crate::world::Player>>;
         fn apply_in(self, w: &mut crate::World) -> Self::Output {
@@ -1453,6 +1496,31 @@ pub mod game {
 mod selection_transaction_tests {
     use super::*;
     use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn staging_a_new_player_preserves_the_previous_owner_and_saved_caps() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let mut old = Box::new(crate::world::Player::new());
+        old.civilization.mMaxPoints = 101;
+        world.set_player(slot, old);
+        let mut player = Box::new(crate::world::Player::new());
+        player.saved.mResourceCaps = [10, 20, 0, 0, 0, 0, 0];
+        let handle = RegisterPlayer(player).install(&mut world);
+        let stage = |world: &mut crate::World, initial| {
+            StagePlayer { index: slot.index(), handle, initial }.stage(world);
+        };
+        stage(&mut world, Some(StartingResources { citizens: 8, civ_points: Some(55), caps: [-1, 2, 3, 4, 5] }));
+        assert_eq!(world.player(slot).unwrap().civilization.mMaxPoints, 101);
+        world.take_player(slot).unwrap();
+        stage(&mut world, None);
+        assert_eq!(world.player_handle(slot), handle);
+        let staged = world.player_by_handle(handle).unwrap();
+        assert_eq!(staged.civilization.mMaxPoints, 55);
+        assert_eq!(staged.civilization.mAvailablePoints, 55);
+        assert_eq!(staged.fields.mMaxStartingCitizens, 8);
+        assert_eq!(staged.saved.mResourceCaps, [10, 20, -1, 2, 3, 4, 5]);
+    }
+
     #[test]
     fn owners_are_fully_registered_until_their_final_detach() {
         let mut world = crate::World::new();
