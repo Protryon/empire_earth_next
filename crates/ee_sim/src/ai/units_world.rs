@@ -80,15 +80,9 @@ impl Drop for Plce {
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
-    use crate::cp::{Owner, Selection};
-    let (recording, epoch) = Owner::Player(g.me_ptr.0)
-        .read(|world, player| {
-            let epoch = player.objects.mTechnologies.map_or(0, |id| world.tech().tree_fields(id).mCurrentEpoch as i32);
-            (world.shared.recording.clone(), epoch)
-        })
-        .expect("registered computer player");
-    let scope = Plce::open(&recording, g.me_ptr, method);
-    let r = class(epoch);
+    let scope = Plce::open(&g.me.player().ai_session().shared.recording, g.me_ptr, method);
+    let epoch = g.me.tech_tree().map_or(0, |tree| tree.current_epoch());
+    let r = class(epoch as i32);
     scope.i(i64::from(r));
     r
 }
@@ -96,7 +90,7 @@ fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
     let ctx = crate::cp::player_game::ctx_of(me.0);
-    let scope = Plce::open(&ctx.recording, me, PLCE_NEXT_PLACE_SEARCH);
+    let scope = Plce::open(&ctx.session.shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);

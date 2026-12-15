@@ -106,7 +106,7 @@ impl Cp {
         self.cp_objects().mUnitsState
     }
     fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
-        self.ctx.session.as_ref().expect("computer player context")
+        &self.ctx.session
     }
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
@@ -158,7 +158,7 @@ pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
 
 fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
     let mut ctx = super::Owner::Player(player).read(context_in)??;
-    ctx.capture = ctx.recording.active();
+    ctx.capture = ctx.session.shared.recording.active();
     Some(ctx)
 }
 
@@ -166,14 +166,11 @@ fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeC
     let cp = player.computer()?;
     Some(EeCpPlaceCtx {
         publication: crate::world::view::WorldPublication::from_world(world),
-        random: world.shared.random.clone(),
-        areas: world.shared.areas.clone(),
-        session: Some(player.ai_session().clone()),
+        session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
         placement: cp.objects.placement.clone(),
         // Capture is queried only after the world borrow ends.
-        recording: world.shared.recording.clone(),
         capture: false,
     })
 }
@@ -186,7 +183,10 @@ struct Scope {
 
 impl Scope {
     fn open(ctx: &EeCpPlaceCtx, method: u32, events: bool) -> Scope {
-        Scope { s: std::cell::RefCell::new(pc::scope_begin(&ctx.recording, ctx.player, method, events)), events }
+        Scope {
+            s: std::cell::RefCell::new(pc::scope_begin(&ctx.session.shared.recording, ctx.player, method, events)),
+            events,
+        }
     }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
@@ -264,7 +264,7 @@ fn ee_cp_pl_init(player: u64) {
         .difficulties
         .get(difficulty as usize)
         .map_or(difficulty as i32, |d| d.ai_level as i32);
-    crate::ai::personality::initialize_trace(ctx.session.as_deref().expect("computer player context"));
+    crate::ai::personality::initialize_trace(&ctx.session);
     let cheat = crate::ai::personality::cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     // The settings and cheat lookups above may access the World.
     crate::units::player::with_player_mut(player, |pl| {
@@ -372,7 +372,7 @@ pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
     let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
     let deathmatch = is_deathmatch(&options);
     let (lo, hi) = cp.ctx.read_fields(EeCpFields::attack_interval);
-    let draw = cp.ctx.random.generate_int(lo, hi);
+    let draw = cp.ctx.session.shared.random.generate_int(lo, hi);
     cp.ctx.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
 }
 
@@ -1227,10 +1227,10 @@ impl Update {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
         let player = ctx.player;
-        ctx.capture = ctx.recording.active();
+        ctx.capture = ctx.session.shared.recording.active();
         let cp = Cp { ctx };
         let saved = trace_manager(&cp, "cp");
-        pc::ee_cp_capture_thread(&cp.ctx.recording);
+        pc::ee_cp_capture_thread(&cp.ctx.session.shared.recording);
         let mut choice = None;
         if starting {
             if !observer {
