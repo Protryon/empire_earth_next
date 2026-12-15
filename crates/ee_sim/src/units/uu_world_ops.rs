@@ -50,7 +50,7 @@ pub trait UuOps {
     fn action_changed(&mut self, unit: u64);
     fn tile_add(&mut self, tile: u64, unit: u64);
     fn tile_remove(&mut self, tile: u64, unit: u64);
-    fn clear_resource_amount(&mut self, unit: u64);
+    fn prepare_ambient_removal(&mut self, unit: u64) -> bool;
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
     fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
@@ -64,7 +64,7 @@ pub trait UuOps {
     fn add_construction_site(&mut self, unit: u64);
     fn space_wall_available(&mut self, player: u64) -> bool;
     fn space_energy_wall(&mut self, unit: u64);
-    fn set_paid(&mut self, unit: u64);
+    fn ensure_paid(&mut self, unit: u64);
     fn path_area(&mut self, x: i32, y: i32) -> u64;
     fn path_area_id(&mut self, area: u64) -> u16;
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
@@ -102,18 +102,18 @@ pub fn tile_unit<H: UuOps + ?Sized>(h: &mut H, tile: u64, unit: u64, add: bool) 
     }
 }
 
+/// The resource check is last and only runs on removable ambient units.
+pub(super) fn ambient_resource(r: &mut dyn Records, unit: u64) -> Option<bool> {
+    if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
+        return None;
+    }
+    Some(r.resource_amount(unit) != 0)
+}
+
 /// `EEClearUnderBuilding`'s unit: a deletable ambient object (not a path point) emptied and killed
 pub fn clear_ambient<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
-    let Some(has_resource) = h.read(|r| {
-        if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
-            return None;
-        }
-        Some(r.resource_amount(unit) != 0)
-    }) else {
+    if !h.prepare_ambient_removal(unit) {
         return;
-    };
-    if has_resource {
-        h.clear_resource_amount(unit);
     }
     h.kill(unit);
     h.player_kill(unit);
@@ -181,9 +181,7 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             }
         }
     }
-    if !h.read(|r| r.paid(complex)) {
-        h.set_paid(complex);
-    }
+    h.ensure_paid(complex);
     piece
 }
 

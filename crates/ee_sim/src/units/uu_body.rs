@@ -334,7 +334,7 @@ pub trait UbHost {
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, player: u64, class: u64);
-    fn mark_paid(&mut self, unit: u64);
+    fn pay_placed_site(&mut self, unit: u64);
     fn place_pending(&mut self, player: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
@@ -678,10 +678,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
     let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
         h.pay(player, class);
-        let site = h.placement(unit);
-        if site.placed {
-            h.mark_paid(site.complex);
-        }
+        h.pay_placed_site(unit);
     }
     h.place_pending(player);
     let unit_class = h.unit_class(unit);
@@ -1261,8 +1258,8 @@ pub mod game {
         fn pay(&mut self, player: u64, class: u64) {
             crate::units::host_fwd::pay_class(player, class);
         }
-        fn mark_paid(&mut self, unit: u64) {
-            crate::units::uu_cases::mark_paid(unit);
+        fn pay_placed_site(&mut self, unit: u64) {
+            crate::units::step::UnitStep::live(unit, |step| step.pay_placed_site());
         }
         fn place_pending(&mut self, player: u64) {
             crate::units::player_units::add_pending_units(player, false, true);

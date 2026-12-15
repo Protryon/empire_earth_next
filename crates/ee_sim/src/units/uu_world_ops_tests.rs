@@ -182,8 +182,12 @@ impl UuOps for Mock {
     fn tile_remove(&mut self, tile: u64, _unit: u64) {
         self.record(TileRemove, tile, 0);
     }
-    fn clear_resource_amount(&mut self, unit: u64) {
-        self.record(ClearResourceAmount, unit, 0);
+    fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
+        let Some(has_resource) = self.read(|r| ambient_resource(r, unit)) else { return false };
+        if has_resource {
+            self.record(ClearResourceAmount, unit, 0);
+        }
+        true
     }
     fn kill(&mut self, unit: u64) {
         self.record(Kill, unit, 0);
@@ -224,8 +228,10 @@ impl UuOps for Mock {
     fn space_energy_wall(&mut self, unit: u64) {
         self.record(SpaceEnergyWall, unit, 0);
     }
-    fn set_paid(&mut self, unit: u64) {
-        self.record(SetPaid, unit, 0);
+    fn ensure_paid(&mut self, unit: u64) {
+        if !self.read(|r| r.paid(unit)) {
+            self.record(SetPaid, unit, 0);
+        }
     }
     fn path_area(&mut self, x: i32, _y: i32) -> u64 {
         self.record(PathArea, 0, x)
