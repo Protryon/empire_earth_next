@@ -232,14 +232,6 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
     crate::world::game_hooks::is_world_units_head(link)
 }
 
-/// `EEComplexUnit::IsProtected()`.
-pub(crate) fn is_protected(unit: u64) -> bool {
-    with_unit(unit, |u| {
-        u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
-    })
-    .unwrap_or(false)
-}
-
 /// `EEComplexUnit::CanAttackClass(class)`.
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     crate::units::ag_host::can_attack_class(unit, class)
@@ -629,9 +621,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let node = audio::referenced(sound, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, node);
-    }
-    fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
-        crate::world::game_hooks::area_records().radius(area_item(unit, index).raw())
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
         let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());
