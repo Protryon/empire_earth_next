@@ -70,7 +70,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     }
 
     fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
-        crate::scenario::world_views::write_world(|world| f(world.scenario_mut().capture_mut()))
+        self.scene.owner().update(|world| f(world.scenario_mut().capture_mut()))
     }
 
     fn save_file(
@@ -103,7 +103,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
             CaptureSave::Object => save(ScenarioElementKind::Objects),
             CaptureSave::Area => save(ScenarioElementKind::Areas),
             CaptureSave::Manager => ee_scenario_en_manager_save(e, file, major, minor),
-            CaptureSave::Groups => crate::scenario::world_views::write_world(|w| {
+            CaptureSave::Groups => self.scene.owner().update(|w| {
                 w.player_by_handle_mut(object).map_or(0, |pl| {
                     crate::units::player_save_members::ee_units_statistics_file(
                         &mut pl.statistics,

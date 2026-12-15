@@ -235,7 +235,7 @@ mod live {
                         .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes_vec()))
                         .unwrap_or_default()
                 });
-                entry::edit_current_scenario(|s, id| {
+                entry::edit_current_scenario(self.scene, |s, id| {
                     if let Some(m) = s.manager_mut(id) {
                         edit_section(&mut m.media_strings, section, desc.as_deref());
                     }

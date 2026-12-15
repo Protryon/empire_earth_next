@@ -305,7 +305,9 @@ mod live {
             let target = Target::resolve(self.scene, slot, Some(ty), None);
             let unit_type = target.unit_type.unwrap_or(0);
             let id = target.id;
-            crate::scenario::entry::edit_current_scenario(|s, manager| queue_change(s, manager, id, unit_type, change));
+            crate::scenario::entry::edit_current_scenario(self.scene, |s, manager| {
+                queue_change(s, manager, id, unit_type, change)
+            });
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {

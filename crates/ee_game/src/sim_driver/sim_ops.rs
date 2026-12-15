@@ -105,7 +105,10 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::ShowDialogMessage => {
             crate::sim_world::WorldScope::with_current(|scope| {
-                crate::physics::show_dialog(scope.view().expect("live scenario world"))
+                crate::physics::show_dialog(
+                    scope.owner.expect("live scenario owner"),
+                    scope.view().expect("live scenario world"),
+                )
             });
             0
         }

@@ -109,13 +109,14 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
         s.trigger_mut(t).mFields.mIsInCinematic = true;
         s.trigger_entries(t).set_effect(0, 2, 8);
     });
-    let timed = evaluate(&mut Reader(t), t, 10., || true);
+    let timed = evaluate(crate::scenario::world_views::fixture_scene(None).owner(), &mut Reader(t), t, 10., || true);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
     crate::scenario::world_views::read_world(|world| {
         let s = world.scenario();
         assert!(s.trigger(t).mFields.mHasFired);
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });
-    assert!(evaluate(&mut Reader(t), t, 10., || false).is_empty());
+    assert!(evaluate(crate::scenario::world_views::fixture_scene(None).owner(), &mut Reader(t), t, 10., || false)
+        .is_empty());
     store::remove_element(t);
 }
