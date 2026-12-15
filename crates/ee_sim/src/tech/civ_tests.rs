@@ -14,6 +14,21 @@ fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
     super::store::with_mut(|store| f(store.civ_mut()))
 }
 
+fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
+    super::store::with_mut(|store| source.install(store, bytes))
+}
+
+#[test]
+fn database_install_targets_only_the_supplied_store() {
+    let mut destination = super::store::TechStore::default();
+    let before = destination.civ.clone();
+    let bytes = bytes_of(&[EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() }]);
+    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes), CIV_OK);
+    assert!(before.civilizations.is_empty());
+    assert_eq!(destination.civ.eras, [99]);
+    assert_eq!(destination.civ.civilizations[0].mNameID, 37);
+}
+
 /// Each worker already has a private test world. Save and restore its tables
 /// so nested fixtures are independent and no world borrow spans a test.
 pub(crate) struct CivFixture {

@@ -28,22 +28,26 @@ pub(crate) fn read_all<C: Cpp + ?Sized>(c: &mut C, file: usize) -> Option<Vec<u8
     (result == 0).then_some(bytes)
 }
 
-/// The tables a load fills: the civilization builder's categories (with the powers' extra cost), the premade
-/// civilizations; any other `which` the powers.
-pub const EE_SCREENS_CIVM_LOAD_TABLES: u32 = 0;
-pub const EE_SCREENS_CIVM_LOAD_PREMADE: u32 = 1;
+pub(crate) enum CivFile {
+    Categories,
+    Premade,
+    Powers,
+}
 
-/// `Load(file)`, `LoadPremadeCivilizations(file)`, `EECivPowersManager::Load(file)` -> the table's result,
-/// `kErrorFailed` (1) when the file does not read.
-pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
-    let Some(bytes) = read_all(c, file) else { return 1 };
+/// The file is closed and the builder cost resolved before startup takes the World write guard.
+pub(crate) fn read_database<C: Cpp + ?Sized>(
+    c: &mut C,
+    file: usize,
+    table: CivFile,
+) -> Option<(ee_sim::tech::civ::CivDatabase, Vec<u8>)> {
     use ee_sim::tech::civ::CivDatabase;
-    let source = match which {
-        EE_SCREENS_CIVM_LOAD_TABLES => CivDatabase::categories(c.civm_powers_cost() as i32),
-        EE_SCREENS_CIVM_LOAD_PREMADE => CivDatabase::Premade,
-        _ => CivDatabase::Powers,
+    let bytes = read_all(c, file)?;
+    let source = match table {
+        CivFile::Categories => CivDatabase::categories(c.civm_powers_cost() as i32),
+        CivFile::Premade => CivDatabase::Premade,
+        CivFile::Powers => CivDatabase::Powers,
     };
-    ee_sim::tech::civ::load_database(source, &bytes)
+    Some((source, bytes))
 }
 
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
@@ -75,6 +79,7 @@ mod tests {
         assert_eq!(fake.calls(), "civm_file_open(3)\ncivm_file_close(3)");
         let mut fake = Fake::default();
         fake.answer("civm_file_open", &[2]);
-        assert_eq!(load(&mut fake, 3, 2), 1);
+        assert!(read_database(&mut fake, 3, CivFile::Categories).is_none());
+        assert_eq!(fake.calls(), "civm_file_open(3)\ncivm_file_close(3)");
     }
 }
