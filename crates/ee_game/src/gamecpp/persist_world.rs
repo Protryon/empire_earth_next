@@ -834,6 +834,7 @@ mod tests {
                 283,
                 super::super::persistent::LoadDestination { owner: crate::sim_world::cell(), session: &destination },
             );
+            assert!(std::ptr::eq(ctx.destination.unwrap().owner, crate::sim_world::cell()));
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }

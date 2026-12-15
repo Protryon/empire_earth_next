@@ -40,7 +40,7 @@ class CensusTests(unittest.TestCase):
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
             if site['scope'] == 'production':
-                self.assertNotIn(site['category'], ('once', 'environment'), site)
+                self.assertNotIn(site['category'], ('once', 'environment', 'registration'), site)
             if site['category'] == 'service' and site['scope'] == 'production':
                 self.assertEqual((site['path'], site['name']), (SRC + 'world/game_hooks.rs', 'HOOKS'), site)
             if site['category'] in ('mutable', 'ambiguous'):
