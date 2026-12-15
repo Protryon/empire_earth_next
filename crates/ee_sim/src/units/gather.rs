@@ -15,7 +15,7 @@ use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::build::BuildHost;
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::with_goals_mut;
 use crate::units::load::um_floor;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
@@ -131,10 +131,11 @@ pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
 }
 
 fn get(goal: u64) -> Gather {
-    with_goals(|goals| match goals.kind_state(goal) {
-        Some(GoalKind::Gather(g)) => *g,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Gather(state) => state,
         _ => Gather::empty(),
-    })
+    }
 }
 
 fn put(goal: u64, state: Gather) {
