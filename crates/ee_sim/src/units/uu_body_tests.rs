@@ -385,7 +385,7 @@ impl UbHost for Mock {
     fn pay(&mut self, player: u64, class: u64) {
         self.paid.push((player, class))
     }
-    fn mark_paid(&mut self, _unit: u64) {}
+    fn pay_placed_site(&mut self, _unit: u64) {}
     fn place_pending(&mut self, player: u64) {
         self.log.push(Event::Place(player))
     }

@@ -5,7 +5,8 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use crate::units::rec::{player_handle_in, unit_in, unit_mut_in};
+use crate::units::rec::{player_handle_in, unit_in};
+use crate::units::step::UnitStep;
 use crate::World;
 
 use super::uu_world_ops::Records;
@@ -15,9 +16,6 @@ fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
 
-pub(super) fn change_chain(unit: u64, change: super::placement::Change) {
-    edit_field(Edit::Chain(change), unit);
-}
 pub(crate) fn chain_first() -> u64 {
     read_records(|v| super::placement::first_in(v.0.units()) as u64)
 }
@@ -29,7 +27,7 @@ pub fn sight_updates_enabled() -> bool {
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates(enabled: bool) {
-    edit_field(Edit::SightEnabled(enabled), 0);
+    crate::world::game_hooks::with_world_mut(|w| w.sight_updates_enabled = enabled);
 }
 
 /// Resolve the unit, owner, sight radius and switch in a single world read.
@@ -201,47 +199,46 @@ impl Records for View<'_> {
     }
 }
 
-enum Edit {
-    Chain(super::placement::Change),
-    SightEnabled(bool),
-    Paid,
-    ClearResource,
-}
-
-fn edit_field(edit: Edit, a: u64) -> i64 {
-    crate::world::game_hooks::with_world_mut(|w| edit.apply_in(w, a));
-    0
-}
-
 #[cfg(not(test))]
 pub(super) fn clear_garrison(unit: u64) {
     use crate::units::cu_records::{Change, Field};
     Change::Field(Field::ClearGarrison).commit(unit);
 }
 
-impl Edit {
-    fn apply_in(self, w: &mut World, a: u64) {
-        if let Self::Chain(change) = self {
-            return change.apply_in(w, a);
-        }
-        if let Self::SightEnabled(enabled) = self {
-            w.sight_updates_enabled = enabled;
+impl UnitStep<'_> {
+    /// Only placed sites are paid. Resolve the complex unit after payment
+    /// callbacks, using its generation even if the source is a simple part.
+    pub(super) fn pay_placed_site(self) {
+        let Some(source) = self.key.and_then(|id| self.world.units().get(id)) else { return };
+        if source.rts.mTileNode.is_none() {
             return;
         }
-        let Some(u) = unit_mut_in(w, a) else {
-            return;
-        };
-        match self {
-            Self::Paid => u.complex.mIsPaidFor = true,
-            Self::ClearResource => u.unit.mResourceAmount = 0,
-            Self::Chain(_) | Self::SightEnabled(_) => unreachable!(),
+        let complex = source.unit.mComplexUnit;
+        if let Some(site) = complex.and_then(|id| self.world.units_mut().get_mut(id)) {
+            site.complex.mIsPaidFor = true;
         }
     }
-}
 
-#[cfg(not(test))]
-pub(super) fn mark_paid(unit: u64) {
-    edit_field(Edit::Paid, unit);
+    fn ensure_paid(self) {
+        if !View(self.world).paid(self.handle) {
+            if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                unit.complex.mIsPaidFor = true;
+            }
+        }
+    }
+
+    /// The checks and the resource write have no intervening game calls.
+    /// Both kill callbacks run after releasing this borrow.
+    fn prepare_ambient_removal(self) -> bool {
+        let Some(has_resource) = super::uu_world_ops::ambient_resource(&mut View(self.world), self.handle) else {
+            return false;
+        };
+        if has_resource {
+            let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return false };
+            unit.unit.mResourceAmount = 0;
+        }
+        true
+    }
 }
 
 pub(super) fn last_resource(unit: u64) -> u64 {
@@ -288,8 +285,8 @@ mod game {
                 crate::units::unit_calls::shims::dereference(unit as usize);
             }
         }
-        fn clear_resource_amount(&mut self, unit: u64) {
-            edit_field(Edit::ClearResource, unit);
+        fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
+            UnitStep::live(unit, |step| step.prepare_ambient_removal())
         }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill(unit, false, false, false);
@@ -346,8 +343,8 @@ mod game {
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), unit, false);
         }
-        fn set_paid(&mut self, unit: u64) {
-            mark_paid(unit);
+        fn ensure_paid(&mut self, unit: u64) {
+            UnitStep::live(unit, |step| step.ensure_paid());
         }
         fn path_area(&mut self, x: i32, y: i32) -> u64 {
             host_fwd::cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
@@ -416,15 +413,47 @@ mod tests {
         unit.complex.mSight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
         assert!(View(&w).sight_ready(handle));
-        Edit::SightEnabled(false).apply_in(&mut w, 0);
+        w.sight_updates_enabled = false;
         assert!(!View(&w).sight_ready(handle));
         assert!(World::new().sight_updates_enabled);
-        Edit::SightEnabled(true).apply_in(&mut w, 0);
+        w.sight_updates_enabled = true;
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
         assert!(!View(&w).sight_ready(handle));
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
         w.units_mut().get_mut(uid).unwrap().complex.mSight = 0.0;
         assert!(!View(&w).sight_ready(handle));
+    }
+
+    #[test]
+    fn only_live_placed_sites_and_deletable_ambient_objects_are_changed() {
+        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+        let mut w = World::new();
+        let class = ClassId::new(4);
+        let mut c = UnitClass::new();
+        c.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+        c.fields.mIsDeletable = false;
+        c.fields.mUnitType = 0;
+        w.unit_classes_mut().insert(class, c);
+        let (source, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (site, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let u = w.units_mut().get_mut(source).unwrap();
+        u.unit.mUnitClass = Some(class);
+        u.unit.mComplexUnit = Some(site);
+        u.unit.mResourceAmount = 27;
+        UnitStep::new(&mut w, a, false).pay_placed_site();
+        assert!(!View(&w).paid(b));
+        w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
+        UnitStep::new(&mut w, a, false).pay_placed_site();
+        assert!(View(&w).paid(b));
+        w.units_mut().remove(site);
+        let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        UnitStep::new(&mut w, a, false).pay_placed_site();
+        assert!(!View(&w).paid(replacement));
+        assert!(!UnitStep::new(&mut w, a, false).prepare_ambient_removal());
+        assert_eq!(View(&w).resource_amount(a), 27);
+        w.class_mut(class).unwrap().fields.mIsDeletable = true;
+        assert!(UnitStep::new(&mut w, a, false).prepare_ambient_removal());
+        assert_eq!(View(&w).resource_amount(a), 0);
     }
 
     #[test]
@@ -456,7 +485,7 @@ mod tests {
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
         assert_eq!(raise_max_hp(20, hp, 0.5), Some(1.2));
-        Edit::Paid.apply_in(&mut w, b);
+        UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
         Change::Field(UnitField::ClearGarrison).apply(&mut w, b);
         let garrison = &w.units().get(second).unwrap().complex;
@@ -489,7 +518,7 @@ mod tests {
         assert_eq!(View(&w).complex_max_hp(a), 60.);
         assert_eq!(crate::units::uu_body::Health::read(&w, b).fraction(), 0.25);
         w.units_mut().remove(second);
-        Edit::Paid.apply_in(&mut w, b);
+        UnitStep::new(&mut w, b, false).ensure_paid();
         assert!(View(&w).has_complex(a));
         assert_eq!(View(&w).complex(a), 0);
         assert_eq!(View(&w).complex_max_hp(a), 0.);
