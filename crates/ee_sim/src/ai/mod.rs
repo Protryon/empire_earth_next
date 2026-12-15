@@ -80,12 +80,6 @@ impl Session {
     }
 }
 
-/// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
-
 /// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
 #[cfg_attr(test, allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +87,15 @@ pub struct CpHandle(pub(crate) u64);
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
+    /// Snapshot the publication from this installed or staged player before
+    /// calling game code. No player reference or arena guard spans the callback.
+    pub(super) fn read_world<R>(self, read: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+        let publication = crate::world::RecordRead::scope(|records| {
+            crate::world::view::WorldPublication::for_player(crate::units::rec::player_view(records, self.0))
+        });
+        read(&publication.read())
+    }
+
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)

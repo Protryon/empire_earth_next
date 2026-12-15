@@ -235,15 +235,7 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         super::server_direct::display_message(text, false, true);
     }
     fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
-        let session = crate::sim_world::shared();
-        let table = &session.graphic_effects;
-        let graphic = table.get(index);
-        if graphic == 0 {
-            return None;
-        }
-        table.load(&session.graphics, graphic, true, false);
-        // Media loading can reenter play, so resolve the active kind afterwards.
-        Some((graphic, std::sync::Arc::clone(table)))
+        crate::preload_media::load_graphic_effect(index)
     }
     fn unload_graphic(graphic: usize) {
         crate::preload_media::effect_unload(graphic);

@@ -73,7 +73,7 @@ pub fn distance_squared_to(complex: &UnitView, other: &UnitView) -> f32 {
 
 /// The view of a unit handle the C++ handed in, for `f` (None for 0).
 pub fn with_unit<R>(unit: u64, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
-    crate::units::rec::with_read(|token| crate::units::rec::unit_view(token, unit).map(|u| f(&u)))
+    crate::world::RecordRead::scope(|token| crate::units::rec::unit_view(token, unit).map(|u| f(&u)))
 }
 
 /// `GetLineOfSight()`: the stats' sight and the unit's own.
@@ -84,7 +84,10 @@ pub fn line_of_sight(u: &UnitView) -> f32 {
 
 /// The source, its tile, and any second endpoint are resolved in the same arena.
 /// Keep callbacks outside this read.
-pub(super) fn geometry<R>(unit: impl Into<UnitKey>, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
+pub(super) fn geometry<R>(
+    unit: impl Into<UnitKey>,
+    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
+) -> Option<R> {
     let key = unit.into();
     if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
         return None;

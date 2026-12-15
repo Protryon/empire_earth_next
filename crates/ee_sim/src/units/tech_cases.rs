@@ -8,7 +8,7 @@
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
+use crate::tech::nodes::{ActiveTree, BoundTree, EeTechNodeDataFields};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
@@ -113,8 +113,8 @@ impl ResearchOwner {
         Some(Self { unit, tree })
     }
 
-    fn research(self, technology: i64) {
-        research(to::tree_raw(self.tree), technology, Some(self.unit));
+    fn bind(&self, world: &crate::World) -> Option<BoundTree> {
+        BoundTree::resolve(world.tech(), self.tree?)
     }
 }
 
@@ -152,14 +152,18 @@ pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
 }
 
 pub(crate) fn research_unit(unit: u64, tech: i64) {
-    if let Some(owner) = super::player_units::UnitQuery::Unit(unit).read(ResearchOwner::read).flatten() {
-        owner.research(tech);
+    let pending = super::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let owner = ResearchOwner::read(world, handle)?;
+        Some((owner.bind(world)?, owner.unit))
+    });
+    if let Some((tree, researcher)) = pending.flatten() {
+        tree.walk().research(tech as i32, Some(researcher));
     }
 }
 
 /// `node->GetIsAvailable()` (the statements pass a live node).
 fn available(n: Option<TechNodeId>) -> bool {
-    to::walk_node(n.expect("a live tech node"), EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    to::is_available(n.expect("a live tech node"))
 }
 
 /// `node->mData->mUnitClass`.
@@ -196,11 +200,6 @@ impl PlayerQuery for TechnologyClass {
     }
 }
 
-/// `tree->Research(id, unit)`.
-fn research(t: usize, id: i64, unit: Option<UnitId>) {
-    to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit);
-}
-
 pub trait ResearchHost {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64;
     fn class_tech_node(&mut self, unit: u64, player: u64) -> u64;
@@ -217,7 +216,7 @@ pub trait ResearchHost {
     #[cfg(test)]
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32;
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64;
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate>;
 }
 
 #[cfg(not(test))]
@@ -270,10 +269,12 @@ impl ResearchHost for crate::units::cu_body::game::Game {
         let upgrade = crate::units::player_upgrades::at(player as u64, kind as i32 as usize);
         crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mBuildTimeScale).unwrap_or(0.0)
     }
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
-        let Some(ty) = unit_class(unit).and_then(class_unit_type) else { return 0 };
-        let upgrade = crate::units::player_upgrades::at(player, ty as i32 as usize);
-        crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mAreaEffectTemplates[index] as i64).unwrap_or(0)
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+            let ty = class?.fields.mUnitType as i32 as usize;
+            let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(ty)?;
+            super::cu_body::AreaTemplate::read(world, upgrade, index)
+        })?
     }
 }
 
@@ -323,8 +324,15 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
         f32::from_bits(self.record(Trace::BuildTimeScale, unit, 0, kind, 0, &mut [0.0; 4]) as u32)
     }
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
-        self.record(Trace::UpgradeAreaTemplate, unit, player, index as i64, 0, &mut [0.0; 4])
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        super::cu_body::AreaTemplate::recorded(self.record(
+            Trace::UpgradeAreaTemplate,
+            unit,
+            player,
+            index as i64,
+            0,
+            &mut [0.0; 4],
+        ))
     }
 }
 
@@ -332,11 +340,15 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
 pub(super) fn complete_research(unit: u64) -> Option<u64> {
-    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
-    if r.product.is_none() {
-        r.owner.research(i64::from(r.technology));
+    let (task, tree) = super::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let task = Research::read(world, handle)?;
+        let tree = if task.product.is_none() { task.owner.bind(world) } else { None };
+        Some((task, tree))
+    })??;
+    if let Some(tree) = tree {
+        tree.walk().research(task.technology, Some(task.owner.unit));
     }
-    r.product
+    task.product
 }
 
 #[cfg(not(test))]
@@ -402,10 +414,18 @@ pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool
     true
 }
 
-/// Check the caster's unit type against a calamity node.
-#[cfg(not(test))]
-pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
-    unit_class(unit).and_then(class_unit_type).is_some_and(|kind| contains(nd(node), kind))
+/// Keep the index when the technology exists but its calamity slot is empty.
+/// A missing node leaves the caller's output untouched.
+pub(super) struct TechnologyCalamity(pub i32);
+
+impl PlayerQuery for TechnologyCalamity {
+    type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        let class = world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index));
+        Some((index, class))
+    }
 }
 
 pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
@@ -434,10 +454,14 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
 pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
-        GoalOp::PlayerTech | GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
+        GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
         GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
         GoalOp::ResearchClass => {
-            research(tree(a as usize), class_technology(unit_class(b)?)?, None);
+            let tree = ActiveTree.query(a);
+            let tech = class_technology(unit_class(b)?)?;
+            if let Some(tree) = tree {
+                tree.walk().research(tech as i32, None);
+            }
             0
         }
         GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
@@ -452,7 +476,6 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
                 i64::from(effect.mNewUnitClass)
             })
         }
-        GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
         GoalOp::NodeId => data(nd(a)).mID as i64,
         GoalOp::NodeKind => data(nd(a)).mKind as i64,
@@ -466,23 +489,29 @@ pub(super) fn tech_available(player: u64, technology: i64) -> bool {
     available(node_of(player as usize, technology))
 }
 
-/// A missing technology leaves the caller's destination unchanged. A missing
-/// calamity record instead means the caster needs to be at the target.
+/// Both the command's range and the goal's class come from the caster's
+/// current player. A missing technology has no snapshot. A missing slot
+/// leaves the technology's index intact but requires reaching the target.
 #[cfg(not(test))]
-pub(super) fn calamity_origin_range(unit: u64, technology: i32) -> Option<([f32; 3], u32)> {
-    let (origin, index) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
-        let source = crate::units::rec::unit_in(world, handle)?;
-        let owner = world.player_handle(source.rts.mPlayer?);
-        if owner == 0 {
-            return None;
-        }
-        let node = crate::tech::nodes::PlayerTechnology(technology).read(world, owner)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
-        Some((super::uu_cases::unit_position_in(world, source), index))
-    })??;
-    let class =
-        crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32));
-    Some((origin, class.map_or(0, |c| c.range as u32)))
+pub(super) struct Caster {
+    pub origin: [f32; 3],
+    pub index: u32,
+    pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
+}
+
+#[cfg(not(test))]
+impl Caster {
+    pub fn read(unit: u64, technology: i32) -> Option<Self> {
+        crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+            let source = rec::unit_in(world, handle)?;
+            let owner = world.player_handle(source.rts.mPlayer?);
+            if owner == 0 {
+                return None;
+            }
+            let (index, class) = TechnologyCalamity(technology).read(world, owner)?;
+            Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
+        })?
+    }
 }
 
 pub(super) fn space_wall_available(player: u64) -> bool {

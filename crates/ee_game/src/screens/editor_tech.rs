@@ -11,7 +11,7 @@ use crate::screens::editor_sepl::{
 };
 use crate::tech_tree::objects as to;
 use ee_sim::cp::fields::EeCpFields;
-use ee_sim::tech::nodes::{EeTechTreeFields, EeTechTreeOp};
+use ee_sim::tech::nodes::EeTechTreeFields;
 use ee_sim::world::player_fields::{with_computer_fields_mut, with_player_fields};
 
 /// Runs `f` on `player->GetTechTree()`'s record.
@@ -67,7 +67,7 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
 pub(crate) fn sepl(op: u32, i: &[i32; 4]) -> Option<i32> {
     (op == EE_SCREENS_SEPL_OP_EPOCH_RANGE).then(|| {
         let player = to::world_player(i64::from(i[0]));
-        to::tree_walk(to::player_tree(player), EeTechTreeOp::ResetEpochRange, i[1], i[2]);
+        crate::tech_tree::host::Game.tree(to::player_tree(player)).reset_epoch_range(i[1], i[2]);
         0
     })
 }

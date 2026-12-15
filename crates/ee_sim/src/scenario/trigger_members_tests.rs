@@ -22,17 +22,17 @@ fn construct_makes_one_entry_of_each_kind_and_destroy_frees_them() {
 fn an_operator_on_the_last_entry_appends_one_and_deleting_the_last_ends_the_chain() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);
-    s.set_trigger_operator(t, Conditions, 0, 1);
-    s.set_trigger_condition(t, 1, true, 7);
-    s.set_trigger_operator(t, Conditions, 1, 2);
-    s.set_trigger_operator(t, Conditions, 2, 0);
+    s.trigger_entries(t).set_operator(Conditions, 0, 1);
+    s.trigger_entries(t).set_condition(1, true, 7);
+    s.trigger_entries(t).set_operator(Conditions, 1, 2);
+    s.trigger_entries(t).set_operator(Conditions, 2, 0);
     assert_eq!(s.entry_count(t, Conditions), 3);
     assert_eq!(s.trigger_entry(t, Conditions, 1), EeScenarioEntry { first: 1, value: 7, op: 2 });
     let tail = s.trigger(t).mConditions.items[2];
-    s.delete_trigger_entry(t, Conditions, 2);
+    s.trigger_entries(t).delete(Conditions, 2);
     assert!(s.cond_entry(tail).is_none());
     assert_eq!(s.trigger_entry(t, Conditions, 1).op, 0);
-    s.delete_trigger_entry(t, Conditions, 0);
+    s.trigger_entries(t).delete(Conditions, 0);
     assert_eq!(s.trigger_entry(t, Conditions, 0), EeScenarioEntry { first: 1, value: 7, op: 0 });
     assert!(s.trigger(t).mEffects.items.get(1).is_none());
     s.remove_element(t);
@@ -43,11 +43,11 @@ fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);
     let from = s.new_element(ScenarioElementKind::Triggers);
-    s.set_trigger_effect(from, 0, 30, 4);
-    s.set_trigger_operator(from, Effects, 0, 1);
-    s.set_trigger_effect(from, 1, 0, 5);
-    s.set_trigger_operator(t, Conditions, 0, 1);
-    s.set_trigger_operator(t, Conditions, 1, 1);
+    s.trigger_entries(from).set_effect(0, 30, 4);
+    s.trigger_entries(from).set_operator(Effects, 0, 1);
+    s.trigger_entries(from).set_effect(1, 0, 5);
+    s.trigger_entries(t).set_operator(Conditions, 0, 1);
+    s.trigger_entries(t).set_operator(Conditions, 1, 1);
     s.trigger_mut(t).mFields.mConditionStartTime = 21;
     let first = s.trigger(t).mConditions.items[0];
     let src = s.trigger_mut(from);
@@ -82,8 +82,8 @@ fn entry_wire_values_keep_signed_operator_and_full_delay() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);
     let entry = EeScenarioEntry { first: u32::MAX, op: -2, value: 9 };
-    s.put_trigger_entry(t, Conditions, 0, entry);
-    s.put_trigger_entry(t, Effects, 0, entry);
+    s.trigger_entries(t).put(Conditions, 0, entry);
+    s.trigger_entries(t).put(Effects, 0, entry);
     assert_eq!(s.trigger_entry(t, Conditions, 0), EeScenarioEntry { first: 1, ..entry });
     assert_eq!(s.trigger_entry(t, Effects, 0), entry);
     s.remove_element(t);
@@ -95,21 +95,24 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
     impl Host for Reader {
         fn read(&mut self, op: ScenarioRead) -> i64 {
             assert!(matches!(op, ScenarioRead::Condition(0)));
-            store::with_mut(|s| {
+            crate::scenario::world_views::write_world(|world| {
+                let s = world.scenario_mut();
                 assert!(!s.trigger(self.0).mFields.mHasFired);
-                s.set_trigger_effect(self.0, 0, 0, 99);
+                s.trigger_entries(self.0).set_effect(0, 0, 99);
             });
             1
         }
     }
     let t = store::new_element(ScenarioElementKind::Triggers);
-    store::with_mut(|s| {
+    crate::scenario::world_views::write_world(|world| {
+        let s = world.scenario_mut();
         s.trigger_mut(t).mFields.mIsInCinematic = true;
-        s.set_trigger_effect(t, 0, 2, 8);
+        s.trigger_entries(t).set_effect(0, 2, 8);
     });
     let timed = evaluate(&mut Reader(t), t, 10., || true);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
-    store::with(|s| {
+    crate::scenario::world_views::read_world(|world| {
+        let s = world.scenario();
         assert!(s.trigger(t).mFields.mHasFired);
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });

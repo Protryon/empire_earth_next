@@ -56,7 +56,7 @@ fn changes_the_rasterizer() {
 #[test]
 fn updates_the_interface() {
     let mut f = Fake::default();
-    update_interface(&mut f);
+    update_interface(&mut f, Fake::actions_process);
     assert_eq!(
         f.calls(),
         "keyboard_refresh()\nmouse_input_lock_enter()\nmouse_refresh()\nmouse_update()\nmouse_input_lock_leave()\n\
@@ -64,7 +64,7 @@ fn updates_the_interface() {
     );
     let mut f = Fake::default();
     f.answer("lobby_shown", &[1]);
-    update_interface(&mut f);
+    update_interface(&mut f, Fake::actions_process);
     assert!(!f.calls().contains("manager_update_ui"));
 }
 
@@ -151,12 +151,8 @@ fn the_messages_events_and_actions() {
     ui_message(&mut f, EE_SCREENS_UI_OP_HOST_GONE, 0);
     assert_eq!(f.calls(), "set_quit_flag()\nboot_client_host_gone_new()\npost_action(0)\naction_dereference(0)\nclient_disconnect()\ncommunications()\nnew_client()\nclient_start_threads()");
     let mut f = Fake::default();
-    f.answer("chat_entry_new", &[3]);
     ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8);
-    assert_eq!(
-        f.calls(),
-        "chat_entry_new()\nchat_entry_text_from_dialog(3, 8)\nchat_entry_set_type(3, 1)\nchat_log_add(3)\nchat_entry_delete(3)"
-    );
+    assert_eq!(f.calls(), "chat_log_dialog(8)");
     let mut f = Fake::default();
     assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(0));
     assert_eq!(f.calls(), "conductor()");

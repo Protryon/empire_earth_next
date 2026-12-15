@@ -455,7 +455,7 @@ pub mod game {
         fn ground(&self) -> (bool, [f32; 3]);
         fn pick_unit(&self) -> u64;
         fn tile(&self, out: &mut [i32; 2]);
-        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
+        fn volcano_blocked(&self, areas: &crate::tech::area_records::AreaRecords, player: u32, tile: [i32; 2]) -> bool;
     }
 
     /// Creation, animation and persistence have no placement cursor.
@@ -471,24 +471,25 @@ pub mod game {
             0
         }
         fn tile(&self, _: &mut [i32; 2]) {}
-        fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
+        fn volcano_blocked(&self, _: &crate::tech::area_records::AreaRecords, _: u32, _: [i32; 2]) -> bool {
             false
         }
     }
 
-    pub(crate) type Game = Preview<NoCursor>;
+    pub(crate) type Game = Preview<'static, NoCursor>;
 
-    pub struct Preview<C> {
+    pub struct Preview<'a, C> {
+        pub(crate) session: Option<&'a crate::world::game_hooks::SharedWorld>,
         pub(crate) queries: C,
     }
-    impl Default for Preview<NoCursor> {
+    impl Default for Preview<'_, NoCursor> {
         fn default() -> Self {
-            Self::new(NoCursor)
+            Self::new(NoCursor, None)
         }
     }
-    impl<C> Preview<C> {
-        pub fn new(queries: C) -> Self {
-            Self { queries }
+    impl<'a, C> Preview<'a, C> {
+        pub fn new(queries: C, session: Option<&'a crate::world::game_hooks::SharedWorld>) -> Self {
+            Self { queries, session }
         }
     }
 }

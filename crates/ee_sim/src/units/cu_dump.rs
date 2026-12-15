@@ -32,6 +32,7 @@ pub struct UnitDump {
     goal: Option<GoalId>,
     action: u32,
     group_action: Option<i32>,
+    areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     affecting: Vec<AreaEffectHandle>,
     generated: Vec<AreaEffectHandle>,
 }
@@ -100,6 +101,7 @@ impl UnitDump {
                 .complex
                 .mActiveGroup
                 .map(|group| w.groups().get(group).map_or(0, |g| g.fields.mAction)),
+            areas: w.shared.areas.clone(),
             affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
             generated: record.complex.mAreaEffects.items().to_vec(),
         })
@@ -182,7 +184,7 @@ impl UnitDump {
                 "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
             );
             for item in self.affecting {
-                text.push_str(&crate::world::game_hooks::area_records().dump(item));
+                text.push_str(&self.areas.dump(item));
             }
         }
         if !self.generated.is_empty() {
@@ -190,7 +192,7 @@ impl UnitDump {
                 "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
             );
             for item in self.generated {
-                text.push_str(&crate::world::game_hooks::area_records().dump(item));
+                text.push_str(&self.areas.dump(item));
             }
         }
         text
@@ -270,7 +272,7 @@ mod tests {
     #[test]
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
         use crate::world::game_hooks::with_world_mut;
-        let (id, unit, group, a, b) = with_world_mut(|w| {
+        let (id, unit, group, a, b, areas) = with_world_mut(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
             w.goals_mut().set_kind_state(
@@ -288,7 +290,7 @@ mod tests {
                 ..Default::default()
             }));
             let (id, unit) = w.units_mut().insert(u, false);
-            (id, unit, group, a, b)
+            (id, unit, group, a, b, w.shared.areas.clone())
         });
         let report = UnitDump {
             id,
@@ -297,6 +299,7 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
+            areas,
             affecting: Vec::new(),
             generated: Vec::new(),
         };

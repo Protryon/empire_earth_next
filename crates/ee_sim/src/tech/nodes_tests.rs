@@ -95,6 +95,18 @@ impl World {
         }
         w
     }
+    fn checksum(&self) -> TreeChecksum {
+        // Publish the same epoch and node IDs used by this fixture's walk host.
+        for (epoch, nodes) in self.nodes.iter().enumerate() {
+            for &id in nodes.keys() {
+                tech_ids::ee_tech_register_node(id, epoch as i32);
+            }
+        }
+        store::with_mut(|s| {
+            s.tree_fields_mut(self.tree).epochs_mut().clone_from(&self.epochs);
+            s.tree_checksum(self.tree)
+        })
+    }
     fn t(&self) -> Tree {
         Tree(self.tree)
     }
@@ -249,7 +261,7 @@ impl TechHost for World {
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         data(node).mUnitClass == 77
     }
-    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
+    fn media(&mut self, _: &crate::tech::area_records::AreaRecords, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
     }
 }
@@ -457,8 +469,7 @@ fn a_saved_tree_loads_and_applies_back() {
     }
     assert!(b.rec(1).f.mIsCountingSOL && b.rec(1).f.mIsAvailable);
     assert_eq!(b.log.last().unwrap(), "ui 1");
-    let checksum = tree_checksum(&mut b, bt);
-    assert_eq!(checksum, tree_checksum(&mut w, t));
+    assert_eq!(b.checksum().verified(), w.checksum().verified());
 }
 
 #[test]
@@ -483,7 +494,6 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
 #[test]
 fn checksum_matches_the_weighted_sum() {
     let mut w = game();
-    let t = w.t();
     w.rec(1000).f.mIsResearched = true;
     w.rec(2000).f.mIsObsolete = true;
     let ids = [1000, 1001, 2000, 0, 1, 2];
@@ -491,7 +501,12 @@ fn checksum_matches_the_weighted_sum() {
         .iter()
         .map(|&id| tree::EeTechChecksumEntry { id, researched: id == 1000, obsolete: id == 2000, pad: [0; 2] })
         .collect();
-    assert_eq!(tree_checksum(&mut w, t), tree::checksum(&entries));
+    assert_eq!(w.checksum().verified(), tree::checksum(&entries));
+    // The map key still exists, but the record now names an unknown id.
+    w.rec(1001).d.mID = 99999;
+    let invalid = w.checksum();
+    assert_eq!(invalid.missing, 1);
+    assert_eq!(invalid.sum, tree::checksum(&entries).wrapping_add(99999 * 16));
 }
 
 #[test]

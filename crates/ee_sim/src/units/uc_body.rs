@@ -545,7 +545,7 @@ pub trait UcHost {
         crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
         })
         .unwrap_or_default()
@@ -732,7 +732,7 @@ pub trait UcHost {
 
     /// Model scale and angular speed are read from the same upgrade.
     fn turret_motion(&mut self, unit: u64) -> (f32, f32) {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             let stats = crate::units::rec::unit_view(t, unit)?.stats()?;
             Some((stats.scale(), stats.upgrade().fields.mTurretMaxAngularVelocity))
         })
@@ -781,7 +781,7 @@ pub trait UcHost {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
     }
     fn computer_controlled(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             crate::units::rec::unit_view(t, unit)
                 .and_then(|u| u.player())
                 .is_some_and(|p| p.computer_player_handle() != 0)
@@ -794,11 +794,12 @@ pub trait UcHost {
         panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn flight_height(&mut self, unit: u64) -> f32 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height()))
+            .unwrap_or_default()
     }
     fn restore_health(&mut self, unit: u64) {
         if let Some(max) =
-            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
+            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
         {
             self.set_unit_hit_points(unit, max as i32);
         }
@@ -1232,17 +1233,19 @@ pub trait UcHost {
         self.new_location([x, y, 0.0])
     }
     fn next_part(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
     }
     fn previous_part(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
+        crate::world::RecordRead::scope(|t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle())
+        })
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
     fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+        crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
     }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
         self.spawn_owner(unit).unwrap_or_default()

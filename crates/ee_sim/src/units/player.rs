@@ -31,10 +31,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use crate::tech::{
-    nodes::{EeTechNodeOp, EeTechTreeOp},
-    tree_objects as tree,
-};
+use crate::tech::{nodes::BoundTree, tree_objects as tree};
 use std::ffi::c_void;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
@@ -103,7 +100,7 @@ pub trait PlayerHost {
     fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
 
     fn node(&mut self, tech: i32) -> u64 {
-        tree::tree_get(self.live().read(PlayerTree), tech).map_or(0, crate::ids::TechNodeId::to_raw)
+        self.live().read(PlayerNode(tech)).map_or(0, crate::ids::TechNodeId::to_raw)
     }
     fn node_info(&mut self, node: u64) -> Node {
         crate::ids::TechNodeId::from_raw(node)
@@ -129,22 +126,20 @@ pub trait PlayerHost {
         tree::unit_class(crate::ids::TechNodeId::from_raw(node).expect("live node"), index)
     }
     fn available(&mut self, node: u64) -> bool {
-        tree::walk_node(
-            crate::ids::TechNodeId::from_raw(node).expect("live node"),
-            EeTechNodeOp::IsAvailable,
-            0,
-            false,
-            0,
-        ) != 0
+        tree::is_available(crate::ids::TechNodeId::from_raw(node).expect("live node"))
     }
     fn availability_flag(&mut self, node: u64) -> bool {
         super::rec::update_node(node, |n| n.mIsAvailable)
     }
     fn set_available(&mut self, tech: i32, on: bool) {
-        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::SetNodeAvailable, tech, i32::from(on), None);
+        if let Some(tree) = self.live().read(PlayerTree) {
+            tree.walk().set_node_available(tech, on);
+        }
     }
     fn research(&mut self, tech: i32) {
-        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::Research, tech, 0, None);
+        if let Some(tree) = self.live().read(PlayerTree) {
+            tree.walk().research(tech, None);
+        }
     }
     fn allow(&mut self, tech: i64, on: bool) {
         let node = self.node(tech as i32);
@@ -1264,9 +1259,17 @@ impl PlayerMutation for ChangeLevel {
 
 struct PlayerTree;
 impl PlayerQuery for PlayerTree {
-    type Output = usize;
-    fn read(self, w: &crate::World, p: u64) -> usize {
-        tree::tree_raw(w.player_by_handle(p).and_then(|pl| pl.objects.mTechnologies))
+    type Output = Option<BoundTree>;
+    fn read(self, w: &crate::World, p: u64) -> Self::Output {
+        BoundTree::resolve(w.tech(), w.player_by_handle(p)?.objects.mTechnologies?)
+    }
+}
+
+struct PlayerNode(i32);
+impl PlayerQuery for PlayerNode {
+    type Output = Option<crate::ids::TechNodeId>;
+    fn read(self, w: &crate::World, p: u64) -> Self::Output {
+        w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
     }
 }
 struct Price {

@@ -86,10 +86,8 @@ pub trait SpotWorld {
     fn kind(&mut self, sub: u64) -> i64;
     /// the gatherer's class's `GetTerrainFlags(unit)`
     fn terrain_flags(&mut self, unit: u64) -> [bool; 17];
-    /// the map tile's height (None: no tile)
-    fn tile_height(&mut self, x: i32, y: i32) -> Option<f32>;
-    /// `EEFindPlaceOnTile(unit, its class, x, y, 1, x, y, 1, io)`: `io`'s x and y the spot's
-    fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool;
+    /// Try to place on an existing map tile, returning its elevation on success.
+    fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> Option<f32>;
 }
 
 /// `EEGatherFindSpot(unit, resource, out)`: the resource's nearest spot in its path subsector, under the gatherer or
@@ -121,10 +119,8 @@ pub fn find_spot(w: &mut dyn SpotWorld, unit: u64, resource: u64) -> Option<[f32
             }
         }
         if found {
-            if let Some(height) = w.tile_height(back[0], back[1]) {
-                if w.place_on_tile(unit, back[0], back[1], &mut location) {
-                    return Some([location[0], location[1], height]);
-                }
+            if let Some(height) = w.place_on_tile(unit, back[0], back[1], &mut location) {
+                return Some([location[0], location[1], height]);
             }
         } else {
             others.push(back);
@@ -132,8 +128,7 @@ pub fn find_spot(w: &mut dyn SpotWorld, unit: u64, resource: u64) -> Option<[f32
         tiles.pop();
     }
     for t in others {
-        let Some(height) = w.tile_height(t[0], t[1]) else { continue };
-        if w.place_on_tile(unit, t[0], t[1], &mut location) {
+        if let Some(height) = w.place_on_tile(unit, t[0], t[1], &mut location) {
             return Some([location[0], location[1], height]);
         }
     }
@@ -171,10 +166,10 @@ pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::world::WorldRead;
+    use crate::world::RecordRead;
 
     struct World<'t> {
-        t: &'t WorldRead,
+        t: &'t RecordRead,
     }
 
     fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
@@ -222,12 +217,19 @@ mod game {
             })
             .expect("a live unit")
         }
-        fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-            crate::units::rec::published_map(self.t)?.tile(x.into(), y.into()).map(|t| t.height())
-        }
-        fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool {
-            let class = crate::units::rec::unit_view(self.t, unit).and_then(|u| u.class()).map_or(0, |c| c.handle());
-            crate::units::uu_ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, io)
+        fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> Option<f32> {
+            use crate::units::rec;
+            // The placement search re-enters simulation code. Copy the height and
+            // gatherer class together before calling it, resolving both anew on retry.
+            let (height, class) = rec::MapSource::Published.read(|world, map| {
+                let height = map.tile(x.into(), y.into())?.height();
+                let class = rec::unit_in(world, unit)
+                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|id| world.class(id))
+                    .map_or(0, |c| c.as_handle());
+                Some((height, class))
+            })??;
+            crate::units::uu_ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, io).then_some(height)
         }
     }
 
@@ -268,12 +270,12 @@ mod game {
 
     /// The goal host's `GATHER_SPOT`.
     pub fn game_find_spot(unit: u64, resource: u64) -> Option<[f32; 3]> {
-        crate::units::goal_obj::with_world_read(|t| find_spot(&mut World { t }, unit, resource))
+        RecordRead::scope(|t| find_spot(&mut World { t }, unit, resource))
     }
 
     /// The goal host's `ACCESSIBLE`.
     pub fn game_accessible(unit: u64, resource: u64) -> bool {
-        let (category, terrain) = crate::units::goal_obj::with_world_read(|t| {
+        let (category, terrain) = crate::world::RecordRead::scope(|t| {
             let category = crate::units::rec::unit_view(t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
             let terrain =
                 crate::units::rec::unit_view(t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));

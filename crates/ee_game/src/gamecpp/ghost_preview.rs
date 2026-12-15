@@ -40,13 +40,13 @@ impl PlacementQueries for Cursor {
     }
 
     #[cfg(test)]
-    fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
+    fn volcano_blocked(&self, _: &ee_sim::tech::area_records::AreaRecords, _: u32, _: [i32; 2]) -> bool {
         false
     }
 
     #[cfg(not(test))]
-    fn volcano_blocked(&self, player: u32, [x, y]: [i32; 2]) -> bool {
-        ee_sim::world::game_hooks::area_records()
+    fn volcano_blocked(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: u32, [x, y]: [i32; 2]) -> bool {
+        areas
             .find(
                 ee_sim::tech::area_records::Search::Immunity(
                     ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
@@ -60,23 +60,29 @@ impl PlacementQueries for Cursor {
 }
 
 #[cfg(not(test))]
-pub(crate) fn preview_at(screen: Ge2DPoint) {
-    preview_placement(&mut Preview::new(Cursor(screen)));
+pub(crate) fn preview_at(session: Option<&ee_sim::world::game_hooks::SharedWorld>, screen: Ge2DPoint) {
+    preview_placement(&mut Preview::new(Cursor(screen), session));
 }
 
 #[cfg(not(test))]
-pub(crate) fn preview_gate_at(screen: Ge2DPoint, direction: &mut i32) {
+pub(crate) fn preview_gate_at(
+    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    screen: Ge2DPoint,
+    direction: &mut i32,
+) {
     let mut d = i64::from(*direction);
-    preview_gate(&mut Preview::new(Cursor(screen)), &mut d);
+    preview_gate(&mut Preview::new(Cursor(screen), session), &mut d);
     *direction = d as i32;
 }
 
 /// Wall construction and the headless editor only require footprint queries.
 /// Building this host must not read the viewport or the mouse.
-pub(crate) fn footprint() -> impl ee_sim::units::ghost_body::GhostHost {
-    Preview::new(Cursor(Ge2DPoint::default()))
+pub(crate) fn footprint(
+    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+) -> impl ee_sim::units::ghost_body::GhostHost + '_ {
+    Preview::new(Cursor(Ge2DPoint::default()), session)
 }
 
 pub(crate) fn fill_ghost_square(ghost: u64) {
-    fill_square(&mut footprint(), ghost);
+    fill_square(&mut footprint(None), ghost);
 }

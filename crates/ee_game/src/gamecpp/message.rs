@@ -805,7 +805,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
         }
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
-            super::records::g_physics_saved().mF84 = 0.0;
+            super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);
         }
         WorldCommand::EndCinematic => {
             super::world::direct::end_cinematic();
@@ -1075,7 +1075,7 @@ pub fn msg_disband(pl: P, u: P, factor: f32) {
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
     let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
     md::refund_technology(pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
-    let effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_DISBAND], &[]) as usize;
+    let effect = crate::sim_world::shared().graphic_effects.get(EFFECT_DISBAND as u32);
     crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 1, 0, 0], &[]);
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
 }
@@ -1232,12 +1232,7 @@ pub fn msg_player_act(command: PlayerCommand, pl: P) {
         }
         PlayerCommand::IncrementEpic => {
             // pl->mTechnologies->Walk(AdvanceEpoch)
-            crate::tech_tree::objects::tree_walk(
-                crate::tech_tree::objects::player_tree(pl),
-                ee_sim::tech::nodes::EeTechTreeOp::AdvanceEpoch,
-                0,
-                0,
-            );
+            crate::tech_tree::host::Game.tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
         }
         PlayerCommand::Jit | PlayerCommand::UpdateJit => {
             // (JIT falls through)
@@ -1361,9 +1356,10 @@ pub fn ee_gamecpp_msg_group_command(
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
     }
-    let attack_effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_ATTACK], &[]) as usize;
-    let move_effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_MOVE], &[]) as usize;
-    let target_effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_TARGET], &[]) as usize;
+    let session = crate::sim_world::shared();
+    let attack_effect = session.graphic_effects.get(EFFECT_ATTACK as u32);
+    let move_effect = session.graphic_effects.get(EFFECT_MOVE as u32);
+    let target_effect = session.graphic_effects.get(EFFECT_TARGET as u32);
     let count = || group_len(group);
     let fraction = count() as f32 * 0.05f32;
     let mut rounded = ee_base::math::um::lrintf(fraction) as i32;

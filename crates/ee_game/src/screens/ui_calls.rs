@@ -96,7 +96,7 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, scr
 
 /// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI under the world's read lock, then the
 /// queued actions.
-pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C) {
+pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C, process: impl FnOnce(&mut C)) {
     c.keyboard_refresh();
     c.mouse_input_lock_enter();
     c.mouse_refresh();
@@ -107,7 +107,7 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(c: &mut C) {
         c.manager_update_ui();
     }
     c.world_read_unlock();
-    c.actions_process();
+    process(c);
 }
 
 /// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).
@@ -365,11 +365,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<
             0
         }
         EE_SCREENS_UI_OP_DIALOG_LOG => {
-            let entry = c.chat_entry_new();
-            c.chat_entry_text_from_dialog(entry, a as usize);
-            c.chat_entry_set_type(entry, 1);
-            c.chat_log_add(entry);
-            c.chat_entry_delete(entry);
+            c.chat_log_dialog(a as usize);
             0
         }
         EE_SCREENS_UI_OP_HOST_GONE => {

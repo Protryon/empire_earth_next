@@ -11,14 +11,10 @@ use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
 use crate::units::save_prim::{Primitive, SaveIo};
-use crate::world::{UnitView, WorldRead, WorldView};
+use crate::world::{RecordRead, UnitView, WorldView};
 
 /// The game's world for the groups.
 pub struct GameGroups;
-
-fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::host_fwd::with_world_read(f)
-}
 
 /// A unit's fields the bodies read, over the views (zeros for 0).
 fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
@@ -76,7 +72,7 @@ pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups
 
 /// Runs `f` on a live `PlayerView` for `player`.
 fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-    read(|t| crate::units::host_fwd::player_view(t, player).map(f))
+    RecordRead::scope(|t| crate::units::host_fwd::player_view(t, player).map(f))
 }
 
 /// Runs `f` on a live path request.
@@ -337,8 +333,8 @@ impl GroupHost for GameGroups {
         );
         MapWrite::ShowOutlines(Some(handle)).edit(|m| m.tile_runs = runs);
     }
-    fn area_effect_radius(&mut self, template: i64) -> f32 {
-        crate::world::game_hooks::area_records().template_radius(template as u32)
+    fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
+        records.template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         crate::units::player_units::Roster::Player(player).handles(false)

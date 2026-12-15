@@ -6,7 +6,7 @@
 use core::ffi::c_void;
 
 use crate::screens::uit_globals::sound_manager;
-use ee_sim::world::game_hooks::area_records;
+use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
@@ -19,7 +19,7 @@ use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
-use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
+use crate::screens::game_cpp::{AreaFfi, EeScreensShimText};
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText<'_>) -> &[u8] {
@@ -257,70 +257,70 @@ pub(crate) fn aes_unit_id(unit: usize) -> u64 {
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
 /// `effect->mUnit`.
-pub(crate) fn aeh_owner(effect: usize) -> usize {
-    area_records().effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
+pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
+    records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
 /// `effect->mTemplate`.
-pub(crate) fn ae_template(effect: usize) -> usize {
-    area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
+pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
+    records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
 /// `effect->mTemplate->mKind`.
-pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
-    area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)
+pub(crate) fn aem_effect_kind(records: &AreaRecords, effect: usize) -> i64 {
+    records.templates.read(ae_template(records, effect), |template| template.fields.mKind as i64)
 }
 
 /// `effect->mLocation.mX`.
-pub(crate) fn aes_effect_x(effect: usize) -> f32 {
-    area_records().effects.read(effect, |e| e.fields.mLocation.x)
+pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
+    records.effects.read(effect, |e| e.fields.mLocation.x)
 }
 
 /// `effect->mLocation.mY`.
-pub(crate) fn aes_effect_y(effect: usize) -> f32 {
-    area_records().effects.read(effect, |e| e.fields.mLocation.y)
+pub(crate) fn aes_effect_y(records: &AreaRecords, effect: usize) -> f32 {
+    records.effects.read(effect, |e| e.fields.mLocation.y)
 }
 
 /// `effect->mLocation.mX = v`.
-pub(crate) fn aes_set_x(effect: usize, v: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation.x = v);
+pub(crate) fn aes_set_x(records: &AreaRecords, effect: usize, v: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation.x = v);
 }
 
 /// `effect->mLocation.mY = v`.
-pub(crate) fn aes_set_y(effect: usize, v: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation.y = v);
+pub(crate) fn aes_set_y(records: &AreaRecords, effect: usize, v: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation.y = v);
 }
 
 /// `effect->mLocation = GE2DPoint(x, y)`.
-pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
+pub(crate) fn ael_set_location(records: &AreaRecords, effect: usize, x: f32, y: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
-pub(crate) fn aec_checksum(effect: usize) -> i64 {
-    let e = area_records().effects.read(effect, |e| e.fields);
+pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
+    let e = records.effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 
 /// `gAEManager.ClearEffects()`.
-pub(crate) fn aes_clear_effects() {
-    crate::screens::area_effect_obj::clear_effects(&mut Ffi, Ffi.aem_manager());
+pub(crate) fn aes_clear_effects(records: &AreaRecords) {
+    crate::screens::area_effect_obj::clear_effects(&mut AreaFfi { records }, super::ae_direct::aem_manager(records));
 }
 
 /// `gAEManager.mEffects.Add(effect)`.
-pub(crate) fn aes_add_active(effect: usize) {
-    Ffi.aem_effects_add(Ffi.aem_manager(), effect);
+pub(crate) fn aes_add_active(records: &AreaRecords, effect: usize) {
+    super::ae_direct::aem_effects_add(records, super::ae_direct::aem_manager(records), effect);
 }
 
 /// `gAEManager.mTemplates.size()`.
-pub(crate) fn aec_template_count() -> usize {
-    Ffi.aem_templates_count(Ffi.aem_manager())
+pub(crate) fn aec_template_count(records: &AreaRecords) -> usize {
+    super::ae_direct::aem_templates_count(records, super::ae_direct::aem_manager(records))
 }
 
 /// `gAEManager.mTemplates[index]`.
-pub(crate) fn aec_template_at(index: usize) -> usize {
-    Ffi.aem_template_at(Ffi.aem_manager(), index)
+pub(crate) fn aec_template_at(records: &AreaRecords, index: usize) -> usize {
+    super::ae_direct::aem_template_at(records, super::ae_direct::aem_manager(records), index)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
@@ -515,9 +515,9 @@ fn player_tree(player: i32) -> usize {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
 pub(crate) fn civh_research(player: i32, kind: i64) {
-    use ee_sim::tech::nodes::EeTechTreeOp;
-    // SAFETY: the player's live tree
-    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, None);
+    if let Some(id) = crate::tech_tree::objects::tree_id(player_tree(player)) {
+        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, id).research(kind as i32, None);
+    }
 }
 
 /// `tree->Get(id)` (its handle; 0: none).

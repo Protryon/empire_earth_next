@@ -15,6 +15,13 @@ pub(super) enum Release<R> {
 }
 
 impl super::step::UnitStep<'_> {
+    /// Consecutive stores use the same resolved generation. Reacquire a
+    /// step after any operation that invokes the host or releases a unit.
+    pub(super) fn change(&mut self, change: Change) -> bool {
+        let key = self.key.filter(|id| self.world.units().get(*id).is_some());
+        change.apply_to(self.world, self.handle, key)
+    }
+
     pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
         let id = self.key?;
         self.world.units_mut().add_holder(id)?;
@@ -76,6 +83,7 @@ pub enum ClassField {
     Weight,
     Handle,
     Technology,
+    #[cfg(test)]
     AiKind,
     AirCategory,
 }
@@ -107,6 +115,7 @@ impl ClassField {
             Self::Weight => i64::from(cls.fields.mWeight),
             Self::Handle => cls.as_handle() as i64,
             Self::Technology => i64::from(cls.fields.mTechnology),
+            #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
@@ -149,6 +158,7 @@ pub enum Query {
     SameTileSize(u64),
     VitalBuildings,
     Capitols,
+    #[cfg(test)]
     HeroesInProduction,
     HeroLimit,
     JitManufacturing,
@@ -510,6 +520,7 @@ impl Query {
             }
             Self::VitalBuildings => owner().map_or(0, |p| i64::from(p.saved.mNumVitalBuildings)),
             Self::Capitols => owner().map_or(0, |p| i64::from(p.saved.mNumCapitols)),
+            #[cfg(test)]
             Self::HeroesInProduction => owner().map_or(0, |p| i64::from(p.fields.mNumHeroesInProduction)),
             Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.mHeroLimit)),
             Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.mJITManufacturing)),
@@ -648,6 +659,7 @@ pub enum Change {
     ResetLinks {
         has_class: bool,
     },
+    #[cfg(test)]
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -727,13 +739,12 @@ pub(super) fn passenger(
 }
 
 impl Change {
-    #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64) -> bool {
-        crate::world::game_hooks::with_world_mut(|world| self.apply(world, unit))
-    }
-
     pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
         let id = rec::unit_id_in(world, handle);
+        self.apply_to(world, handle, id)
+    }
+
+    fn apply_to(self, world: &mut World, handle: u64, id: Option<crate::ids::UnitId>) -> bool {
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
@@ -838,6 +849,7 @@ impl Change {
                 };
                 props.install(unit);
             }
+            #[cfg(test)]
             Self::HeroesInProduction(value) => {
                 if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
                     if let Some(player) = world.player_mut(pid) {
@@ -1981,6 +1993,22 @@ mod tests {
         Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
+    }
+
+    #[test]
+    fn consecutive_changes_stay_with_the_original_generation() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let mut step = UnitStep::new(&mut world, handle, false);
+        step.change(Change::Field(Field::CargoRoom(7)));
+        assert_eq!(step.world.units().get(id).unwrap().complex.mCargoRoom, 7);
+        let unit = step.world.units_mut().remove(id).unwrap().unit;
+        let (replacement, same_handle) = step.world.units_mut().insert(unit, true);
+        assert_eq!(same_handle, handle);
+        assert_ne!(replacement, id);
+        step.change(Change::Field(Field::CargoRoom(11)));
+        assert_eq!(step.world.units().get(replacement).unwrap().complex.mCargoRoom, 7);
     }
 
     #[test]

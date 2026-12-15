@@ -10,14 +10,15 @@ use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI
 
 pub fn ee_screens_ui_construct(
     generators: ee_sim::rmap::object::GeneratorCatalog,
+    session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut EeScreensUserInterfaceFields {
     let thread = SCHEDULER.current_arc(&PlatHost);
-    let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get(), generators);
+    let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get(), generators, session.clone());
     rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
     debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
     let posts = rec.posts.clone();
     let ptr = UI.register(rec);
-    crate::sim_world::shared().ui.register(&posts);
+    session.ui.register(&posts);
     ptr
 }
 
@@ -26,7 +27,7 @@ pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
         crate::screens::actions_ffi::ee_screens_actions_clear(queue);
     }
     if let Some(owner) = UI.matching(rec) {
-        crate::sim_world::shared().ui.unregister(&owner.posts);
+        owner.session.ui.unregister(&owner.posts);
     }
     UI.forget(rec);
 }
@@ -76,7 +77,7 @@ pub(crate) fn manager_forms() {
 
 /// The UI thread loop's ops (`ee_screenscpp_ui_game`, `EE_SCREENS_UG_OP_*`) on the UI object, its thread's queue
 /// and the manager's record; None for the C++'s.
-pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
     Some(match op {
         EE_SCREENS_UG_OP_QUITTING => {
@@ -96,10 +97,6 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Optio
                     }
                 }
             }
-            0
-        }
-        EE_SCREENS_UG_OP_HANDLE => {
-            crate::screens::ui_thread_ffi::ee_screens_ui_message(ui, a as u32, b, c);
             0
         }
         EE_SCREENS_UG_OP_TIME => ee_base::time::ee_time_get() as i64,

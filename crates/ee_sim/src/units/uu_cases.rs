@@ -297,7 +297,7 @@ impl Records for View<'_> {
 #[cfg(not(test))]
 pub(super) fn clear_garrison(unit: u64) {
     use crate::units::cu_records::{Change, Field};
-    Change::Field(Field::ClearGarrison).commit(unit);
+    crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ClearGarrison)));
 }
 
 impl UnitStep<'_> {

@@ -241,8 +241,7 @@ pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
 
 /// gPhysics' saved block (EE-SIM's reads while the physics lives).
 pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-    let physics = crate::gamecpp::globals::get!(gPhysics) as usize;
-    *crate::gamecpp::records::at_head_mut(crate::physics::rec(physics) as usize, 0)
+    crate::gamecpp::records::g_physics_saved()
 }
 
 /// The complex unit's class category (`mUnitClass->mCategory`).
@@ -687,7 +686,12 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
         combat_capture_sweep(token, view);
     }
     tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
-    calamity_capture::ee_gamecpp_capture_calamity_sweep();
+    if let Some(env) = token
+        .view()
+        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize))
+    {
+        calamity_capture::ee_gamecpp_capture_calamity_sweep(&env.calamities);
+    }
     // Read trade rates in resource order for the decision sweep.
     let rates = [
         1.0f32,

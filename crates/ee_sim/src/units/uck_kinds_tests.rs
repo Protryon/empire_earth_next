@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
+    let world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = 0x1e;
@@ -16,12 +17,29 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
         unit.unit.mHitPoints = hp;
         unit.complex.mIsFoundation = foundation;
         unit.complex.mCurrentPhysicsAction = physics;
-        let step = ClassUpdate::read(&unit, &class);
+        let step = ClassUpdate::read(&world, &unit, &class);
         unit.physical_model.frame = 1;
         assert_eq!(step.update, expected);
         assert_eq!(step.class, class.as_handle());
         assert_eq!((step.target.unit, step.target.id, step.target.frame), (unit.as_handle(), 83, 0xffff_fffb));
     }
+}
+
+#[test]
+fn building_update_reads_its_own_calamities_after_dispatch() {
+    let world = crate::World::new();
+    let other = crate::World::new();
+    let unit = Box::new(crate::world::Unit::new(true));
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 2;
+    let step = ClassUpdate::read(&world, &unit, &class);
+    assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
+    other.shared.environment.calamities.add_active(9, 0x17);
+    assert!(!step.calamities.is_active(0x17));
+    world.shared.environment.calamities.add_active(7, 0x17);
+    assert!(step.calamities.is_active(0x17));
+    world.shared.environment.calamities.remove_active(0);
+    assert!(!step.calamities.is_active(0x17));
 }
 
 #[test]

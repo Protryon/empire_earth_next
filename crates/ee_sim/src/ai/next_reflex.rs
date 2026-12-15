@@ -289,7 +289,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
 pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, militia_enabled: bool) {
-    crate::ai::ai_world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let Some(citizen) = g.unit(citizen) else { return };
         if attacker == 0 || attacker as u64 >= g.players() {
@@ -374,7 +374,7 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, 
 /// `EECPRMNavalFlee`: a boat or land unit hit by a warship: the units round it leave (to the farthest dock, or the
 /// town centre).
 pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
-    crate::ai::ai_world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };
         if hp(&attacker) <= 0 || attacker.class().map(|k| k.category()) != Some(CAT_NAVAL) {

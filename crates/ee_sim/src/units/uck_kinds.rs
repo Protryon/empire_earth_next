@@ -123,14 +123,18 @@ fn update_for(k: u64) -> Update {
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
 struct ClassUpdate {
+    // Keep the correct registry across host callbacks. The active flag
+    // itself is sampled later at the building's camouflage step.
+    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
     update: Update,
 }
 
 impl ClassUpdate {
-    fn read(unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
+    fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
+            calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
             update: match update_for(class_kinds_of(class.fields.mCategory)) {
@@ -260,15 +264,15 @@ pub mod game {
 
     /// Snapshot after AI, then drop the world borrow before running class logic.
     pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
-            class.map(|class| ClassUpdate::read(u, class))
+        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |world, u, class| {
+            class.map(|class| ClassUpdate::read(world, u, class))
         })
         .flatten() else {
             return;
         };
         let class = update.class;
         let convert = match update.update {
-            Update::Sequence(kind) => update.target.update(class, kind),
+            Update::Sequence(kind) => update.target.update(class, kind, &update.calamities),
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
             Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),

@@ -1363,6 +1363,9 @@ impl EventActor {
 #[cfg(not(test))]
 pub struct EeScenarioEvGame<'a, C> {
     pub(super) scene: super::world_views::ScenarioContext<'a>,
+    // Keep the original world's registration alive, but look up the active
+    // UI for each dispatch: earlier effects can replace it.
+    pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     game: std::marker::PhantomData<C>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
@@ -1429,11 +1432,12 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first) = crate::tech::store::with(|store, world| {
-        (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None))
+    let (actor, first, owner) = crate::tech::store::with(|store, world| {
+        (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None), world.shared.clone())
     });
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext { view },
+        owner,
         game: std::marker::PhantomData,
         unit_steps: Default::default(),
     };

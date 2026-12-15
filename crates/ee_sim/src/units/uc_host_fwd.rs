@@ -7,7 +7,7 @@
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::uc_rest::base_sound;
-use crate::world::view::{ClassView, WorldRead};
+use crate::world::view::{ClassView, RecordRead};
 
 pub(super) fn erupt_at(unit: u64, position: [f32; 3]) {
     let goal = crate::units::goal_calls::attack_ground(false, position);
@@ -26,11 +26,6 @@ pub(super) fn new_unload(transport: u64, [x, y]: [i32; 2]) -> u64 {
         f: [0.0; 4],
         group_movement: None,
     })
-}
-
-/// Runs `f` under a `WorldRead` token (class bodies run on the simulation thread while the world is held).
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::uu_host::read(f)
 }
 
 /// Runs `f` on a live `ClassView` (None when `class == 0`).
@@ -106,7 +101,7 @@ pub(super) fn player_id(player: u64) -> Option<u32> {
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(crate) fn conversion_cost(unit: u64) -> i32 {
     use ee_data::world_constants::EEWorldConstant as W;
-    let power = with_read(|t| {
+    let power = RecordRead::scope(|t| {
         crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.upgrade().fields.mPower)
     });
     let input = crate::combat::EeCombatConversionCostIn {

@@ -35,7 +35,7 @@ fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
     ob::nd(node)
 }
 
-fn media(player: P, what: Media, id: i32, load: bool) {
+fn media(areas: &ee_sim::tech::area_records::AreaRecords, player: P, what: Media, id: i32, load: bool) {
     let id = id as i64;
     let op = match what {
         Media::Button => {
@@ -45,7 +45,9 @@ fn media(player: P, what: Media, id: i32, load: bool) {
         Media::AreaEffect => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
             #[cfg(not(test))]
-            ee_sim::world::game_hooks::area_records().template_media(id as u32, load);
+            areas.template_media(id as u32, load);
+            #[cfg(test)]
+            let _ = areas;
             return;
         }
         Media::Item => {
@@ -130,7 +132,14 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
         .expect("active world game variant")
 }
 
+#[derive(Debug)]
 pub struct Game;
+impl Game {
+    pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
+        ee_sim::tech::nodes::TreeWalk::new(self, ob::live_tree(tree))
+    }
+}
+
 impl TechGame for Game {
     #[cfg(test)]
     fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<ee_sim::ids::UnitId>) {
@@ -186,8 +195,8 @@ impl TechGame for Game {
     fn needs_unit_media(&self, node: TechNodeId) -> bool {
         load::ee_gamecpp_tech_needs_unit_media(node, true)
     }
-    fn media(&self, player: P, kind: Media, id: i32, load: bool) {
-        media(player, kind, id, load)
+    fn media(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: P, kind: Media, id: i32, load: bool) {
+        media(areas, player, kind, id, load)
     }
 }
 

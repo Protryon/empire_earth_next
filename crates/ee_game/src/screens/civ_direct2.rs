@@ -523,14 +523,8 @@ pub(crate) fn civh_sound_load(sound: usize) {
     }
 }
 
-pub(crate) fn civh_effect(kind: i64) -> usize {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as i32 as u32) as usize
-}
-
-pub(crate) fn civh_effect_load(effect: usize) {
-    if effect != 0 {
-        crate::preload_media::effect_load(effect, false);
-    }
+pub(crate) fn civh_load_effect(kind: i64) -> usize {
+    crate::preload_media::load_graphic_effect(kind as u32).map_or(0, |(effect, _)| effect)
 }
 
 pub(crate) fn civh_add_effect(player: i32, effect: usize) {

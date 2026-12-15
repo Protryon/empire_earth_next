@@ -10,18 +10,33 @@ mod sys {
     extern "C" {}
 }
 
-struct MessageHost(*mut c_void);
+struct MessageHost<'a> {
+    ui: *mut c_void,
+    registration: &'a ee_sim::world::ui_posts::UiRegistration,
+}
 
-impl UiHost for MessageHost {
-    fn discard_chat(&mut self, entry: usize) {
-        super::chat_log_ffi::ee_screens_chat_entry_free(entry);
+impl UiHost for MessageHost<'_> {
+    fn take_chat(&mut self, entry: usize) -> Option<super::chat_log::ChatLogEntry> {
+        self.registration.take_chat(entry)
+    }
+
+    fn show_chat(&mut self, line: &super::chat_log::ChatLogEntry) {
+        if super::ui_message_calls::main_form(&mut super::game_cpp::Ffi) != 0 {
+            let name = String::from_utf8_lossy(&line.name).into_owned();
+            let text = String::from_utf8_lossy(&line.text).into_owned();
+            crate::iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
+        }
+    }
+
+    fn log_chat(&mut self, line: super::chat_log::ChatLogEntry) {
+        super::chat_log_ffi::add(line);
     }
 
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         if let Ok(by_id) = crate::screens::hud_views::ById::try_from((op, [a, b, c])) {
             return crate::screens::hud_views::ui_message_by_id(by_id);
         }
-        if let Some(r) = crate::screens::ui_objects_ffi::ui_message(self.0, op, a, b, c) {
+        if let Some(r) = crate::screens::ui_objects_ffi::ui_message(self.ui, op, a, b, c) {
             return r;
         }
         if let Some(r) = crate::screens::ui_direct::ui_message(op, a) {
@@ -33,7 +48,7 @@ impl UiHost for MessageHost {
         if let Some(r) = crate::screens::ui_calls::ui_message(&mut crate::screens::game_cpp::Ffi, op, a) {
             return r;
         }
-        crate::screens::ui_message_calls::ui_message(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c)
+        crate::screens::ui_message_calls::ui_message(&mut crate::screens::game_cpp::Ffi, self.ui as usize, op, a, b, c)
     }
 }
 
@@ -48,9 +63,18 @@ impl UiHost for EventHost {
     }
 }
 
-/// `EEUserInterface::HandleMessage`: the thread message `message` with its two parameters, on the UI object `ui`.
-pub fn ee_screens_ui_message(ui: *mut c_void, message: u32, p1: i64, p2: i64) {
-    handle_message(&mut MessageHost(ui), message, p1, p2);
+/// `EEUserInterface::HandleMessage`: the thread message `posted` with its two parameters, on the UI object `ui`.
+pub(super) fn ee_screens_ui_message(
+    ui: *mut c_void,
+    registration: &ee_sim::world::ui_posts::UiRegistration,
+    posted: ee_base::ts::EeTsPosted,
+) {
+    handle_message(
+        &mut MessageHost { ui, registration },
+        posted.message,
+        posted.parameter1 as i64,
+        posted.parameter2 as i64,
+    );
 }
 
 static SCREENS_UI_EVENT_STATE: EventState = EventState::new();

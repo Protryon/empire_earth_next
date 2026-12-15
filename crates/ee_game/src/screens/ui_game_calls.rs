@@ -37,8 +37,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         }
         EE_SCREENS_UG_OP_POST_LOAD => c.ug_post_load(a != 0, b != 0),
         EE_SCREENS_UG_OP_DELETE_FILE => c.ug_delete_file(file),
-        EE_SCREENS_UG_OP_UPDATE_INTERFACE => c.ug_update_interface(ui),
-        EE_SCREENS_UG_OP_FREE_CAMERA => return c.ug_free_camera() as i64,
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_WAIT_PRELOAD => c.ug_wait_preload(),
         EE_SCREENS_UG_OP_WORLD_CLEAR => c.ug_world_clear(),

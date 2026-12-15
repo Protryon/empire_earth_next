@@ -16,11 +16,13 @@ use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 /// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
+#[track_caller]
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at a `scenario` boundary.
+#[track_caller]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
 }
@@ -548,7 +550,7 @@ pub(super) fn capture_clock(
     let mut state = CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
-        running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
+        running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
         cinematic: w.in_cinematic(),
         ..Default::default()
     };

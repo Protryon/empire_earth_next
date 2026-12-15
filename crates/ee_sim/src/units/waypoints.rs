@@ -468,11 +468,7 @@ mod game {
     use crate::units::goal_obj;
     use crate::units::kinds::*;
     use crate::units::rec::{self, unit_view};
-    use crate::world::WorldRead;
-
-    fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-        crate::units::uu_host::read(f)
-    }
+    use crate::world::RecordRead;
 
     /// Starting the action may change the unit's class. Resolve it afterwards.
     pub(crate) fn prepare_to_move(unit: u64) {
@@ -633,7 +629,7 @@ mod game {
     /// an empty paratrooper bomber's) is replaced by its landing point.
     pub fn fly_check_path(unit: u64) {
         let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };
-        let Some(ok) = read(|t| {
+        let Some(ok) = RecordRead::scope(|t| {
             let u = unit_view(t, unit)?;
             let bomber = u.class().is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
             Some(!bomber || u.cargo_len() != 0)
@@ -743,7 +739,7 @@ mod game {
 
     /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
     pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((kinds, sphere, class)) = read(|t| {
+        let Some((kinds, sphere, class)) = RecordRead::scope(|t| {
             let u = unit_view(t, unit)?;
             let c = u.class()?;
             Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
@@ -771,7 +767,7 @@ mod game {
     /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
     /// start (and the unit's own tile).
     pub fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
+        let tile = RecordRead::scope(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
         let skip = take_path_skip(tile, path);
         adjust_path(unit, path, smooth);
         let end = path.len().saturating_sub(skip - 1);
