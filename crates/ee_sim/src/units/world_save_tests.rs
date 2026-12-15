@@ -135,16 +135,16 @@ impl WorldHost for World {
             self.active.push(u);
         }
     }
-    fn forests(&self) -> Vec<u64> {
-        let mut all: Vec<_> = self.forests.iter().map(|f| f.0).collect();
-        all.insert(1, 0);
-        all
-    }
-    fn renewal(&self, id: u64) -> u32 {
-        self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.1)
-    }
-    fn forest_tiles(&self, id: u64) -> Vec<(i32, i32)> {
-        self.forests.iter().find(|f| f.0 == id).unwrap().2.clone()
+    fn timers(&self) -> SavedTimers {
+        SavedTimers {
+            forests: self
+                .forests
+                .iter()
+                .filter(|(id, time, _)| *id != 0 && *time != 0)
+                .map(|(_, time, points)| (*time, points.clone()))
+                .collect(),
+            schedule: self.ai,
+        }
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
         self.forests.iter().find(|f| f.2.contains(&(x, y))).map_or(0, |f| f.0)
@@ -154,9 +154,6 @@ impl WorldHost for World {
     }
     fn forest_size(&self, id: u64) -> usize {
         self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.2.len())
-    }
-    fn ai_schedule(&self) -> SavedSchedule {
-        self.ai
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());

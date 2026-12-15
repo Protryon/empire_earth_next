@@ -87,15 +87,29 @@ pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
     write_world(|world| *world.continent_record.get_mut() = r);
 }
 
+/// Read the registered manager and its owning tables together. The raw
+/// registration can also be used by exclusive construction passes.
+pub(super) struct RegisteredManager(*mut EeAStarCmRecord);
+
+impl RegisteredManager {
+    pub(super) fn record(self) -> Option<&'static EeAStarCmRecord> {
+        // SAFETY: the host registers a live record for the program lifetime
+        // (host contract, unverified: census-laundering.md).
+        (!self.0.is_null()).then(|| unsafe { &*self.0 })
+    }
+}
+
+pub(super) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
+    read_world(|world| read(world, RegisteredManager(world.continent_record.load(Ordering::Relaxed))))
+}
+
 /// The registered record to change (null before it is registered).
 pub fn cm_ptr() -> *mut EeAStarCmRecord {
-    read_world(|world| world.continent_record.load(Ordering::Relaxed))
+    with_manager(|_, manager| manager.0)
 }
 
 pub fn cm() -> Option<&'static EeAStarCmRecord> {
-    let p = cm_ptr();
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    (!p.is_null()).then(|| unsafe { &*p })
+    with_manager(|_, manager| manager.record())
 }
 
 /// The registered record, once the game has made it (its queries' callers run after).
