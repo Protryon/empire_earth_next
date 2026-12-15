@@ -48,7 +48,11 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: i32, major: u32, min
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let r = if load { load_with(&mut ctx, u, depth, &input) } else { save_unit(&mut ctx, u, depth, &input) };
+    let r = if load {
+        load_with(&mut ctx, &mut super::eu_more::Game, u, depth, &input)
+    } else {
+        save_unit(&mut ctx, u, depth, &input)
+    };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::Goals);
     }
@@ -366,7 +370,7 @@ impl Loader for Context {
                 return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
             };
             let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
-            crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
+            crate::units::goals::QueueChange::Restore(index as usize, q).commit(unit);
             r
         });
         if r == 0 {

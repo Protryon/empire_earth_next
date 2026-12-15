@@ -187,7 +187,14 @@ pub enum UnitEdit {
     Roll(f32),
     HealEffect(u32),
     Camouflaged(bool),
-    ClearSpecial,
+    SpecialAttack(bool),
+    Formation {
+        slot: Option<u32>,
+        rank: i32,
+    },
+    EmptyLoad(u32),
+    BuilderDelta(i32),
+    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -312,7 +319,19 @@ impl UnitEdit {
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
-            Self::ClearSpecial => c.mIsSpecialAttack = false,
+            Self::SpecialAttack(v) => c.mIsSpecialAttack = v,
+            Self::Formation { slot, rank } => {
+                if let Some(slot) = slot {
+                    c.mFormationSlot = slot;
+                }
+                c.mFormationRank = rank;
+            }
+            Self::EmptyLoad(resource) => {
+                u.unit.mResourceAmount = 0;
+                u.unit.mResourceType = resource;
+            }
+            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
+            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
