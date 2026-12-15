@@ -510,7 +510,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
         table.push_sorted_type(crate::ids::ClassId::new(index));
     }
     assert_eq!(
-        ScenarioUnitCatalog::collect(table).favorites,
+        ScenarioUnitCatalog::collect(table).favorites(),
         [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
     );
 }
@@ -528,12 +528,17 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     table.push_sorted_type(ClassId::new(9));
     table.push_sorted_type(ClassId::new(1));
     let mut expected = [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ClassId::new(id), name));
-    assert_eq!(ScenarioUnitCatalog::collect(&table).objects, expected);
+    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
 
+    let catalog = ScenarioUnitCatalog::collect(&table);
+    assert_eq!(catalog.class_name(5), Some(105));
+    assert_eq!(catalog.class_name(-1), None);
+    assert_eq!(catalog.class_name(8), None);
+    assert_eq!(catalog.class_name(65543), None);
     let mut zero = crate::world::UnitClass::new();
     zero.fields.mNameStringID = 42;
     zero.fields.mIsScenarioSelectable = true;
     table.insert(ClassId::new(0), zero);
     expected[0].1 = Some(42);
-    assert_eq!(ScenarioUnitCatalog::collect(&table).objects, expected);
+    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
 }

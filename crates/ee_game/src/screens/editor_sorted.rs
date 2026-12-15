@@ -30,66 +30,68 @@ pub(crate) fn object_classes<'a>(
         .collect()
 }
 
-#[cfg(not(test))]
-pub(crate) use live::*;
-
-#[cfg(not(test))]
-mod live {
-    use std::sync::Mutex;
-
-    use ee_sim::units::msvc_sort;
-
-    use crate::screens::editor_trigx::*;
-
-    static TECHS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-
-    fn with<T, R>(list: &Mutex<Vec<T>>, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
-        f(&mut list.lock().unwrap_or_else(|e| e.into_inner()))
+/// Build the IDs once, preserving the native node-then-epoch input for equal names.
+/// Reopening a page refreshes the labels for its saved IDs without resorting or filtering.
+fn technology_rows<'a>(
+    kept: &[i32],
+    condition: bool,
+    node_ids: impl FnOnce() -> Vec<i32>,
+    epochs: i32,
+    mut node: impl FnMut(i32) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields>,
+    class_name: impl Fn(i32) -> Option<i32>,
+    resource: impl Fn(i32) -> &'a [u8],
+) -> Vec<(i32, Vec<u8>)> {
+    let first = kept.is_empty();
+    let ids = if first {
+        let mut ids = node_ids();
+        ids.extend(0..epochs);
+        ids
+    } else {
+        kept.to_vec()
+    };
+    let mut rows = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(data) = node(id) else {
+            assert!(!first, "missing database technology {id}");
+            rows.push((id, None, &[][..]));
+            continue;
+        };
+        if first && (!data.mShowInEditor || (condition && data.mMakesUnit)) {
+            continue;
+        }
+        let label = class_name(data.mUnitClass).unwrap_or(data.mNameID);
+        rows.push((id, Some(data.mID), resource(label)));
     }
-
-    /// `std::sort(list.begin(), list.end(), less)`: the list taken out while the comparator runs (it calls the hosts).
-    fn sort<T: Copy>(list: &Mutex<Vec<T>>, less: impl FnMut(&T, &T) -> bool) {
-        let mut v = with(list, core::mem::take);
-        msvc_sort::sort_by(&mut v, less);
-        with(list, |l| *l = v);
+    if first {
+        ee_sim::units::msvc_sort::sort_by(&mut rows, |a, b| super::editor_trigx::mbs_less(a.2, b.2));
     }
-
-    /// The kept technologies (were `ee_screenscpp_seetx` cases); None for another statement.
-    pub(crate) fn seetx(op: u32, i: &[i32; 4]) -> Option<i32> {
-        Some(match op {
-            EE_SCREENS_SEETX_TECHS_CLEAR => with(&TECHS, |v| {
-                v.clear();
-                0
-            }),
-            EE_SCREENS_SEETX_TECHS_NODE_IDS => {
-                // `gTechTree.GetNodeIDs` appended
-                let more = crate::tech_tree::host::node_ids(crate::tech_tree::objects::global_tree());
-                with(&TECHS, |v| v.extend(more));
-                0
-            }
-            EE_SCREENS_SEETX_TECHS_PUSH => with(&TECHS, |v| {
-                v.push(i[0] as u32 as u32 as i32);
-                0
-            }),
-            EE_SCREENS_SEETX_TECHS_COUNT => with(&TECHS, |v| v.len() as i32),
-            EE_SCREENS_SEETX_TECHS_AT => with(&TECHS, |v| v[i[0] as u32 as usize] as i32),
-            EE_SCREENS_SEETX_TECHS_ERASE => with(&TECHS, |v| {
-                v.remove(i[0] as usize);
-                0
-            }),
-            EE_SCREENS_SEETX_TECHS_SORT => {
-                use crate::screens::editor_trigx_ffi::ee_screens_trgx_tech_less as less;
-                sort(&TECHS, |a, b| less(*a, *b));
-                0
-            }
-            _ => return None,
+    rows.into_iter()
+        .map(|(id, node_id, name)| {
+            let line = match node_id {
+                Some(n) if !condition && name.split(|&b| b == 0).next() == Some(&b"FONTS"[..]) => {
+                    format!("BAD Node {n} - (name not available in release)").into_bytes()
+                }
+                _ => name.to_vec(),
+            };
+            (id, line)
         })
-    }
+        .collect()
+}
 
-    /// The effect and condition hosts' `EE_SCREENS_SEET_OP_TECH`: kept technology `index`.
-    pub(crate) fn tech_at(index: i32) -> i32 {
-        with(&TECHS, |v| v[index as usize] as i32)
-    }
+#[cfg(not(test))]
+pub(crate) fn technologies(kept: &[i32], condition: bool) -> Vec<(i32, Vec<u8>)> {
+    use crate::tech_tree::objects::{get, global_tree, nd};
+    let classes = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot();
+    let tree = global_tree();
+    technology_rows(
+        kept,
+        condition,
+        || crate::tech_tree::host::node_ids(tree),
+        ee_sim::tech::tech_ids::ee_tech_epoch_count(),
+        |id| get(tree, id).map(nd),
+        |slot| classes.class_name(slot),
+        |id| super::hud_direct::resource_string(id as u32 as i64).unwrap_or_default(),
+    )
 }
 
 /// The comparators over the names alone (the proof's and the test's: the hosts' comparators with the names looked
@@ -137,6 +139,65 @@ mod tests {
         });
         assert_eq!(seen, [107, 109, crate::screens::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS]);
         assert_eq!(rows, [(0, b"Wildcard".to_vec()), (9, b"Alpha".to_vec()), (7, b"Zulu".to_vec())]);
+    }
+
+    #[test]
+    fn technologies_include_epochs_and_sort_visible_nodes_by_class_or_node_name() {
+        let rows = |condition| {
+            super::technology_rows(
+                &[],
+                condition,
+                || vec![10, 11, 12],
+                2,
+                |id| {
+                    Some(ee_sim::tech::nodes::EeTechNodeDataFields {
+                        mID: id,
+                        mShowInEditor: id != 11,
+                        mMakesUnit: id == 12,
+                        mUnitClass: if id == 12 { 4 } else { -1 },
+                        mNameID: id,
+                        ..Default::default()
+                    })
+                },
+                |slot| (slot == 4).then_some(77),
+                |id| match id {
+                    0 => b"Epoch A",
+                    1 => b"Epoch B",
+                    10 => b"Advance",
+                    77 => b"Class",
+                    _ => panic!("unexpected resource {id}"),
+                },
+            )
+        };
+        let names = [(10, b"Advance".to_vec()), (0, b"Epoch A".to_vec()), (1, b"Epoch B".to_vec())];
+        assert_eq!(rows(true), names);
+        let mut all = names.to_vec();
+        all.insert(1, (12, b"Class".to_vec()));
+        assert_eq!(rows(false), all);
+    }
+
+    #[test]
+    fn retained_technologies_preserve_order_and_only_effects_replace_fonts_label() {
+        let rows = |condition| {
+            super::technology_rows(
+                &[3, 2, 1],
+                condition,
+                || panic!("must not rebuild a retained list"),
+                1,
+                |id| {
+                    (id != 2).then_some(ee_sim::tech::nodes::EeTechNodeDataFields {
+                        mID: 42,
+                        mUnitClass: 5,
+                        mNameID: id,
+                        ..Default::default()
+                    })
+                },
+                |_| None,
+                |id| if id == 3 { b"FONTS" } else { b"A" },
+            )
+        };
+        assert_eq!(rows(true), [(3, b"FONTS".to_vec()), (2, Vec::new()), (1, b"A".to_vec())]);
+        assert_eq!(rows(false)[0].1, b"BAD Node 42 - (name not available in release)");
     }
 
     use super::order::{less, Item};
