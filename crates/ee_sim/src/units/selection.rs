@@ -16,8 +16,7 @@ pub trait SelectionHost: GroupHost {
     fn selectable(&mut self, unit: u64) -> bool;
     /// `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player id)`
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool;
-    /// `gWorld.mExecutingLocalSelection`
-    fn executing_local_selection(&mut self) -> bool;
+    /// Selection cues only advance during local selection. Acknowledgements are independent.
     fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
     /// the world table's acknowledgement delay
     fn acknowledgement_delay(&mut self) -> u32;
@@ -117,7 +116,7 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
         {
             let owner = u.player;
             if owner == player || h.player_id(owner) == 0 {
-                if h.executing_local_selection() && owner == player {
+                if owner == player {
                     h.play_sound(player, unit, Sound::Selection);
                 }
                 return;
@@ -169,7 +168,7 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
             go::remove_unit(h, g, complex);
         }
     }
-    if last != 0 && h.executing_local_selection() {
+    if last != 0 {
         h.play_sound(player, last, Sound::Selection);
     }
 }
@@ -188,7 +187,7 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
         go::add(h, g, complex);
         last = complex;
     }
-    if last != 0 && h.executing_local_selection() {
+    if last != 0 {
         h.play_sound(player, last, Sound::Selection);
     }
 }

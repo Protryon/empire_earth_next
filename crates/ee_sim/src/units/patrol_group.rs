@@ -34,7 +34,9 @@ pub trait PatrolGroupHost {
     fn set_points(&mut self, group: u64, points: &[u64]);
     /// the group's `mID`, `mIsLoop`, `mIsTownPatrol` and their store
     fn fields(&mut self, group: u64) -> GroupFields;
-    fn set_fields(&mut self, group: u64, fields: GroupFields);
+    fn make_loop(&mut self, group: u64);
+    /// Store the fields read so far. The counter floor is zero until a saved counter was read successfully.
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32);
     /// a point unit's `GetTileX()`, `GetTileY()` (its `GetTile()`)
     fn unit_tile(&mut self, unit: u64) -> (i64, i64);
     /// a unit's `DistanceSquaredToTileXY(x, y)`
@@ -96,9 +98,7 @@ pub fn add_point(group: u64, x: f32, y: f32, player: u32, host: &mut dyn PatrolG
     let probe = points.first().copied().unwrap_or(0);
     let (height, has) = host.tile_at(x, y, probe);
     if !points.is_empty() && has {
-        let mut f = host.fields(group);
-        f.is_loop = true;
-        host.set_fields(group, f);
+        host.make_loop(group);
     } else {
         append_point(group, [x, y, height], player, host);
     }
@@ -265,9 +265,7 @@ pub fn set_points(group: u64, tiles: &[(i64, i64)], player: u32, host: &mut dyn 
         }
     }
     host.set_points(group, &kept);
-    let mut f = host.fields(group);
-    f.is_loop = true;
-    host.set_fields(group, f);
+    host.make_loop(group);
 }
 
 fn find_on_tile(points: &[u64], tile: (i64, i64), host: &mut dyn PatrolGroupHost) -> Option<u64> {
@@ -278,6 +276,7 @@ fn find_on_tile(points: &[u64], tile: (i64, i64), host: &mut dyn PatrolGroupHost
 /// from save 0.254 the town flag and the id counter (raised to it). The first read error.
 pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
     let mut f = host.fields(group);
+    let mut next_id_floor = 0;
     let mut count = 0u32;
     let mut result = host.read_u32(&mut f.id);
     if result == OK {
@@ -305,12 +304,12 @@ pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
                     result = host.read_u32(&mut next);
                 }
                 if result == OK {
-                    with_patrol_groups_mut(|pg| pg.next_id = pg.next_id.max(next));
+                    next_id_floor = next;
                 }
             }
         }
     }
-    host.set_fields(group, f);
+    host.load_fields(group, f, next_id_floor);
     result
 }
 
@@ -444,8 +443,12 @@ impl PatrolGroups {
 }
 
 /// The group behind a handle, for one access (no lock outlives the closure, so a host call may come back).
-fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup) -> R) -> R {
-    with_patrol_groups_mut(|pg| f(pg.get_raw_mut(group).expect("live patrol group handle")))
+fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup, &mut u32) -> R) -> R {
+    with_patrol_groups_mut(|pg| {
+        let record =
+            PatrolGroupId::from_raw(group).and_then(|id| pg.arena.get_mut(id)).expect("live patrol group handle");
+        f(record, &mut pg.next_id)
+    })
 }
 
 fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup) -> R) -> Option<R> {
@@ -466,14 +469,14 @@ pub fn new_group() -> u64 {
 
 /// `Reference()`
 pub fn reference(group: u64) {
-    with_group(group, |g| g.refs = g.refs.wrapping_add(1));
+    with_group(group, |g, _| g.refs = g.refs.wrapping_add(1));
 }
 
 /// `Dereference()`: at 0 the destructor's body (`~EEPPatrolGroup`), then the object freed; true when freed. A
 /// reference given back while the body runs (a point's `SetPatrolGroup(NULL)`) wraps the count past 0, as the
 /// original's `unsigned long` did, and frees nothing.
 pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
-    let left = with_group(group, |g| {
+    let left = with_group(group, |g, _| {
         g.refs = g.refs.wrapping_sub(1);
         g.refs
     });
@@ -529,13 +532,16 @@ pub fn group_points(group: u64) -> Vec<u64> {
     try_group(group, |g| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
-    with_group(group, |g| g.points = points.to_vec());
+    with_group(group, |g, _| g.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
     try_group(group, |g| g.fields).unwrap_or_default()
 }
-pub fn set_group_fields(group: u64, fields: GroupFields) {
-    with_group(group, |g| g.fields = fields);
+fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
+    with_group(group, |g, next_id| {
+        *next_id = (*next_id).max(next_id_floor);
+        g.fields = fields;
+    });
 }
 
 /// `kUnitTypePathPoint`
@@ -579,8 +585,11 @@ impl PatrolGroupHost for Ffi {
     fn fields(&mut self, group: u64) -> GroupFields {
         group_fields(group)
     }
-    fn set_fields(&mut self, group: u64, fields: GroupFields) {
-        set_group_fields(group, fields)
+    fn make_loop(&mut self, group: u64) {
+        with_group(group, |g, _| g.fields.is_loop = true);
+    }
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
+        load_group_fields(group, fields, next_id_floor);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
         // `GetTileX()`, `GetTileY()`
@@ -671,9 +680,7 @@ pub fn game_dereference(group: u64) {
 /// `mIsTownPatrol = value` (EETown's patrols)
 #[cfg(not(test))]
 pub fn set_town_patrol(group: u64, value: bool) {
-    let mut f = group_fields(group);
-    f.is_town_patrol = value;
-    set_group_fields(group, f);
+    with_group(group, |g, _| g.fields.is_town_patrol = value);
 }
 
 /// `AddPoint(point, player)`

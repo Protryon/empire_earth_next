@@ -208,12 +208,6 @@ pub trait AgHost {
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     #[allow(clippy::too_many_arguments)] // the C++ statements' operands
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32);
-    /// the reserved destinations (`mDestinations` in its order)
-    fn destinations(&mut self, g: u64) -> Vec<(u32, [f32; 3])>;
-    /// `gWorld.GetUnit(id)`'s class's inner collision sphere (None: no unit)
-    fn world_unit_sphere(&mut self, id: u32) -> Option<f32>;
-    /// `ee_combat_regions_size(gWorld.mMap->mUnitRegions)`
-    fn regions_size(&mut self) -> i32;
     /// `gWorldTable.GetFloatValue(kWorldGroupSpeedCapFactor)`
     fn cap_factor(&mut self) -> f32;
     /// the 17 values `mSpeed .. mCapFactor`
@@ -646,13 +640,20 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u
 }
 
 /// `IsReserved`: a reserved destination at the point, or one whose unit's half inner radius reaches it.
-pub fn is_reserved<H: AgHost + ?Sized>(h: &mut H, g: u64, p: [f32; 3]) -> bool {
+pub(super) fn is_reserved(world: &crate::World, group: &crate::world::Group, p: [f32; 3]) -> bool {
+    reserved_by(group, p, |id| {
+        let unit = world.units().get_by_saved(crate::ids::SavedUnitId::new(id))?;
+        Some(world.class(unit.unit.mUnitClass?)?.fields.mInnerCollisionSphere)
+    })
+}
+
+fn reserved_by(group: &crate::world::Group, p: [f32; 3], sphere: impl Fn(u32) -> Option<f32>) -> bool {
     let mut result = false;
-    for (id, d) in h.destinations(g) {
+    for (&id, &d) in &group.destinations {
         if d == p {
             return true;
         }
-        let Some(radius) = h.world_unit_sphere(id) else { continue };
+        let Some(radius) = sphere(id) else { continue };
         let point = Ge3DPoint { x: p[0], y: p[1], z: p[2] };
         let half = radius * 0.5;
         if point.distance_to_squared(Ge3DPoint { x: d[0], y: d[1], z: d[2] }) < half * (radius * 0.5) {
@@ -663,15 +664,22 @@ pub fn is_reserved<H: AgHost + ?Sized>(h: &mut H, g: u64, p: [f32; 3]) -> bool {
 }
 
 /// `IsCellTaken`: a reserved destination at the point or in its unit region cell.
-pub fn is_cell_taken<H: AgHost + ?Sized>(h: &mut H, g: u64, p: [f32; 3]) -> bool {
+pub(super) fn is_cell_taken(world: &crate::World, group: &crate::world::Group, p: [f32; 3]) -> bool {
+    let size = crate::world::WorldView::from_world(world)
+        .and_then(|w| w.map())
+        .and_then(|m| m.unit_regions_ref())
+        .map_or(0, |r| r.size());
+    cell_taken_by(group, p, size)
+}
+
+fn cell_taken_by(group: &crate::world::Group, p: [f32; 3], size: i32) -> bool {
     let mut result = false;
-    for (_, d) in h.destinations(g) {
+    for &d in group.destinations.values() {
         if d == p {
             return true;
         }
         let (x, y) = (d[0] as i32, d[1] as i32);
         let (px, py) = (p[0] as i32, p[1] as i32);
-        let size = h.regions_size();
         if (x.wrapping_div(size), y.wrapping_div(size)) == (px.wrapping_div(size), py.wrapping_div(size)) {
             result = true;
         }

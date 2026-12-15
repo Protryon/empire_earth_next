@@ -711,9 +711,6 @@ impl crate::units::selection::SelectionHost for World {
     fn has_doppelganger(&mut self, _player: u64, _unit: u64) -> bool {
         false
     }
-    fn executing_local_selection(&mut self) -> bool {
-        true
-    }
     fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
         self.log.push(format!("sound {cue:?} {unit:#x}"));
     }

@@ -38,7 +38,7 @@ impl GroupCapture for Calls {
 #[test]
 fn a_record_draws_once_after_the_pending_groups() {
     let mut h = Calls::default();
-    record_call(&mut h, 5, 0, 11, &[], 0b1011);
+    record_call(&mut h, 5, 0, 11, &[], &[]);
     assert_eq!(h.0, [Capture::Pending(0), Capture::Random]);
 }
 

@@ -83,7 +83,7 @@ fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
     try_group_mut(raw_of(g), f).expect("live group handle")
 }
 
-fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
+pub(super) fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
     let id = crate::ids::GroupId::from_raw(g)?;
     with_groups(|groups| groups.get(id).map(f))
 }

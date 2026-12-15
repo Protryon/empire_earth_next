@@ -451,33 +451,56 @@ pub(super) fn matching_herds(world: &crate::World, player: &crate::world::Player
         .collect()
 }
 
+/// The player's town slots, including holes, and their owning tables.
+struct TownSlots<'a> {
+    handles: &'a [u64],
+    world: &'a crate::World,
+}
+
+impl TownSlots<'_> {
+    fn get(&self, index: usize) -> Option<&crate::cp::town::EeCpTownObj> {
+        self.world.towns().get(*self.handles.get(index)?)
+    }
+
+    fn live(&self) -> impl Iterator<Item = &crate::cp::town::EeCpTownObj> {
+        self.handles.iter().filter_map(|&handle| self.world.towns().get(handle))
+    }
+
+    fn first_patrol(&self) -> Option<crate::ids::PatrolGroupId> {
+        self.live().find_map(|town| {
+            let id = town.town.mPatrolGroup?;
+            let points = self.world.patrol_groups().get(id)?.points();
+            (*points.last()? != 0).then_some(id)
+        })
+    }
+}
+
+fn with_town_slots<R>(player: u64, f: impl FnOnce(TownSlots<'_>) -> R) -> Option<R> {
+    with_player_data(player, |pl, world| {
+        let handles = &pl.lists.as_deref()?[PlayerList::Towns];
+        Some(f(TownSlots { handles, world }))
+    })
+    .flatten()
+}
+
 /// Read a town's area only while the player, list entry and town are all live.
 pub fn with_player_town<R>(
     p: u64,
     index: usize,
     f: impl FnOnce(&crate::astar::area::EeAStarAreaRecord) -> R,
 ) -> Option<R> {
-    with_player_data(p, |pl, world| {
-        let towns = world.towns();
-        let &handle = pl.lists.as_deref()?[PlayerList::Towns].get(index)?;
-        Some(f(&towns.get(handle)?.area.area))
-    })
-    .flatten()
+    with_town_slots(p, |towns| Some(f(&towns.get(index)?.area.area))).flatten()
 }
 
 /// Capture the player's live towns and hulls in list order while both tables are borrowed.
-/// Resolving the patrol groups afterwards may reenter the world.
 pub fn player_town_snapshots(p: u64) -> Vec<(crate::cp::town::EeTownFields, Vec<crate::astar::hull::EeHullPoint>)> {
-    with_player_data(p, |pl, world| {
-        let towns = world.towns();
-        let Some(lists) = pl.lists.as_deref() else { return Vec::new() };
-        lists[PlayerList::Towns]
-            .iter()
-            .filter_map(|&handle| towns.get(handle))
-            .map(|town| (town.town, town.area.area.hull_points().to_vec()))
-            .collect()
-    })
-    .unwrap_or_default()
+    with_town_slots(p, |towns| towns.live().map(|town| (town.town, town.area.area.hull_points().to_vec())).collect())
+        .unwrap_or_default()
+}
+
+/// Resolve the entire patrol search before releasing the player's world borrow.
+pub(super) fn first_town_patrol(player: u64) -> Option<crate::ids::PatrolGroupId> {
+    with_town_slots(player, |towns| towns.first_patrol()).flatten()
 }
 
 /// Take a copy of the group handle before any operation that can re-enter the world.

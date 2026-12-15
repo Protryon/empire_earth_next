@@ -193,6 +193,21 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);
+    assert_eq!(first_town_patrol(player), None);
+    let patrol = with_world_mut(|world| {
+        let id = world.patrol_groups_mut().alloc(Default::default());
+        world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(id);
+        id
+    });
+    assert_eq!(first_town_patrol(player), None);
+    crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 0]);
+    assert_eq!(first_town_patrol(player), None);
+    crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 2]);
+    assert_eq!(first_town_patrol(player), Some(patrol));
+    with_world_mut(|world| {
+        world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
+    });
+    assert_eq!(first_town_patrol(player), None);
     let snapshot = player_town_snapshots(player);
     assert_eq!(snapshot.len(), 1);
     assert_eq!(snapshot[0].0.mTownID, 16);

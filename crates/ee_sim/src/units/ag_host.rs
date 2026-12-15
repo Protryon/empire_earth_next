@@ -18,9 +18,8 @@ impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&mut self, g: u64) -> EeUnitsAgGroup {
-        let f = go::active_group_fields(g);
-        let goal = go::goal_of(g);
-        let count = go::len(g as usize as go::G) as u32;
+        let (f, goal, count) =
+            go::try_group(g, |group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
         EeUnitsAgGroup {
             goal,
             goal_kind: goal_kind_of(goal),
@@ -84,26 +83,6 @@ impl AgHost for AgGame {
             let unit = go::unit_at(ng as go::G, i as i32 as usize);
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
-    }
-    fn destinations(&mut self, g: u64) -> Vec<(u32, [f32; 3])> {
-        go::destinations(g as go::G)
-    }
-    fn world_unit_sphere(&mut self, id: u32) -> Option<f32> {
-        // `gWorld.GetUnit(id)`'s class's inner collision sphere
-        crate::world::game_hooks::with_world(|w| {
-            let uid = w.units().id_by_saved(crate::ids::SavedUnitId::new(id))?;
-            let cls = w
-                .units()
-                .get(uid)?
-                .unit
-                .mUnitClass
-                .and_then(|cid| w.class(cid))
-                .map_or(0, crate::world::UnitClass::as_handle);
-            Some(w.unit_classes().by_handle(cls)?.fields.mInnerCollisionSphere)
-        })
-    }
-    fn regions_size(&mut self) -> i32 {
-        crate::units::uu_host::with_regions(|r| r.size()).unwrap_or(0)
     }
     fn cap_factor(&mut self) -> f32 {
         ee_data::tables::ee_data_world_entry(

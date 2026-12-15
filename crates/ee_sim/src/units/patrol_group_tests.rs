@@ -64,7 +64,11 @@ impl PatrolGroupHost for Mock {
     fn fields(&mut self, group: u64) -> GroupFields {
         self.fields.get(&group).copied().unwrap_or_default()
     }
-    fn set_fields(&mut self, group: u64, fields: GroupFields) {
+    fn make_loop(&mut self, group: u64) {
+        self.fields.entry(group).or_default().is_loop = true;
+    }
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
+        with_patrol_groups_mut(|pg| pg.next_id = pg.next_id.max(next_id_floor));
         self.fields.insert(group, fields);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
@@ -330,8 +334,11 @@ impl PatrolGroupHost for ObjectHost {
     fn fields(&mut self, group: u64) -> GroupFields {
         group_fields(group)
     }
-    fn set_fields(&mut self, group: u64, fields: GroupFields) {
-        set_group_fields(group, fields)
+    fn make_loop(&mut self, group: u64) {
+        with_group(group, |g, _| g.fields.is_loop = true);
+    }
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
+        load_group_fields(group, fields, next_id_floor);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
         self.0.unit_tile(unit)
@@ -408,4 +415,26 @@ fn a_reference_given_back_during_the_body_wraps() {
     // two references: one given back, then the count would pass 0 the way the original's unsigned long did
     assert!(!dereference(group, &mut host));
     assert!(dereference(group, &mut host));
+}
+
+#[test]
+fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
+    reset_ids();
+    let group = new_group();
+    let mut host = ObjectHost(Mock::new());
+    host.0.file = vec![22, 0, 1, 1, 65];
+    host.0.fail_read_at = Some(4);
+    assert_eq!(load(group, 0, 254, &mut host), 5);
+    assert_eq!(current_id(), 1);
+    assert_eq!(group_id(group), 22);
+    assert!(group_is_town_patrol(group));
+    for (saved, expected) in [(65, 65), (3, 65)] {
+        let mut loader = ObjectHost(Mock::new());
+        loader.0.file = vec![23, 0, 0, 0, saved];
+        assert_eq!(load(group, 0, 254, &mut loader), 0);
+        assert_eq!(current_id(), expected);
+        assert!(!group_is_town_patrol(group));
+    }
+    assert!(dereference(group, &mut host));
+    reset_ids();
 }

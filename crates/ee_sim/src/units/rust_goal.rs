@@ -1174,9 +1174,12 @@ impl ExploreHost for OpHost<'_> {
         // mActiveGroup != NULL && mActiveGroup->IsCellTaken(the tile's centre) (ag_host.rs)
         #[cfg(not(test))]
         {
-            let group = read_unit(unit, |_, u| u.active_group_handle());
             let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-            group != 0 && crate::units::ag::is_cell_taken(&mut crate::units::ag_host::AgGame, group, cell)
+            read_unit(unit, |world, u| {
+                u.active_group_id()
+                    .and_then(|id| world.groups().get(id))
+                    .is_some_and(|group| crate::units::ag::is_cell_taken(world, group, cell))
+            })
         }
         #[cfg(test)]
         {
