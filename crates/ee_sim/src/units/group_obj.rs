@@ -20,6 +20,7 @@
 use crate::formations::units::{self as formations, FormationSource};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
+use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
 use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
@@ -108,6 +109,24 @@ pub fn player_of(g: u64) -> u64 {
 /// Look up the group and its formation in one world generation.
 pub fn formation_type(group: u64) -> i32 {
     try_group(group, |gr, w| formations::formation_fields_in(w, gr.formation).mType).expect("live group handle")
+}
+
+struct SelectedFormation;
+
+impl super::player::PlayerQuery for SelectedFormation {
+    type Output = i32;
+
+    fn read(self, world: &World, player: u64) -> i32 {
+        let group = world.player_by_handle(player).expect("current player").objects.mSelectedGroup.raw();
+        let selected = world.groups().get_raw(group as u64).expect("live group handle");
+        formations::formation_fields_in(world, selected.formation).mType
+    }
+}
+
+/// The local menu displays the player's selection, not the network selection.
+pub fn selected_formation_type(player: u64) -> i32 {
+    use super::player::PlayerQuery;
+    SelectedFormation.query(player)
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
@@ -408,7 +427,6 @@ const WOUNDED: f32 = 0.1;
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    use super::player::PlayerMutation;
     let g = NewGroup::Owned { player, kind, index }.apply() as usize as G;
     if kind == GroupKind::Active {
         h.compute_values(g as u64);
@@ -444,7 +462,6 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
     if kind == GroupKind::Active {
         clear_goal(h, g);
     }
-    use super::player::PlayerMutation;
     let group = raw_of(g);
     if let Some((requests, formation)) = (RetireGroup::Drain { group, kind }).apply() {
         for r in requests.into_values() {
@@ -462,7 +479,7 @@ enum RetireGroup {
     Release { group: u64, formation: u64 },
 }
 
-impl super::player::PlayerMutation for RetireGroup {
+impl PlayerMutation for RetireGroup {
     type Output = Option<(BTreeMap<i64, PathRequest>, u64)>;
 
     fn apply_in(self, world: &mut World) -> Self::Output {
@@ -915,37 +932,60 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
 
 /// `SetFormation(formation)`: the reference moves.
 pub fn set_formation(group: u64, source: FormationSource) {
-    GroupSetup::Assign(source).apply(group);
+    GroupSetup::Assign { group, source }.apply();
 }
 
-/// Resolve both groups and transfer their formation references in one
-/// generation. Unit callbacks and path restoration run outside this edit.
+/// Take the reference created before posting. Resolve the selection only
+/// after posting and closing the menu, since both may reenter UI code.
+pub fn take_menu_formation(player: u64, formation: u64) {
+    GroupSetup::Menu { player, formation }.apply();
+}
+
+/// Network orders address the sender's active group, including its saved link.
+pub fn change_formation(player: u64, kind: i32, b5c: bool) {
+    GroupSetup::Network { player, kind, b5c }.apply();
+}
+
+/// Resolve players, groups and formation references in one generation.
+/// Unit callbacks and path restoration run outside this edit.
 enum GroupSetup<'a> {
-    Assign(FormationSource),
-    Copy { other: u64, count: usize },
-    Fill { selection: u64 },
-    Restore(&'a SavedGroup),
+    Menu { player: u64, formation: u64 },
+    Network { player: u64, kind: i32, b5c: bool },
+    Assign { group: u64, source: FormationSource },
+    Copy { group: u64, other: u64, count: usize },
+    Fill { group: u64, selection: u64 },
+    Restore { group: u64, saved: &'a SavedGroup },
 }
 
-impl GroupSetup<'_> {
-    fn apply(self, group: u64) {
-        with_groups_mut(|world| match self {
-            Self::Assign(source) => {
+impl PlayerMutation for GroupSetup<'_> {
+    type Output = ();
+
+    fn apply_in(self, world: &mut World) {
+        match self {
+            Self::Menu { player, formation } => {
+                let group = world.player_by_handle(player).expect("current player").objects.mSelectedGroup.raw();
+                formations::replace_group_in(world, group as u64, FormationSource::Menu(formation));
+            }
+            Self::Network { player, kind, b5c } => {
+                let group = world.player_by_handle(player).expect("formation sender").objects.mActiveGroup.raw();
+                formations::replace_group_in(world, group as u64, FormationSource::Selection { kind, b5c });
+            }
+            Self::Assign { group, source } => {
                 formations::replace_group_in(world, group, source);
             }
-            Self::Copy { other, count } => {
+            Self::Copy { group, other, count } => {
                 let formation = world.groups().get_raw(other).expect("live source group").formation;
                 formations::replace_group_in(world, group, FormationSource::Shared(formation));
                 world.groups_mut().get_raw_mut(group).unwrap().units.reserve(count);
             }
-            Self::Fill { selection } => {
+            Self::Fill { group, selection } => {
                 let gr = world.groups_mut().get_raw_mut(group).expect("live active group");
                 gr.fields.mAction = ACTION_IDLE;
                 gr.goal = 0;
                 let formation = world.groups().get_raw(selection).expect("live selection").formation;
                 formations::replace_group_in(world, group, FormationSource::Shared(formation));
             }
-            Self::Restore(s) => {
+            Self::Restore { group, saved: s } => {
                 let source = FormationSource::Saved { kind: s.formation_kind as i32, fields: s.formation };
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_raw_mut(group).unwrap();
@@ -963,7 +1003,7 @@ impl GroupSetup<'_> {
                 gr.fields.mMovesTogether = s.flags[2];
                 gr.fields.mIsSpecialAttack = s.flags[3];
             }
-        });
+        }
     }
 }
 
@@ -1062,7 +1102,7 @@ pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
 pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     let count = len(other);
     clear(h, g);
-    GroupSetup::Copy { other: raw_of(other), count }.apply(raw_of(g));
+    GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count }.apply();
     for i in 0..count {
         let unit = unit_at(other, i);
         let u = h.unit(unit);
@@ -1806,7 +1846,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         gr.u58.clear();
     });
     clear(h, g);
-    GroupSetup::Fill { selection: raw_of(selection) }.apply(raw_of(g));
+    GroupSetup::Fill { group: raw_of(g), selection: raw_of(selection) }.apply();
     if sort == 0 {
         sort_units(h, selection);
     }
@@ -2234,7 +2274,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    GroupSetup::Restore(s).apply(raw_of(g));
+    GroupSetup::Restore { group: raw_of(g), saved: s }.apply();
     for r in &mut s.requests {
         let path = std::mem::take(&mut r.request);
         if path != 0 {
@@ -2463,7 +2503,7 @@ enum NewGroup<'a> {
     Detached(&'a [u64]),
 }
 
-impl super::player::PlayerMutation for NewGroup<'_> {
+impl PlayerMutation for NewGroup<'_> {
     type Output = u64;
 
     fn apply_in(self, world: &mut World) -> u64 {
@@ -2492,7 +2532,7 @@ impl super::player::PlayerMutation for NewGroup<'_> {
 /// in reset order and install all handles before releasing running groups.
 pub(super) struct ResetGroups(pub u64);
 
-impl super::player::PlayerMutation for ResetGroups {
+impl PlayerMutation for ResetGroups {
     type Output = PlayerGroupSlots;
 
     fn apply_in(self, world: &mut World) -> PlayerGroupSlots {
@@ -2513,8 +2553,32 @@ impl super::player::PlayerMutation for ResetGroups {
 }
 
 #[test]
+fn menu_and_network_formations_target_distinct_live_selections() {
+    use super::player::PlayerQuery;
+    let mut world = World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let slots = ResetGroups(player).apply_in(&mut world);
+    let saved = slots.hot_keys[3];
+    world.groups_mut().get_raw_mut(slots.active).unwrap().saved_group = saved;
+    let pending = formations::formation_new_in(&mut world, 3);
+    // The send may run the network order before the menu hands over its reference.
+    GroupSetup::Network { player, kind: 5, b5c: false }.apply_in(&mut world);
+    assert_eq!(SelectedFormation.read(&world, player), 0);
+    let active = formation_of_in(&world, slots.active);
+    assert_eq!(formation_of_in(&world, saved), active);
+    let fields = formations::formation_fields_in(&world, active);
+    assert_eq!(fields.mType, 5);
+    assert!(!fields.mB5C);
+    GroupSetup::Menu { player, formation: pending }.apply_in(&mut world);
+    assert_eq!(SelectedFormation.read(&world, player), 3);
+    assert_eq!(formation_of_in(&world, slots.selected), pending);
+    assert!(formations::formation_fields_in(&world, pending).mB5C);
+    assert_eq!(formation_of_in(&world, slots.active), active);
+    assert_eq!(formation_of_in(&world, saved), active);
+}
+
+#[test]
 fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
-    use super::player::PlayerMutation;
     let mut world = World::new();
     let p = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let slots = ResetGroups(p).apply_in(&mut world);
@@ -2536,13 +2600,11 @@ fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
 
 /// A plain group for GroupView tests. It owns no references.
 pub fn detached(units: &[u64]) -> G {
-    use super::player::PlayerMutation;
     NewGroup::Detached(units).apply() as usize as G
 }
 
 /// Release the arena slot once all group-owned references have been dropped.
 pub fn free_detached(g: G) {
-    use super::player::PlayerMutation;
     RetireGroup::Release { group: raw_of(g), formation: 0 }.apply();
 }
 

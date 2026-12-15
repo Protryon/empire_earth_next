@@ -683,8 +683,7 @@ pub fn formation_new(kind: i32) -> usize {
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
-    let group = crate::gamecpp::message::selected_group(current_player());
-    crate::gamecpp::msg_direct::group_formation_type(group) as i64
+    ee_sim::units::group_obj::selected_formation_type(current_player() as u64) as i64
 }
 
 /// `gWorld.GetUnit(id)`.
