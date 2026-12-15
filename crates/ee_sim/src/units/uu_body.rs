@@ -1352,7 +1352,7 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            Change::Field(Field::ProductionTime(0)).commit(unit);
+            crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ProductionTime(0))));
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {

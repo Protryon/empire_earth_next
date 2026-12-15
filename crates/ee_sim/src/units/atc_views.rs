@@ -125,7 +125,9 @@ impl AtcHost for Live {
     #[cfg(not(test))]
     fn release_exiting(&mut self, airport: Unit, plane: Unit) {
         if crate::world::game_hooks::is_installed() {
-            super::cu_records::Change::ReleaseExiting(plane as u64).commit(airport as u64);
+            crate::units::step::UnitStep::live(airport as u64, |mut step| {
+                step.change(super::cu_records::Change::ReleaseExiting(plane as u64))
+            });
         }
     }
     #[cfg(not(test))]
