@@ -175,7 +175,7 @@ impl GateHost for Mock {
             false
         }
     }
-    fn ring(&mut self, _: [i32; 2], radius: i32) -> Vec<[i32; 2]> {
+    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
         self.rings.push(radius);
         if radius == 2 {
             vec![[3, 4]]

@@ -738,7 +738,7 @@ pub(super) fn end_sweep(arg: i32, shared: &ee_sim::world::game_hooks::SharedWorl
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(crate::gamecpp::message::group_marker);
+        ee_sim::units::ag_sweep::ee_units_ag_sweep(crate::gamecpp::message::group_marker, recording);
         recording.flush_combat();
         recording.close();
         return;

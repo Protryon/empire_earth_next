@@ -372,7 +372,6 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
 pub(super) struct Tick {
-    pub game_time: i32,
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
@@ -383,7 +382,7 @@ pub(super) fn current_tick() -> Tick {
         let Some(tick) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
-        Tick { game_time: tick.mGameTime, ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone }
+        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone }
     })
 }
 

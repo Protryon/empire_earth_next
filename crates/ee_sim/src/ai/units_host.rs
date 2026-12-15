@@ -396,11 +396,12 @@ pub(super) fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
 pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> bool {
     // Keep the noted ring queries outside the state borrow. The original
     // line stays in the script for the own-wall exception below.
-    let mut all = state.with(|st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>());
+    let (recording, mut all) =
+        state.read(|w, st| (w.shared.recording.clone(), st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>()));
     for i in 0..all.len() {
         let p = all[i];
         for radius in 1..=2 {
-            all.extend(crate::units::uu_ffi::square_ring_tiles(p[0], p[1], radius));
+            all.extend(crate::units::uu_ffi::square_ring_tiles(Some(&recording), p[0], p[1], radius));
         }
     }
     // U2DPoint's order: lower y first, then larger x

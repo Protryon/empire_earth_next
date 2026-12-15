@@ -23,7 +23,7 @@ use ee_sim::world::UnitView;
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
-use crate::gfx::ffi_manager::{self as mgr, EeGfxCaptureOp, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::gfx::ffi_manager::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 
 const EFSW: u32 = mgr::tag(b"EFSW");
 
@@ -175,8 +175,9 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let session = mgr::session(m);
     let token = EffectScope { world, session: &session };
     let tags = [EFSW, EFST, EFMU];
-    (w.capture)(EeGfxCaptureOp::Only(&tags));
-    (w.capture)(EeGfxCaptureOp::Exclusive(true));
+    let recording = &session.recording;
+    recording.only(&tags);
+    recording.exclusive(true);
     let graphic = obj::world().unit_graphic;
     let mut scan = SweepUnits::default();
     assert!(token.world.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
@@ -221,8 +222,8 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
             }
         });
     }
-    (w.capture)(EeGfxCaptureOp::Exclusive(false));
-    (w.capture)(EeGfxCaptureOp::Only(&[]));
+    recording.exclusive(false);
+    recording.only(&[]);
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
@@ -335,7 +336,7 @@ fn sweep_case(
     for i in 0..2 {
         words.extend_from_slice(&[lengths[i], hashes[i] as u32, (hashes[i] >> 32) as u32]);
     }
-    mgr::commit(EFSW, &words, &bytes);
+    token.session.recording.commit(EFSW, &mgr::capture_payload(&words, &bytes));
 }
 
 #[cfg(test)]

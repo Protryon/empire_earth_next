@@ -204,18 +204,6 @@ impl Recording {
         self.with_stream(|s| s.filters.held = on);
     }
 }
-pub fn ee_app_capture_only(tags: &[u32]) {
-    if let Some(owner) = recording() {
-        owner.only(tags);
-    }
-}
-
-pub fn ee_app_capture_exclusive(on: bool) {
-    if let Some(owner) = recording() {
-        owner.exclusive(on);
-    }
-}
-
 pub fn ee_app_capture_keeps(tag: u32) -> bool {
     recording().is_some_and(|owner| owner.keeps(tag))
 }
@@ -233,16 +221,23 @@ pub fn ee_app_capture_flush() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
-    fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
-        let name = format!("ee-sim-capture-{}-{:?}", std::process::id(), current().id());
+    pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_as("main", run)
+    }
+
+    pub(crate) fn recorded_as(label: &str, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_on(label, Default::default(), run)
+    }
+
+    fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
         let writer = BufWriter::new(File::create_new(&path).unwrap());
-        let stream = OnceLock::from(Some(Mutex::new(CaptureStream::new(writer))));
-        let owner = Arc::new(Recording { stream, ..Default::default() });
+        assert!(owner.stream.set(Some(Mutex::new(CaptureStream::new(writer)))).is_ok());
         run(&owner);
         owner.flush();
         drop(owner);
@@ -302,14 +297,14 @@ mod tests {
 
     #[test]
     fn network_decisions_use_the_supplied_session_and_respect_its_filters() {
-        use crate::netmsg::decisions::{capture_decision, payload};
+        use crate::netmsg::decisions::{capture_decision, payload, DecisionKind};
         let tag = u32::from_le_bytes(*b"NMDC");
         let bytes = recorded(|owner| {
-            capture_decision(owner, 3, &[7, -2]);
+            capture_decision(owner, DecisionKind::CommandRuns, &[7, -2]);
             owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
-            capture_decision(owner, 1, &[19]);
+            capture_decision(owner, DecisionKind::SelectionMarksLocal, &[19]);
         });
-        assert_eq!(bytes, record_bytes(tag, &payload(3, &[7, -2])));
+        assert_eq!(bytes, record_bytes(tag, &payload(DecisionKind::CommandRuns, &[7, -2])));
     }
 
     #[test]
@@ -339,10 +334,9 @@ mod tests {
         let stats = statistics_digest(&player.stats_store, 31);
         let events = player.events.events.as_ref().unwrap().digest();
         let mut world = crate::World::new();
-        world.set_player(id, player);
-        let handle = world.player_handle(id);
-        let bytes = recorded(move |owner| {
-            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
+        let bytes = recorded_on("player", world.shared.recording.clone(), move |_| {
+            world.set_player(id, player);
+            let handle = world.player_handle(id);
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
@@ -416,5 +410,41 @@ mod tests {
         assert!(!std::sync::Arc::ptr_eq(&original, &b.shared.recording));
         a.clear();
         assert!(std::sync::Arc::ptr_eq(&original, &a.shared.recording));
+    }
+
+    #[test]
+    fn effect_sweep_filters_are_local_to_the_recording_and_end_after_the_sweep() {
+        let tags = [*b"EFSW", *b"EFST", *b"EFMU"].map(u32::from_le_bytes);
+        let other = u32::from_le_bytes(*b"NMDC");
+        let disabled = Recording { stream: OnceLock::from(None), ..Default::default() };
+        disabled.only(&tags);
+        disabled.exclusive(true);
+        disabled.commit(tags[0], b"ignored");
+        disabled.exclusive(false);
+        disabled.only(&[]);
+        assert!(!disabled.active());
+        assert!(!disabled.keeps(tags[0]));
+
+        let bytes = recorded(|owner| {
+            owner.only(&tags);
+            owner.exclusive(true);
+            std::thread::scope(|scope| {
+                scope.spawn(|| owner.commit(tags[0], b"other thread"));
+            });
+            owner.commit(other, b"unrelated");
+            for tag in tags {
+                owner.commit(tag, b"effect");
+            }
+            owner.exclusive(false);
+            owner.only(&[]);
+            owner.commit(other, b"resumed");
+            std::thread::scope(|scope| {
+                scope.spawn(|| owner.commit(tags[0], b"other thread resumed"));
+            });
+        });
+        let mut expected = tags.map(|tag| record_bytes(tag, b"effect")).concat();
+        expected.extend(record_bytes(other, b"resumed"));
+        expected.extend(record_bytes(tags[0], b"other thread resumed"));
+        assert_eq!(bytes, expected);
     }
 }
