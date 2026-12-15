@@ -109,6 +109,9 @@ impl GroupRecords for World {
             hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().unwrap_or(0xdead)),
         }
     }
+    fn world_players(&self) -> Vec<u64> {
+        vec![PLAYER, 0]
+    }
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
         self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
     }
@@ -261,9 +264,6 @@ impl GroupHost for World {
     }
     fn player_units(&mut self, _player: u64) -> Vec<u64> {
         self.units.keys().copied().collect()
-    }
-    fn world_players(&mut self) -> Vec<u64> {
-        vec![PLAYER, 0]
     }
 }
 
@@ -616,9 +616,15 @@ fn active_groups_save_load_and_restore() {
         });
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
-        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
+        // Stale entries and non-active groups must not enter the stream.
+        let stale = detached(&[]);
+        free_detached(stale);
+        let saved = detached(&[]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![stale as u64, g as u64]);
+        w.lists.insert((PLAYER, GroupList::Pending), vec![saved as u64]);
         let mut f = File::default();
         save_all(&mut w, &mut f);
+        free_detached(saved);
         let path = requests(g)[0].1.path;
         assert_eq!(f.paths, vec![path]);
         // the loaded request is a new one with one reference
@@ -628,6 +634,7 @@ fn active_groups_save_load_and_restore() {
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
         assert_eq!(lists[0].len(), 1);
+        assert!(lists[1..].iter().all(Vec::is_empty));
         let s = &lists[0][0];
         assert_eq!(s.units, vec![(1, true), (2, false)]);
         assert_eq!(s.type_counts, vec![(7, 1), (9, 1)]);

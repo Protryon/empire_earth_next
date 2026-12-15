@@ -253,6 +253,8 @@ pub trait GroupRecords {
     fn keeps(&self, test: u32, unit: u64) -> bool;
     fn class_count(&self) -> u64;
     fn player_upgrades(&self, player: u64) -> &[u64];
+    /// Published player handles in save order, including zero for an empty slot.
+    fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
     fn current_selection(&self) -> Option<(u64, u64)>;
@@ -344,8 +346,6 @@ pub trait GroupHost {
     fn area_effect_radius(&mut self, template: i64) -> f32;
     /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
     fn player_units(&mut self, player: u64) -> Vec<u64>;
-    /// the world's players `gWorld.mPlayers[0 .. gWorld.mNumPlayers]` (0 for an empty slot)
-    fn world_players(&mut self) -> Vec<u64>;
 }
 
 const UNIT_GONE: i64 = -10000;
@@ -2174,7 +2174,9 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
 pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
-    let players = h.world_players();
+    // Freeze the slots in the file header, but visit each group list only
+    // when its turn arrives. File and saved path callbacks can reenter.
+    let players = h.inspect(|_, records| records.world_players());
     file.write_ulong(players.len() as u32);
     for &player in &players {
         for list in SAVED_LISTS {
@@ -2232,7 +2234,7 @@ pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
 
 /// The loaded groups back at the loaded game's first tick (`EELoadActiveGroups`' `EEAfterLoad`).
 pub fn restore_all<H: GroupHost + PathWaits>(h: &mut H, lists: &mut [Vec<SavedGroup>]) {
-    let players = h.world_players();
+    let players = h.inspect(|_, records| records.world_players());
     for (l, saved) in lists.iter_mut().enumerate() {
         let player = players.get(l / SAVED_LISTS.len()).copied().unwrap_or(0);
         if player == 0 {
