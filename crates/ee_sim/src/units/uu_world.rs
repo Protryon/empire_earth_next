@@ -902,8 +902,14 @@ pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, 
 /// `height`: its rise (`wall_rise`; one tile without the model when `bare` or unplaced) on the tile's height. With
 /// `bare`, a tile without a wall is never above. The wall found (0: none) goes back with the answer.
 pub fn tile_top_above<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let map = h.map();
-    let tile = h.map_tile(map, x, y);
+    let tile = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        reader.tile_handle(map, [x, y])
+    });
+    top_above(h, tile, height, bare)
+}
+
+pub(super) fn top_above<H: UuWorld + ?Sized>(h: &mut H, tile: u64, height: f32, bare: bool) -> (bool, u64) {
     let mut wall = 0;
     if tile == 0 {
         return (false, wall);
@@ -940,9 +946,33 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     x2: i32,
     y2: i32,
 ) -> (bool, Option<u64>, i32, i32) {
-    let (map, capture) = h.read_placement(|r| (r.map_handle(), r.capture()));
-    let from = h.map_tile(map, x1, y1);
-    let to = h.map_tile(map, x2, y2);
+    let endpoints = h.read_placement(|reader| LineEndpoints::read(reader, [x1, y1], [x2, y2]));
+    check_line(h, endpoints)
+}
+
+pub(super) struct LineEndpoints {
+    start: Tile,
+    end: Tile,
+    from: u64,
+    to: u64,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl LineEndpoints {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, start: Tile, end: Tile) -> Self {
+        let map = reader.map_handle();
+        Self {
+            start,
+            end,
+            capture: reader.capture(),
+            from: reader.tile_handle(map, start),
+            to: reader.tile_handle(map, end),
+        }
+    }
+}
+
+pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
+    let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
     let mut last_y = 0;
     let mut last_x = 0;
     let mut blocked = false;
@@ -994,9 +1024,14 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
 /// `EEGetPathLengthTo` (0x24b8ac): the straight distance from the unit's tile to `tile` when a path search (bounded
 /// by the two tiles grown by half the larger side, at least one, at most `0x32` steps) reaches it, `tile` then its
 /// first path tile; else 10000 and `tile` (-1, -1).
-pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile, limit: u32, walls: bool) -> f32 {
-    let u = view(h, unit);
-    let from = [u.tile_x(), u.tile_y()];
+pub fn path_length_to<H: UuWorld + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    from: Tile,
+    tile: &mut Tile,
+    limit: u32,
+    walls: bool,
+) -> f32 {
     let to = *tile;
     let mut left = from[0];
     let mut right = from[0];

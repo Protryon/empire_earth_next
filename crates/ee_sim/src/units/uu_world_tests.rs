@@ -653,13 +653,15 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut w = World::new(16, 16);
     let unit = w.add(2, 2, 1, 1, |_| {});
     let mut tile = [8, 10];
+    let record = w.record(unit);
+    let origin = [record.tile_x(), record.tile_y()];
     w.path = Some([8, 10]);
-    assert_eq!(path_length_to(&mut w, unit, &mut tile, 100, false), 10.0);
+    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 100, false), 10.0);
     assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
-    assert_eq!(path_length_to(&mut w, unit, &mut tile, 3, false), 10000.0);
+    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 3, false), 10000.0);
     assert_eq!(tile, [-1, -1]);
 }
 

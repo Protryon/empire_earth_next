@@ -710,9 +710,10 @@ pub fn dock_ship_placement(
 }
 
 pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    let n = Note::begin(27);
-    n.u(unit).u(target);
-    let found = uu_spots::find_resource_spot(&mut Game, unit, target, io);
+    let (record, session) = recorded_actor(target);
+    let n = Note::for_session(27, Some(session));
+    n.u(unit).i(recorded_id(&record));
+    let found = uu_spots::find_resource_spot(&mut Game, unit, target, record, io);
     n.b(found).p(*io);
     found
 }
@@ -726,9 +727,10 @@ pub fn find_next_free_tile(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
 }
 
 pub fn wall_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    let n = Note::begin(29);
-    n.u(unit).u(target);
-    let found = uu_spots::wall_spot(&mut Game, unit, target, io);
+    let (record, session) = recorded_actor(target);
+    let n = Note::for_session(29, Some(session));
+    n.u(unit).i(recorded_id(&record));
+    let found = uu_spots::wall_spot(&mut Game, unit, target, record, io);
     n.b(found).p(*io);
     found
 }
@@ -917,27 +919,35 @@ pub fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corners: i32) {
 
 /// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).
 pub fn tile_top_above(x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let n = Note::begin(77);
+    let (tile, session) = super::uu_cases::read_records(|reader| {
+        let map = reader.map_handle();
+        (reader.tile_handle(map, [x, y]), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(77, Some(session));
     n.i(x.into()).i(y.into()).f(height).i(i64::from(bare));
-    let (above, found) = uu_world::tile_top_above(&mut Game, x, y, height, bare);
+    let (above, found) = uu_world::top_above(&mut Game, tile, height, bare);
     n.u(found).b(above);
     (above, found)
 }
 
 /// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
 pub fn line_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> (bool, Option<u64>, [i32; 2]) {
-    let n = Note::begin(78);
+    let (endpoints, session) = super::uu_cases::read_records(|reader| {
+        (uu_world::LineEndpoints::read(reader, [x1, y1], [x2, y2]), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(78, Some(session));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let (blocked, found, last_x, last_y) = uu_world::line_blocked(&mut Game, x1, y1, x2, y2);
+    let (blocked, found, last_x, last_y) = uu_world::check_line(&mut Game, endpoints);
     n.b(blocked).i(last_x.into()).i(last_y.into());
     (blocked, found, [last_x, last_y])
 }
 
 /// `EEGetPathLengthTo` (80) (`tile` in and out).
 pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-    let n = Note::begin(80);
-    n.u(unit).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
-    let r = uu_world::path_length_to(&mut Game, unit, tile, limit, walls);
+    let (record, session) = recorded_actor(unit);
+    let n = Note::for_session(80, Some(session));
+    n.i(recorded_id(&record)).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
+    let r = uu_world::path_length_to(&mut Game, unit, [record.tile_x(), record.tile_y()], tile, limit, walls);
     n.f(r).i(tile[0].into()).i(tile[1].into());
     r
 }
