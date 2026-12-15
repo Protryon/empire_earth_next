@@ -446,7 +446,7 @@ pub mod game {
 
     impl CkHost for Game {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            rec::MapSource::Active(0).read(|m| dock_tile(m, x, y)).flatten()
+            rec::MapSource::Active(0).read(|_, m| dock_tile(m, x, y)).flatten()
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)

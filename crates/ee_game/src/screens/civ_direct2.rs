@@ -24,7 +24,8 @@ fn player_handle(index: i64) -> u64 {
 /// Each upgrade and its class tables belong to the same world. Resolve
 /// both sides in one edit, including the optional projectile class.
 pub(crate) fn civh_put_range(up: usize, v: f32) {
-    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(up as u64, |upgrade, (class, projectile)| {
+    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade, table| {
+        let (class, projectile) = upgrade.linked_classes(table);
         if let Some(class) = class {
             ee_sim::units::improve::ee_units_upgrade_set_range(
                 &mut upgrade.fields,
@@ -37,7 +38,8 @@ pub(crate) fn civh_put_range(up: usize, v: f32) {
 }
 
 pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
-    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(up as u64, |upgrade, (class, _)| {
+    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade, table| {
+        let class = upgrade.class_id().and_then(|id| table.get(id));
         if let Some(class) = class {
             ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
         }

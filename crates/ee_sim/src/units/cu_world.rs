@@ -772,6 +772,15 @@ impl ContactDrain {
 }
 
 impl crate::units::step::UnitStep<'_> {
+    // A handle can remain allocated after its player has removed it from
+    // the ID bucket. Check membership immediately before detaching.
+    fn detach_loaded_contacts(self, saved_id: u32) -> Option<ContactDrain> {
+        if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
+            return None;
+        }
+        self.detach_contacts()
+    }
+
     fn detach_contacts(self) -> Option<ContactDrain> {
         let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
         ContactDrain::begin(peers, |peer| {
@@ -788,6 +797,16 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
     });
+    release_contacts(h, unit, drain);
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_loaded_contacts(unit: u64, saved_id: u32) {
+    let drain = crate::units::step::UnitStep::live(unit, |step| step.detach_loaded_contacts(saved_id));
+    release_contacts(&mut crate::units::cu_body::game::Game::default(), unit, drain);
+}
+
+fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
         h.dereference(first, unit);

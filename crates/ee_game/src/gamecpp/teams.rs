@@ -78,9 +78,9 @@ pub fn helper_new(h: P) {
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
 pub fn helper_from_world(h: P) -> ee_sim::units::player_areas::AreaIds {
-    let (world, ids) = teams::save_snapshot();
-    helper(h, |t| *t = world);
-    ids
+    let snapshot = teams::snapshot_with_wonders(0);
+    helper(h, |t| t.clone_from(&snapshot.teams));
+    snapshot.area_ids
 }
 
 /// Restore's `ioState.mTeams = mTeams`.
@@ -147,19 +147,9 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
 
 // ---- the main game form's team reads (were EEUIFMainGame.cpp's shims: screens main_form_calls.rs)
 
-/// Read the winning player and seconds remaining for the team's wonder victory.
-pub fn ee_screenscpp_team_wonder_countdown(team: u32, value: &mut u32) -> usize {
-    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value) as usize
-}
-
-/// `gWorld.GetNumTeams()`.
-pub fn ee_screenscpp_mf_num_teams() -> i64 {
-    teams::summary().count as i64
-}
-
 /// `gWorld.mTeams.size() > 0`.
 pub fn ee_screenscpp_mf_has_teams() -> bool {
-    teams::summary().count > 0
+    !teams::snapshot_with_wonders(0).teams.is_empty()
 }
 
 #[cfg(test)]
@@ -177,7 +167,7 @@ mod tests {
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
         assert_eq!(state_to_world(), 2);
-        assert_eq!(teams::save_snapshot().0, vec![vec![1, 2], vec![3], vec![4, 5]]);
+        assert_eq!(*teams::snapshot_with_wonders(0).teams, vec![vec![1, 2], vec![3], vec![4, 5]]);
         state_clear();
         assert_eq!(state_to_world(), 0);
         // a reused address starts empty; old helpers are dropped past the kept count

@@ -167,13 +167,15 @@ impl AgHost for AgGame {
         crate::units::eu_body::game::run_nearest_footprint_tile(u, target)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::rec::MapSource::Active(0).read(|m| m.tile(i64::from(x), i64::from(y)).is_some()).unwrap_or(false)
+        crate::units::rec::MapSource::Active(0)
+            .read(|_, m| m.tile(i64::from(x), i64::from(y)).is_some())
+            .unwrap_or(false)
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
         // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
         crate::units::rec::MapSource::Active(0)
-            .read(|m| {
+            .read(|_, m| {
                 let tile = m.tile(i64::from(x), i64::from(y))?;
                 Some((tile.height(), tile.terrain_type()))
             })
@@ -204,7 +206,8 @@ impl AgHost for AgGame {
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
-        crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
+        use crate::units::rec::{self, UnitKey};
+        rec::with_unit(UnitKey::ComplexOf(u), |c| c.complex.mCargo.len() as u32).unwrap_or(0)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
@@ -213,7 +216,7 @@ impl AgHost for AgGame {
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
         crate::units::rec::MapSource::Active(0)
-            .read(|m| m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec()))
+            .read(|_, m| m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec()))
             .unwrap_or_default()
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {

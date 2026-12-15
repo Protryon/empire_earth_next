@@ -46,14 +46,23 @@ pub trait GhostHost {
     type Guard;
     fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
-    fn count(&self) -> usize;
-    fn at(&self, i: usize) -> u64;
+    /// Total length and the next N handles from the same list observation.
+    fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]);
+    fn count(&self) -> usize {
+        self.parts::<0>(0).0
+    }
+    fn at(&self, i: usize) -> u64 {
+        self.parts::<1>(i).1[0]
+    }
     fn clear(&mut self);
     fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64;
     fn add(&mut self, g: u64) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
-    fn class(&self, index: i64) -> Class;
+    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N];
+    fn class(&self, index: i64) -> Class {
+        self.classes([index])[0]
+    }
     fn gate_class(&self, handle: u64) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
     fn farm_type(&self, player: u64) -> i64;
@@ -303,8 +312,12 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     let [x, y, _] = position.map(|v| v as i32);
     let mut direction = 0;
     let mut i = 0;
-    while i < h.count() {
-        let g = h.at(i);
+    loop {
+        // The previous part may have invoked a placement callback.
+        let (count, [g]) = h.parts(i);
+        if i >= count {
+            break;
+        }
         h.edit(g, |o| o.tile(x, y));
         let initial = h.placement(g);
         let class = initial.class;
@@ -326,7 +339,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
                     _ => {}
                 });
             }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if h.count() != 1 => {
+            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
                 let [tx, ty] = h.farm_slot(initial.tile, i as i32);
                 h.edit(g, |o| o.tile(tx, ty));
             }
@@ -392,7 +405,7 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
     if unit != 0 {
         h.release(unit);
     }
-    let [left, middle, right] = [0, 1, 2].map(|i| h.at(i));
+    let (_, [left, middle, right]) = h.parts(0);
     let [x, y] = tile;
     if h.terrain(x.into(), y.into()).is_none() {
         return;

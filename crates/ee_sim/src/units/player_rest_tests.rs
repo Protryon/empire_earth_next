@@ -165,7 +165,7 @@ impl RestHost for World {
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         self.observe(FinishLoad, unit, major as i64, minor as i64);
     }
-    fn loaded_media(&mut self, _: u64, start: usize) -> Option<(usize, u64)> {
+    fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
         for i in start..self.stats.len() {
             self.observe(ClassCount, 0, 0, 0);
             self.observe(ClassStats, 0, i as i64, 0);
@@ -173,7 +173,7 @@ impl RestHost for World {
             if stats != 0 {
                 self.observe(StatsMediaCount, stats, 0, 0);
                 if self.media.iter().any(|v| v.0 == stats && v.1 != 0) {
-                    return Some((i, stats));
+                    return Some(LoadedClass { index: i, stats, class: stats });
                 }
             }
         }
@@ -190,12 +190,11 @@ impl RestHost for World {
         (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
             .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
     }
-    fn load_media(&mut self, stats: u64) {
-        self.observe(StatsLoadMedia, stats, 0, 0);
-    }
-    fn stats_type(&mut self, stats: u64) -> u64 {
-        self.observe(StatsType, stats, 0, 0);
-        self.media.iter().find(|v| v.0 == stats).map_or(0, |v| v.2)
+    fn load_media(&mut self, player: u64, media: LoadedClass) {
+        self.observe(StatsLoadMedia, media.class, 0, 0);
+        self.observe(StatsType, media.stats, 0, 0);
+        let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
+        self.list_add(player, PlayerList::SoundClasses, kind);
     }
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);

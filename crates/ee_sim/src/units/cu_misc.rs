@@ -17,6 +17,11 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
 const TERRAIN_SPACE: i32 = 12;
+
+pub(super) fn water_or_space(terrain: i32) -> bool {
+    matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
+}
+
 /// `kMovementSeaOrSpace`
 const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -79,15 +84,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
         if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
             return;
         }
-        let tile = h.unit_tile(unit);
-        if tile == 0 {
-            return;
-        }
-        let terrain = h.tile_terrain(unit, tile);
-        if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER && terrain != TERRAIN_SPACE {
-            return;
-        }
-        let level = h.tile_level(unit, tile);
+        let Some(level) = h.water_level(unit) else { return };
         let mode = h.read_record(unit, Query::Class(ClassField::WaterKind));
         if level >= 0 && mode != 0 {
             if (level > 0 && mode == 2) || mode == 1 {

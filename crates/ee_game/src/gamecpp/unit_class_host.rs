@@ -85,15 +85,19 @@ mod upgrade_level_tests {
             (cls, proj, upgrade)
         });
         let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
-        let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+        let seen = ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, table| {
+            let (c, p) = u.linked_classes(table);
             change_level_with_classes(u, c, p, 9, 1);
             (c.unwrap().as_handle(), p.unwrap().as_handle())
         });
         assert_eq!(seen, Some((cls, proj)));
         let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         assert_eq!(after[9], before[9] + 1);
-        drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
-        crate::sim_world::with_world_mut(|w| w.unit_classes_mut().clear());
+        drop(crate::sim_world::with_world_mut(|w| {
+            let owner = w.remove_upgrade(upgrade);
+            w.unit_classes_mut().clear();
+            owner
+        }));
         ee_data::tables::ee_data_list_begin(list, 0);
     }
 }

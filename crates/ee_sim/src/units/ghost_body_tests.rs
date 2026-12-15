@@ -39,11 +39,9 @@ impl GhostHost for Mock {
         assert!(self.locked.get());
         self.changed = on;
     }
-    fn count(&self) -> usize {
-        self.ghosts.len()
-    }
-    fn at(&self, i: usize) -> u64 {
-        self.ghosts[i]
+    fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
+        let tail = self.ghosts.get(i..).unwrap_or_default();
+        (self.ghosts.len(), std::array::from_fn(|n| tail.get(n).copied().unwrap_or(0)))
     }
     fn clear(&mut self) {
         assert!(self.locked.get());
@@ -61,14 +59,14 @@ impl GhostHost for Mock {
         self.records.push((class, o));
         self.records.len() as u64
     }
-    fn class(&self, index: i64) -> Class {
-        Class {
+    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
+        indices.map(|index| Class {
             handle: index as u64,
             kind: index,
             size: 1,
             fixed: index == UNIT_TYPE_ROBOTIC_FARM,
             ..Default::default()
-        }
+        })
     }
     fn gate_class(&self, handle: u64) -> Class {
         self.class(handle as i64)

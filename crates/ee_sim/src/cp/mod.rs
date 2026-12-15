@@ -73,11 +73,16 @@ pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
     crate::units::rec::with_read(f)
 }
 
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+/// One uninterrupted change to computer-player records. Return any pending
+/// releases or random inputs before the game can re-enter the simulation.
+pub(crate) trait Change: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+
+    #[cfg(not(test))]
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
 }
 
 /// Loading and save capture resolve slots in the installed roster only.
@@ -157,6 +162,18 @@ impl Selection for UnitKey {
     }
 }
 
+#[cfg(not(test))]
+struct EditUnit<F>(UnitKey, F);
+
+#[cfg(not(test))]
+impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> Change for EditUnit<F> {
+    type Output = u64;
+
+    fn apply_in(self, world: &mut crate::World) -> u64 {
+        self.0.edit_in(world, self.1)
+    }
+}
+
 impl UnitKey {
     fn edit_in(
         self,
@@ -172,7 +189,7 @@ impl UnitKey {
     /// them is a separate step because it can run destruction callbacks.
     #[cfg(not(test))]
     fn detach(self, change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>) -> u64 {
-        cp_world_mut(|w| self.edit_in(w, change))
+        EditUnit(self, change).apply()
     }
 
     #[cfg(not(test))]

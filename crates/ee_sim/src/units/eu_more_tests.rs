@@ -292,10 +292,10 @@ fn rts_link_and_deferred_id_are_retired_together() {
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
     assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
-    assert_eq!(h.world.unit_ids.resolve(key, false), 0);
-    assert_eq!(h.world.unit_ids.resolve(key, true), unit as usize);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit as usize);
     rts_free_node(&mut h, unit);
-    assert_eq!(h.world.unit_ids.resolve(key, true), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), 0);
     initialize_rts(&mut h.world, unit, false);
     let u = h.unit(unit);
     assert!(u.rts.mIsValid && !u.rts.mIsNodeFreed && u.tile_node.is_none());

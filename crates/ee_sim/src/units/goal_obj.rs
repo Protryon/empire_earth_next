@@ -118,11 +118,6 @@ pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.start_time)
 }
 
-/// A goal object's `mStartTime` (0 for none/stale).
-pub fn goal_start_time(goal: u64) -> u32 {
-    goal_base(goal).map_or(0, |base| base.start_time)
-}
-
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
 pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.creation_time)
@@ -206,13 +201,13 @@ fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
     }
 }
 
-/// A movement order and its base flags must refer to the same generation.
-/// The location fields are also inherited by heal orders. Other bodies stay
-/// in the arena, even when a caller only wants the base fields.
+/// Copy the base flags and fixed fields from the same generation. A caller
+/// crossing a host callback must refresh this snapshot. Passenger manifests
+/// and exploration sets are never copied for base or movement queries.
 #[derive(Default)]
 pub(super) struct GoalOrder {
     pub base: Option<GoalBaseSnapshot>,
-    pub point: crate::units::location::OrderPoint,
+    pub body: crate::units::rust_goal::BodySnapshot,
 }
 
 impl GoalOrder {
@@ -221,21 +216,25 @@ impl GoalOrder {
         with_goals(|goals| Self::read_in(goals, goal))
     }
 
+    fn from_record(record: &crate::world::Goal) -> Self {
+        Self { base: Some(snapshot(record)), body: crate::units::rust_goal::BodySnapshot::from_state(&record.state) }
+    }
+
+    #[inline]
     fn read_in(goals: &Goals, goal: u64) -> Self {
-        use crate::units::location::OrderPoint;
         if let Some(record) = goals.get_raw(goal) {
-            return Self { base: Some(snapshot(record)), point: OrderPoint::from_state(&record.state) };
+            return Self::from_record(record);
         }
         // Standalone replay goals can have a body without an arena record.
         #[cfg(test)]
         if let Some(state) = goals.kind_state(goal) {
-            return Self { base: None, point: OrderPoint::from_state(state) };
+            return Self { base: None, body: crate::units::rust_goal::BodySnapshot::from_state(state) };
         }
         Self::default()
     }
 
     pub(super) fn auto_waypoint(&self) -> Option<bool> {
-        self.base.filter(|b| b.kind == GOAL_LOCATION).map(|_| self.point.location().auto_waypoint)
+        self.base.filter(|b| b.kind == GOAL_LOCATION).map(|_| self.body.location().auto_waypoint)
     }
 }
 
@@ -380,6 +379,7 @@ pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64,
 }
 
 enum Dispatch {
+    Explore(crate::units::explore::ExploreRead),
     Kind(u8),
     Build(crate::units::build::BuildRead, crate::units::build::Build),
     Patrol(crate::units::patrol::PatrolRead, crate::units::patrol::Patrol),
@@ -390,39 +390,53 @@ enum Dispatch {
 }
 
 fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> Dispatch {
-    let Some(record) = record else { return Dispatch::Kind(0) };
-    if matches!(action, GoalAction::Save | GoalAction::Load) && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT {
-        return Dispatch::Archive(record.kind, snapshot(record).into());
+    record.map(GoalOrder::from_record).unwrap_or_default().dispatch(action)
+}
+
+impl GoalOrder {
+    fn dispatch(self, action: GoalAction) -> Dispatch {
+        use crate::units::rust_goal::BodySnapshot;
+        let Some(record) = self.base else { return Dispatch::Kind(0) };
+        if matches!(action, GoalAction::Save | GoalAction::Load)
+            && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT
+        {
+            return Dispatch::Archive(record.kind, record.into());
+        }
+        match (record.kind, self.body) {
+            (crate::units::build::GOAL_BUILD_REPAIR, BodySnapshot::Build(b)) => {
+                if let Some(read) = crate::units::build::BuildRead::for_action(action) {
+                    return Dispatch::Build(read, b);
+                }
+            }
+            (crate::units::rust_goal::GOAL_PATROL, BodySnapshot::Patrol(p)) => {
+                if let Some(read) = crate::units::patrol::PatrolRead::for_action(action) {
+                    return Dispatch::Patrol(read, p);
+                }
+            }
+            (crate::units::rust_goal::GOAL_CAST_CALAMITY, BodySnapshot::Calamity(c)) => {
+                if let Some(read) = crate::units::calamity::CastRead::for_action(action) {
+                    return Dispatch::Calamity(read, c);
+                }
+            }
+            (GOAL_GATHER, BodySnapshot::Gather(g)) => {
+                if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
+                    return Dispatch::Gather(read, g);
+                }
+            }
+            (GOAL_LOCATION, BodySnapshot::Location(l)) => {
+                if let Some(read) = crate::units::location::LocationRead::for_action(action) {
+                    return Dispatch::Location(read, l);
+                }
+            }
+            (crate::units::rust_goal::GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
+                if let Some(read) = search.prepare(action) {
+                    return Dispatch::Explore(read);
+                }
+            }
+            _ => {}
+        }
+        Dispatch::Kind(record.kind)
     }
-    match (record.kind, &record.state) {
-        (crate::units::build::GOAL_BUILD_REPAIR, crate::world::GoalKind::Build(b)) => {
-            if let Some(read) = crate::units::build::BuildRead::for_action(action) {
-                return Dispatch::Build(read, *b);
-            }
-        }
-        (crate::units::rust_goal::GOAL_PATROL, crate::world::GoalKind::Patrol(p)) => {
-            if let Some(read) = crate::units::patrol::PatrolRead::for_action(action) {
-                return Dispatch::Patrol(read, *p);
-            }
-        }
-        (crate::units::rust_goal::GOAL_CAST_CALAMITY, crate::world::GoalKind::Calamity(c)) => {
-            if let Some(read) = crate::units::calamity::CastRead::for_action(action) {
-                return Dispatch::Calamity(read, *c);
-            }
-        }
-        (GOAL_GATHER, crate::world::GoalKind::Gather(g)) => {
-            if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
-                return Dispatch::Gather(read, *g);
-            }
-        }
-        (GOAL_LOCATION, crate::world::GoalKind::Location(l)) => {
-            if let Some(read) = crate::units::location::LocationRead::for_action(action) {
-                return Dispatch::Location(read, *l);
-            }
-        }
-        _ => {}
-    }
-    Dispatch::Kind(record.kind)
 }
 
 /// Keep the saved goal identity even when its generation has expired. Callers
@@ -478,6 +492,7 @@ impl GoalCall {
             Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut OpHost(host)),
             Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut OpHost(host)),
+            Dispatch::Explore(read) => read.run(targets, io, &mut OpHost(host)),
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
         }
@@ -487,12 +502,9 @@ impl GoalCall {
 /// Resolve the goal number and the operation against the same generation.
 /// A capture writes the number even if no host can answer the operation.
 fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
-    let prepare = |record: Option<&crate::world::Goal>| {
-        let (kind, id) = record.map_or((0, 0), |g| (g.kind, g.id));
-        (kind, id, GoalCall::from_record(goal, action, record))
-    };
-    let Some(id) = crate::ids::GoalId::from_raw(goal) else { return prepare(None) };
-    with_goals(|goals| prepare(goals.get(id)))
+    let order = if crate::ids::GoalId::from_raw(goal).is_some() { GoalOrder::read(goal) } else { GoalOrder::default() };
+    let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
+    (kind, id, GoalCall { goal, action, dispatch: order.dispatch(action) })
 }
 
 #[cfg(not(test))]
@@ -656,35 +668,38 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
 /// Clone a goal with its original construction argument. Release the read
 /// of the base fields before any constructor invokes its host.
 pub fn clone_goal(goal: u64) -> u64 {
-    clone_order(goal, None)
+    clone_order(goal, false)
 }
 
 /// The unit host historically dispatched kind zero and a false argument
 /// for missing goal handles, unlike the queue's clone which returns zero.
 pub(super) fn clone_unit_order(goal: u64) -> u64 {
-    clone_order(goal, Some((0, false)))
+    clone_order(goal, true)
 }
 
-fn clone_order(goal: u64, missing: Option<(u8, bool)>) -> u64 {
+fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
     let Some(op) = registered() else { return 0 };
-    let mut deferred = missing;
+    let mut deferred = None;
     let allocated = allocate(|world| {
         let record = world.goals().get_raw(goal)?;
-        deferred = Some((record.kind, record.b1c));
-        Some((copy_seed(record)?, record.b1c, ()))
+        if let Some(seed) = copy_seed(record) {
+            return Some((seed, record.b1c, ()));
+        }
+        // Referenced bodies need the host. Prepare the original state now,
+        // but create the new goal only after releasing the world.
+        deferred = Some((GoalCall::from_record(goal, GoalAction::Clone, Some(record)), record.b1c));
+        None
     });
     if let Some((copy, ())) = allocated {
         return copy;
     }
-    let Some((kind, arg)) = deferred else { return 0 };
+    let (call, arg) = match deferred {
+        Some(value) => value,
+        None if dispatch_missing => (GoalCall::from_record(goal, GoalAction::Clone, None), false),
+        None => return 0,
+    };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-    crate::units::rust_goal::run_goal(
-        (GoalAction::Clone, kind),
-        goal,
-        (0, u64::from(arg)),
-        &mut EeUnitsGoalIo::default(),
-        &host,
-    ) as u64
+    call.run((0, u64::from(arg)), &mut EeUnitsGoalIo::default(), &host) as u64
 }
 
 pub use crate::units::gather::gather_units;
@@ -880,7 +895,15 @@ mod tests {
         goals.set_kind_state(id.to_raw(), crate::world::goal::GoalKind::Gather(Gather::empty()));
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Gather(GatherRead::Work, _)));
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_GATHER)));
+        let order = GoalOrder::read_in(&goals, id.to_raw());
+        let copy = GoalCall::from_record(id.to_raw(), GoalAction::Clone, goals.get(id));
         goals.remove(id).unwrap();
+        let replacement = goals.alloc(GOAL_LOCATION, true, 0);
+        assert_eq!(order.base.unwrap().kind, GOAL_GATHER);
+        assert!(matches!(order.body, crate::units::rust_goal::BodySnapshot::Gather(_)));
+        assert!(matches!(copy.dispatch, Dispatch::Gather(GatherRead::Clone, _)));
+        assert!(GoalOrder::read_in(&goals, id.to_raw()).base.is_none());
+        assert!(GoalOrder::read_in(&goals, replacement.to_raw()).base.unwrap().b1c);
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Kind(0)));
     }
 

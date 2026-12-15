@@ -1001,19 +1001,33 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if dump {
         dump_out_of_synch(p, flags, frame);
     }
-    let (mut sum, mut unit) = ee_sim::units::ffi::unit_checksum_inputs(flags);
+    let groups = |world: &ee_sim::World| {
+        let players = (0..frame.world.num_players() as usize).map(|i| frame.player_at(i) as u64);
+        PlayerGroups::sync_checksum(world, players, flags)
+    };
+    let include_groups = flags & (0x200 | 0x40) != 0;
+    let (mut sum, mut unit) = if flags & (3 | 8 | 0x20) != 0 || include_groups {
+        GameGroups.inspect(|world, _| {
+            let (mut sum, first) = world.checksum_inputs(flags);
+            if first == 0 && include_groups {
+                sum = sum.wrapping_add(groups(world));
+            }
+            (sum, first)
+        })
+    } else {
+        (0, 0)
+    };
     let add = |sum: &mut u32, v: i64| *sum = sum.wrapping_add(v as u32);
-    let unit_flags = flags & !3;
-    while unit != 0 {
-        add(&mut sum, sys::checksum(unit as u64, unit_flags) as i32 as i64);
-        unit = hp(O::UnitNext, unit, &[]);
-    }
-    if flags & (0x200 | 0x40) != 0 {
-        let contribution = GameGroups.inspect(|world, _| {
-            let players = (0..frame.world.num_players() as usize).map(|i| frame.player_at(i) as u64);
-            PlayerGroups::sync_checksum(world, players, flags)
-        });
-        sum = sum.wrapping_add(contribution);
+    if unit != 0 {
+        let unit_flags = flags & !3;
+        while unit != 0 {
+            add(&mut sum, sys::checksum(unit as u64, unit_flags) as i32 as i64);
+            unit = hp(O::UnitNext, unit, &[]);
+        }
+        // A unit or goal callback may change the player lists or group members.
+        if include_groups {
+            sum = sum.wrapping_add(GameGroups.inspect(|world, _| groups(world)));
+        }
     }
     let r = p;
     let tick_sum =

@@ -30,7 +30,9 @@ impl GameOverHost for Game<'_> {
         crate::civilization::wonder_standings()
     }
     fn sole_team(&mut self) -> Option<Vec<u64>> {
-        ee_sim::app::teams_ffi::summary().sole_team.map(|members| members.into_iter().map(u64::from).collect())
+        ee_sim::app::teams_ffi::snapshot_with_wonders(0)
+            .sole_team()
+            .map(|members| members.iter().copied().map(u64::from).collect())
     }
     fn exists(&mut self, player: u64) -> bool {
         self.player(player).is_some()

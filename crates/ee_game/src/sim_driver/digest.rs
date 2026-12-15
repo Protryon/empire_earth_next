@@ -4,7 +4,8 @@
 //! Microsoft library prints it (13 hex digits, a zero as `0x0.0000000000000p+0`), the FNV-1a hashes of the C++.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_sim::world::WorldView;
+use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
+use ee_sim::world::{UnitView, WorldRead, WorldView};
 
 /// The digests' 64-bit FNV-1a hash and a count.
 pub struct Hash {
@@ -58,49 +59,53 @@ pub fn msvc_a(value: f64) -> String {
     format!("{sign}0x{lead}.{mantissa:013x}p{e_sign}{}", e.unsigned_abs())
 }
 
-/// The map's lines (`map size=.. tiles=..`, `mesh points=..`) and the units' (`unit ..` per unit, `units N hash`);
-/// false (with `map none`) without a map.
-fn world_lines<'a>(arena: &'a ee_sim::World, world: &WorldView<'a>, out: &mut Vec<String>) -> bool {
-    let Some(map) = world.map() else {
-        out.push("  map none".into());
-        return false;
-    };
-    let terrain = &map.as_map().terrain;
-    let size = map.size();
-    let mut tiles = Hash::default();
-    let mut points = Hash::default();
-    for y in 0..size {
-        for x in 0..size {
-            let at = (x | y << 16) as i32 as i64;
-            if let Some(t) = map.tile(x, y) {
-                tiles.count += 1;
-                tiles.long(at);
-                tiles.long(t.terrain_type() as i32 as i64);
-                tiles.float(t.height());
-                tiles.long(t.ai_value() as i64);
-            }
-            let (ux, uy) = (x as u32, y as u32);
-            if terrain.is_valid_tile(ux, uy) {
-                let tile = terrain.tile(ux, uy);
-                points.long(at);
-                points.long(tile.texture_set_id as i64);
-                points.long(tile.water_info as i64);
-            }
-            if terrain.is_valid_point(ux, uy) {
-                let point = terrain.point(ux, uy);
-                points.count += 1;
-                points.long(at);
-                points.float(point.z);
-                points.long(point.color_table_index as i64);
+struct EditorDigest<'a> {
+    out: &'a mut Vec<String>,
+    all: Hash,
+}
+
+impl PlayerUnitScan for EditorDigest<'_> {
+    fn begin(&mut self, world: &WorldView<'_>) -> bool {
+        let Some(map) = world.map() else { return false };
+        let out = &mut self.out;
+        let terrain = &map.as_map().terrain;
+        let size = map.size();
+        let mut tiles = Hash::default();
+        let mut points = Hash::default();
+        for y in 0..size {
+            for x in 0..size {
+                let at = (x | y << 16) as i32 as i64;
+                if let Some(t) = map.tile(x, y) {
+                    tiles.count += 1;
+                    tiles.long(at);
+                    tiles.long(t.terrain_type() as i32 as i64);
+                    tiles.float(t.height());
+                    tiles.long(t.ai_value() as i64);
+                }
+                let (ux, uy) = (x as u32, y as u32);
+                if terrain.is_valid_tile(ux, uy) {
+                    let tile = terrain.tile(ux, uy);
+                    points.long(at);
+                    points.long(tile.texture_set_id as i64);
+                    points.long(tile.water_info as i64);
+                }
+                if terrain.is_valid_point(ux, uy) {
+                    let point = terrain.point(ux, uy);
+                    points.count += 1;
+                    points.long(at);
+                    points.float(point.z);
+                    points.long(point.color_table_index as i64);
+                }
             }
         }
+        out.push(format!("  map size={size} tiles={} {}", tiles.count, hex(tiles.value)));
+        out.push(format!("  mesh points={} {}", points.count, hex(points.value)));
+        true
     }
-    out.push(format!("  map size={size} tiles={} {}", tiles.count, hex(tiles.value)));
-    out.push(format!("  mesh points={} {}", points.count, hex(points.value)));
-    let mut all = Hash::default();
-    for i in 0..world.num_players() as usize {
-        let Some(player) = world.player(i) else { continue };
-        for u in player.units_in(arena) {
+
+    fn player<'a>(&mut self, arena: &'a ee_sim::World, i: usize, units: impl Iterator<Item = UnitView<'a>>) {
+        let Self { all, out } = self;
+        for u in units {
             let c = u.complex_unit_in(arena);
             let m = c.map(|c| c.transform());
             let mut h = Hash::default();
@@ -136,19 +141,19 @@ fn world_lines<'a>(arena: &'a ee_sim::World, world: &WorldView<'a>, out: &mut Ve
             out.push(line);
         }
     }
-    out.push(format!("  units {} {}", all.count, hex(all.value)));
-    true
 }
 
-/// The world's digest lines (the editor's `Digest`, under the world's write lock: a step); false without a map.
-pub fn world_digest(out: &mut Vec<String>) -> bool {
-    crate::sim_world::with_world(|arena| {
-        let Some(world) = WorldView::from_world(arena) else {
-            out.push("  map none".into());
-            return false;
-        };
-        world_lines(arena, &world, out)
-    })
+/// Project the map first and then all published player chains under the
+/// editor step's existing write lock.
+pub fn world_digest(token: &WorldRead, out: &mut Vec<String>) -> bool {
+    let mut digest = EditorDigest { out, all: Hash::default() };
+    if !token.scan_player_units(PlayerSlots::Published, 0, &mut digest) {
+        out.push("  map none".into());
+        return false;
+    }
+    let all = digest.all;
+    out.push(format!("  units {} {}", all.count, hex(all.value)));
+    true
 }
 
 #[cfg(test)]

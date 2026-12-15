@@ -1467,7 +1467,7 @@ pub mod game {
             crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
         }
         fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
-            crate::units::rec::MapSource::Active(0).read(|m| m.tile(x.into(), y.into()).is_some()).unwrap_or(false)
+            crate::units::rec::MapSource::Active(0).read(|_, m| m.tile(x.into(), y.into()).is_some()).unwrap_or(false)
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
             crate::units::eu_body::game::move_to(unit, (x.into(), y.into()), true);
@@ -1542,8 +1542,9 @@ pub mod game {
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
+            use crate::units::rec::{self, UnitKey};
             if let Some(complex) =
-                crate::units::rec::with_complex_unit(unit, |u| (u.unit.mHitPoints > 0).then(|| u.as_handle())).flatten()
+                rec::with_unit(UnitKey::ComplexOf(unit), |u| (u.unit.mHitPoints > 0).then(|| u.as_handle())).flatten()
             {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::default(),

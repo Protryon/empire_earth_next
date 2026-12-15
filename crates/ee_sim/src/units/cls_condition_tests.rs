@@ -184,7 +184,7 @@ impl CondHost for Mock {
             ..Default::default()
         };
         match focus {
-            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::AutoWaypoint | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::Herd => {
@@ -737,6 +737,35 @@ fn goal_snapshot_requires_a_live_location_for_the_forced_flag() {
     world.goals_mut().remove(id);
     let g = Goal::from_world(&world, raw);
     assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, 0, false, false));
+}
+
+#[test]
+fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation() {
+    use crate::units::goals::EeUnitsGoalQueue;
+    let mut world = crate::World::new();
+    let active = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 1);
+    world.goals_mut().get_mut(active).unwrap().start_time = 17;
+    let current = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 22);
+    let waypoint = crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() };
+    world.goals_mut().set_kind_state(current.to_raw(), crate::world::GoalKind::Location(waypoint));
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(current);
+    unit.complex.mActiveGoal = Some(active);
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+        goals: vec![current.to_raw(), active.to_raw()],
+        ..Default::default()
+    }));
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let automatic = |world: &crate::World| TriggerState::read(world, handle, Focus::AutoWaypoint).auto_waypoint_queued;
+    let elapsed = |world: &crate::World| TriggerState::read(world, handle, Focus::GoalClock(active.to_raw())).elapsed;
+    assert!(automatic(&world));
+    assert_eq!(elapsed(&world), 0u32.wrapping_sub(17));
+    world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
+    assert!(!automatic(&world));
+    world.goals_mut().remove(active);
+    let replacement = world.goals_mut().alloc(GOAL_LOCATION as u8, false, 3);
+    world.goals_mut().get_mut(replacement).unwrap().start_time = 35;
+    assert_eq!(elapsed(&world), 0);
 }
 
 #[test]

@@ -3,19 +3,24 @@ use super::*;
 #[test]
 fn the_contacts_are_cleared_then_added_last_first() {
     let log = std::cell::RefCell::new(Vec::new());
-    let mut checks = 0;
+    let checks = std::cell::Cell::new(0);
+    let find = |id| {
+        checks.set(checks.get() + 1);
+        match id {
+            70 => 7,
+            80 if checks.get() <= 3 => 8,
+            _ => 0,
+        }
+    };
     restore_loaded_contacts(
         vec![(7, 70, vec![91, 0, 93]), (8, 80, vec![92]), (5, 51, vec![9])],
-        |id| {
-            checks += 1;
-            match id {
-                70 => 7,
-                80 if checks <= 3 => 8,
-                _ => 0,
+        find,
+        |id| u64::from(id) * 10,
+        |unit, id| {
+            if find(id) == unit {
+                log.borrow_mut().push((unit, None));
             }
         },
-        |id| u64::from(id) * 10,
-        |unit| log.borrow_mut().push((unit, None)),
         |unit, peer| log.borrow_mut().push((unit, Some(peer))),
     );
     assert_eq!(log.into_inner(), [(7, None), (8, None), (7, Some(930)), (7, Some(910))]);

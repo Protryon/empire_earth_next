@@ -313,11 +313,14 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn is_air_base(&mut self, unit: u64) -> bool {
         self.record(Trace::IsAirBase, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32 {
-        self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32
-    }
-    fn tile_level(&mut self, unit: u64, tile: u64) -> i8 {
-        self.record(Trace::TileLevel, unit, tile, 0, 0, &mut [0.0; 4]) as i8
+    fn water_level(&mut self, unit: u64) -> Option<i8> {
+        let tile = self.unit_tile(unit);
+        if tile == 0 {
+            return None;
+        }
+        let terrain = self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32;
+        crate::units::cu_misc::water_or_space(terrain)
+            .then(|| self.record(Trace::TileLevel, unit, tile, 0, 0, &mut [0.0; 4]) as i8)
     }
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::ComplexUnit, unit, other, 0, 0, &mut [0.0; 4]) as u64

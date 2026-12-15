@@ -18,9 +18,30 @@ pub fn count() -> usize {
     status().0
 }
 
+/// Read a consecutive group of preview parts and their bounds together.
+/// A gate needs three parts, ordinary placements need one, and the renderer
+/// only needs the list size and dirty flag before running media callbacks.
+pub(crate) struct Window<const N: usize> {
+    pub count: usize,
+    pub changed: bool,
+    pub parts: [Option<GhostId>; N],
+}
+
+pub(crate) fn window<const N: usize>(index: usize) -> Window<N> {
+    with_world(|world| {
+        let tail = world.app_ghosts.get(index..).unwrap_or_default();
+        Window {
+            count: count_in(world),
+            changed: world.ghost_units_changed,
+            parts: std::array::from_fn(|offset| tail.get(offset).copied()),
+        }
+    })
+}
+
 /// Snapshot the draw flag and bounds under the same borrow.
 pub fn status() -> (usize, bool) {
-    with_world(|w| (count_in(w), w.ghost_units_changed))
+    let header = window::<0>(0);
+    (header.count, header.changed)
 }
 
 /// Updates the draw flag separately from list membership, as in ghost placement.
@@ -35,7 +56,7 @@ pub fn at_in(w: &crate::World, i: usize) -> Option<GhostId> {
 
 /// The ghost `i` (`mGhostUnits[i]`), None past the end.
 pub fn at(i: usize) -> Option<GhostId> {
-    with_world(|w| at_in(w, i))
+    window::<1>(i).parts[0]
 }
 
 /// `mGhostUnits.size()`.
@@ -53,18 +74,46 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
     w.app_ghosts.pop()
 }
 
-// Finish the previous destruction and validate the next generation in one borrow.
-// A destructor can reenter, remove a ghost, or append another one.
-fn next_live(w: &mut crate::World, destroyed: Option<GhostId>) -> Option<(GhostId, Placement)> {
-    if let Some(id) = destroyed {
-        w.remove_ghost(id);
-    }
-    while let Some(id) = pop_in(w) {
-        if let Some(p) = Placement::read(w, id.to_raw()) {
-            return Some((id, p));
+/// A ghost is registered before its first media callback and removed after
+/// its last one. Both boundaries need the current player, class and camera.
+pub(crate) enum MediaStep {
+    Create { kind: usize, player: u64 },
+    DestroyNext { finished: Option<GhostId> },
+}
+
+impl MediaStep {
+    fn prepare(self, w: &mut crate::World) -> Option<(GhostId, Placement)> {
+        let mut id = match self {
+            Self::Create { kind, player } => {
+                let mut obj = crate::units::obj_fields::GhostObj::default();
+                obj.reset();
+                obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
+                obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+                w.register_ghost(obj)
+            }
+            Self::DestroyNext { finished } => {
+                if let Some(id) = finished {
+                    w.remove_ghost(id);
+                }
+                pop_in(w)?
+            }
+        };
+        // A destructor can reenter, remove a ghost, or append another one.
+        // A newly registered ghost is always live and is not yet on the list.
+        loop {
+            if let Some(p) = Placement::read(w, id.to_raw()) {
+                return Some((id, p));
+            }
+            if matches!(self, Self::Create { .. }) {
+                return None;
+            }
+            id = pop_in(w)?;
         }
     }
-    None
+
+    pub(crate) fn begin(self) -> Option<(GhostId, Placement)> {
+        with_world_mut(|w| self.prepare(w))
+    }
 }
 
 /// Clear placement ghosts in reverse order. The count check precedes the
@@ -76,7 +125,7 @@ pub fn clear() {
     }
     let _guard = crate::world::game_hooks::shared().ghost_units.lock();
     let mut destroyed = None;
-    while let Some((ghost, placement)) = with_world_mut(|w| next_live(w, destroyed.take())) {
+    while let Some((ghost, placement)) = (MediaStep::DestroyNext { finished: destroyed.take() }).begin() {
         #[cfg(not(test))]
         if crate::world::game_hooks::is_installed() {
             crate::units::ghost_more::destroy(placement);
@@ -124,6 +173,25 @@ mod tests {
     }
 
     #[test]
+    fn creation_captures_the_staged_owner_before_publication() {
+        let mut w = crate::World::new();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 9;
+        let player = w.register_unplaced_player(owner);
+        let (id, snapshot) = MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
+        assert_eq!(snapshot.player_id, Some(9));
+        assert_eq!(snapshot.player, player);
+        assert!(w.ghost(id).is_some());
+        assert_eq!(count_in(&w), 0);
+        push_in(&mut w, id);
+        let (last, placement) = MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
+        assert_eq!(last, id);
+        assert_eq!(placement.player_id, Some(9));
+        assert!(MediaStep::DestroyNext { finished: Some(last) }.prepare(&mut w).is_none());
+        assert!(w.ghost(id).is_none());
+    }
+
+    #[test]
     fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
         let mut w = crate::World::new();
         let first = w.register_ghost(Default::default());
@@ -132,6 +200,7 @@ mod tests {
         push_in(&mut w, last);
         push_in(&mut w, last);
         w.ghost_mut(last).unwrap().fields.mNoMedia = true;
+        let next_live = |w: &mut crate::World, finished| MediaStep::DestroyNext { finished }.prepare(w);
         let (removed, snapshot) = next_live(&mut w, None).unwrap();
         assert_eq!(removed, last);
         assert!(w.remove_ghost(last).is_some());
@@ -161,6 +230,11 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         set_changed(true);
+        let gate = window::<3>(0);
+        assert_eq!((gate.count, gate.changed), (2, true));
+        assert_eq!(gate.parts, [Some(a), Some(b), None]);
+        assert_eq!(window::<3>(1).parts, [Some(b), None, None]);
+        assert_eq!(window::<3>(usize::MAX).parts, [None; 3]);
         assert_eq!(status(), (2, true));
         clear();
         assert_eq!(status(), (0, true));

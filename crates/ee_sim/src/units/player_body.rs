@@ -1305,10 +1305,7 @@ pub mod game {
             CreateUpgrade { player, index }.apply();
         }
         fn destroy_upgrade(&mut self, player: u64, index: usize) {
-            let upgrade = player_upgrades::at(player, index);
-            if upgrade != 0 {
-                upgrade_media::game::destroy_upgrade(upgrade);
-            }
+            upgrade_media::game::destroy_player_upgrade(player, index);
         }
         fn upgrades_clear(&mut self, player: u64) {
             player_upgrades::clear(player);
@@ -1338,10 +1335,7 @@ pub mod game {
             native::PlayerEdit::ResetControls { player }.apply();
         }
         fn atc_delete(&mut self, player: u64, index: usize) {
-            if let Some(id) = with_player(player, |p| p.objects.mAirTraffic[index]).flatten() {
-                crate::units::atc::delete(id);
-            }
-            with_player_mut(player, |pl| pl.objects.mAirTraffic[index] = None);
+            crate::units::atc::delete(player, index);
         }
         fn atc_repair(&mut self, player: u64, index: usize) -> i32 {
             with_player(player, |p| p.objects.mAirTraffic[index])

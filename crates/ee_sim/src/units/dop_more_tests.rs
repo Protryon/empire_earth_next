@@ -1,5 +1,7 @@
 use super::*;
-use crate::units::obj_fields::with_doppelganger;
+fn image(dop: u64) -> crate::units::obj_fields::DoppelgangerObj {
+    crate::world::game_hooks::with_world(|w| *w.doppelganger(doppelganger_id(dop).unwrap()).unwrap())
+}
 fn configure(dop: u64, edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj)) {
     crate::world::game_hooks::with_world_mut(|w| edit(w.doppelganger_mut(doppelganger_id(dop).unwrap()).unwrap()));
 }
@@ -40,11 +42,11 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
     let mut called = false;
     release_model(dop, GraphicObjectHandle::from_raw(40), |model| {
         assert_eq!(model.raw(), 40);
-        assert_eq!(with_doppelganger(dop, |d| d.object.complex.mFrame), Some(77));
+        assert_eq!(image(dop).complex.mFrame, 77);
         called = true;
     });
     assert!(called);
-    let record = with_doppelganger(dop, |d| d.object.complex).unwrap();
+    let record = image(dop).complex;
     assert_eq!((record.mTileX, record.mTileY, record.mFrame), (-10000, -10000, 0));
     assert_eq!(record.mTransformation.m[1][3], 5.);
     assert!(record.mModel.is_null() && !record.mIsFoundation);
@@ -58,7 +60,7 @@ fn simple_images_do_not_consume_a_model_index() {
         d.complex.mModel = GraphicObjectHandle::from_raw(33);
     });
     assert_eq!(TakeImage.commit(dop).model, None);
-    assert_eq!(with_doppelganger(dop, |d| d.object.complex.mModel.raw()), Some(33));
+    assert_eq!(image(dop).complex.mModel.raw(), 33);
 }
 
 #[test]
@@ -75,7 +77,7 @@ fn only_a_repaired_and_loaded_model_is_placed() {
             dop,
             TakeImage.commit(dop).model.unwrap(),
             || {
-                assert_eq!(with_doppelganger(dop, |d| d.object.complex.mModel.is_null()), Some(true));
+                assert!(image(dop).complex.mModel.is_null());
                 repair
             },
             |id| {
@@ -89,7 +91,7 @@ fn only_a_repaired_and_loaded_model_is_placed() {
             },
         );
         assert_eq!(placed, (repair && load).then_some((false, 0, 5)));
-        let r = with_doppelganger(dop, |d| d.object.complex).unwrap();
+        let r = image(dop).complex;
         assert_eq!((r.mFrame, r.mModel.raw()), if repair && load { (11, 40) } else { (24, 0) });
     }
 }

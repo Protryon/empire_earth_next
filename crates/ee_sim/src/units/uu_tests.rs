@@ -194,6 +194,9 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl UuHost for Mock {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        read(self)
+    }
     fn published_map(&mut self) -> PublishedMap {
         PublishedMap { handle: MAP, size: 0 }
     }
@@ -353,8 +356,12 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn resource_users(&mut self, _unit: u64) -> i32 {
-        0
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
         self.draws.pop().unwrap_or(min)
@@ -871,4 +878,65 @@ fn ship_clearance_distinguishes_missing_center_and_missing_corner() {
         assert_eq!((x, y), (0, 0));
         0
     }));
+}
+
+#[test]
+fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UU_TYPE_FARM;
+    world.unit_classes_mut().insert(id, class);
+    let mut farm = Box::new(crate::world::Unit::new(true));
+    farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    farm.unit.mUnitClass = Some(id);
+    farm.unit.mHitPoints = 5;
+    farm.complex.mIsBuilt = true;
+    let (key, f) = world.units_mut().insert(farm, true);
+    let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    piece.unit.mComplexUnit = Some(key);
+    let (_, u) = world.units_mut().insert(piece, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), Some(f));
+    let mut worker = Box::new(crate::world::Unit::new(true));
+    worker.complex.mGatheredResource = Some(key);
+    let (_, h) = world.units_mut().insert(worker, true);
+    world.units_mut().set_gathering(h, true);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), None);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), Some(f));
+    world.units_mut().remove(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), None);
+}
+
+#[test]
+fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published_maps() {
+    use crate::world::{Map, Unit};
+    let mut w = crate::World::new();
+    let mut live = Box::new(Unit::new(false));
+    live.rts.mUnitID = 92;
+    let (_, first) = w.units_mut().insert(live, false);
+    let mut duplicate = Box::new(Unit::new(false));
+    duplicate.rts.mUnitID = 92;
+    let (_, second) = w.units_mut().insert(duplicate, false);
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(4, 5, Some(slot));
+    let tile = map.tile_mut(4, 5).unwrap();
+    for unit in [first, 0, u64::MAX, second] {
+        tile.add_unit_raw(unit);
+    }
+    let map = w.install_map(map);
+    assert_eq!((&w).map_handle(), 0);
+    assert_eq!((&w).occupants(map, [4, 5]), [second, 0, 0, first]);
+    assert!((&w).occupants(map, [-1, 5]).is_empty());
+    let mut units = vec![second, first];
+    sort_unique_by_id_descending(&mut &w, &mut units);
+    assert_eq!(units, [second]);
+    w.install_map(Box::new(Map::new(2.0)));
+    assert!((&w).occupants(map, [4, 5]).is_empty());
 }
