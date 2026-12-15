@@ -40,10 +40,12 @@ impl Fixture {
         rec::unit_in(&self.world, u).unwrap()
     }
 }
-impl Lifecycle for Fixture {
+impl UnitRecords for Fixture {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         change(&mut self.world)
     }
+}
+impl Lifecycle for Fixture {
     fn rts_reset(&mut self, u: u64) {
         self.log.push(RtsReset(self.unit(u).rts.mObjectKind.mValue))
     }
@@ -217,9 +219,9 @@ fn the_last_attacker_moves_its_reference() {
 #[test]
 fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
-    construct(&mut h, id, false);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mIsValid = true;
+    let (id, u) = construct(&mut h, unit, false, false);
     h.log.clear();
     clear(&mut h, u);
     assert!(!h.unit(u).rts.mIsValid);
@@ -230,12 +232,10 @@ fn clear_and_last_dereference_in_the_originals_order() {
 #[test]
 fn the_constructors_and_the_destructor_in_the_originals_order() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    let cx = &mut h.world.units_mut().get_mut(id).unwrap().complex;
-    cx.mDisabledReason = 4;
-    cx.mFlightTime = 12;
-    construct(&mut h, id, false);
-    construct(&mut h, id, true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mDisabledReason = 4;
+    unit.complex.mFlightTime = 12;
+    let (id, u) = construct(&mut h, unit, true, false);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
