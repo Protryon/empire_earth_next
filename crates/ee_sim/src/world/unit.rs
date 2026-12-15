@@ -21,6 +21,40 @@ use crate::ids::{SavedUnitId, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
+/// Select one record from a single arena. Only the legacy saved-ID lookup
+/// may fall back to the plain-state store. A retained ID never does.
+#[derive(Clone, Copy)]
+pub(crate) enum UnitKey {
+    Handle(u64),
+    Id(UnitId),
+    SavedOrLegacy(SavedUnitId),
+}
+
+impl From<u64> for UnitKey {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+impl UnitKey {
+    pub(crate) fn resolve(self, world: &crate::World) -> Option<(UnitId, &Unit)> {
+        let units = world.units();
+        let id = match self {
+            Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::Id(id) => id,
+            Self::SavedOrLegacy(saved) => {
+                if let Some(id) = units.id_by_saved(saved) {
+                    if let Some(unit) = units.get(id) {
+                        return Some((id, unit));
+                    }
+                }
+                units.id_of_handle(world.unit_store.object_of(saved.raw())?)?
+            }
+        };
+        Some((id, units.get(id)?))
+    }
+}
+
 /// The bounding volumes of a model built in the renderer (the farm's ground) that a unit's physical model holds in
 /// place of a GE model: its centre, its radius and its box (one frame; its internal transform is the identity).
 #[derive(Clone, Copy, Debug, PartialEq)]
