@@ -347,7 +347,7 @@ pub fn clear_g_world() {
 fn world_clear(w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    ee_sim::units::ffi::ee_units_world_clearing(true);
+    let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         super::picker::lock_default(true);
@@ -368,7 +368,7 @@ fn world_clear(w: P) {
     }
     world_unload_media(w);
     {
-        let _guard = crate::sim_world::shared().ghost_units.lock();
+        let _guard = session.ghost_units.lock();
         clear_ghosts();
     }
     let env = wf(w).mEnvironmentManager as P;
@@ -480,7 +480,11 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
+    ee_sim::units::player_save::player_load(
+        new as u64,
+        ee_sim::units::player_save::SaveFile { file, major, minor },
+        crate::tech_tree::host::Game,
+    );
     ee_sim::units::player_roster::kill_all(old as u64);
     drop_queued();
     for i in 0..num_players(w) {
@@ -1121,9 +1125,7 @@ fn world_load_media(w: P) {
     if media_loaded(w) {
         return;
     }
-    for e in LOAD_EFFECTS {
-        super::gfx_effect_load(e as u32, false);
-    }
+    crate::preload_media::effect_batch(LOAD_EFFECTS, true);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, true);
     }
@@ -1141,9 +1143,7 @@ fn world_unload_media(w: P) {
             unload_foundations(pl);
         }
     }
-    for e in UNLOAD_EFFECTS {
-        super::gfx_effect_unload(e as u32);
-    }
+    crate::preload_media::effect_batch(UNLOAD_EFFECTS, false);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, false);
     }

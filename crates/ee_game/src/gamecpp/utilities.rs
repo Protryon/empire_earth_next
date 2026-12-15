@@ -329,12 +329,13 @@ pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
 pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
     let u = unit as P;
     let mut at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
+    let session = crate::sim_world::shared();
     let graphic = if u == 0 {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+        let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
         at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+        let graphic = session.graphic_effects.get(EFFECT_CLICK_UNIT as u32);
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
             crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
         } else {

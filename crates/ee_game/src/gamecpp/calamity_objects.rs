@@ -434,19 +434,20 @@ fn active_push(m: P, c: P) {
 #[derive(Debug)]
 struct GameClass {
     handle: P,
+    table: Arc<ee_sim::world::graphic_effects::GraphicEffects>,
 }
 
 impl GameClass {
-    fn load(data: &EeCalamityData) -> Self {
+    fn load(data: &EeCalamityData, table: Arc<ee_sim::world::graphic_effects::GraphicEffects>) -> Self {
         let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
-        calamity_class_initialize(handle, data);
-        Self { handle }
+        calamity_class_initialize(&table, handle, data);
+        Self { handle, table }
     }
 }
 
 impl Drop for GameClass {
     fn drop(&mut self) {
-        release_class_media(self.handle);
+        release_class_media(&self.table, self.handle);
         // SAFETY: GameClass::load allocates this record once. Only this owner frees it.
         drop(super::take_boxed::<EeCalamityClassFields>(self.handle));
     }
@@ -503,6 +504,7 @@ pub fn calamity_load_classes(m: P, file: P) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut result = crate::gamecpp::gameops_direct::file_read_u_long(file, &[ptr(&mut count)], &[]) as i32;
     if result == 0 {
+        let env = environment().expect("registered environment for class load");
         let mut rows = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let mut read: u32 = 0;
@@ -511,9 +513,10 @@ pub fn calamity_load_classes(m: P, file: P) -> i32 {
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
-            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data))));
+            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data, Arc::clone(&env.graphic_effects)))));
         }
-        mgr(m).replace_classes(rows);
+        assert_eq!(Arc::as_ptr(&env.calamities) as P, m);
+        env.calamities.replace_classes(rows);
     }
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
@@ -775,17 +778,17 @@ fn unload_class_media(kl: P, player: P) {
     }
 }
 
-fn release_class_media(kl: P) {
+fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) {
     for resource in cc::ClassSnapshot::read(kl as u64, klass(kl)).releases() {
         match resource {
             cc::Release::Effect(effect) => {
-                crate::sim_world::shared().graphic_effects.release(effect as P);
+                table.release(effect as P);
             }
             cc::Release::Sample(sound) => {
                 crate::gamecpp::gameops_direct::sound_unload_sample(sound as P, &[], &[]);
             }
             cc::Release::Functor => {
-                functor_delete(klass(kl).mFunctor as P);
+                functor_delete(table, klass(kl).mFunctor as P);
                 klass(kl).mFunctor = std::ptr::null_mut();
             }
         }
@@ -793,14 +796,14 @@ fn release_class_media(kl: P) {
 }
 
 /// `GetMedia`: the class's effects (whether set, duration, size, delay) and sounds for the Rust tables.
-fn media(kl: P) -> EeCalamityClassMedia {
+fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCalamityClassMedia {
     let mut m = EeCalamityClassMedia::default();
     for (i, &e) in effects(kl).iter().enumerate() {
         if e == 0 {
             continue;
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
-        let fields = super::calamity_capture::gfx_effect(e);
+        let fields = table.read(e, |r| r.fields).unwrap_or_default();
         m.duration[i] = fields.mDuration as u32;
         m.size[i] = fields.mSize;
         m.time1[i] = fields.mTime1 as u32;
@@ -816,7 +819,7 @@ fn media(kl: P) -> EeCalamityClassMedia {
 
 /// `Initialize`: the common fields, the class's effects and sounds fetched as it fetched them, its numbers, its
 /// contagion functor (ee_tech calamity_class.rs).
-fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
+fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, data: &EeCalamityData) {
     let d = *data;
     cc::initialize_base(klass(kl), &d);
     let ids = [
@@ -832,12 +835,12 @@ fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
             continue;
         }
         if i < 4 {
-            let e = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[id as i64], &[]) as usize;
+            let e = table.get(id as u32);
             let k = klass(kl);
             *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
                 e as *mut _;
             if e != 0 {
-                crate::sim_world::shared().graphic_effects.retain(e);
+                table.retain(e);
             }
         } else if i == 4 {
             klass(kl).mSound =
@@ -847,17 +850,19 @@ fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
                 crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
         }
     }
-    let m = media(kl);
+    let m = media(table, kl);
     cc::fill(klass(kl), &d, &m);
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
-        klass(kl).mFunctor = functor_new(kl, kind) as *mut _;
+        klass(kl).mFunctor = functor_new(table, kl, kind) as *mut _;
     }
 }
 
 /// Build the class parameters and sounds for this phase.
 pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
-    let mut m = media(kl);
+    let session = crate::sim_world::shared();
+    let table = &session.graphic_effects;
+    let mut m = media(table, kl);
     if matches!(phase, cc::Phase::Update { .. }) {
         let variant = options_variant();
         m.quake_damage_factor = crate::gamecpp::gameops_direct::variant_quake_factor_f(0, &[variant], &[]) as f32;
@@ -869,7 +874,7 @@ pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(phase, kl, c, &run.params, [sound, secondary])
+    super::calamity_io::class_run(table, phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).
@@ -980,14 +985,14 @@ pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
 
 /// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
 /// effects each kind kept.
-fn functor_new(kl: P, kind: u32) -> P {
+fn functor_new(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, kind: u32) -> P {
     let fu =
         Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
     fobj(fu).fields = EeContagionFunctorFields::new(klass(kl), kind);
     let k = klass(kl);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         fobj(fu).effects[0] = k.mGraphicEffect2 as P;
-        crate::sim_world::shared().graphic_effects.retain(fobj(fu).effects[0]);
+        table.retain(fobj(fu).effects[0]);
     } else if kind == cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL {
         fobj(fu).effects[0] = k.mGraphicEffect3 as P;
     } else if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
@@ -998,12 +1003,12 @@ fn functor_new(kl: P, kind: u32) -> P {
 }
 
 /// `delete functor` (none when NULL): the fire's burning effect released.
-fn functor_delete(fu: P) {
+fn functor_delete(table: &ee_sim::world::graphic_effects::GraphicEffects, fu: P) {
     if fu == 0 {
         return;
     }
     if functor(fu).mKind == cc::EE_CALAMITY_FUNCTOR_FIRE {
-        crate::sim_world::shared().graphic_effects.release(functor_effect(fu, 0));
+        table.release(functor_effect(fu, 0));
     }
     // SAFETY: made by `functor_new`, deleted once (the class's media list clears its pointer)
     drop(super::take_boxed::<ContagionFunctor>(fu));

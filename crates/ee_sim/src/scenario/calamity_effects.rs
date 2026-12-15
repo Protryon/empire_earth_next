@@ -63,11 +63,13 @@ mod live {
     use super::*;
     use crate::ids::TechNodeId;
     use crate::scenario::{
-        entry::ScenarioGame, host::EeScenarioHost, unit_effects::complex_unit, world_views::read_unit,
+        entry::ScenarioGame,
+        host::EeScenarioHost,
+        unit_effects::complex_unit,
+        world_views::{read_unit, read_world, ScenarioUnit},
     };
     use crate::tech::{
-        calamity_cast_world, calamity_class::ClassKey, calamity_record::class_snapshot, nodes::EeTechNodeOp,
-        store as tech, tree_objects,
+        calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects,
     };
     use crate::units::{goal_calls, rec};
     use crate::world::game_hooks::world_unit;
@@ -102,13 +104,11 @@ mod live {
         NodeIds.query(Roster::Slot(player as usize))
     }
 
-    fn selected_kind(handle: u64) -> u32 {
-        target_kind(class_snapshot(ClassKey::Handle(handle)).map_or(0, |c| c.kind))
-    }
-
     impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
         fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
-            select(self.ctx.run_state_mut()?, class_snapshot(ClassKey::Index(kind.0)))
+            let state = self.ctx.run_state_mut()?;
+            let snapshot = read_world(|world| world.shared.environment.calamities.class(ClassKey::Index(kind.0)));
+            select(state, snapshot)
         }
 
         fn can_cast_calamity(&mut self, [x, y]: [i32; 2], target: Option<u32>) -> bool {
@@ -139,25 +139,36 @@ mod live {
             let Some(state) = self.ctx.run_state_mut() else { return };
             collect_nodes(state.lists(), node_ids(player), |id| {
                 let n = node(player, id);
-                tech::data_fields(n).expect("a loaded tech node").mCalamity == kind.0
-                    && tree_objects::walk_node(n, EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+                tech::data_fields(n).expect("a loaded tech node").mCalamity == kind.0 && tree_objects::is_available(n)
             });
         }
 
         fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
-            self.select_calamity(kind)?;
-            Some(selected_kind(self.ctx.run_state_mut()?.mCalamity))
+            self.select_calamity(kind)
         }
 
         fn valid_calamity_target(&mut self, caster: u32, target: TaskTarget) -> bool {
-            let class = self.ctx.run_state_mut().expect("effect run").mCalamity;
-            if class == 0 || !accepts(selected_kind(class), target) {
+            let handle = self.ctx.run_state_mut().expect("effect run").mCalamity;
+            if handle == 0 {
                 return false;
             }
-            let caster = complex_unit(caster);
+            let Some(mut cast) = read_world(|world| {
+                let class = world.shared.environment.calamities.class(ClassKey::Handle(handle))?;
+                if !accepts(target_kind(class.kind), target) {
+                    return None;
+                }
+                let caster = ScenarioUnit::PlayerBucket(caster).complex_in(world).map_or(0, |(handle, _)| handle);
+                let unit = match target {
+                    TaskTarget::Unit(id) => crate::units::uu_cases::world_unit_in(world, id),
+                    TaskTarget::Tile(..) => 0,
+                };
+                Some(calamity_cast_world::Cast::read(world, class, caster, unit, false))
+            }) else {
+                return false;
+            };
             match target {
-                TaskTarget::Unit(id) => calamity_cast_world::target(class, caster, world_unit(id)),
-                TaskTarget::Tile(x, y) => calamity_cast_world::location(class, caster, x as u32, y as u32),
+                TaskTarget::Unit(_) => cast.valid_target(),
+                TaskTarget::Tile(x, y) => cast.location(x as u32, y as u32),
             }
         }
 

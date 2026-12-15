@@ -291,7 +291,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
     }
     fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        traffic_for(unit, None).map_or(0, |c| atc::host_queue_length(c, p(unit)))
+        crate::units::rec::with_unit_and_class(unit, |world, airport, class| {
+            let id = atc::controller(world, airport, i64::from(class?.fields.mAirTrafficType))?;
+            Some(world.atcs().get(id).expect("live AtcId").queue_length(unit))
+        })
+        .flatten()
+        .unwrap_or_default()
     }
     fn exiting_id(&mut self, unit: u64) -> Option<u32> {
         let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);

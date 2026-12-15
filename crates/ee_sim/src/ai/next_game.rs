@@ -35,16 +35,18 @@ pub struct ScriptInputs<'a> {
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     open: lua_host::OpenFn,
+    world: crate::world::view::WorldPublication,
 }
 
 impl<'a> ScriptInputs<'a> {
     /// Specialize the Lua bindings when the script opens. No input reference
     /// survives in the persistent interpreter or its command closures.
     pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
+        token: &WorldRead,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E> }
+        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token.publication() }
     }
 }
 
@@ -1884,8 +1886,8 @@ fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Ent
     script
 }
 
-fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, open: Option<lua_host::OpenFn>) -> LuaHost {
-    let play = open.is_some();
+fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
+    let play = scripts.is_some();
     let config = Config {
         session: session.clone(),
         seed,
@@ -1894,7 +1896,8 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, open: Option<lua_ho
         read: Some(Box::new(|path: &str| read_script(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        open,
+        world: scripts.map(|s| s.world),
+        open: scripts.map(|s| s.open),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
     LuaHost::new(config)
@@ -1911,7 +1914,7 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
     with_next_mut(me, |s| s.bind_manifest(scripts.catalog));
-    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts.open));
+    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
     let (module, name) = with_next_mut(me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);

@@ -377,10 +377,16 @@ mod tests {
             e.mFields.mPlayer = 4;
             e.mFields.mIntValue1 = 39;
         });
-        store::with_mut(|s| queue_for_player(s, manager, Some(source), 7));
-        store::with_mut(|s| queue_for_player(s, manager, Some(source), 9));
+        crate::scenario::world_views::write_world(|world| {
+            queue_for_player(world.scenario_mut(), manager, Some(source), 7)
+        });
+        crate::scenario::world_views::write_world(|world| {
+            queue_for_player(world.scenario_mut(), manager, Some(source), 9)
+        });
         store::with_manager_mut(manager, |m| m.fields.mB234 = true);
-        store::with_mut(|s| queue_for_player(s, manager, Some(source), 10));
+        crate::scenario::world_views::write_world(|world| {
+            queue_for_player(world.scenario_mut(), manager, Some(source), 10)
+        });
         assert_eq!(store::with_effect(source, |e| e.mFields.mPlayer), Some(4));
         store::remove_element(source);
         let pending = store::with_manager(manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();

@@ -59,12 +59,29 @@ pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
 /// ```
 #[must_use = "hold this token while reading world views"]
 pub struct WorldRead {
-    // The registered RTS object has a stable address. Capture its identity
-    // once per scope, but always read its live fields after a callback.
-    published: Option<WorldRecords>,
-    _thread: PhantomData<std::rc::Rc<()>>,
+    publication: WorldPublication,
     #[cfg(debug_assertions)]
     owner: std::thread::ThreadId,
+}
+
+/// Stable game records captured from a read scope. A game owns the records
+/// across resets and outlives the Lua states it creates. This retains their
+/// identity only, never a player, tile, or a borrow of the arena.
+#[derive(Clone, Copy)]
+pub(crate) struct WorldPublication {
+    records: Option<WorldRecords>,
+    _thread: PhantomData<std::rc::Rc<()>>,
+}
+
+impl WorldPublication {
+    /// The caller must already own simulation access, as for WorldRead::begin.
+    pub(crate) fn read(self) -> WorldRead {
+        WorldRead {
+            publication: self,
+            #[cfg(debug_assertions)]
+            owner: std::thread::current().id(),
+        }
+    }
 }
 
 /// Published player slots can differ from installed players while loading.
@@ -151,7 +168,11 @@ impl WorldRead {
 
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
-        self.published.map(WorldView::at)
+        self.publication.records.map(WorldView::at)
+    }
+
+    pub(crate) fn publication(&self) -> WorldPublication {
+        self.publication
     }
 
     /// Opens a read of the world. It takes no lock: a token is the caller's statement that it holds the world
@@ -166,13 +187,30 @@ impl WorldRead {
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
     pub fn begin() -> WorldRead {
-        WorldRead {
-            published: crate::world::game_hooks::hooks().map(|h| h.records),
-            _thread: PhantomData,
-            #[cfg(debug_assertions)]
-            owner: std::thread::current().id(),
-        }
+        WorldPublication { records: crate::world::game_hooks::hooks().map(|h| h.records), _thread: PhantomData }.read()
     }
+}
+
+#[test]
+fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback() {
+    use super::view_tests::FakeWorld;
+    let mut first = Box::new(FakeWorld::default());
+    let mut second = Box::new(FakeWorld::default());
+    first.rts.mNumPlayers = 3;
+    second.rts.mNumPlayers = 7;
+    let publish = |game: &FakeWorld| {
+        WorldPublication { records: Some(WorldView::fixture(game).fixture_records()), _thread: PhantomData }
+            .read()
+            .publication()
+    };
+    let owner = publish(&first);
+    let other = publish(&second);
+    let count = |input: WorldPublication| input.read().view().unwrap().num_players();
+    assert_eq!(count(owner), 3);
+    assert_eq!(count(other), 7);
+    first.rts.mNumPlayers = 5;
+    assert_eq!(count(owner), 5);
+    assert_eq!(count(other), 7);
 }
 
 impl Drop for WorldRead {

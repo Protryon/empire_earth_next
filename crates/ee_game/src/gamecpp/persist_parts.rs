@@ -199,11 +199,13 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     r = if pl == 0 {
         PF_FAILED
     } else if ee_sim::units::player_kind::is_computer(pl as u64) {
-        ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64
+        ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64, crate::tech_tree::host::Game)
+            as i64
     } else {
         ee_sim::units::player_save::player_load(
             pl as u64,
             ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
+            crate::tech_tree::host::Game,
         ) as i64
     };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
