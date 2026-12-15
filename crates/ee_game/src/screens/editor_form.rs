@@ -676,6 +676,8 @@ impl EditorForm {
         self.select_tab(h, EDITOR_TABS[0].flag, 0);
         self.model().switching = true;
         let post = if test {
+            #[cfg(not(test))]
+            crate::gamecpp::world::rebuild_active(self.owner);
             if op(h, EE_SCREENS_SEFM_OP_TEST_PREPARE, [0; 3], [1, 0, 0, 0], [0.0; 4]) != 0 {
                 EE_SCREENS_SEFM_POST_404
             } else {

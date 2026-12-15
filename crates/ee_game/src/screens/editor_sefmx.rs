@@ -109,7 +109,6 @@ pub const EE_SCREENS_SEFMX_SEELX: u32 = 6200;
 /// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
 pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
-pub const EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: u32 = 117;
 pub const EE_SCREENS_SEFMX_IN_EDITOR: u32 = 118;
 /// The camera's `SetMode(i0)`, `SetMode(gGamePreferences.mSettings.mZoomStyle)`, `SetOffsetTurn(sSefxTurn, i0 !=
 /// 0)`, `SetChanged()`; `gWorld.RefreshUnits()`; `gSightUpdatesEnabled = false`; `sSefxTurn = GETransformation()`,
@@ -506,10 +505,7 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             }
             0
         }
-        EE_SCREENS_SEFM_OP_TEST_PREPARE => {
-            on(x, EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS, 0, 0);
-            on(x, EE_SCREENS_SEFMX_IN_EDITOR, 0, 0)
-        }
+        EE_SCREENS_SEFM_OP_TEST_PREPARE => on(x, EE_SCREENS_SEFMX_IN_EDITOR, 0, 0),
         EE_SCREENS_SEFM_OP_OPEN_CAMERA => {
             on(x, EE_SCREENS_SEFMX_TURN_RESET, 0, 0);
             st(x, EE_SCREENS_SEFMX_CAMERA_MODE, [0; 3], [2, 0, 0, 0], none);
