@@ -217,8 +217,8 @@ fn in_some_slot(u: &UnitView) -> bool {
     })
 }
 
-fn id_of(handle: u64) -> i64 {
-    ee_sim::units::unit_geom::with_unit(handle, |u| i64::from(u.id())).unwrap_or(-1)
+fn id_of(t: &WorldRead, handle: u64) -> i64 {
+    UnitView::of(t, handle).map_or(-1, |u| i64::from(u.id()))
 }
 
 fn point(x: f32, y: f32) -> String {
@@ -271,7 +271,7 @@ fn build_queue(u: &UnitView) -> Vec<u64> {
     Call::new(Op::BuildQueue).h(u.handle()).run().sink.ids.iter().map(|&h| h as u64).collect()
 }
 
-fn queue_text(u: &UnitView) -> String {
+fn queue_text(t: &WorldRead, u: &UnitView) -> String {
     let queue = build_queue(u);
     if queue.is_empty() {
         return "queue:-".into();
@@ -345,7 +345,7 @@ fn judge_repair(t: &WorldRead, s: &mut OrderState) {
             judge_unchanged(row, &u);
             continue;
         };
-        let found = queue_text(&u);
+        let found = queue_text(t, &u);
         if !is_living(&u) || !is_citizen(&u) || !u.commandable() {
             skip(row, "not-a-commandable-living-citizen", found);
             continue;
@@ -476,7 +476,7 @@ pub fn message(t: &WorldRead, msg: u64, kind_type: u64, local: bool, phase: i32)
         }
         let group = boxsel::active_group();
         for &h in group.iter().flatten() {
-            let Some((id, g)) = ee_sim::units::unit_geom::with_unit(h, |u| (i64::from(u.id()), u.goal_handle())) else {
+            let Some((id, g)) = UnitView::of(t, h).map(|u| (i64::from(u.id()), u.goal_handle())) else {
                 continue;
             };
             let gathering = target.is_some_and(|tu| goal(g).is_some_and(|g| g.class == 0 && g.target == tu.handle()));
@@ -615,7 +615,7 @@ fn selected(ids: &[i64]) -> bool {
             for i in 0..g.len() {
                 let h = g.unit_handle(i);
                 if h != 0 {
-                    group.push(id_of(h));
+                    group.push(id_of(scope.token(), h));
                 }
             }
         }
