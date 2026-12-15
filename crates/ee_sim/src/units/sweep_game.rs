@@ -91,10 +91,10 @@ impl ActiveGroups for Game {
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups, group as go::G, goal, queued);
     }
-    fn enqueue_and_plan(&mut self, group: u64) {
+    fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender) {
         let player = go::player_of(group);
         crate::units::group_host::with_lists(player, |groups| groups.pending.push(group));
-        crate::units::ag_host::ee_units_ag_plan(group);
+        crate::units::ag_host::ee_units_ag_plan(markers, group);
     }
     fn tell(&mut self, group: u64, unit: u64) {
         let at = position(unit);

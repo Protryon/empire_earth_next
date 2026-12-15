@@ -297,7 +297,7 @@ impl GroupHost for GameGroups {
         go::with_fields_mut(group, |fields| fields.set_values(&values));
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-        crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame, goal)
+        crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame(None), goal)
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal(goal);
