@@ -154,11 +154,6 @@ pub fn shared() -> Arc<SharedWorld> {
     }
 }
 
-pub fn environment() -> Option<Arc<super::environment::Environment>> {
-    #[cfg(not(any(test, feature = "test-world")))]
-    hooks()?;
-    Some(Arc::clone(&shared().environment))
-}
 
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
