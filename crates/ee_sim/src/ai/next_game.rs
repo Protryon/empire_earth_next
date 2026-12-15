@@ -1445,29 +1445,11 @@ struct Incident {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Losses {
+struct Losses {
     hits: BTreeMap<i32, LossHit>,
     incidents: Vec<Incident>,
     next_id: i32,
     time: i32,
-}
-
-fn with_losses<R>(id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
-    crate::ai::ai_world_mut(|w| {
-        let all = &mut w.ai_losses;
-        if all.len() < 64 {
-            all.resize_with(64, Losses::default);
-        }
-        let l = &mut all[id];
-        if now < l.time {
-            // a new game in the same process
-            l.hits.clear();
-            l.incidents.clear();
-            l.next_id = 0;
-        }
-        l.time = now;
-        f(l)
-    })
 }
 
 const DOING: [&str; 14] = [
@@ -1609,11 +1591,11 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
         let (x, y) = xy(&u);
         let unit_id = u.id() as i32;
         // (the reset first, then the scan of the world, as the C++)
-        with_losses(id as usize, now, |_| ());
+        trace::with_losses(&g.session, id as usize, now, |_| ());
         let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
         let what = doing(&g, &c);
         let distance = town_distance(me, x, y);
-        with_losses(id as usize, now, |l| {
+        trace::with_losses(&g.session, id as usize, now, |l| {
             let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
                 Some(k) => k,
                 None => {
@@ -1667,7 +1649,7 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
         }
         let boat = category == CAT_NAVAL_CITIZEN;
         let now = g.world.game_time() as i32;
-        with_losses(id as usize, now, |_| ());
+        trace::with_losses(&g.session, id as usize, now, |_| ());
         let (x, y) = xy(&u);
         let killer = g.unit(c.last_attacker_handle());
         let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
@@ -1701,7 +1683,7 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
         let distance = town_distance(me, x, y);
         let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
         let unit_id = u.id() as i32;
-        let (what, hit_ms, inc_id, inc_ms) = with_losses(id as usize, now, |l| {
+        let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
             if let Some(h) = l.hits.remove(&unit_id) {
                 what = h.what;
@@ -1739,7 +1721,7 @@ fn trace_incidents(session: &Session, me: CpHandle, id: u32, now: i32) {
     if !trace_on(session) || id >= 64 {
         return;
     }
-    let lines = with_losses(id as usize, now, |l| {
+    let lines = trace::with_losses(session, id as usize, now, |l| {
         let mut lines = Vec::new();
         let mut k = l.incidents.len();
         while k > 0 {
