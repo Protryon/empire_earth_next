@@ -5,7 +5,7 @@
 
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
-use crate::units::dop_records::UnitEdit;
+use crate::units::dop_records::{RecordEdit, UnitEdit};
 use crate::units::dop_save;
 use crate::units::player_save::SaveCtx;
 use crate::units::rec::{with_unit, with_unit_mut};
@@ -207,17 +207,10 @@ impl Loader for Context {
         with_unit_mut(self.unit, f);
     }
     fn launcher_class(&mut self, index: u32) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(id) = w.units().id_of_handle(self.unit) {
-                restore_launcher_class(w, id, index);
-            }
-        });
+        RecordEdit::LauncherClass(index).commit(self.unit);
     }
     fn scale(&mut self, saved: f32) {
-        let scale = saved_scale(saved, self.loading_scenario, || {
-            crate::units::rec::with_unit_class(self.unit, |_, c| c.fields.mScale)
-        });
-        self.edit(UnitEdit::Scale(scale));
+        RecordEdit::Scale { saved, scenario: self.loading_scenario }.commit(self.unit);
     }
     fn start_action(&mut self, action: u32) {
         let unit = self.unit;
@@ -302,17 +295,22 @@ impl Loader for Context {
         let mut r = load_queues(self, |ctx, index| {
             let unit = ctx.unit;
             let file = ctx.file.as_ptr();
-            if index as usize >= crate::units::goals::unit_queues(unit).len() {
+            // Take the owned queue before the first file callback. A save may
+            // contain more queues than the unit's class supplies.
+            let mut queued = None;
+            ctx.update(|u| {
+                if (index as usize) < u.goal_queues().len() {
+                    let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };
+                    queued = Some(match u.owned_goal_queue_mut(index as usize) {
+                        Some(slot) => std::mem::replace(slot, empty),
+                        None => empty,
+                    });
+                }
+            });
+            let Some(mut q) = queued else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
                 return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
-            }
-
-            let mut q = crate::units::goals::with_queue(unit, index as usize, |q| {
-                let taken = std::mem::take(q);
-                q.unit = unit;
-                taken
-            })
-            .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
+            };
             let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
             crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
             r
