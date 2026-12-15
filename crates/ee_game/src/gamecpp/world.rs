@@ -537,12 +537,9 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     set_player(w, index as i32, new);
     let tech = crate::tech_tree::objects::player_tree(new);
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
-    let mut k: i64 = 0;
-    while k < super::app_direct::num_pending(new) {
-        let u = direct::pending_unit(new, k);
-        direct::update_tile(u, m as P);
-        ee_sim::units::placement::queue(u as u64, 0);
-        k += 1;
+    let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
+    while let Some(next) = pending.next_on(m as u64) {
+        ee_sim::units::placement::queue(next.unit, 0);
     }
     rts_release_pending(new);
     super::app_direct_ops::tech_apply_saved(tech);
@@ -1070,18 +1067,15 @@ fn world_create_players(w: P, st: P) {
                 end as i32,
             );
         }
-        let mut j: i64 = 0;
-        while j < super::app_direct::num_pending(pl) {
-            let u = direct::pending_unit(pl, j);
-            direct::update_tile(u, sf(st).mMap as P);
-            if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+        let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
+        while let Some(next) = placements.next_on(sf(st).mMap as u64) {
+            if !sf(st).mIsLoadedGame && next.linked {
                 ee_sim::units::cu_world::make_area_effects(
                     &mut ee_sim::units::cu_body::game::Game::default(),
-                    u as u64,
+                    next.unit,
                 );
             }
-            ee_sim::units::placement::queue(u as u64, 0);
-            j += 1;
+            ee_sim::units::placement::queue(next.unit, 0);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);
@@ -1539,26 +1533,6 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    use super::P;
-    #[cfg(not(test))]
-    use std::ffi::c_void;
-
-    /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
-    pub fn pending_unit(player: P, index: i64) -> P {
-        #[cfg(not(test))]
-        return ee_sim::units::player_units::pending_unit(player as u64, index as u32 as usize).unwrap_or(0) as P;
-        #[cfg(test)]
-        panic!("no C++ in the tests (the pending unit {player:#x} {index})")
-    }
-
-    /// `unit->RTSUnit::UpdateTile(map)`.
-    pub fn update_tile(unit: P, map: P) {
-        #[cfg(not(test))]
-        crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
     pub fn apply_pending() {
         #[cfg(not(test))]
         ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
