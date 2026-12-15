@@ -43,9 +43,12 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     ignore_owner: bool,
     flag: &mut Option<bool>,
 ) -> bool {
-    let map = h.map();
-    let tile = h.map_tile(map, x, y);
-    let cls = UuClassView(h.class_of_type(unit_type).fields, 0);
+    let (map, tile, cls) = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let tile = reader.tile_handle(map, [x, y]);
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        (map, tile, UuClassView(class.fields, 0))
+    });
     let mut result = tile != 0;
     if tile == 0 {
         return result;
@@ -77,11 +80,12 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
         result = h.tile_visible_to(tile, player);
     }
     if result {
-        if h.map_tile(map, x + 1, y) == 0
-            || h.map_tile(map, x - 1, y) == 0
-            || h.map_tile(map, x, y - 1) == 0
-            || h.map_tile(map, x, y + 1) == 0
-        {
+        if h.read_placement(|reader| {
+            reader.tile_handle(map, [x + 1, y]) == 0
+                || reader.tile_handle(map, [x - 1, y]) == 0
+                || reader.tile_handle(map, [x, y - 1]) == 0
+                || reader.tile_handle(map, [x, y + 1]) == 0
+        }) {
             result = false;
         } else {
             let terrain = h.tile_terrain(tile);

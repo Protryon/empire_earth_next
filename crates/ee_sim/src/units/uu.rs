@@ -358,10 +358,18 @@ pub struct PublishedMap {
     pub size: i32,
 }
 
+/// A class's record (`ee_units_uu_host_class` was).
+pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
+    let (land_building, flies_over) = class_flags(c);
+    EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
+}
+
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
     fn map_handle(&mut self) -> u64;
+    fn tile_handle(&mut self, map: u64, at: Tile) -> u64;
+    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass>;
     fn occupants(&mut self, map: u64, at: Tile) -> Vec<u64>;
     fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool;
@@ -376,6 +384,16 @@ pub trait PlacementReader {
 impl PlacementReader for &crate::World {
     fn map_handle(&mut self) -> u64 {
         crate::units::rec::MapSource::Published.select(self).map_or(0, |map| map.as_handle())
+    }
+    fn tile_handle(&mut self, map: u64, [x, y]: Tile) -> u64 {
+        crate::units::rec::MapSource::Active(map)
+            .select(self)
+            .and_then(|m| m.tile(x.into(), y.into()))
+            .map_or(0, |t| t.as_handle())
+    }
+    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
+        let class = crate::units::rec::ClassRef::at(slot)?.resolve(self)?;
+        Some(class_record(&ClassView::from_class(class)))
     }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
         // A published map can differ from the active editor map. Match
@@ -404,6 +422,12 @@ impl PlacementReader for &crate::World {
 impl<H: UuHost> PlacementReader for H {
     fn map_handle(&mut self) -> u64 {
         self.map()
+    }
+    fn tile_handle(&mut self, map: u64, [x, y]: Tile) -> u64 {
+        self.map_tile(map, x, y)
+    }
+    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
+        Some(self.class_of_type(slot as i32))
     }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
         let tile = self.map_tile(map, x, y);
@@ -461,7 +485,9 @@ pub trait UuHost {
         self.read_placement(|r| r.placed(obj, overlap))
     }
     /// `gUnitClassTable[unit_type]`'s record
-    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass;
+    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
+        self.read_placement(|reader| reader.class_at(unit_type as usize).unwrap_or_default())
+    }
     /// a class object's record
     fn class(&mut self, class: u64) -> EeUnitsUuClass;
     /// `obj->GetPosition(out)` (virtual)
@@ -1480,13 +1506,14 @@ pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
     obj: u64,
     reservation: Option<(u64, [f32; 3])>,
 ) -> bool {
-    let unit = h.read_placement(|reader| {
+    let (unit, t) = h.read_placement(|reader| {
         if let Some((group, point)) = reservation {
             reader.reservation(group, point);
         }
-        reader.record(obj)
+        let unit = reader.record(obj);
+        let map = reader.map_handle();
+        (unit, reader.tile_handle(map, at))
     });
-    let t = tile(h, at[0], at[1]);
     stand_on_tile(h, at, obj, unit, t)
 }
 

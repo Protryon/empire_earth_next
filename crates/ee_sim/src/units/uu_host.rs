@@ -9,7 +9,7 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{class_flags, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
+use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
@@ -54,17 +54,6 @@ fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
     crate::units::rec::with_group(group, f).unwrap_or_default()
 }
 
-/// A class's record (`ee_units_uu_host_class` was).
-fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
-    let (land_building, flies_over) = class_flags(c);
-    EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
-}
-
-pub(super) fn class_for_slot(index: usize) -> Option<EeUnitsUuClass> {
-    let slot = super::rec::ClassRef::at(index)?;
-    super::rec::with_class_ref(slot, |c, _| class_record(&ClassView::from_class(c)))
-}
-
 /// The game's world.
 pub struct Game;
 
@@ -107,9 +96,6 @@ impl UuHost for Game {
         crate::terrain::ground::mesh_z(x, y)
     }
 
-    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        class_for_slot(unit_type as usize).unwrap_or_default()
-    }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         class_read(class_obj, |c| class_record(&c))
     }
