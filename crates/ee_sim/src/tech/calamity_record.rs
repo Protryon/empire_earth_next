@@ -273,8 +273,9 @@ impl Calamities {
             .position(|row| row.as_ref().map_or(0, |c| c.snapshot.handle) == handle)
     }
 
-    pub fn active_index(&self, handle: usize) -> Option<usize> {
-        self.active.read().unwrap().iter().position(|&(h, _)| h == handle)
+    /// The most recently added live instance, in the same order used for saves.
+    pub fn last_active(&self, class_enum: i32) -> Option<usize> {
+        self.active.read().unwrap().iter().rev().find_map(|&(handle, kind)| (kind == class_enum).then_some(handle))
     }
 
     pub fn active_count(&self) -> usize {
@@ -332,13 +333,15 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     index.add_active(10, 23);
     index.add_active(5, 4);
     index.add_active(7, 23);
+    assert_eq!(index.last_active(23), Some(7));
     index.remove_active(0);
     assert_eq!(index.active_handles(), [5, 7]);
     assert!(index.is_active(23));
-    assert_eq!(index.active_index(7), Some(1));
+    assert_eq!(index.last_active(4), Some(5));
     assert!(!b.shared.environment.calamities.is_active(23));
     index.remove_active(1);
     assert!(!index.is_active(23));
+    assert_eq!(index.last_active(23), None);
     index.clear_active();
     assert!(index.active_handle(0).is_none());
     index.unload();
