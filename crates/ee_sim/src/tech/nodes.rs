@@ -218,12 +218,8 @@ pub trait TechFile {
 pub trait TreeRecords {
     fn tree(&self) -> Tree;
     fn verify_failed(&mut self, line: i32);
-    fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        store::with(f)
-    }
-    fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        store::with_mut(f)
-    }
+    fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R;
+    fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R;
     fn node_fields(&self, n: TechNodeId) -> EeTechNodeFields {
         self.read_store(|s, _| *s.fields(n))
     }
@@ -1619,14 +1615,6 @@ pub struct TreeWalk<'a> {
     epoch_steps: Vec<[i32; 2]>,
 }
 impl<'a> TreeWalk<'a> {
-    /// Bind the recording while resolving the tree. Neither the store nor
-    /// the world stays borrowed when the walk calls back into the game.
-    pub fn new(game: &'a dyn TechGame, world: &crate::World, id: TechTreeId) -> Self {
-        Self::bind(None, game, id, world.shared.recording.clone())
-    }
-    pub fn of_node(game: &'a dyn TechGame, world: &crate::World, node: TechNodeId) -> Option<Self> {
-        Some(Self::new(game, world, world.tech().fields(node).mTree?))
-    }
     pub fn in_owner(
         game: &'a dyn TechGame,
         owner: &'a dyn crate::world::game_hooks::GameWorld,
@@ -1947,12 +1935,10 @@ impl TreeWalk<'_> {
     pub(crate) fn set_node_available(mut self, id: i32, on: bool) {
         tree_set_node_available(&mut self, id, on);
     }
-    #[cfg(not(test))]
     pub(crate) fn make_obsolete(mut self, id: i32) {
         let t = self.t;
         tree_make_obsolete(&mut self, t, id);
     }
-    #[cfg(not(test))]
     pub(crate) fn require(mut self, id: i32, prerequisite: i32) {
         tree_set_prerequisite(&mut self, id, prerequisite);
     }

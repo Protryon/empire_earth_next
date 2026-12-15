@@ -1058,11 +1058,22 @@ impl PlayerMutation for ReachEpoch {
     }
 }
 
-fn enter_epoch(cp: &Cp, epoch: i32, node: Option<EpochWalk>) {
-    let s = cp.scope(cpev::ENTER_EPOCH);
+fn enter_epoch_in(
+    cp: &Cp,
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    epoch: i32,
+    node: Option<EpochWalk>,
+) {
+    let s = match owner {
+        Some(owner) => cp.scope_in(owner, cpev::ENTER_EPOCH),
+        None => cp.scope(cpev::ENTER_EPOCH),
+    };
     s.i(epoch as i64);
     if let Some(node) = node {
-        node.tree.walk().research_epoch_kind(node.node, 7);
+        match owner {
+            Some(owner) => node.tree.walk_in(owner).research_epoch_kind(node.node, 7),
+            None => node.tree.walk().research_epoch_kind(node.node, 7),
+        }
     }
     for kind in [
         super::events::EE_CP_FAVORITE_LAND,
@@ -1074,6 +1085,20 @@ fn enter_epoch(cp: &Cp, epoch: i32, node: Option<EpochWalk>) {
         pg::choose_favorite(&cp.ctx, kind);
     }
     pg::retire_obsolete_units(&cp.ctx);
+    if let Some(owner) = owner {
+        s.close_in(owner);
+    }
+}
+
+pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
+    let cp = file_player(owner, player);
+    let s = cp.scope_in(owner, cpev::EPOCH_REACHED);
+    s.i(epoch as i64);
+    let (real, node) = owner.update(|w| (ReachEpoch { player, epoch }).apply_in(w));
+    if real {
+        enter_epoch_in(&cp, Some(owner), epoch, node);
+    }
+    s.close_in(owner);
 }
 
 /// `EpochReached`: the reached epoch's SOL count starts over, a real epoch entered, then the player's.
@@ -1086,7 +1111,31 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
     s.i(epoch as i64);
     let (real, node) = (ReachEpoch { player, epoch }).apply();
     if real {
-        enter_epoch(&cp, epoch, node);
+        enter_epoch_in(&cp, None, epoch, node);
+    }
+}
+
+struct MediaEpoch(i32);
+impl crate::units::player::PlayerQuery for MediaEpoch {
+    type Output = Option<(EpochWalk, usize)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        if !(0..world.tech().epoch_count()).contains(&self.0) {
+            return None;
+        }
+        let id = world.player_by_handle(player)?.objects.mTechnologies?;
+        let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
+        let owner = crate::tech::tree_objects::tree_owner_in(world, id);
+        let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
+        Some((EpochWalk { tree, node }, owner as usize))
+    }
+}
+
+pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
+    use crate::units::player::PlayerQuery;
+    let cp = file_player(owner, player);
+    let resolved = owner.inspect(|world| MediaEpoch(epoch).read(world, cp.ctx.player));
+    if let Some((walk, tree_owner)) = resolved {
+        walk.tree.walk_in(owner).epoch_media(walk.node, 7, loaded, tree_owner);
     }
 }
 
@@ -1097,20 +1146,6 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
 pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
     let cp = Cp::of(player);
     use crate::units::player::PlayerQuery;
-    struct MediaEpoch(i32);
-    impl PlayerQuery for MediaEpoch {
-        type Output = Option<(EpochWalk, usize)>;
-        fn read(self, world: &crate::World, player: u64) -> Self::Output {
-            if !(0..world.tech().epoch_count()).contains(&self.0) {
-                return None;
-            }
-            let id = world.player_by_handle(player)?.objects.mTechnologies?;
-            let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
-            let owner = crate::tech::tree_objects::tree_owner_in(world, id);
-            let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
-            Some((EpochWalk { tree, node }, owner as usize))
-        }
-    }
     if let Some((walk, owner)) = MediaEpoch(epoch).query(cp.ctx.player) {
         walk.tree.walk().epoch_media(walk.node, 7, loaded, owner);
     }

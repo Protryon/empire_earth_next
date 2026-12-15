@@ -720,9 +720,13 @@ pub(crate) struct UpgradeInfo {
 }
 
 impl CivTables {
-    pub(super) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
+    pub(crate) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
         let row = self.category(category)?;
         Some(UpgradeInfo { name_id: row.mNameID, step: row.mCost, level: self.category_level(category, index)? })
+    }
+
+    pub fn premade_civilizations(&self) -> &[EeTechCivEntry] {
+        &self.civilizations
     }
 }
 
@@ -827,20 +831,6 @@ pub fn character_bytes(text: &[u8], characters: u32) -> Vec<c_char> {
         at = ee_base::plat_core::utf8::next(text, at);
     }
     out
-}
-
-/// `MatchesPremadeCivilization` ([`CivTables::matches_premade`]): `file` the file's name, `name` the
-/// civilization's name (`characters` its `GetLength()`).
-pub fn ee_tech_civ_matches_premade(
-    file: &[u8],
-    name: &[u8],
-    characters: u32,
-    upgrades: &[EeTechCivUpgrade],
-    name_id: &mut i32,
-) -> bool {
-    let (matches, id) = catalog().match_file(file, name, characters, upgrades);
-    *name_id = id;
-    matches
 }
 
 /// A snapshot in index order, so callers can resolve strings and files after

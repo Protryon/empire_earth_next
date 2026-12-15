@@ -61,8 +61,9 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         self.scene.owner().inspect(|w| source.read(w, player))
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
-        let tree = self.scene.owner().inspect(|world| crate::tech::nodes::BoundTree::of_node(world, node));
-        tree.map_or(0, |t| t.walk().research_node_now(node))
+        let owner = self.scene.owner();
+        let tree = owner.inspect(|world| crate::tech::nodes::BoundTree::of_node(world, node));
+        tree.map_or(0, |t| t.walk_in(owner).research_node_now(node))
     }
     fn tree_media(&mut self, player: u64, media: i32) {
         self.scene.owner().update(|world| {
@@ -98,7 +99,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
     fn set_button(&mut self, node: TechNodeId, button: u32) {
-        to::set_button(node, button);
+        to::set_button(self.scene.owner(), node, button);
     }
     fn button(&mut self, index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(ee_data::db_tables::buttons().at(index as usize))
@@ -157,13 +158,15 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         C::play_scenario_sound(sound.get());
     }
     fn obsolete(&mut self, player: u64, technology: i32) {
-        if let Some(tree) = self.scene.owner().inspect(|w| ActiveTree.read(w, player)) {
-            tree.walk().make_obsolete(technology);
+        let owner = self.scene.owner();
+        if let Some(tree) = owner.inspect(|w| ActiveTree.read(w, player)) {
+            tree.walk_in(owner).make_obsolete(technology);
         }
     }
     fn prerequisite(&mut self, player: u64, technology: i32, id: i32) {
-        if let Some(tree) = self.scene.owner().inspect(|w| ActiveTree.read(w, player)) {
-            tree.walk().require(technology, id);
+        let owner = self.scene.owner();
+        if let Some(tree) = owner.inspect(|w| ActiveTree.read(w, player)) {
+            tree.walk_in(owner).require(technology, id);
         }
     }
     fn change_max_hp(

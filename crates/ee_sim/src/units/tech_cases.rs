@@ -187,6 +187,18 @@ pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
 
+#[allow(dead_code)]
+pub(crate) fn research_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tech: i64) {
+    let pending = owner.inspect(|world| {
+        let handle = UnitQuery::Unit(unit).resolve(world)?;
+        let researcher = ResearchOwner::read(world, handle)?;
+        Some((researcher.bind(world)?, researcher.unit))
+    });
+    if let Some((tree, researcher)) = pending {
+        tree.walk_in(owner).research(tech as i32, Some(researcher));
+    }
+}
+
 pub(crate) fn research_unit(unit: u64, tech: i64) {
     let pending = UnitQuery::Unit(unit).read(|world, handle| {
         let owner = ResearchOwner::read(world, handle)?;
@@ -253,6 +265,19 @@ pub trait ResearchHost {
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32;
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate>;
+}
+
+#[cfg(not(test))]
+#[allow(dead_code)]
+pub(crate) fn unload_research_media_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    let Some((player, node)) = owner.inspect(|world| {
+        let handle = UnitQuery::Unit(unit).resolve(world)?;
+        let research_owner = ResearchOwner::read(world, handle)?;
+        Some((research_owner.player, research_owner.current(world)?.1))
+    }) else {
+        return;
+    };
+    to::unload_media_in(owner, node.expect("a live tech node"), player as usize);
 }
 
 #[cfg(not(test))]
@@ -400,6 +425,20 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// Resolve one completed queue entry. A unit-producing node returns its
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
+#[allow(dead_code)]
+pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
+    let (task, tree) = owner.inspect(|world| {
+        let handle = UnitQuery::Unit(unit).resolve(world)?;
+        let task = Research::read(world, handle)?;
+        let tree = if task.product.is_none() { task.owner.bind(world) } else { None };
+        Some((task, tree))
+    })?;
+    if let Some(tree) = tree {
+        tree.walk_in(owner).research(task.technology, Some(task.owner.unit));
+    }
+    task.product
+}
+
 pub(super) fn complete_research(unit: u64) -> Option<u64> {
     let (task, tree) = UnitQuery::Unit(unit).read(|world, handle| {
         let task = Research::read(world, handle)?;
@@ -526,6 +565,59 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     ) -> Option<crate::units::uh_body::ResearchProperties> {
         self.0.inspect(|w| super::uh_body::ResearchOptions(technology).read(w, player))
     }
+}
+
+#[allow(dead_code)]
+pub(crate) struct GoalCall {
+    pub op: GoalOp,
+    pub a: u64,
+    pub b: u64,
+    pub arg: i64,
+}
+
+#[allow(dead_code)]
+pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, req: GoalCall) -> Option<i64> {
+    let Some(owner) = owner else {
+        return goal(req.op, req.a, req.b, req.arg);
+    };
+    let read_node = |read: NodeRead| owner.inspect(|w| read.read(w, 0));
+    Some(match req.op {
+        GoalOp::TechTreeGet => owner.inspect(|world| {
+            let handle = UnitQuery::Unit(req.a).resolve(world)?;
+            Some(h(ResearchOwner::read(world, handle)?.technology(world, req.arg as i32)))
+        })?,
+        GoalOp::PlayerHasTech => i64::from(owner.inspect(|w| PlayerHasTree.query_in(w, req.a))),
+        GoalOp::ResearchClass => {
+            let (tree, tech) = owner.inspect(|world| {
+                let handle = UnitQuery::Unit(req.b).resolve(world)?;
+                let tree = ActiveTree.query_in(world, req.a);
+                let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
+                Some((tree, class.fields.mTechnology))
+            })?;
+            if let Some(tree) = tree {
+                tree.walk_in(owner).research(tech as i32, None);
+            }
+            0
+        }
+        GoalOp::PlayerTechAvailable => {
+            i64::from(owner.inspect(|w| PlayerTechAvailable(req.arg as i32).query_in(w, req.a)))
+        }
+        GoalOp::NodeNewClass => read_node(NodeRead::NewClass(nd(req.a).expect("a live tech node"))).number,
+        GoalOp::NodeAvailable => i64::from(read_node(NodeRead::Available(nd(req.a).expect("a live tech node"))).flag),
+        GoalOp::NodeId => nd(req.a).map_or(0, |id| i64::from(read_node(NodeRead::Data(id)).data.mID)),
+        GoalOp::NodeKind => nd(req.a).map_or(0, |id| i64::from(read_node(NodeRead::Data(id)).data.mKind)),
+        GoalOp::NodeBuildTime => {
+            #[cfg(not(test))]
+            {
+                read_node(NodeRead::BuildTime(nd(req.a).expect("a live tech node"))).number
+            }
+            #[cfg(test)]
+            {
+                0
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).

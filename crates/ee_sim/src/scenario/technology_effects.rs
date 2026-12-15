@@ -148,7 +148,8 @@ mod live {
         }
 
         fn add(&self) {
-            let epoch = self.scene.owner().inspect(|world| {
+            let owner = self.scene.owner();
+            let epoch = owner.inspect(|world| {
                 unlock_epoch(self.technology(world), ADD_EPOCH_BOUND, || {
                     let id = active_tree(world, self.player_handle()).expect("the player's technology tree");
                     let tree = world.tech().tree_fields(id);
@@ -156,16 +157,16 @@ mod live {
                 })
             });
             if let Epoch::Extend(Some(tree), start, tech) = &epoch {
-                tree.walk().reset_epoch_range(*start, *tech);
+                tree.walk_in(owner).reset_epoch_range(*start, *tech);
             }
-            if let Some((tree, node)) = self.scene.owner().inspect(|world| self.action_node(world)) {
-                tree.walk().make_available(node);
+            if let Some((tree, node)) = owner.inspect(|world| self.action_node(world)) {
+                tree.walk_in(owner).make_available(node);
             }
             if !matches!(epoch, Epoch::Research) {
                 return;
             }
-            let count = crate::tech::tech_ids::epoch_count();
-            let action = self.scene.owner().update(|world| {
+            let action = owner.update(|world| {
+                let count = world.tech().epoch_count();
                 let node = self.node(world);
                 let fields = world.tech_mut().fields_mut(node);
                 fields.mEpoch = 0;
@@ -173,10 +174,10 @@ mod live {
                 Some((BoundTree::of_node(world, node)?, node))
             });
             if let Some((tree, node)) = action {
-                tree.walk().set_editor_obsoleted(node, false, false);
+                tree.walk_in(owner).set_editor_obsoleted(node, false, false);
             }
-            if let Some((tree, node)) = self.scene.owner().inspect(|world| self.action_node(world)) {
-                tree.walk().set_obsolete(node, false);
+            if let Some((tree, node)) = owner.inspect(|world| self.action_node(world)) {
+                tree.walk_in(owner).set_obsolete(node, false);
             }
             let media = self.pending_media();
             if let Some(class) = media {
@@ -187,7 +188,7 @@ mod live {
                 );
             }
             let player = self.player_handle();
-            let (tree, technology) = self.scene.owner().update(|world| {
+            let (tree, technology) = owner.update(|world| {
                 let technology = self.technology(world);
                 let id = active_tree(world, player).expect("the player's technology tree");
                 let store = world.tech_mut();
@@ -200,13 +201,14 @@ mod live {
                 (BoundTree::resolve(world, id), technology)
             });
             if let Some(tree) = tree {
-                tree.walk().research(technology, None);
+                tree.walk_in(owner).research(technology, None);
             }
         }
 
         fn remove(&self) {
+            let owner = self.scene.owner();
             let player = self.scene.player(self.player as usize).unwrap_or_default();
-            let class = self.scene.owner().inspect(|world| {
+            let class = owner.inspect(|world| {
                 let technology = self.technology(world);
                 let owner = crate::world::PlayerView::from_world_handle(world, player).expect("a scenario player");
                 let tree = owner.player().objects.mTechnologies.expect("the player's technology tree");
@@ -225,12 +227,10 @@ mod live {
                     100000,
                 );
             }
-            let action = self
-                .scene
-                .owner()
-                .inspect(|world| Some((ActiveTree.read(world, self.player_handle())?, self.technology(world))));
+            let action =
+                owner.inspect(|world| Some((ActiveTree.read(world, self.player_handle())?, self.technology(world))));
             if let Some((tree, technology)) = action {
-                tree.walk().make_obsolete(technology);
+                tree.walk_in(owner).make_obsolete(technology);
             }
         }
     }
