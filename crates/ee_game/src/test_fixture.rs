@@ -530,18 +530,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         #[cfg(test)]
         O::PostAction => 0,
-        O::GhostSetPosition => {
-            if p == 0 {
-                return Some(0);
-            }
-            // p is the ghost's id (`to_raw`)
-            ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| {
-                g.transformation.m[0][3] = f[0];
-                g.transformation.m[1][3] = f[1];
-                g.transformation.m[2][3] = f[2];
-            });
-            0
-        }
         O::SpecNew => ee_base::fs::path_obj::spec_object_new() as usize as i64,
         O::SpecSetDirectoryStartup => {
             if p == 0 {
@@ -588,23 +576,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 })
             })
         }
-        O::GhostLocationToTile | O::GhostSetFarmSlot => {
-            if p == 0 {
-                return Some(0);
-            }
-            let [x, y] = if matches!(op, O::GhostSetFarmSlot) {
-                let ghost = rec::ghost(p as u64);
-                let [x, y] = ghost.as_ref().map_or([0, 0], |g| [g.fields.mTileX, g.fields.mTileY]);
-                ee_sim::units::uu_ffi::slot_tile(x, y, a[0] as i32)
-            } else {
-                let Some(tile) = ee_sim::app::ghosts::location_to_tile(p as u64, [f[0], f[1], f[2]]) else {
-                    return Some(0);
-                };
-                tile
-            };
-            ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| (g.fields.mTileX, g.fields.mTileY) = (x, y));
-            0
-        }
         O::PlayerResourceCap => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
@@ -619,8 +590,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 rec::saved(p).mEnemies[a[0] as usize] as i32 as i64
             }
         }
-        O::GhostUnitType => rec::ghost(p as u64).map_or(0, |g| g.class.kind),
-        O::GhostTileSize => rec::ghost(p as u64).map_or(0, |g| g.class.size),
         #[cfg(not(test))]
         O::SeaNew => {
             gc::editor_actions_host::sea_new(a[0] as u32, p, [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32])
@@ -829,13 +798,7 @@ mod tests {
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxAeX, 0, &zeros), Some(0.0));
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 
-        for op in [
-            EeSimDriverSed::GhostSetPosition,
-            EeSimDriverSed::OptionsPlayerColor,
-            EeSimDriverSed::PlayerResourceCap,
-            EeSimDriverSed::PlayerEnemy,
-            EeSimDriverSed::GhostUnitType,
-        ] {
+        for op in [EeSimDriverSed::OptionsPlayerColor, EeSimDriverSed::PlayerResourceCap, EeSimDriverSed::PlayerEnemy] {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }
         for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {

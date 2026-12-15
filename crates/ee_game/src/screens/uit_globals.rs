@@ -41,9 +41,6 @@ pub(crate) fn ug_sight_on() {
 pub(crate) fn ghost_count() -> u32 {
     ee_sim::app::ghosts::ee_app_ghost_count() as u32
 }
-pub(crate) fn sh_ghost_count() -> u32 {
-    ghost_count()
-}
 pub(crate) fn pt_node_build_time(node: usize) -> i64 {
     let node = crate::tech_tree::objects::live(node);
     ee_sim::tech::store::with(|_, world| ee_sim::tech::tree_objects::build_time(world, node)) as i64

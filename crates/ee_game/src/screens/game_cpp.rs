@@ -1658,11 +1658,7 @@ shims! {
     fn md_set_entity_group(rec: &FormCallHead, group: i64) = ui14a_direct::md_set_entity_group;
     fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
-    fn sh_ghost_turns(index: u32) -> bool = ui15a_direct::sh_ghost_turns;
-    fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
-    fn sh_tr_to_ghost(index: u32) = ui15a_direct::sh_tr_to_ghost;
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
     fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
     fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
