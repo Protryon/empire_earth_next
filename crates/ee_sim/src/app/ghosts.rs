@@ -53,6 +53,10 @@ impl Window<'_> {
     pub(crate) fn pose_source(&self) -> Option<(Placement, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
         Some((self.placement()?, self.world.shared.graphics.clone()))
     }
+    #[cfg(not(test))]
+    pub(crate) fn immunity_source(&self) -> Option<(u32, Arc<crate::tech::area_records::AreaRecords>)> {
+        Some((self.placement()?.player_id?, self.world.shared.areas.clone()))
+    }
     pub(crate) fn placement(&self) -> Option<Placement> {
         Placement::read(self.world, self.slots.first()?.to_raw())
     }

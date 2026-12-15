@@ -249,7 +249,7 @@ impl TechHost for World {
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         data(node).mUnitClass == 77
     }
-    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
+    fn media(&mut self, _: &crate::tech::area_records::AreaRecords, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
     }
 }

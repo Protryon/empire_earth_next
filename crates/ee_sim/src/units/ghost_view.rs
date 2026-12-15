@@ -174,7 +174,8 @@ mod live {
             host_fwd::is_edge_tile(x, y)
         }
         fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
-            self.placement(g).player_id.is_some_and(|id| self.queries.volcano_blocked(id, tile))
+            ghosts::inspect(GhostKey::Handle(g), |list| list.immunity_source())
+                .is_some_and(|(id, areas)| self.queries.volcano_blocked(&areas, id, tile))
         }
         fn space_site_open(&self, g: u64) -> bool {
             let p = self.placement(g);

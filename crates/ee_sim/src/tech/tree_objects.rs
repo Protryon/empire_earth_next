@@ -349,7 +349,14 @@ mod tests {
         fn needs_unit_media(&self, _: TechNodeId) -> bool {
             unreachable!()
         }
-        fn media(&self, _: usize, _: crate::tech::node_media::Media, _: i32, _: bool) {
+        fn media(
+            &self,
+            _: &crate::tech::area_records::AreaRecords,
+            _: usize,
+            _: crate::tech::node_media::Media,
+            _: i32,
+            _: bool,
+        ) {
             unreachable!()
         }
     }

@@ -206,7 +206,7 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
     fn needs_unit_media(&self, node: TechNodeId) -> bool;
-    fn media(&self, player: usize, kind: Media, id: i32, load: bool);
+    fn media(&self, areas: &crate::tech::area_records::AreaRecords, player: usize, kind: Media, id: i32, load: bool);
 }
 
 pub trait TechFile {
@@ -267,7 +267,14 @@ pub trait TechHost: TreeRecords {
     fn is_local(&mut self) -> bool;
     fn show_epoch_name(&mut self, id: i32);
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool;
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
+    fn media(
+        &mut self,
+        areas: &crate::tech::area_records::AreaRecords,
+        player: usize,
+        kind: Media,
+        id: i32,
+        load: bool,
+    );
 }
 
 // ---- the records in the world's tech store (copied in and out: no borrow lives across a host call)
@@ -1654,8 +1661,15 @@ impl TechHost for WalkHost<'_> {
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         self.game.needs_unit_media(node)
     }
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
-        self.game.media(player, kind, id, load)
+    fn media(
+        &mut self,
+        areas: &crate::tech::area_records::AreaRecords,
+        player: usize,
+        kind: Media,
+        id: i32,
+        load: bool,
+    ) {
+        self.game.media(areas, player, kind, id, load)
     }
 }
 /// Save streams need the tree's own records and a file, never gameplay callbacks.
