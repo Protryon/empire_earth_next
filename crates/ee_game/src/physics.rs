@@ -507,56 +507,13 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 /// the wind direction's random walk step
 const WIND_DRIFT: f32 = 0.005;
 
-// ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
-/// A loaded game's fixup: a C function and its data (the C++ callers': ee_physics_after_load_call) or a Rust
-/// body's (ee_sim's, through game_hooks.rs), in one queue so they run in the order they were queued.
-#[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
-enum Fixup {
-    Cpp(extern "C" fn(usize), usize),
-    Rust(Box<dyn FnOnce() + Send>),
-    World(WorldFixup),
-}
-
-use ee_sim::world::game_hooks::WorldFixup;
-
-/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
-/// continue").
-static AFTER_LOAD: Mutex<(Vec<Fixup>, Vec<Fixup>)> = Mutex::new((Vec::new(), Vec::new()));
-
-fn queue_fixup(last: bool, fixup: Fixup) {
-    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup);
-}
-
-/// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
-/// EEAfterLoad / EEAfterLoadLast's `std::function`).
-pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
-    queue_fixup(last, Fixup::Cpp(run, data));
-}
-
-/// Queues a game fixup on EEAfterLoad’s list.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(false, Fixup::Rust(fixup));
-}
-
-/// Queues a simulation fixup in its original first-tick phase.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_sim(phase: ee_sim::world::game_hooks::LoadPhase, fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(phase == ee_sim::world::game_hooks::LoadPhase::Resolve, Fixup::Rust(fixup));
-}
-
-/// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_world_rust(fixup: WorldFixup) {
-    queue_fixup(false, Fixup::World(fixup));
-}
+use ee_sim::world::game_hooks::{LoadQueue, WorldFixup};
 
 /// Unit release can re-enter the simulation. Clear the records immediately
 /// afterwards without letting the next fixup observe a partial cleanup.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_ghosts() {
-    after_load_world_rust(WorldFixup::Then(Box::new(|world| {
+pub(crate) fn after_load_ghosts(queue: &LoadQueue) {
+    queue.queue(WorldFixup::Then(Box::new(|world| {
         let release = ee_sim::units::world_save::take_ghost_references(world);
         Some(Box::new(move || {
             for unit in release {
@@ -569,28 +526,13 @@ pub(crate) fn after_load_ghosts() {
 
 /// Run both batches in order. Restoring the active list updates the tick's
 /// World order directly. Reentrant fixups for the current batch wait for the next tick.
-fn run_after_load() {
-    for last in [false, true] {
-        let fixups = {
-            let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(if last { &mut lists.1 } else { &mut lists.0 })
-        };
-        if fixups.is_empty() {
-            continue;
+fn run_after_load(queue: &LoadQueue) {
+    queue.run(|mut task| {
+        while let Some(next) = crate::sim_world::with_world_mut(|world| task.apply(world)) {
+            let Some(edit) = next() else { break };
+            task = WorldFixup::Apply(edit);
         }
-        for fixup in fixups {
-            match fixup {
-                Fixup::Cpp(run, data) => run(data),
-                Fixup::Rust(f) => f(),
-                Fixup::World(mut task) => {
-                    while let Some(next) = crate::sim_world::with_world_mut(|world| task.apply(world)) {
-                        let Some(edit) = next() else { break };
-                        task = WorldFixup::Apply(edit);
-                    }
-                }
-            }
-        }
-    }
+    });
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
@@ -1168,7 +1110,8 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         sys::check_store(0, Some(ticks));
     }
     restore_loaded_seed(object(p));
-    run_after_load();
+    let fixups = object(p).shared.fixups.clone();
+    run_after_load(&fixups);
     report_statistics(frame);
     let r = p;
     if get!(r, mTicksToProcess) == 0 {

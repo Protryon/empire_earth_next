@@ -52,7 +52,7 @@ pub trait Game: Send + Sync {
     fn physics(&self) -> EeSimDriverPhysics;
     fn editor_up(&self) -> bool;
     fn prepare_human(&self, human_out: bool);
-    fn dump_after_load(&self, path: &str);
+    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>);
     fn checksum_fields(&self) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
     fn first_non_finite(&self) -> Option<String> {
@@ -136,8 +136,8 @@ impl Game for CppGame {
     fn prepare_human(&self, human_out: bool) {
         super::sim_host::prepare_human(human_out)
     }
-    fn dump_after_load(&self, path: &str) {
-        super::sim_host::dump_after_load(path)
+    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
+        super::sim_host::loaded_physics()
     }
     fn checksum_fields(&self) -> String {
         super::dump::checksum_text()
