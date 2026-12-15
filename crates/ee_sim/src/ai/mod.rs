@@ -24,7 +24,7 @@
 pub mod binding_trace;
 pub mod chat;
 mod inputs;
-pub use inputs::Inputs;
+pub use inputs::{Inputs, LuaModules};
 pub mod json;
 pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
@@ -69,6 +69,7 @@ mod golden_lua;
 #[derive(Debug, Default)]
 pub struct Session {
     inputs: std::sync::OnceLock<Inputs>,
+    modules: std::sync::OnceLock<LuaModules>,
     switches: std::sync::OnceLock<switches::Switches>,
     pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
@@ -83,6 +84,7 @@ impl Session {
         Self {
             shared,
             inputs: Default::default(),
+            modules: Default::default(),
             switches: Default::default(),
             traces: Default::default(),
             reflexes: Default::default(),
