@@ -899,6 +899,23 @@ impl World {
         self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
     }
 }
+impl World {
+    fn set_active(&mut self, _player: u64, group: u64) {
+        self.log.push(format!("body set_active {:#x} 0 0", group));
+        self.selections[0] = group;
+    }
+    fn set_selected(&mut self, _player: u64, group: u64) {
+        self.log.push(format!("body set_selected {:#x} 0 0", group));
+        self.selections[1] = group;
+    }
+    fn set_hot_key(&mut self, _player: u64, group: u64, slot: usize) {
+        self.log.push(format!("body set_hot_key {:#x} {} 0", group, slot));
+        if self.hot_keys.len() <= slot {
+            self.hot_keys.resize(slot + 1, 0);
+        }
+        self.hot_keys[slot] = group;
+    }
+}
 impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_town(&mut self, town: u64) {
         self.log.push(format!("delete town {town:#x}"));
@@ -918,20 +935,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body set_viewed {:#x} 0 0", unit));
         self.viewed = unit;
     }
-    fn set_active(&mut self, _player: u64, group: u64) {
-        self.log.push(format!("body set_active {:#x} 0 0", group));
-        self.selections[0] = group;
-    }
-    fn set_selected(&mut self, _player: u64, group: u64) {
-        self.log.push(format!("body set_selected {:#x} 0 0", group));
-        self.selections[1] = group;
-    }
-    fn set_hot_key(&mut self, _player: u64, group: u64, slot: usize) {
-        self.log.push(format!("body set_hot_key {:#x} {} 0", group, slot));
-        if self.hot_keys.len() <= slot {
-            self.hot_keys.resize(slot + 1, 0);
+    fn reset_groups(&mut self, player: u64) {
+        use crate::units::player::PlayerMutation;
+        let groups = ResetGroups(player).apply();
+        self.set_active(player, groups.active);
+        self.set_selected(player, groups.selected);
+        for (slot, group) in groups.hot_keys.into_iter().enumerate() {
+            self.set_hot_key(player, group, slot);
         }
-        self.hot_keys[slot] = group;
     }
     fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
         let (unit, group) = (self.viewed, self.selections[0]);

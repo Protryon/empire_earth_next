@@ -408,15 +408,8 @@ const WOUNDED: f32 = 0.1;
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    let mut group = Group { player, kind, index, references: 1, ..Group::default() };
-    if kind == GroupKind::Active {
-        group.fields.mAction = ACTION_IDLE;
-        group.fields.mIsFinished = false;
-        group.fields.mIsQueued = false;
-        group.fields.mMovesTogether = false;
-        group.fields.mIsSpecialAttack = false;
-    }
-    let g = alloc_group(group, true);
+    use super::player::PlayerMutation;
+    let g = NewGroup::Owned { player, kind, index }.apply() as usize as G;
     if kind == GroupKind::Active {
         h.compute_values(g as u64);
     }
@@ -451,18 +444,46 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
     if kind == GroupKind::Active {
         clear_goal(h, g);
     }
-    let (requests, formation) = with_group(g, |gr| {
-        if kind == GroupKind::Active {
-            gr.u48.clear();
-            gr.u58.clear();
+    use super::player::PlayerMutation;
+    let group = raw_of(g);
+    if let Some((requests, formation)) = (RetireGroup::Drain { group, kind }).apply() {
+        for r in requests.into_values() {
+            h.path_cancel(r.path);
+            release_request(h, r);
         }
-        (std::mem::take(&mut gr.requests), gr.formation)
-    });
-    for (_, r) in requests {
-        h.path_cancel(r.path);
-        release_request(h, r);
+        RetireGroup::Release { group, formation }.apply();
     }
-    release_group(g, formation);
+}
+
+/// Path cancellation can observe the group and its formation. Keep both
+/// live across those calls, but release a group with no requests immediately.
+enum RetireGroup {
+    Drain { group: u64, kind: GroupKind },
+    Release { group: u64, formation: u64 },
+}
+
+impl super::player::PlayerMutation for RetireGroup {
+    type Output = Option<(BTreeMap<i64, PathRequest>, u64)>;
+
+    fn apply_in(self, world: &mut World) -> Self::Output {
+        let (group, formation) = match self {
+            Self::Drain { group, kind } => {
+                let gr = world.groups_mut().get_raw_mut(group).expect("live group handle");
+                if kind == GroupKind::Active {
+                    gr.u48.clear();
+                    gr.u58.clear();
+                }
+                if !gr.requests.is_empty() {
+                    return Some((std::mem::take(&mut gr.requests), gr.formation));
+                }
+                (group, gr.formation)
+            }
+            Self::Release { group, formation } => (group, formation),
+        };
+        formations::formation_dereference_in(world, formation);
+        world.groups_mut().remove_raw(group);
+        None
+    }
 }
 
 /// `delete` a path request: its path released.
@@ -2437,30 +2458,92 @@ impl EeUnitsPlayerGroups {
     }
 }
 
-fn alloc_group(mut group: Group, create_formation: bool) -> G {
-    with_groups_mut(|world| {
-        if create_formation {
-            group.formation = formations::formation_new_in(world, 0);
-        }
-        world.groups_mut().alloc(group).to_raw()
-    }) as usize as G
+enum NewGroup<'a> {
+    Owned { player: u64, kind: GroupKind, index: i32 },
+    Detached(&'a [u64]),
 }
 
-fn release_group(group: G, formation: u64) {
-    with_groups_mut(|world| {
-        formations::formation_dereference_in(world, formation);
-        world.groups_mut().remove_raw(raw_of(group));
-    });
+impl super::player::PlayerMutation for NewGroup<'_> {
+    type Output = u64;
+
+    fn apply_in(self, world: &mut World) -> u64 {
+        let group = match self {
+            Self::Owned { player, kind, index } => {
+                let mut group = Group { player, kind, index, references: 1, ..Group::default() };
+                if kind == GroupKind::Active {
+                    group.fields.mAction = ACTION_IDLE;
+                    group.fields.mIsFinished = false;
+                    group.fields.mIsQueued = false;
+                    group.fields.mMovesTogether = false;
+                    group.fields.mIsSpecialAttack = false;
+                }
+                group.formation = formations::formation_new_in(world, 0);
+                group
+            }
+            Self::Detached(units) => {
+                Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() }
+            }
+        };
+        world.groups_mut().alloc(group).to_raw()
+    }
+}
+
+/// Selected and saved groups have no ComputeValues callback. Allocate them
+/// in reset order and install all handles before releasing running groups.
+pub(super) struct ResetGroups(pub u64);
+
+impl super::player::PlayerMutation for ResetGroups {
+    type Output = PlayerGroupSlots;
+
+    fn apply_in(self, world: &mut World) -> PlayerGroupSlots {
+        use super::player_objects::{GroupHandle, SelectedGroupHandle};
+        let mut create = |kind, index| NewGroup::Owned { player: self.0, kind, index }.apply_in(world);
+        let slots = PlayerGroupSlots {
+            active: create(GroupKind::Selected, 0),
+            selected: create(GroupKind::Selected, 0),
+            hot_keys: std::array::from_fn(|i| create(GroupKind::Saved, i as i32 + 1)),
+        };
+        if let Some(owner) = world.player_by_handle_mut(self.0) {
+            owner.objects.mActiveGroup = SelectedGroupHandle::from_raw(slots.active as usize);
+            owner.objects.mSelectedGroup = SelectedGroupHandle::from_raw(slots.selected as usize);
+            owner.objects.mGroups = slots.hot_keys.map(|g| GroupHandle::from_raw(g as usize));
+        }
+        slots
+    }
+}
+
+#[test]
+fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
+    use super::player::PlayerMutation;
+    let mut world = World::new();
+    let p = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let slots = ResetGroups(p).apply_in(&mut world);
+    let objects = &world.player_by_handle(p).unwrap().objects;
+    assert_eq!(objects.mActiveGroup.raw() as u64, slots.active);
+    assert_eq!(objects.mSelectedGroup.raw() as u64, slots.selected);
+    assert_eq!(objects.mGroups.map(|g| g.raw() as u64), slots.hot_keys);
+    let mut seen = std::collections::BTreeSet::new();
+    for (i, g) in [slots.active, slots.selected].into_iter().chain(slots.hot_keys).enumerate() {
+        let group = world.groups().get_raw(g).unwrap();
+        assert_eq!(group.player, p);
+        assert_eq!(group.kind, if i < 2 { GroupKind::Selected } else { GroupKind::Saved });
+        assert_eq!(group.index, i.saturating_sub(1) as i32);
+        assert_eq!(group.references, 1);
+        assert_ne!(group.formation, 0);
+        assert!(seen.insert(group.formation));
+    }
 }
 
 /// A plain group for GroupView tests. It owns no references.
 pub fn detached(units: &[u64]) -> G {
-    alloc_group(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() }, false)
+    use super::player::PlayerMutation;
+    NewGroup::Detached(units).apply() as usize as G
 }
 
 /// Release the arena slot once all group-owned references have been dropped.
 pub fn free_detached(g: G) {
-    release_group(g, 0);
+    use super::player::PlayerMutation;
+    RetireGroup::Release { group: raw_of(g), formation: 0 }.apply();
 }
 
 #[test]

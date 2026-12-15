@@ -33,9 +33,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn retain_view(&mut self, unit: u64);
     fn release_held_unit(&mut self, unit: u64);
     fn set_viewed(&mut self, player: u64, unit: u64);
-    fn set_active(&mut self, player: u64, group: u64);
-    fn set_selected(&mut self, player: u64, group: u64);
-    fn set_hot_key(&mut self, player: u64, group: u64, slot: usize);
+    fn reset_groups(&mut self, player: u64);
     fn begin_selection_message(&mut self, player: u64) -> (u64, u64);
     fn end_selection_message(&mut self, player: u64, group: u64) -> u64;
     fn selected_viewed(&mut self, player: u64) -> u64;
@@ -363,14 +361,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// cleared, an upgrade per unit class, the tech tree copied from the game's, the air traffic, the fields and the
 /// events reset, the player effects loaded.
 pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let active = go::new(h, GroupKind::Selected, p, 0);
-    h.set_active(p, active as u64);
-    let selected = go::new(h, GroupKind::Selected, p, 0);
-    h.set_selected(p, selected as u64);
-    for i in 0..20 {
-        let g = go::new(h, GroupKind::Saved, p, i + 1);
-        h.set_hot_key(p, g as u64, i as usize);
-    }
+    h.reset_groups(p);
     go::release_running(h, p);
     go::clear_selections(h, p);
     drop_viewed(h, p);
@@ -1264,14 +1255,8 @@ pub mod game {
         fn set_viewed(&mut self, player: u64, unit: u64) {
             self.set_viewed_unit(player, unit);
         }
-        fn set_active(&mut self, player: u64, group: u64) {
-            with_player_mut(player, |p| p.objects.mActiveGroup = po::SelectedGroupHandle::from_raw(group as usize));
-        }
-        fn set_selected(&mut self, player: u64, group: u64) {
-            with_player_mut(player, |p| p.objects.mSelectedGroup = po::SelectedGroupHandle::from_raw(group as usize));
-        }
-        fn set_hot_key(&mut self, player: u64, group: u64, slot: usize) {
-            with_player_mut(player, |p| p.objects.mGroups[slot] = po::GroupHandle::from_raw(group as usize));
+        fn reset_groups(&mut self, player: u64) {
+            go::ResetGroups(player).apply();
         }
         fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
             BeginSelection(player).apply()
