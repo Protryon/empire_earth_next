@@ -171,7 +171,9 @@ fn each_wheel_updates() {
     unit.complex.mWheels =
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
-    let mut h = Mock::default().with_seconds(0.5);
+    w.shared.clock.update(|tick| tick.mTickSeconds = 0.5);
+    w.shared.clock.publish();
+    let mut h = Mock::default();
     update_wheels(&mut h, handle);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];

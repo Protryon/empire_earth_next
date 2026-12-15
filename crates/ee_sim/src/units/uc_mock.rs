@@ -497,8 +497,8 @@ impl UcHost for Mock {
         self.turret_reads.push(index);
         self.turret_angles.get(index).copied().unwrap_or_default()
     }
-    fn turret_motion(&mut self, _: u64) -> (f32, f32) {
-        (0., self.turret_rate)
+    fn turret_motion(&mut self, _: u64) -> (f32, f32, f32) {
+        (0., self.turret_rate, self.clock.seconds)
     }
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         self.turret_models.push(unit);
@@ -556,8 +556,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn unit_number(&self, _unit: u64) -> u32 {
-        self.number
+    fn sound_schedule(&self, _unit: u64) -> (u32, u32) {
+        (self.clock.number, self.number)
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -582,16 +582,10 @@ impl UcHost for Mock {
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
     }
-    fn tick_seconds(&mut self) -> f32 {
-        self.clock.seconds
-    }
-    fn ticks_done(&mut self) -> u32 {
-        self.clock.number
-    }
 
-    fn trail_timer(&mut self, unit: u64) -> i32 {
+    fn trail_timer(&mut self, unit: u64) -> (i32, i32) {
         self.trail_reads.push(unit);
-        self.trail
+        (self.trail, self.clock.ms)
     }
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         self.trail_emissions.push((class, unit, self.edits.len()));
@@ -601,8 +595,8 @@ impl UcHost for Mock {
         self.wake_reads.push(unit);
         self.wake
     }
-    fn ripple_times(&mut self, _: u64) -> [u32; 2] {
-        self.ripple_interval
+    fn ripple_times(&mut self, _: u64) -> ([u32; 2], i32) {
+        (self.ripple_interval, self.clock.ms)
     }
     fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
         crate::units::uc_rest::inverse_max_velocity(self, unit)

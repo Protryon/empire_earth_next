@@ -122,8 +122,8 @@ pub enum UnitEdit {
     CopyTransform(u64),
     Position(f32, f32, Option<f32>),
     KeepMapPosition,
-    AdvanceOrbitals(f32),
-    AdvanceWheels(f32),
+    AdvanceOrbitals,
+    AdvanceWheels,
     ModelFrame(u32),
     ModelScale(f32),
     Color(ee_base::math::types::GeColor),
@@ -218,10 +218,14 @@ pub(super) fn ready_placed_unit(world: &mut crate::World, unit: u64) -> Option<(
 impl UnitEdit {
     pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
         let id = world.units().id_of_handle(handle)?;
+        let tick_seconds = match self {
+            Self::AdvanceWheels | Self::AdvanceOrbitals => world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds),
+            _ => 0.,
+        };
         let u = world.units_mut().get_mut(id)?;
         let c = &mut u.complex;
         match self {
-            Self::AdvanceWheels(tick_seconds) => {
+            Self::AdvanceWheels => {
                 if c.mNumWheels == 0 {
                     return Some(());
                 }
@@ -245,7 +249,7 @@ impl UnitEdit {
                     wheel.angle = crate::units::cu_wheel::wheel_angle(&input);
                 }
             }
-            Self::AdvanceOrbitals(tick_seconds) => {
+            Self::AdvanceOrbitals => {
                 for orb in c.mOrbitals.iter_mut().take(c.mNumOrbitals as usize) {
                     orb.angle = ee_base::math::um::advance_orbital(orb.angle, orb.speed, tick_seconds);
                 }
@@ -660,6 +664,9 @@ pub trait UcHost {
     fn armed_tick(&mut self, _class: u64, _unit: u64) -> Option<(UnitTick, bool)> {
         None
     }
+    #[cfg(not(test))]
+    fn production_tick(&mut self, unit: u64) -> ProductionTick;
+    #[cfg(test)]
     fn production_tick(&mut self, unit: u64) -> ProductionTick {
         if self.building_disabled(unit) && self.living(unit) {
             return ProductionTick::Disabled;
@@ -766,16 +773,17 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
     }
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        self.turret_motion(unit).0
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit)?.stats().map(|stats| stats.scale()))
+            .unwrap_or_default()
     }
 
-    /// Model scale and angular speed are read from the same upgrade.
-    fn turret_motion(&mut self, unit: u64) -> (f32, f32) {
-        crate::world::RecordRead::scope(|t| {
-            let stats = crate::units::rec::unit_view(t, unit)?.stats()?;
-            Some((stats.scale(), stats.upgrade().fields.mTurretMaxAngularVelocity))
+    /// Read turret stats and the owning simulation's step together.
+    fn turret_motion(&mut self, unit: u64) -> (f32, f32, f32) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let (scale, rate) = target.stats().map_or((0., 0.), |u| (u.mScale, u.mTurretMaxAngularVelocity));
+            let seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
+            (scale, rate, seconds)
         })
-        .unwrap_or_default()
     }
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         #[cfg(not(test))]
@@ -921,18 +929,18 @@ pub trait UcHost {
         }
     }
 
+    #[cfg(test)]
     fn tick_ms(&mut self) -> i32 {
-        crate::units::rec::current_tick().ms
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        crate::units::rec::current_tick().seconds
-    }
-    fn ticks_done(&mut self) -> u32 {
-        crate::units::rec::current_tick().number
+        0
     }
 
-    fn trail_timer(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mTrailEffectTimer).unwrap_or_default()
+    fn trail_timer(&mut self, unit: u64) -> (i32, i32) {
+        crate::units::rec::with_world_unit(unit, |world, _, u| {
+            let time = u.complex.mTrailEffectTimer;
+            let step = if time > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+            (time, step)
+        })
+        .unwrap_or_default()
     }
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mWakeTimer).unwrap_or_default()
@@ -956,12 +964,15 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
     }
-    fn ripple_times(&mut self, class: u64) -> [u32; 2] {
+    fn ripple_times(&mut self, class: u64) -> ([u32; 2], i32) {
         #[cfg(not(test))]
         {
-            let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) else { return [0; 2] };
-            let fx = ripple.fields();
-            [fx.mTime1, fx.mTime2 as u32]
+            let (ripple, tick) = crate::units::uc_view::ClassEffect::ripple(class);
+            let times = ripple.map_or([0; 2], |r| {
+                let fx = r.fields();
+                [fx.mTime1, fx.mTime2 as u32]
+            });
+            (times, tick)
         }
         #[cfg(test)]
         panic!("unexpected ripple times for {class}")
@@ -1377,10 +1388,14 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
-    fn unit_number(&self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
+    fn sound_schedule(&self, unit: u64) -> (u32, u32) {
+        crate::units::rec::with_world_unit(unit, |world, _, u| {
+            (world.shared.clock.snapshot().map_or(0, |p| p.mNumTicksDone), u.rts.mUnitID)
+        })
+        .unwrap_or_default()
     }
 
+    #[cfg(test)]
     fn production_time(&self, unit: u64) -> i32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime).unwrap_or_default()
     }
@@ -1708,8 +1723,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if !h.sound_active(unit) {
         return;
     }
-    let tick = h.ticks_done();
-    let id = h.unit_number(unit);
+    let (tick, id) = h.sound_schedule(unit);
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }

@@ -337,17 +337,9 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f
     if !aim && !alive {
         return;
     }
-    let (scale, turn_rate) = h.turret_motion(unit);
-    let mut input = EeUnitsTurretsIn {
-        aim,
-        alive,
-        turn_rate,
-        tick_seconds: h.tick_seconds(),
-        scale,
-        target_x: x,
-        target_y: y,
-        ..Default::default()
-    };
+    let (scale, turn_rate, tick_seconds) = h.turret_motion(unit);
+    let mut input =
+        EeUnitsTurretsIn { aim, alive, turn_rate, tick_seconds, scale, target_x: x, target_y: y, ..Default::default() };
     h.read_transform(unit, &mut input.location);
     let mut parts = h.turret_parts(unit);
     turn(&input, &mut parts);
@@ -395,9 +387,9 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let time = h.trail_timer(unit);
+    let (time, step) = h.trail_timer(unit);
     if time > 0 {
-        let left = time.wrapping_sub(h.tick_ms()).max(0);
+        let left = time.wrapping_sub(step).max(0);
         h.edit_unit(unit, UnitEdit::TrailTimer(left));
     } else if let Some(duration) = h.emit_trail(class, unit) {
         h.edit_unit(unit, UnitEdit::TrailTimer(duration));
@@ -412,9 +404,9 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let time = h.wake_timer(unit);
     let velocity = h.unit_velocity(unit);
     let rate = h.inverse_max_velocity(unit) * velocity;
-    let [min, max] = h.ripple_times(class);
+    let ([min, max], tick) = h.ripple_times(class);
     let next = if (time as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
-        time.wrapping_add(h.tick_ms())
+        time.wrapping_add(tick)
     } else {
         create_ripples(h, class, unit);
         0

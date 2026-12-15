@@ -139,13 +139,6 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
     pos.and_then(|p| w.map()?.tile_at_pos(p)).map_or(0, crate::world::map::Tile::as_handle)
 }
 
-/// Runs `f` with a [`WorldRead`] token on the simulation thread.
-#[inline]
-pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = WorldRead::begin();
-    f(&t)
-}
-
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
 pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
@@ -368,22 +361,13 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
         .flatten()
 }
 
-/// Tick data used by unit updates, searches and captures. Copy the clock values
-/// without retaining a borrow of physics across any simulation call.
+/// Update fixtures supply equivalent clock fields without a live session.
+#[cfg(test)]
 #[derive(Default)]
 pub(super) struct Tick {
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
-}
-
-pub(super) fn current_tick() -> Tick {
-    with_read(|token| {
-        let Some(tick) = token.view().and_then(|w| w.physics()) else {
-            return Tick::default();
-        };
-        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone }
-    })
 }
 
 /// Lookup in the registered class table, either from an object link or a table slot.

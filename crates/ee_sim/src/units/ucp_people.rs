@@ -73,22 +73,26 @@ trait CitizenHost: UcHost {
     fn prepare_research(&mut self, unit: u64) -> Option<bool>;
     fn research(&mut self, unit: u64, technology: i64);
     fn removal_media(&mut self, unit: u64) -> RemovalMedia;
-    fn thunder_sound(&self, unit: u64) -> crate::units::audio::Cue;
+    fn thunder_sound(&self, unit: u64, every: u32) -> Option<crate::units::audio::Cue>;
     fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(params);
     }
-    fn work_timer(&self, unit: u64) -> i32;
+    fn work_timer(&self, unit: u64) -> (i32, i32);
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
-    fn current_research(&self, unit: u64) -> i64;
+    fn research_step(&self, unit: u64) -> Option<(i32, i32)>;
     fn due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
 }
 
 fn idle_for_goal(kind: u8) -> bool {
     let kind = i64::from(kind);
     kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE)
+}
+
+fn thunder_due(id: u32, every: u32) -> bool {
+    every != 0 && id.is_multiple_of(every)
 }
 
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
@@ -120,10 +124,10 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
     }
     h.play_sound(sound, params);
     let every = media.removal_thunder_every as u32;
-    if every == 0 || !h.unit_number(unit).is_multiple_of(every) {
+    if every == 0 {
         return;
     }
-    let thunder = h.thunder_sound(unit);
+    let Some(thunder) = h.thunder_sound(unit, every) else { return };
     if thunder.handle != 0 {
         let params = h.sound_at(position);
         h.play_sound(thunder, params);
@@ -133,10 +137,10 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let timer = h.work_timer(unit);
+    let (timer, tick) = h.work_timer(unit);
     let mut step: i32 = 0;
     if timer > 0 {
-        step = h.tick_ms();
+        step = tick;
         if step == 0 {
             step = 1;
         }
@@ -151,7 +155,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 h.work(goal, unit);
             }
             // Goal work may have restarted the timer.
-            let work = h.work_timer(unit);
+            let (work, _) = h.work_timer(unit);
             if work > 0 {
                 let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
                 h.edit_unit(unit, UnitEdit::WorkTimer(value));
@@ -159,14 +163,11 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     }
     h.fanaticism(unit);
-    if h.current_research(unit) == TECH_NONE {
-        return;
-    }
-    let mut frame = h.tick_ms();
+    let Some((production_time, mut frame)) = h.research_step(unit) else { return };
     if frame == 0 {
         frame = 1;
     }
-    let left = h.production_time(unit).wrapping_sub(frame);
+    let left = production_time.wrapping_sub(frame);
     // under instant build a due research finishes at once (the original's goto)
     if !h.instant_build(unit) && left > 0 {
         return;
@@ -221,8 +222,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     if h.cinematic() || h.too_soon(unit, class) {
         return;
     }
-    let work_timer = h.elapsed(unit);
-    let tick_seconds = h.tick_seconds();
+    let (work_timer, tick_seconds) = h.elapsed(unit);
     let (i, random) = h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
@@ -295,7 +295,7 @@ trait ConversionHost: UcHost {
     fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
     fn warn(&mut self, unit: u64, target: u64);
     fn too_soon(&self, unit: u64, class: u64) -> bool;
-    fn elapsed(&mut self, unit: u64) -> i32;
+    fn elapsed(&mut self, unit: u64) -> (i32, f32);
     fn attempt(
         &self,
         unit: u64,
@@ -521,13 +521,15 @@ pub mod game {
     #[derive(Clone, Copy)]
     struct RemovalSource;
     impl crate::units::cu_records::RecordQuery for RemovalSource {
-        type Value = (Option<i64>, Arc<crate::world::game_hooks::SharedWorld>);
+        type Value = (Option<i64>, u32, Arc<crate::world::game_hooks::SharedWorld>);
         fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            let epoch = crate::world::UnitView::from_world_handle(world, unit)
+            let view = crate::world::UnitView::from_world_handle(world, unit);
+            let epoch = view
+                .as_ref()
                 .and_then(|u| u.player_in(world))
                 .and_then(|p| p.player().objects.mTechnologies)
                 .map(|id| world.tech().tree_fields(id).mCurrentEpoch as i64);
-            (epoch, world.shared.clone())
+            (epoch, view.map_or(0, |u| u.id()), world.shared.clone())
         }
     }
 
@@ -556,7 +558,7 @@ pub mod game {
         }
         fn removal_media(&mut self, unit: u64) -> RemovalMedia {
             use crate::units::cu_records::RecordQuery;
-            let (epoch, assets) = RemovalSource.live(unit);
+            let (epoch, _, assets) = RemovalSource.live(unit);
             let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, false)) as u64;
             let sound = audio::Cue { catalog: assets.sounds.clone(), handle };
             let media = epoch
@@ -567,11 +569,14 @@ pub mod game {
                 .unwrap_or_default();
             RemovalMedia { sound, media, effects: assets.graphic_effects.clone() }
         }
-        fn thunder_sound(&self, unit: u64) -> audio::Cue {
+        fn thunder_sound(&self, unit: u64, every: u32) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
-            let (epoch, assets) = RemovalSource.live(unit);
+            let (epoch, id, assets) = RemovalSource.live(unit);
+            if !thunder_due(id, every) {
+                return None;
+            }
             let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, true)) as u64;
-            audio::Cue { catalog: assets.sounds.clone(), handle }
+            Some(audio::Cue { catalog: assets.sounds.clone(), handle })
         }
         fn place_effect(&mut self, catalog: &GraphicEffects, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -583,8 +588,13 @@ pub mod game {
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(1., at)
         }
-        fn work_timer(&self, unit: u64) -> i32 {
-            crate::units::rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
+        fn work_timer(&self, unit: u64) -> (i32, i32) {
+            rec::with_world_unit(unit, |w, _, u| {
+                let timer = u.complex.mWorkTimer;
+                let tick = if timer > 0 { w.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+                (timer, tick)
+            })
+            .unwrap_or_default()
         }
         fn work(&mut self, goal: u64, unit: u64) {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
@@ -592,8 +602,12 @@ pub mod game {
         fn fanaticism(&mut self, unit: u64) {
             crate::units::cu_life::pulse_live_colors(unit);
         }
-        fn current_research(&self, unit: u64) -> i64 {
-            crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mCurrentResearch)).unwrap_or_default()
+        fn research_step(&self, unit: u64) -> Option<(i32, i32)> {
+            rec::with_world_unit(unit, |w, _, u| {
+                (i64::from(u.complex.mCurrentResearch) != TECH_NONE)
+                    .then(|| (u.complex.mProductionTime, w.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs)))
+            })
+            .flatten()
         }
         fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
             crate::units::tech_cases::due_research(unit)
@@ -666,8 +680,11 @@ pub mod game {
                 now.wrapping_sub(start) < min
             })
         }
-        fn elapsed(&mut self, unit: u64) -> i32 {
-            self.work_timer(unit)
+        fn elapsed(&mut self, unit: u64) -> (i32, f32) {
+            rec::with_world_unit(unit, |w, _, u| {
+                (u.complex.mWorkTimer, w.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds))
+            })
+            .unwrap_or_default()
         }
         fn attempt(
             &self,
