@@ -18,7 +18,6 @@ use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::ffi::EeAStarViewCallbacks;
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
-use crate::astar::objects;
 use crate::astar::search_note;
 use crate::world::{Map, TileView, UnitView, WorldView};
 use std::ffi::c_void;
@@ -123,12 +122,17 @@ pub(crate) struct SearchMap {
     pub random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
-pub(crate) fn search_map() -> SearchMap {
-    with_manager(|world, manager| SearchMap {
+pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
+    let manager = RegisteredManager::in_world(world);
+    SearchMap {
         dimensions: manager.record().map(|r| (r.width as u32, r.height as u32)),
         limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
         random: world.shared.random.clone(),
-    })
+    }
+}
+
+pub(crate) fn search_map() -> SearchMap {
+    read_world(search_map_in)
 }
 
 /// The registered record, once the game has made it (its queries' callers run after).
@@ -312,7 +316,7 @@ fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i3
 
 /// A search sees the map currently published by the RTS world, even when
 /// another map has been staged for loading. Validate it against the owner.
-fn published_map(world: &crate::World) -> Option<&Map> {
+pub(crate) fn published_map(world: &crate::World) -> Option<&Map> {
     let handle = WorldView::from_world(world)?.rts().get().mMap as usize as u64;
     world.map_by_handle(handle)
 }
@@ -467,18 +471,9 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 
 /// The manager's inline `GetContinentID(x, y)`.
 fn continent_id(x: i32, y: i32) -> u16 {
-    let Some(r) = cm() else { return 0 };
-    match r.grid_continent_id(x, y) {
-        Some(id) => id,
-        None => {
-            let c = r.find_continent(x, y);
-            objects::with_continent(c, |rec| rec.id).unwrap_or(0)
-        }
-    }
-}
-
-fn table_entry(t: crate::astar::cm::EeAStarCmTable, index: usize) -> u64 {
-    cm().and_then(|r| r.tables().tables[t as usize].get(index).copied()).unwrap_or(0)
+    with_manager(|world, manager| {
+        manager.record().map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+    })
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
@@ -486,14 +481,15 @@ pub fn ee_astar_tile_flag(x: i32, y: i32) -> i32 {
     read_world(|world| TileFacts::at(published_map(world)?, x, y)).map_or(0, |tile| tile.ai)
 }
 
-fn path_area_info(h: u64) -> EeAStarPathAreaInfo {
-    objects::with_path_area(h, |p| EeAStarPathAreaInfo {
-        found: true,
-        id: p.id,
-        continent_id: p.continent_id,
-        kind: p.kind as i32,
-    })
-    .unwrap_or_default()
+fn path_area_info_in(world: &crate::World, h: u64) -> EeAStarPathAreaInfo {
+    world
+        .areas()
+        .path_area(h)
+        .map(|o| {
+            let p = &o.rec;
+            EeAStarPathAreaInfo { found: true, id: p.id, continent_id: p.continent_id, kind: p.kind as i32 }
+        })
+        .unwrap_or_default()
 }
 
 // ---- the callbacks
@@ -538,9 +534,12 @@ fn continent_id_cb(v: &EeAStarWorldView, x: i32, y: i32) -> u16 {
 }
 
 fn continent_at(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarContinentInfo {
-    let c = table_entry(crate::astar::cm::EeAStarCmTable::Continents, usize::from(continent_id(x, y)));
-    let info =
-        objects::with_continent(c, |r| EeAStarContinentInfo { id: r.id, category: r.category }).unwrap_or_default();
+    let info = with_manager(|world, manager| {
+        let r = manager.record()?;
+        let c = r.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+        world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
+    })
+    .unwrap_or_default();
     note(v, Q_CONTINENT_AT, x, y, i32::from(info.id), i32::from(info.category), 0);
     info
 }
@@ -562,14 +561,23 @@ fn tile_value(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
 }
 
 fn path_area_at(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarPathAreaInfo {
-    let info = path_area_info(view_path_area_at(x, y));
+    let h = view_path_area_at(x, y);
+    let info = read_world(|world| path_area_info_in(world, h));
     note(v, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
     note(v, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
     info
 }
 
 fn path_area(v: &EeAStarWorldView, id: u16) -> EeAStarPathAreaInfo {
-    let info = path_area_info(table_entry(crate::astar::cm::EeAStarCmTable::PathAreas, usize::from(id)));
+    let info = with_manager(|world, manager| {
+        let h = manager
+            .record()
+            .and_then(|r| {
+                r.tables().tables[crate::astar::cm::EeAStarCmTable::PathAreas as usize].get(usize::from(id)).copied()
+            })
+            .unwrap_or(0);
+        path_area_info_in(world, h)
+    });
     note(v, Q_PATH_AREA, i32::from(id), 0, i32::from(info.id), i32::from(info.continent_id), info.kind);
     EeAStarPathAreaInfo { found: true, ..info }
 }
@@ -757,14 +765,18 @@ fn ignores_formation(v: &EeAStarWorldView, walker: Unit) -> bool {
 }
 
 fn rank_probe_blocked(v: &EeAStarWorldView, walker: Unit, continent: u16, x: i32, y: i32) -> bool {
-    let (blocked, id) = read_world(|world| {
+    let (a, id) = with_manager(|world, manager| {
         let unit = UnitView::from_world_handle(world, walker as u64);
-        let blocked = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map(|tile| {
-            tile.ai_value() != 0 || !unit.as_ref().is_some_and(|w| can_move_on_terrain(world, w, tile.terrain_type()))
+        let blocked = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some_and(|tile| {
+            tile.ai_value() != 0
+                || !unit.as_ref().is_some_and(|w| can_move_on_terrain(world, w, tile.terrain_type()))
+                || continent
+                    != manager
+                        .record()
+                        .map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
         });
         (blocked, unit.map_or(0, |w| w.id() as i32))
     });
-    let a = blocked.is_some_and(|blocked| blocked || continent != continent_id(x, y));
     note_bool(v, Q_RANK_PROBE, x, y, a, id, i32::from(continent))
 }
 

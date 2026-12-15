@@ -400,6 +400,13 @@ impl AreaTable {
         self.path_area_mut(id).map(|a| &mut a.rec)
     }
 
+    pub(crate) fn continent(&self, handle: u64) -> Option<&EeAStarContinentObj> {
+        match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::Continent(area) => Some(area),
+            _ => None,
+        }
+    }
+
     pub(crate) fn continent_mut(&mut self, handle: u64) -> Option<&mut EeAStarContinentObj> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {
@@ -408,8 +415,23 @@ impl AreaTable {
         }
     }
 
+    pub(crate) fn path_area(&self, handle: u64) -> Option<&EeAStarPathAreaObj> {
+        match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::PathArea(area) => Some(area),
+            _ => None,
+        }
+    }
+
     pub(crate) fn forest(&self, handle: u64) -> Option<&EeAStarForestObj> {
         match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::Forest(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn forest_mut(&mut self, handle: u64) -> Option<&mut EeAStarForestObj> {
+        let id = self.id_of(handle)?;
+        match &mut self.arena.get_mut(id)?.payload {
             AreaPayload::Forest(area) => Some(area),
             _ => None,
         }
@@ -510,6 +532,37 @@ impl AreaTable {
     pub fn herd_fields_mut(&mut self, handle: u64) -> Option<&mut EeHerdFields> {
         let id = *self.herd_by_handle.get(&handle)?;
         Some(&mut self.herds.get_mut(id)?.herd)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_continent_for_test(&mut self, handle: u64, obj: Box<EeAStarContinentObj>) -> AreaId {
+        let id = self.arena.insert(Area { payload: AreaPayload::Continent(obj), handle });
+        self.by_handle.insert(handle, id);
+        id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_herd_for_test(&mut self, handle: u64, area_type: i32) -> AreaId {
+        let mut area = EeAStarAreaObj::default();
+        area.area.area_type = area_type;
+        let id = self.herds.insert(Box::new(EeCpHerdObj { area, herd: EeHerdFields::default() }));
+        self.herd_by_handle.insert(handle, id);
+        id
+    }
+}
+
+#[cfg(test)]
+impl TownTable {
+    pub(crate) fn insert_town_for_test(&mut self, handle: u64, player: u64) -> AreaId {
+        let town = EeTownFields {
+            mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize),
+            ..EeTownFields::default()
+        };
+        let mut area = EeAStarAreaObj::default();
+        area.area.area_type = 5;
+        let id = self.towns.insert(Box::new(EeCpTownObj { area, town }));
+        self.town_by_handle.insert(handle, id);
+        id
     }
 }
 
@@ -613,6 +666,24 @@ fn with_area_object<R, T>(
 }
 
 /// Capture the region size from the same world that owns the area.
+pub(crate) fn rebuild_hull_in(
+    world: &mut crate::World,
+    h: u64,
+    points: Option<&[crate::astar::continent_grid::EePoint]>,
+) {
+    if h == 0 {
+        return;
+    }
+    let region =
+        crate::world::WorldView::from_world(world).and_then(|view| view.influence_table()).map_or(0, |(_, size)| size);
+    let recording = world.shared.recording.clone();
+    let Some(base) = AreaMut::resolve(world, h).and_then(AreaMut::base) else { return };
+    if let Some(points) = points {
+        base.tiles.set.create(points);
+    }
+    crate::astar::area_ops::update_hull_captured(&recording, &mut base.area, &base.tiles, region);
+}
+
 pub(super) fn rebuild_hull(h: u64, points: Option<&[crate::astar::continent_grid::EePoint]>) {
     with_area_object(
         h,
@@ -633,28 +704,24 @@ pub(super) fn rebuild_hull(h: u64, points: Option<&[crate::astar::continent_grid
     );
 }
 
-pub(crate) fn set_hull(h: u64, points: &[crate::astar::hull::EeHullPoint]) {
-    with_area_object(
-        h,
-        |w| w.shared.recording.clone(),
-        |obj, recording| {
-            super::area_ops::set_hull_points(&recording, &mut obj.base()?.area, points);
-            Some(())
-        },
-    );
+pub(crate) fn set_hull_in(world: &mut crate::World, h: u64, points: &[crate::astar::hull::EeHullPoint]) {
+    if h == 0 {
+        return;
+    }
+    let recording = world.shared.recording.clone();
+    if let Some(base) = AreaMut::resolve(world, h).and_then(AreaMut::base) {
+        super::area_ops::set_hull_points(&recording, &mut base.area, points);
+    }
 }
 
 /// Return the affected area kind so that forest bookkeeping runs after the edit.
-pub(super) fn remove_tile(h: u64, p: crate::astar::hull::EeHullPoint) -> Option<i32> {
-    with_area_object(
-        h,
-        |w| w.shared.recording.clone(),
-        |obj, recording| {
-            let base = obj.base()?;
-            super::area_ops::remove_tile_captured(&recording, &mut base.area, &mut base.tiles, p)
-                .then_some(base.area.area_type)
-        },
-    )
+pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: crate::astar::hull::EeHullPoint) -> Option<i32> {
+    if h == 0 {
+        return None;
+    }
+    let recording = world.shared.recording.clone();
+    let base = AreaMut::resolve(world, h)?.base()?;
+    super::area_ops::remove_tile_captured(&recording, &mut base.area, &mut base.tiles, p).then_some(base.area.area_type)
 }
 
 fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
@@ -666,6 +733,19 @@ fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -
             _ => None,
         },
     )
+}
+
+/// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+pub(crate) fn with_area_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R,
+) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    let base = AreaMut::resolve(world, handle)?.base()?;
+    Some(f(&mut base.area, &mut base.tiles))
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
@@ -906,6 +986,54 @@ pub(crate) enum AreaEdit<F: PlayerArea> {
 impl<F: PlayerArea> AreaEdit<F> {
     pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, AreaRuntime) -> R) -> R {
         self.run_with(|_| (), |h, fields, runtime, ()| body(h, fields, runtime))
+    }
+
+    pub(crate) fn run_in<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        body: impl FnOnce(u64, &mut F, AreaRuntime) -> R,
+    ) -> R {
+        self.run_with_in(owner, |_| (), |h, fields, runtime, ()| body(h, fields, runtime))
+    }
+
+    /// Project companion fields in the same generation as the destination, using
+    /// the supplied simulation owner across callbacks and nested deletions.
+    pub(crate) fn run_with_in<T, R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        inputs: impl FnOnce(&crate::World) -> T,
+        body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
+    ) -> R {
+        let session = super::cm_passes::RegionOwner(owner);
+        let deleting = matches!(self, Self::Delete(_));
+        let timed = matches!(self, Self::TimedUpdate(_));
+        let (handle, before, runtime, companion) = session.update(|world| {
+            let h = match self {
+                Self::Create(init) => F::allocate(world, init),
+                Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
+            };
+            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
+            let runtime = AreaRuntime::read(world, timed);
+            (h, before, runtime, inputs(world))
+        });
+        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
+        let mut fields = before.clone();
+        let result = body(handle, &mut fields, runtime, companion);
+        if !deleting && fields == before {
+            return result;
+        }
+        let removed = session.update(|world| {
+            if deleting {
+                if F::lookup(world, handle)?.0 == id {
+                    return F::remove(world, handle);
+                }
+            } else {
+                F::merge(world, id, &before, fields);
+            }
+            None
+        });
+        drop(removed);
+        result
     }
 
     /// Project companion fields in the same generation as the destination.
@@ -1252,5 +1380,76 @@ mod tests {
         assert!(!world.towns().contains(h_town));
         assert!(world.areas().herd_fields(h_herd).is_none());
         drop(town);
+    }
+
+    #[test]
+    fn area_edits_isolate_equal_handles_across_worlds_and_handle_reentrant_deletion() {
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("no outstanding area borrow"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("no outstanding area borrow"));
+            }
+        }
+        const TOWN: u64 = 0x7100;
+        const COMPANION: u64 = 0x7101;
+        const HERD: u64 = 0x8100;
+        let make_owner = |town_id: i32, value: u32, birth_timer: u32| {
+            let cell = Owner(std::sync::Mutex::new(crate::World::new()));
+            let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
+            owner.update(|w| {
+                let tid = w.towns_mut().insert_town_for_test(TOWN, 0);
+                let cid = w.towns_mut().insert_town_for_test(COMPANION, 0);
+                let hid = w.areas_mut().insert_herd_for_test(HERD, 9);
+                assert_eq!((tid.index(), cid.index(), hid.index()), (0, 1, 0));
+                let main = w.towns_mut().get_mut(TOWN).unwrap();
+                main.town.mTownID = town_id;
+                main.town.mValue = value;
+                w.towns_mut().get_mut(COMPANION).unwrap().town.mValue = value + 5;
+                w.areas_mut().herd_fields_mut(HERD).unwrap().mBirthTimer = birth_timer;
+            });
+            cell
+        };
+        let first_cell = make_owner(1, 10, 100);
+        let second_cell = make_owner(2, 90, 900);
+        let first: &dyn crate::world::game_hooks::GameWorld = &first_cell;
+        let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
+
+        // Nested re-entrant town updates merge only into `first`, leaving `second` untouched.
+        AreaEdit::<EeTownFields>::Update(TOWN).run_in(first, |_, outer, _| {
+            outer.mTownID = 11;
+            AreaEdit::<EeTownFields>::Update(TOWN).run_in(first, |_, inner, _| {
+                inner.mValue = 42;
+            });
+        });
+        assert_eq!(first.inspect(|w| w.towns().get(TOWN).map(|t| (t.town.mTownID, t.town.mValue))), Some((11, 42)));
+        assert_eq!(second.inspect(|w| w.towns().get(TOWN).map(|t| (t.town.mTownID, t.town.mValue))), Some((2, 90)));
+
+        // Retiring the companion town during `run_with_in` only retires `first`'s companion.
+        AreaEdit::<EeTownFields>::Update(TOWN).run_with_in(
+            first,
+            |w| w.towns().get(COMPANION).map(|t| t.town),
+            |_, fields, _, companion| {
+                AreaEdit::<EeTownFields>::Delete(COMPANION).run_in(first, |_, _, _| ());
+                fields.mValue = companion.unwrap().mValue;
+            },
+        );
+        assert_eq!(first.inspect(|w| w.towns().get(TOWN).map(|t| t.town.mValue)), Some(15));
+        assert!(first.inspect(|w| w.towns().get(COMPANION).is_none()));
+        assert_eq!(second.inspect(|w| w.towns().get(COMPANION).map(|t| t.town.mValue)), Some(95));
+
+        // Nested deletion + slot recycling on `first`'s herd rejects the outer merge and keeps `second` intact.
+        let replacement = AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(first, |_, outer, _| {
+            outer.mBirthTimer = 777;
+            AreaEdit::<EeHerdFields>::Delete(HERD).run_in(first, |_, _, _| ());
+            AreaEdit::<EeHerdFields>::Create(9).run_in(first, |new_h, inner, _| {
+                inner.mBirthTimer = 333;
+                new_h
+            })
+        });
+        assert_eq!(first.inspect(|w| w.areas().herd_fields(replacement).map(|h| h.mBirthTimer)), Some(333));
+        assert_eq!(second.inspect(|w| w.areas().herd_fields(HERD).map(|h| h.mBirthTimer)), Some(900));
     }
 }

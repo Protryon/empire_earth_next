@@ -121,15 +121,19 @@ pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
 /// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile (0 if none).
 pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
     let q = Query::new(r, cap::Kind::SubSectorAt);
-    let (id, x, y) = unit_facts(unit);
+    let (id, h, sub_id) = crate::astar::world_view::read_world(|world| {
+        let (id, x, y) = unit_facts_in(world, unit);
+        let sid = r.sub_sector_id_at_in(world, EePoint { x, y });
+        let h = if sid == 0 {
+            0
+        } else {
+            r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(sid as usize).copied().unwrap_or(0)
+        };
+        let sub_id = if h == 0 { -1 } else { world.areas().sub(h).map_or(-1, |s| i64::from(s.id)) };
+        (id, h, sub_id)
+    });
     q.i(id);
-    let sid = r.sub_sector_id_at(x, y);
-    let h = if sid == 0 {
-        0
-    } else {
-        r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(sid as usize).copied().unwrap_or(0)
-    };
-    q.i(if h == 0 { -1 } else { objects::with_sub(h, |s, _| s.id as i64).unwrap_or(-1) });
+    q.i(sub_id);
     h
 }
 
@@ -202,11 +206,16 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
 
 const RESOURCE_WOOD: i64 = 3;
 
-/// `RemoveSectorTiles(sector)`: its pending tiles dropped.
-pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
-    if let Some(id) = objects::with_sector(sector, |s| s.id) {
+/// `RemoveSectorTiles(sector)`: its pending tiles dropped using the owning `areas` table.
+pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecord, sector: u64) {
+    if let Some(id) = areas.sector(sector).map(|s| s.id) {
         r.tables_mut().remove_sector_tiles(id);
     }
+}
+
+/// `RemoveSectorTiles(sector)`: its pending tiles dropped.
+pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
+    crate::astar::world_view::read_world(|world| remove_sector_tiles_in(world.areas(), r, sector));
 }
 
 impl EeAStarCmRecord {
@@ -234,20 +243,25 @@ impl EeAStarCmRecord {
     }
 
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
-    pub fn continent_center(&self, id: u16) -> EeHullPoint {
+    pub fn continent_center_in(&self, world: &crate::World, id: u16) -> EeHullPoint {
         let q = Query::new(self, cap::Kind::ContinentCenter);
         q.i(id as i64);
         let p = match self.table_at(EeAStarCmTable::Continents, id as usize) {
             0 => EeHullPoint::default(),
-            c => objects::with_area(c, |a, _| a.hull_center).unwrap_or_default(),
+            c => objects::area_ref_in(world.areas(), world.towns(), c).map_or_default(|a| a.area.hull_center),
         };
         q.tile(p.x as i64, p.y as i64);
         p
     }
 
+    /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
+    pub fn continent_center(&self, id: u16) -> EeHullPoint {
+        crate::astar::world_view::read_world(|world| self.continent_center_in(world, id))
+    }
+
     /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
     /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
-    pub fn continent_tiles(&self, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
+    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
         let q = Query::new(self, cap::Kind::ContinentTiles);
         q.i(id as i64);
         q.i(before.len() as i64);
@@ -257,9 +271,17 @@ impl EeAStarCmRecord {
             return None;
         }
         let mut points = Vec::new();
-        objects::with_area(c, |_, tiles| tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points));
+        if let Some(area) = objects::area_ref_in(world.areas(), world.towns(), c) {
+            area.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+        }
         q.points(&points.iter().map(|p| (p.x as i32, p.y as i32)).collect::<Vec<_>>());
         Some(points)
+    }
+
+    /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
+    /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
+    pub fn continent_tiles(&self, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
+        crate::astar::world_view::read_world(|world| self.continent_tiles_in(world, id, before))
     }
 
     /// `GetLargestContinent(kind)`.
@@ -301,10 +323,15 @@ impl EeAStarCmRecord {
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
-    pub fn add_area_handle(&mut self, area: u64) {
-        if let Some(serial) = objects::with_area(area, |a, _| a.serial) {
+    pub fn add_area_handle_in(&mut self, world: &crate::World, area: u64) {
+        if let Some(serial) = objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.serial) {
             self.tables_mut().add_area(serial, area);
         }
+    }
+
+    /// `AddArea(area)`: the serial table gets the area under its serial.
+    pub fn add_area_handle(&mut self, area: u64) {
+        crate::astar::world_view::read_world(|world| self.add_area_handle_in(world, area));
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -313,7 +340,13 @@ impl EeAStarCmRecord {
     }
 
     /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
+    pub fn remove_object_area_in(&mut self, world: &crate::World, area: u64) -> bool {
+        objects::area_ref_in(world.areas(), world.towns(), area)
+            .is_some_and(|a| self.tables_mut().remove_area(a.area.serial))
+    }
+
+    /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
     pub fn remove_object_area(&mut self, area: u64) -> bool {
-        objects::with_area(area, |a, _| a.serial).is_some_and(|serial| self.tables_mut().remove_area(serial))
+        crate::astar::world_view::read_world(|world| self.remove_object_area_in(world, area))
     }
 }

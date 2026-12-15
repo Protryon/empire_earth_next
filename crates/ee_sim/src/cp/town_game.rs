@@ -8,20 +8,36 @@ use super::town_world;
 use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects};
 
 use crate::astar::objects::AreaEdit;
+use crate::astar::world_view::RegisteredManager;
+use crate::world::game_hooks::GameWorld;
 
-struct Game {
+struct Game<'a> {
+    owner: Option<&'a dyn GameWorld>,
     transition: (bool, bool),
     town: u64,
 }
 
-fn continent(id: u16) -> Option<u64> {
-    crate::astar::world_view::cm()?.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-        .get(id as usize)
-        .copied()
-        .filter(|&h| h != 0)
+impl Game<'_> {
+    fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.inspect(f),
+            None => crate::astar::world_view::read_world(f),
+        }
+    }
+
+    fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.update(f),
+            None => crate::astar::world_view::write_world(f),
+        }
+    }
+
+    fn with_manager<R>(&self, f: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
+        self.inspect(|world| f(world, RegisteredManager::in_world(world)))
+    }
 }
 
-impl TownHost for Game {
+impl TownHost for Game<'_> {
     fn unit(&self, unit: u64) -> EeTownUnit {
         town_world::unit(unit).unwrap_or_default()
     }
@@ -29,63 +45,88 @@ impl TownHost for Game {
         town_world::ee_cp_town_is_town_unit(unit)
     }
     fn has_tiles(&self) -> bool {
-        objects::with_area(self.town, |_, tiles| tiles.set.size() != 0).unwrap_or(false)
+        self.inspect(|w| objects::area_ref_in(w.areas(), w.towns(), self.town).is_some_and(|a| a.tiles.set.size() != 0))
     }
     fn hull_contains(&self, (x, y): Point) -> bool {
-        crate::astar::world_view::read_world(|w| {
-            crate::astar::area_ops::hull_contains_in(w, self.town, EeHullPoint::new(x, y))
-        })
+        self.inspect(|w| crate::astar::area_ops::hull_contains_in(w, self.town, EeHullPoint::new(x, y)))
     }
     fn hull_points(&self) -> Vec<Point> {
-        objects::with_area(self.town, |rec, _| rec.hull_points().iter().map(|p| (p.x, p.y)).collect())
-            .unwrap_or_default()
+        self.inspect(|w| {
+            objects::area_ref_in(w.areas(), w.towns(), self.town)
+                .map(|rec| rec.area.hull_points().iter().map(|p| (p.x, p.y)).collect())
+                .unwrap_or_default()
+        })
     }
     fn insert_tile(&mut self, (x, y): Point) {
-        objects::with_area(self.town, |_, tiles| tiles.set.insert(EePoint { x, y }));
+        self.update(|w| {
+            objects::with_area_in(w, self.town, |_, tiles| tiles.set.insert(EePoint { x, y }));
+        });
     }
     fn contains_tile(&self, (x, y): Point) -> bool {
-        objects::with_area(self.town, |_, tiles| tiles.set.contains(EePoint { x, y })).unwrap_or(false)
+        self.inspect(|w| {
+            objects::area_ref_in(w.areas(), w.towns(), self.town)
+                .is_some_and(|a| a.tiles.set.contains(EePoint { x, y }))
+        })
     }
     fn remove_tile(&mut self, (x, y): Point) {
-        objects::with_area(self.town, |_, tiles| tiles.set.remove(EePoint { x, y }));
+        self.update(|w| {
+            objects::with_area_in(w, self.town, |_, tiles| tiles.set.remove(EePoint { x, y }));
+        });
     }
     fn tiles(&self, other: Option<u64>) -> Vec<Point> {
         let target = other.filter(|&h| h != 0).unwrap_or(self.town);
         let mut points = Vec::new();
-        objects::with_area(target, |_, tiles| tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points));
+        self.inspect(|w| {
+            if let Some(area) = objects::area_ref_in(w.areas(), w.towns(), target) {
+                area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
+            }
+        });
         points.into_iter().map(|p| (p.x, p.y)).collect()
     }
     fn create(&mut self, points: &[Point]) {
         let points: Vec<_> = points.iter().map(|&(x, y)| EePoint { x, y }).collect();
-        crate::astar::cm_host::area_create(self.town, &points);
+        self.update(|w| crate::astar::cm_host::area_create_in(w, self.town, &points));
     }
     fn set_hull(&mut self, points: &[Point]) {
         let points: Vec<_> = points.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
-        objects::set_hull(self.town, &points);
+        self.update(|w| objects::set_hull_in(w, self.town, &points));
     }
     fn clear_hull(&mut self) {
-        objects::with_area(self.town, |rec, _| rec.clear_hull());
+        self.update(|w| {
+            objects::with_area_in(w, self.town, |rec, _| rec.clear_hull());
+        });
     }
     fn closest_hull(&self, (x, y): Point) -> Point {
-        let q = crate::astar::world_view::read_world(|w| {
-            crate::astar::area_ops::closest_in(w, self.town, EeHullPoint::new(x, y))
-        })
-        .unwrap_or_default();
+        let q = self
+            .inspect(|w| crate::astar::area_ops::closest_in(w, self.town, EeHullPoint::new(x, y)))
+            .unwrap_or_default();
         (q.x, q.y)
     }
     fn continent_at(&self, (x, y): Point) -> u16 {
-        crate::astar::world_view::cm().map_or(0, |r| r.continent_id_at(x, y))
+        self.with_manager(|w, manager| manager.record().map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y })))
     }
     fn connected(&self, id: u16) -> Vec<u16> {
-        crate::astar::world_view::cm().map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true)).unwrap_or_default()
+        self.with_manager(|_, manager| {
+            manager.record().map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true)).unwrap_or_default()
+        })
     }
     fn category(&self, id: u16) -> i64 {
-        let Some(c) = continent(id) else { return -1 };
-        objects::with_continent(c, |r| i64::from(r.category)).unwrap_or(0)
+        self.with_manager(|w, manager| {
+            let Some(c) = manager
+                .record()
+                .and_then(|r| {
+                    r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
+                })
+                .filter(|&h| h != 0)
+            else {
+                return -1;
+            };
+            w.areas().continent(c).map_or(0, |o| i64::from(o.rec.category))
+        })
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
         let mut measurements = crate::astar::area_continent::Measurements::default();
-        let result = crate::astar::world_view::with_manager(|world, manager| {
+        let result = self.with_manager(|world, manager| {
             let c = manager.record()?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
             if c == 0 {
                 return None;
@@ -113,15 +154,35 @@ impl TownHost for Game {
     }
 }
 
-fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> (u64, R) {
-    edit.run(|town, fields, runtime| {
-        let mut game = Game { town, transition: runtime.transition };
+fn edit_town_in<'a, R>(
+    owner: &'a dyn GameWorld,
+    edit: AreaEdit<EeTownFields>,
+    body: impl FnOnce(&mut Town<'_, Game<'a>>) -> R,
+) -> (u64, R) {
+    edit.run_in(owner, |town, fields, runtime| {
+        let mut game = Game { owner: Some(owner), town, transition: runtime.transition };
         (town, body(&mut Town::new(&mut game, fields)))
     })
 }
 
-fn with_town<R>(town: u64, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
+fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game<'_>>) -> R) -> (u64, R) {
+    edit.run(|town, fields, runtime| {
+        let mut game = Game { owner: None, town, transition: runtime.transition };
+        (town, body(&mut Town::new(&mut game, fields)))
+    })
+}
+
+fn with_town_in<'a, R>(owner: &'a dyn GameWorld, town: u64, body: impl FnOnce(&mut Town<'_, Game<'a>>) -> R) -> R {
+    edit_town_in(owner, AreaEdit::Update(town), body).1
+}
+
+fn with_town<R>(town: u64, body: impl FnOnce(&mut Town<'_, Game<'_>>) -> R) -> R {
     edit_town(AreaEdit::Update(town), body).1
+}
+
+/// `EETown::AddUnit`.
+pub fn add_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
+    with_town_in(owner, town, |t| t.add_unit(unit))
 }
 
 /// `EETown::AddUnit`.
@@ -130,13 +191,37 @@ pub(crate) fn add_unit(town: u64, unit: u64) -> bool {
 }
 
 /// `EETown::RemoveUnit`.
+pub fn remove_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
+    with_town_in(owner, town, |t| t.remove_unit(unit))
+}
+
+/// `EETown::RemoveUnit`.
 pub(crate) fn remove_unit(town: u64, unit: u64) -> bool {
     with_town(town, |t| t.remove_unit(unit))
 }
 
 /// `EETown::CanTake`.
+pub fn can_take_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
+    with_town_in(owner, town, |t| t.can_take(unit))
+}
+
+/// `EETown::CanTake`.
 pub(crate) fn can_take(town: u64, unit: u64) -> bool {
     with_town(town, |t| t.can_take(unit))
+}
+
+/// `EETown::Merge` snapshots both towns in `owner` before entering the simulation.
+pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64) {
+    AreaEdit::<EeTownFields>::Update(town).run_with_in(
+        owner,
+        |world| world.towns().get(other).map(|obj| obj.town),
+        |_, fields, runtime, source| {
+            if let Some(source) = source {
+                let mut game = Game { owner: Some(owner), town, transition: runtime.transition };
+                Town::new(&mut game, fields).merge(other, &source);
+            }
+        },
+    );
 }
 
 /// `EETown::Merge` snapshots both towns before entering the simulation.
@@ -145,11 +230,16 @@ pub(crate) fn ee_cp_town_merge(town: u64, other: u64) {
         |world| world.towns().get(other).map(|obj| obj.town),
         |_, fields, runtime, source| {
             if let Some(source) = source {
-                let mut game = Game { town, transition: runtime.transition };
+                let mut game = Game { owner: None, town, transition: runtime.transition };
                 Town::new(&mut game, fields).merge(other, &source);
             }
         },
     );
+}
+
+/// `EETown::UpdateNearWater`.
+pub fn update_near_water_in(owner: &dyn GameWorld, town: u64) -> bool {
+    with_town_in(owner, town, |t| t.update_near_water())
 }
 
 /// `EETown::UpdateNearWater`.
@@ -158,8 +248,22 @@ pub(crate) fn update_near_water(town: u64) -> bool {
 }
 
 /// `EETown::RefreshPatrolGroup`.
+pub fn refresh_patrol_group_in(owner: &dyn GameWorld, town: u64) {
+    with_town_in(owner, town, |t| t.refresh_patrol_group())
+}
+
+/// `EETown::RefreshPatrolGroup`.
 pub fn ee_cp_town_refresh_patrol_group(town: u64) {
     with_town(town, |t| t.refresh_patrol_group())
+}
+
+/// `new EETown(player, id)` in `owner`.
+pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
+    edit_town_in(owner, AreaEdit::Create(player), |t| {
+        t.set_town_id(id);
+        t.reset();
+    })
+    .0
 }
 
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
@@ -170,6 +274,14 @@ pub fn new_town(player: u64, id: i32) -> u64 {
         t.reset();
     })
     .0
+}
+
+/// `delete` of a town in `owner` (0: nothing).
+pub fn delete_town_in(owner: &dyn GameWorld, h: u64) {
+    if h == 0 {
+        return;
+    }
+    edit_town_in(owner, AreaEdit::Delete(h), |t| t.reset());
 }
 
 /// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.

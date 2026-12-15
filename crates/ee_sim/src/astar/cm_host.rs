@@ -21,6 +21,14 @@ pub fn contains(h: u64, x: i32, y: i32) -> bool {
     read_world(|world| super::area_ops::area_contains_in(world, h, EePoint { x, y }))
 }
 
+pub fn area_create_in(world: &mut crate::World, h: u64, points: &[EePoint]) {
+    objects::rebuild_hull_in(world, h, Some(points));
+}
+
+pub fn update_hull_in(world: &mut crate::World, h: u64) {
+    objects::rebuild_hull_in(world, h, None);
+}
+
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
 pub fn area_create_safe(h: u64, points: &[EePoint]) {
     objects::rebuild_hull(h, Some(points));
@@ -43,29 +51,40 @@ pub fn ee_astar_area_create_of(h: u64, points: &[EeHullPoint]) {
     area_create_safe(h, &points);
 }
 
-/// `EEAIArea::RemoveTile(tile)` of the kind (a forest's count of the tile's wood kind drops).
-pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
-    let Some(kind) = objects::remove_tile(h, EeHullPoint::new(x, y)) else {
+pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: EeHullPoint) -> bool {
+    let Some(area_type) = objects::remove_tile_in(world, h, p) else {
         return false;
     };
-    if kind == AREA_FOREST {
-        let kind = read_world(|world| crate::astar::world_view::tile_resource_kind_in(world, tile(world, x, y)));
-        objects::with_forest(h, |f| f.remove_resource(kind));
+    if area_type == AREA_FOREST {
+        let wood = crate::astar::world_view::tile_resource_kind_in(world, tile(world, p.x, p.y));
+        if let Some(forest) = world.areas_mut().forest_mut(h) {
+            forest.rec.remove_resource(wood);
+        }
     }
     true
 }
 
+/// `EEAIArea::RemoveTile(tile)` of the kind (a forest's count of the tile's wood kind drops).
+pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
+    crate::astar::world_view::write_world(|world| remove_tile_in(world, h, EeHullPoint::new(x, y)))
+}
+
 /// `EEAIGetTileKind(tile)`.
 pub fn tile_kind(x: i32, y: i32) -> i32 {
-    let Some((terrain, flag, units)) = read_world(|world| {
+    let Some((category, terrain, flag, units)) = crate::astar::world_view::with_manager(|world, manager| {
         let tl = tile(world, x, y)?;
-        Some((tl.terrain_type() as i32, tl.ai_value() as i32, crate::astar::cm_passes::tile_units_in(world, &tl)))
+        let r = manager.record().expect("the continent manager");
+        let c = r.continent_at_in(world, EePoint { x, y });
+        let category = world.areas().continent(c).map_or(0, |o| o.rec.category);
+        Some((
+            category,
+            tl.terrain_type() as i32,
+            tl.ai_value() as i32,
+            crate::astar::cm_passes::tile_units_in(world, &tl),
+        ))
     }) else {
         return 0;
     };
-    let r = crate::astar::world_view::cm().expect("the continent manager");
-    let c = r.continent_at(x, y);
-    let category = objects::with_continent(c, |rec| rec.category).unwrap_or(0);
     crate::astar::tile_kind::tile_kind(category, terrain, flag, &units)
 }
 
@@ -124,7 +143,7 @@ pub(crate) fn set_ai_value(world: &mut crate::World, x: i32, y: i32, value: i8) 
 
 /// Typed entry for `EEAIArea::Create(tiles)` called from `cm_repair::create`.
 pub(crate) fn area_create_tiles(h: u64, tiles: &[EeHullPoint]) {
-    if crate::astar::objects::with_area(h, |ar, _| ar.area_type) == Some(AREA_HERD) {
+    if read_world(|w| objects::area_ref_in(w.areas(), w.towns(), h).map(|ar| ar.area.area_type)) == Some(AREA_HERD) {
         #[cfg(not(test))]
         {
             let herd_pts: Vec<crate::cp::herd::EeHerdPoint> =
@@ -134,7 +153,7 @@ pub(crate) fn area_create_tiles(h: u64, tiles: &[EeHullPoint]) {
         }
     }
     let points: Vec<EePoint> = tiles.iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect();
-    area_create(h, &points);
+    crate::astar::world_view::write_world(|w| area_create_in(w, h, &points));
 }
 
 #[cfg(test)]
