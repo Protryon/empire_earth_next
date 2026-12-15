@@ -3,6 +3,7 @@
 //! and cannot run here.
 
 use super::{carries, UnitEdit, UnitId};
+use crate::units::player_lists::PlayerList;
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
 use crate::World;
 
@@ -16,9 +17,9 @@ fn complex(world: &World, saved: u32) -> Option<UnitId> {
     (kinds::object_kinds_of(kind) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(id)
 }
 
-pub(super) struct Citizens;
+pub(super) struct CitizensAndCargo;
 
-impl RecordUpdate for Citizens {
+impl RecordUpdate for CitizensAndCargo {
     type Output = ();
     fn apply(self, world: &mut World, target: u64) {
         let Some(id) = world.units().id_of_handle(target) else { return };
@@ -38,6 +39,26 @@ impl RecordUpdate for Citizens {
                 world.units_mut().add_holder(peer);
             }
         }
+        let unit = world.units().get(id).unwrap();
+        let saved = unit.pending_load_refs().map_or(&[][..], |p| p.cargo.as_slice());
+        let mut cargo = Vec::with_capacity(saved.len());
+        if !saved.is_empty() {
+            // A player can still be staged during load. Use the transitional
+            // handle just as the player-list accessor does.
+            let player = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+            let lists =
+                world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            for &saved_id in saved {
+                if !lists.has(PlayerList::LoadedIds, saved_id.into()) {
+                    cargo.push(complex(world, saved_id));
+                }
+            }
+        }
+        let units = world.units_mut();
+        for peer in cargo.iter().flatten() {
+            units.add_holder(*peer);
+        }
+        UnitEdit::RestoreCargo(cargo).apply(units.get_mut(id).unwrap());
     }
 }
 
@@ -196,6 +217,26 @@ mod tests {
     use crate::world::{unit_class::UnitClass, Unit};
 
     #[test]
+    fn loaded_ids_are_omitted_from_cargo_and_pending_ids_are_consumed() {
+        let mut world = World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut owner = Box::new(crate::world::player::Player::new());
+        let mut lists = Box::<crate::units::player_lists::EeUnitsPlayerLists>::default();
+        lists[PlayerList::LoadedIds].push(57);
+        owner.lists = Some(lists);
+        world.set_player(player, owner);
+        let mut source = Box::new(Unit::new(true));
+        source.rts.mPlayer = Some(player);
+        source.pending_load_refs_mut().cargo.extend([57, 57]);
+        source.complex.mCargo.push(None);
+        let (id, handle) = world.units_mut().insert(source, false);
+        CitizensAndCargo.apply(&mut world, handle);
+        let restored = world.units().get(id).unwrap();
+        assert!(restored.complex.mCargo.is_empty());
+        assert!(restored.pending_load_refs().unwrap().cargo.is_empty());
+    }
+
+    #[test]
     fn a_carrier_needs_capacity_and_a_live_or_pending_passenger() {
         let mut world = World::new();
         let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -235,7 +276,7 @@ mod tests {
         assert_eq!(Attacker::Ghost(handle).apply(&mut world, 0), None);
         assert_eq!(Attacker::Saved.apply(&mut world, 0), None);
         assert_eq!(world.units().holders(attacker), Some(count + 1));
-        Citizens.apply(&mut world, 0);
+        CitizensAndCargo.apply(&mut world, 0);
         Held.apply(&mut world, 0);
         assert!(!Parts.apply(&mut world, 0));
         assert!(!OwnerAndMine.apply(&mut world, 0));
