@@ -320,9 +320,9 @@ mod tests {
         let (_, h) = w.units_mut().insert(u, false);
         let saved = rec::unit_in(&w, h).unwrap();
         assert_eq!(saved.complex.mTurretAngles[1], -3.25);
-        assert_eq!(crate::units::dop_save::citizen_id(&w, h, 0), Some(u32::MAX - 1));
-        assert_eq!(crate::units::dop_save::citizen_id(&w, h, 1), None);
-        assert_eq!(crate::units::dop_save::citizen_id(&World::new(), h, 0), None);
+        assert_eq!(crate::units::dop_save::citizen_id(&w, saved.complex.mCitizenBuildQueue[0]), Some(u32::MAX - 1));
+        assert_eq!(crate::units::dop_save::citizen_id(&w, saved.complex.mCitizenBuildQueue[1]), None);
+        assert_eq!(crate::units::dop_save::citizen_id(&World::new(), saved.complex.mCitizenBuildQueue[0]), None);
         RecordEdit::Unit(UnitEdit::ResizeTurrets(0)).apply(&mut w, h);
         assert!(rec::unit_in(&w, h).unwrap().complex.mTurretAngles.is_empty());
     }
