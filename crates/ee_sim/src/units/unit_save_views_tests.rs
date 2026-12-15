@@ -166,3 +166,17 @@ fn launcher_class_uses_the_same_world_for_load_and_save() {
         assert_eq!(id_of(&world, id, SavedId::LauncherClass), expected);
     }
 }
+
+#[test]
+fn release_uses_the_retained_generation_and_skips_absent_links() {
+    let mut world = crate::World::new();
+    let (unit, handle) = insert_unit(&mut world, 10, 2);
+    let (owner, owner_handle) = insert_unit(&mut world, 11, 2);
+    world.units_mut().get_mut(unit).unwrap().complex.mOwner = Some(owner);
+    assert_eq!(RetainedLink::LastAttacker.retained_in(&world, handle), None);
+    assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(owner_handle));
+    world.units_mut().remove(owner).unwrap();
+    let (replacement, _) = insert_unit(&mut world, 11, 2);
+    assert_ne!(owner, replacement);
+    assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(0));
+}
