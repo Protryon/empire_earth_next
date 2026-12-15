@@ -38,7 +38,7 @@ impl CaptureRead for Snapshot {
 struct Live<G>(PhantomData<G>);
 impl<G: ScenarioGame> CaptureRead for Live<G> {
     fn camera_progress() -> (u32, u32) {
-        G::camera().map_or((0, 0), |camera| (camera.path_progress)())
+        G::camera().map_or((0, 0), |camera| (camera.path_progress)(&camera.targets))
     }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {
@@ -162,7 +162,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         crate::units::unit_calls::game::checksum(unit, 3) as u32
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        super::entry::unit_by_id(i64::from(id)) as u64
+        super::world_views::read_saved_unit(id as i32, |_, unit| unit)
     }
     fn behavior_index(&mut self, behavior: u64) -> i32 {
         use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::UnitBehaviors};

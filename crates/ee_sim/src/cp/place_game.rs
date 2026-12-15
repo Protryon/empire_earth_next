@@ -19,10 +19,7 @@ use super::Selection;
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
     pub(crate) publication: crate::world::view::WorldPublication,
-    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
-    pub(crate) areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
-    /// None for placement operations that have no player.
-    pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
+    pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
     /// `mPlayerID`
@@ -30,7 +27,7 @@ pub struct EeCpPlaceCtx {
     /// owned placement object (`None`: no placement)
     pub placement: Option<std::sync::Arc<super::placement::EeCpPlacementObj>>,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
-    pub capture: u8,
+    pub capture: bool,
 }
 
 impl EeCpPlaceCtx {
@@ -99,7 +96,7 @@ impl<'a> Game<'a> {
         }
     }
     fn capture(&self) -> bool {
-        self.ctx().capture != 0
+        self.ctx().capture
     }
 }
 
@@ -260,10 +257,12 @@ impl PlaceHost for Game<'_> {
         self.unit(unit).id
     }
     fn world_complex_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_complex(id)
+        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
     }
     fn scope_open(&mut self, method: u32) -> u64 {
-        let Some(s) = pc::scope_begin(self.ctx().player, method, false) else { return 0 };
+        let Some(s) = pc::scope_begin(&self.ctx().session.shared.recording, self.ctx().player, method, false) else {
+            return 0;
+        };
         self.scopes.push(Some(s));
         self.scopes.len() as u64
     }
@@ -291,7 +290,7 @@ impl PlaceHost for Game<'_> {
         crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
     fn world_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_unit(id)
+        crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -445,7 +444,7 @@ impl PlaceHost for Game<'_> {
         }
     }
     fn random(&mut self, max: i32) -> i32 {
-        self.ctx.random.generate_int(0, max)
+        self.ctx.session.shared.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
         crate::units::uu_cloak::space_dock_site_open(
@@ -460,6 +459,8 @@ impl PlaceHost for Game<'_> {
     }
     fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool {
         self.ctx
+            .session
+            .shared
             .areas
             .find(
                 crate::tech::area_records::Search::Effect(kind),
@@ -470,12 +471,12 @@ impl PlaceHost for Game<'_> {
             .is_some()
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
-        let records = &self.ctx.areas;
+        let records = &self.ctx.session.shared.areas;
         let effect = pw::morale_effect(unit, records)?;
         Some(records.radius(effect.raw()))
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
-        let records = &self.ctx.areas;
+        let records = &self.ctx.session.shared.areas;
         let effect = pw::morale_effect(unit, records)?;
         records.mark_dirty(effect.raw());
         records.recount(effect);
@@ -485,7 +486,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
     }
     fn template_radius(&mut self, template: u32) -> f32 {
-        self.ctx.areas.template_radius(template)
+        self.ctx.session.shared.areas.template_radius(template)
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

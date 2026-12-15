@@ -143,8 +143,8 @@ fn write_request(rec: &mut Record, request: u64) {
 
 fn open(m: &PathManager, kind: u32) -> bool {
     let record = read_world(|world| {
-        (world.path_scopes.is_empty() && world.recording.active())
-            .then(|| Record::for_recording(TAG, world.recording.clone()))
+        (world.path_scopes.is_empty() && world.shared.recording.active())
+            .then(|| Record::for_recording(TAG, world.shared.recording.clone()))
     });
     let on = record.is_some();
     let mut scope = Scope { on, kind, rec: record.unwrap_or_default(), before: Vec::new() };

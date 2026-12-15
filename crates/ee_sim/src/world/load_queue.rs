@@ -42,6 +42,14 @@ impl LoadQueue {
         self.batch(LoadPhase::Restore).push(Fixup::Edit(task));
     }
 
+    /// Abandon a load before its first tick. Release captured resources
+    /// outside both locks, after detaching work from both phases.
+    pub fn discard(&self) {
+        let restore = std::mem::take(&mut *self.batch(LoadPhase::Restore));
+        let resolve = std::mem::take(&mut *self.batch(LoadPhase::Resolve));
+        drop((restore, resolve));
+    }
+
     /// A callback can add work to the upcoming phase. Work added to the
     /// current or a completed phase stays queued for the next tick.
     pub fn run(&self, mut edit: impl FnMut(WorldFixup)) {
@@ -85,4 +93,32 @@ fn same_thread_queues_preserve_owner_order_and_reentrant_phase_boundaries() {
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [5]);
     b.shared.fixups.run(|_| unreachable!());
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [6]);
+}
+
+#[test]
+fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
+    use std::sync::{Arc, Weak};
+
+    struct Pending(Weak<LoadQueue>);
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            let queue = self.0.upgrade().unwrap();
+            assert!(queue.restore.try_lock().unwrap().is_empty());
+            assert!(queue.resolve.try_lock().unwrap().is_empty());
+        }
+    }
+
+    let queue = Arc::new(LoadQueue::default());
+    let capture = Arc::new(Pending(Arc::downgrade(&queue)));
+    let weak = Arc::downgrade(&capture);
+    queue.after_load(LoadPhase::Restore, Box::new(move || drop(capture)));
+    queue.after_load_world(Box::new(|_| panic!("stale world edit")));
+    queue.after_load(LoadPhase::Resolve, Box::new(|| panic!("stale resolution")));
+    queue.discard();
+    assert!(weak.upgrade().is_none());
+
+    queue.after_load_world(Box::new(|_| {}));
+    let mut edits = 0;
+    queue.run(|_| edits += 1);
+    assert_eq!(edits, 1);
 }

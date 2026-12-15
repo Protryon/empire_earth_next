@@ -363,7 +363,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        let unit = crate::scenario::entry::unit_by_id(id as u32 as i64);
+        let unit = crate::scenario::world_views::read_saved_unit(id, |_, unit| unit);
         let (mut tx, mut ty) = (0, 0);
         crate::units::uu_adapt::ee_units_uu_footprint_distance(unit, x, y, &mut tx, &mut ty)
     }
@@ -526,10 +526,13 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         G::placed(&point, graphic);
     }
     fn graphic_between(&mut self, graphic: usize, ids: [u32; 2]) {
-        G::between(ids.map(crate::world::game_hooks::world_unit), graphic)
+        let units = crate::scenario::world_views::read_saved_unit(ids[0] as i32, |world, first| {
+            [first, crate::units::uu_cases::world_unit_in(world, ids[1])]
+        });
+        G::between(units, graphic)
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
-        G::on_unit(crate::world::game_hooks::world_unit(id), graphic)
+        G::on_unit(crate::scenario::world_views::read_saved_unit(id as i32, |_, unit| unit), graphic)
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         crate::scenario::world_views::effect_unit(id)

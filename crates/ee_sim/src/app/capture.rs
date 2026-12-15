@@ -2,7 +2,7 @@
 //! One stream lock protects the writer and the filters for each thread. No caller may
 //! perform a simulation callback or emit another record while holding that lock.
 //!
-//! Prefer `world.recording` while a World is borrowed (player state, decision
+//! Prefer `world.shared.recording` while a World is borrowed (player state, decision
 //! sweeps, formations and path scopes). Across host callbacks carry an active
 //! recording or a bound `capture_record::Record`, never a World or stream guard.
 //!
@@ -138,7 +138,7 @@ impl Recording {
         });
     }
 
-    pub(crate) fn flush_combat(&self) {
+    pub fn flush_combat(&self) {
         self.with_stream(|s| {
             for folder in &mut s.combat {
                 folder.flush(s.filters.keeps(folder.tag, current().id()), &mut s.writer);
@@ -150,15 +150,15 @@ impl Recording {
         self.with_stream(CaptureStream::claim_decision_tables).unwrap_or(false)
     }
 
-    pub(crate) fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         self.stream().is_some()
     }
 
-    pub(crate) fn keeps(&self, tag: u32) -> bool {
+    pub fn keeps(&self, tag: u32) -> bool {
         self.with_stream(|s| s.filters.keeps(tag, current().id())).unwrap_or(false)
     }
 
-    pub(crate) fn commit(&self, tag: u32, payload: &[u8]) {
+    pub fn commit(&self, tag: u32, payload: &[u8]) {
         self.with_stream(|s| {
             if s.filters.keeps(tag, current().id()) {
                 let _ = s.writer.write_all(&record_bytes(tag, payload));
@@ -166,7 +166,7 @@ impl Recording {
         });
     }
 
-    pub(crate) fn flush(&self) {
+    pub fn flush(&self) {
         self.with_stream(|s| {
             let _ = s.writer.flush();
         });
@@ -183,27 +183,29 @@ pub fn ee_app_capture_active() -> bool {
     active_recording().is_some()
 }
 
+impl Recording {
+    pub fn only(&self, tags: &[u32]) {
+        self.with_stream(|s| s.filters.set_only(current().id(), tags));
+    }
+    pub fn exclusive(&self, on: bool) {
+        self.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+    }
+    pub fn close(&self) {
+        self.with_stream(|s| s.filters.closed = true);
+    }
+    pub fn hold(&self, on: bool) {
+        self.with_stream(|s| s.filters.held = on);
+    }
+}
 pub fn ee_app_capture_only(tags: &[u32]) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.set_only(current().id(), tags));
+        owner.only(tags);
     }
 }
 
 pub fn ee_app_capture_exclusive(on: bool) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
-    }
-}
-
-pub fn ee_app_capture_close() {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.closed = true);
-    }
-}
-
-pub fn ee_app_capture_hold(on: bool) {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.held = on);
+        owner.exclusive(on);
     }
 }
 
@@ -262,6 +264,18 @@ mod tests {
     }
 
     #[test]
+    fn network_decisions_use_the_supplied_session_and_respect_its_filters() {
+        use crate::netmsg::decisions::{capture_decision, payload};
+        let tag = u32::from_le_bytes(*b"NMDC");
+        let bytes = recorded(|owner| {
+            capture_decision(owner, 3, &[7, -2]);
+            owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
+            capture_decision(owner, 1, &[19]);
+        });
+        assert_eq!(bytes, record_bytes(tag, &payload(3, &[7, -2])));
+    }
+
+    #[test]
     fn held_combat_records_never_reach_the_writer() {
         let bytes = recorded(|owner| {
             owner.with_stream(|s| s.filters.held = true);
@@ -291,7 +305,7 @@ mod tests {
         world.set_player(id, player);
         let handle = world.player_handle(id);
         let bytes = recorded(move |owner| {
-            world.recording = owner.clone();
+            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
@@ -349,9 +363,9 @@ mod tests {
     fn recordings_belong_to_worlds_and_span_game_resets() {
         let mut a = crate::World::new();
         let b = crate::World::new();
-        let original = a.recording.clone();
-        assert!(!std::sync::Arc::ptr_eq(&original, &b.recording));
+        let original = a.shared.recording.clone();
+        assert!(!std::sync::Arc::ptr_eq(&original, &b.shared.recording));
         a.clear();
-        assert!(std::sync::Arc::ptr_eq(&original, &a.recording));
+        assert!(std::sync::Arc::ptr_eq(&original, &a.shared.recording));
     }
 }

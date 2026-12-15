@@ -210,12 +210,6 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     crate::units::ag_host::can_attack_class(unit, class)
 }
 
-/// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`.
-pub(crate) fn game_variant_fields() -> ee_data::tables::EeDataGameVariantFields {
-    let variant = crate::world::view::world_options(false).mVariant as usize;
-    ee_data::tables::game_variant(variant).unwrap_or_default()
-}
-
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id_of(player: u64) -> u32 {
     with_player(player, |pl| pl.raw_id()).unwrap_or(0)
@@ -584,9 +578,19 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
     .flatten();
     if let Some(pid) = traced {
         if crate::ai::personality::experiment(u64::from(pid), "deposits") {
-            let b_id = with_unit(carrier, |u| u.rts.mUnitID).unwrap_or(0);
-            let b_cls = crate::units::rec::with_unit_class(carrier, |_, cls| cls.fields.mUnitType).unwrap_or(0);
-            let a_id = with_unit(container, |u| u.rts.mUnitID).unwrap_or(0);
+            let (b_id, b_cls, a_id, now) =
+                super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
+                    let unit = target.unit();
+                    let class = unit.and_then(|u| target.world.class(u.unit.mUnitClass?));
+                    let store = crate::units::rec::unit_in(target.world, container);
+                    let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
+                    (
+                        unit.map_or(0, |u| u.rts.mUnitID),
+                        class.map_or(0, |c| c.fields.mUnitType),
+                        store.map_or(0, |u| u.rts.mUnitID),
+                        now,
+                    )
+                });
             let msg = format!(
                 "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
                 b_id,
@@ -596,7 +600,7 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
                 amount,
                 f64::from(bonus),
                 a_id,
-                i64::from(crate::units::rec::current_tick().game_time),
+                i64::from(now),
             );
             crate::ai::trace_line::trace_out(
                 crate::ai::CpHandle::from_ptr(p(player)),
@@ -999,7 +1003,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;
         let effect = records
-            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize))
+            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize), template.variant)
             .expect("live area effect");
         records.effects.retain(effect.raw());
         UnitStep::live(unit, |step| {

@@ -571,7 +571,7 @@ fn with_command(
         }),
         "units" => Box::new(|out: &mut Vec<String>| {
             // every unit's id, type, player and tile (no hit points: they follow the epochs)
-            crate::physics::ee_physics_flush_world(crate::gamecpp::globals::get!(gPhysics));
+            crate::physics::flush_with_camera(&owner().camera);
             for i in 0..gc::map::num_players() {
                 let p = crate::gamecpp::records::g_player(i as usize);
                 if p == 0 {
@@ -701,7 +701,7 @@ fn with_command(
         }),
         "placeghost" | "drop" => Box::new(|out: &mut Vec<String>| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
-            crate::physics::ee_physics_flush_world(crate::gamecpp::globals::get!(gPhysics)); // the units placed before are in the world, as a person finds them
+            crate::physics::flush_with_camera(&owner().camera); // the units placed before are in the world, as a person finds them
             let screen = x::unit_tab();
             let word = if c == "drop" { 1 } else { 2 };
             let under = if w.len() > word { unit_ref(&w[word]) as i32 } else { -1 };
@@ -1938,7 +1938,7 @@ fn with_command(
         "techstate" => Box::new(|out: &mut Vec<String>| d::tech_digest(out)),
         "digest" => Box::new(|out: &mut Vec<String>| {
             // the world flushed first: the physics thread flushes it on its own clock otherwise
-            crate::physics::ee_physics_flush_world(crate::gamecpp::globals::get!(gPhysics));
+            crate::physics::flush_with_camera(&owner().camera);
             d::digest(w1, out);
         }),
         _ => return Step::Unknown,

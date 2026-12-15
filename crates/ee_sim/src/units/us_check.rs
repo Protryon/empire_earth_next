@@ -229,11 +229,11 @@ impl UsHost for crate::World {
 pub mod game {
     use super::*;
 
-    struct Capture;
+    struct Capture(u32);
 
     impl Output for Capture {
         fn tick(&mut self) -> u32 {
-            crate::units::rec::current_tick().number
+            self.0
         }
         fn stop(&mut self) {
             std::process::exit(3)
@@ -246,12 +246,13 @@ pub mod game {
     /// At tick boundaries capture both checks. Input messages only need USCK,
     /// including messages whose numeric type happens to be zero.
     pub fn check_store(at: u64, tick: Option<u32>) {
-        let (report, view) = crate::world::game_hooks::with_world_mut(|world| {
+        let (report, view, mut capture) = crate::world::game_hooks::with_world_mut(|world| {
             let report = inspect(world);
             let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
-            (report, view)
+            let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
+            (report, view, Capture(observed))
         });
-        report.publish(&mut Capture, at);
+        report.publish(&mut capture, at);
         if let Some(record) = view {
             record.commit();
         }

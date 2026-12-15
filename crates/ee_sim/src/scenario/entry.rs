@@ -148,7 +148,7 @@ pub mod game {
         fn mouse_pointer(index: i32);
         fn center_mouse();
         fn post_dialog(msg: &elements::EESMDialogMessage);
-        fn message_move(msg: &elements::EESMDialogMessage, facing: bool);
+        fn message_move(unit: u64, scroll_speed: i32, facing: bool);
         fn unload_media(player: u32, unit_class: i32);
     }
 
@@ -238,11 +238,6 @@ pub mod game {
         crate::scenario::store::with_area(id, |area| (area.mFields.is_unset(), area.mFields.is_off_map()))
     }
 
-    /// `gWorld.GetUnit((unsigned long)id)`'s handle (sm_capture_game.rs).
-    pub(crate) fn unit_by_id(id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as u32)
-    }
-
     use crate::scenario::{
         cinematic::{Cinematic, Media},
         manager_compose::{self as mc, ManagerOps},
@@ -258,6 +253,15 @@ pub mod game {
         }
         fn len(&self, kind: lists::ScenarioElementKind) -> usize {
             store::with_manager(self.manager, |m| m.lists.list(kind).len()).unwrap_or_default()
+        }
+        /// Resolve the current message and its target together. The camera
+        /// can replace the queue, so the caller must ask again after clearing it.
+        fn dialog_target(&self, index: usize) -> Option<(u64, i32)> {
+            v::read_world(|world| {
+                let fields = world.scenario().manager(self.manager)?.messages.items[index].mFields;
+                let unit = crate::units::uu_cases::world_unit_in(world, fields.mUnitID as u32);
+                Some((unit, fields.mScrollSpeed))
+            })
         }
         /// Give the UI a detached copy. Dialog callbacks can replace the queue.
         fn with_message(&self, index: usize, post: impl FnOnce(&elements::EESMDialogMessage)) {
@@ -453,14 +457,15 @@ pub mod game {
             self.with_message(index, G::post_dialog)
         }
         fn message_scroll(&mut self, index: usize) -> Option<i32> {
-            let fields = store::with_manager(self.manager, |m| m.messages.items[index].mFields)?;
-            (unit_by_id(fields.mUnitID as i64) != 0).then_some(fields.mScrollSpeed as i32)
+            let (unit, speed) = self.dialog_target(index)?;
+            (unit != 0).then_some(speed)
         }
         fn move_dialog(&mut self, index: usize, facing: bool) {
             if let Some(camera) = G::camera() {
                 camera.clear_dialog_camera();
             }
-            self.with_message(index, |message| G::message_move(message, facing))
+            let (unit, speed) = self.dialog_target(index).expect("live manager");
+            G::message_move(unit, speed, facing)
         }
     }
     impl<G: ScenarioGame> Media for EeScenarioRoundHost<'_, G> {
@@ -490,7 +495,7 @@ pub mod game {
             G::line_start()
         }
         fn camera_zoom(&mut self) -> f32 {
-            G::camera().map_or(0., |camera| (camera.zoom)())
+            G::camera().map_or(0., |camera| camera.targets.zoom())
         }
         fn side_scroll_speed(&mut self) -> f32 {
             G::side_scroll_speed()
@@ -561,7 +566,7 @@ pub mod game {
             return if active() { scene.seed() as i64 } else { -1 };
         }
         let hctx = ctx.host_mut();
-        crate::scenario::host_native::read::<G>(scene, hctx, op, &unit_by_id)
+        crate::scenario::host_native::read::<G>(scene, hctx, op)
     }
 
     pub(crate) fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
@@ -695,14 +700,6 @@ pub mod game {
         crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
     }
 
-    /// `EESMObject::GetUnitAttribute` (0 for no unit).
-    pub fn ee_scenario_en_unit_attribute(attribute: u32, percent: bool, unit: *mut c_void) -> i32 {
-        if unit.is_null() {
-            return 0;
-        }
-        crate::scenario::unit_views::read_attribute(unit as u64, attribute, percent)
-    }
-
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
     pub(crate) fn ee_scenario_en_find_placement<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
@@ -826,7 +823,7 @@ pub mod game {
         }
         if active() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { unit_by_id(id as i64) } else { 0 };
+            let after = if id >= 0 { v::read_saved_unit(id, |_, unit| unit) } else { 0 };
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),

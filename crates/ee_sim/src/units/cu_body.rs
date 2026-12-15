@@ -51,6 +51,7 @@ impl AnimationModel {
 /// A positive area template index is scoped to the owner's effect table.
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
+    pub(super) variant: usize,
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -58,11 +59,15 @@ pub struct AreaTemplate {
 impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
-        (index > 0).then(|| Self { index: index as u32, records: world.shared.areas.clone() })
+        (index > 0).then(|| Self {
+            variant: crate::world::view::game_variant_id(world),
+            index: index as u32,
+            records: world.shared.areas.clone(),
+        })
     }
     #[cfg(test)]
     pub(super) fn recorded(index: i64) -> Option<Self> {
-        (index > 0).then(|| Self { index: index as u32, records: Default::default() })
+        (index > 0).then(|| Self { variant: 0, index: index as u32, records: Default::default() })
     }
 }
 

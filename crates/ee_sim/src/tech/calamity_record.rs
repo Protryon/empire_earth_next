@@ -160,7 +160,7 @@ impl CastOrder {
             }
             let order = order(world)?;
             let cast = db.prepare(world, order).map(|(row, cast)| (world.shared.environment.clone(), row, cast));
-            Some((order, cast, world.recording.clone()))
+            Some((order, cast, world.shared.recording.clone()))
         }) else {
             return false;
         };

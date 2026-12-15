@@ -362,7 +362,7 @@ impl<'t> Game<'t> {
     }
 
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
-        self.unit(crate::world::game_hooks::world_unit(id as u32))
+        UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))
     }
     fn mining_limit(&self) -> i32 {
         let m: i32 = self.me.player().fields.mMiningLimit;
@@ -2384,9 +2384,14 @@ pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
+pub(super) fn next_site_blocked(me: CpHandle, id: i32) -> (i32, i32) {
+    if id <= 0 {
+        return (BLOCKED_UNEXPLORED, 0);
+    }
     me.read_world(|token| {
-        let Some(unit) = UnitView::of(token, unit).filter(|u| u.valid() && u.tile_pos().is_some()) else {
+        let Some(unit) = UnitView::of(token, crate::world::unit::UnitKey::PlayerBucket(id as u32))
+            .filter(|u| u.valid() && u.tile_pos().is_some())
+        else {
             return (BLOCKED_UNEXPLORED, 0);
         };
         with_next_mut(me, |s| G::new(token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))

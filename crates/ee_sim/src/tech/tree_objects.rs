@@ -306,8 +306,8 @@ mod tests {
     fn a_bound_tree_retains_only_its_world_recording() {
         let mut world = crate::World::new();
         let other = crate::World::new();
-        let first = Arc::downgrade(&world.recording);
-        let second = Arc::downgrade(&other.recording);
+        let first = Arc::downgrade(&world.shared.recording);
+        let second = Arc::downgrade(&other.shared.recording);
         let id = world.tech_mut().new_tree();
         world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe(id)));
         let tree = BoundTree::resolve(&world, id).unwrap();

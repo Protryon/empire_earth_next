@@ -56,8 +56,8 @@ const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
 struct Plce(std::cell::RefCell<Option<crate::cp::place_capture::EeCpPlaceScope>>);
 
 impl Plce {
-    fn open(me: CpHandle, method: u32) -> Plce {
-        Plce(std::cell::RefCell::new(crate::cp::place_capture::scope_begin(me.0, method, false)))
+    fn open(recording: &std::sync::Arc<crate::app::capture::Recording>, me: CpHandle, method: u32) -> Plce {
+        Plce(std::cell::RefCell::new(crate::cp::place_capture::scope_begin(recording, me.0, method, false)))
     }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.0.borrow_mut().as_mut() {
@@ -80,7 +80,7 @@ impl Drop for Plce {
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
-    let scope = Plce::open(g.me_ptr, method);
+    let scope = Plce::open(&g.me.player().ai_session().shared.recording, g.me_ptr, method);
     let epoch = g.me.tech_tree().map_or(0, |tree| tree.current_epoch());
     let r = class(epoch as i32);
     scope.i(i64::from(r));
@@ -89,7 +89,8 @@ fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
-    let scope = Plce::open(me, PLCE_NEXT_PLACE_SEARCH);
+    let ctx = crate::cp::player_game::ctx_of(me.0);
+    let scope = Plce::open(&ctx.session.shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);
@@ -97,7 +98,6 @@ pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
         scope.i(u);
     }
     scope.i(p.site as i64);
-    let ctx = crate::cp::player_game::ctx_of(me.0);
     let found =
         crate::cp::place_game::next_place_search(&ctx, p.unit_type, p.mode, p.x, p.y, p.first, p.last, &units, p.site);
     p.out_x = found.x;

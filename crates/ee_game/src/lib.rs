@@ -134,7 +134,7 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
     unsafe {
-        gamecpp::global_objects::init_globals();
+        gamecpp::global_objects::init_globals(&session.shared.camera);
     }
     // The database tree belongs to the active world's technology store.
     ee_sim::tech::store::with_mut(|store| {

@@ -149,8 +149,10 @@ impl Diagnostics {
     }
 }
 
-pub(super) fn with<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics))
+pub(super) fn with<R>(
+    f: impl FnOnce(&mut Diagnostics, &std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics, &w.shared))
 }
 
 /// Whether the notes are taken (the simulation capture runs: `EEUnitStepNoting`).
@@ -161,46 +163,46 @@ pub fn noting() -> bool {
 /// A step leaf's note (nothing while no capture runs).
 pub fn step(kind: u32, id: u32, words: &[u32]) {
     if noting() {
-        with(|d| d.notes.step(kind, id, words));
+        with(|d, _| d.notes.step(kind, id, words));
     }
 }
 
 /// A state note (nothing while no capture runs).
 pub fn state(kind: u32, id: u32, words: &[u32]) {
     if noting() {
-        with(|d| d.notes.state(kind, id, words));
+        with(|d, _| d.notes.state(kind, id, words));
     }
 }
 
 /// An update host operation's note.
 pub fn update(op: i32, a: i64, b: i64) {
     if noting() {
-        with(|d| d.notes.update(op, a, b));
+        with(|d, _| d.notes.update(op, a, b));
     }
 }
 
 /// An `ActionChanged` host operation's note.
 pub fn action(op: i32, a: i64, b: i64) {
     if noting() {
-        with(|d| d.notes.action(op, a, b));
+        with(|d, _| d.notes.action(op, a, b));
     }
 }
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
 pub fn ee_units_note_update_commit(id: u32) {
     if noting() {
-        with(|d| d.notes.update_commit(id));
+        with(|d, _| d.notes.update_commit(id));
     }
 }
 
 /// `EEUnitActionScope(id)`: an `ActionChanged` begins
 pub fn ee_units_note_action_begin(id: u32) {
-    with(|d| d.notes.action_begin(id));
+    with(|d, _| d.notes.action_begin(id));
 }
 
 /// `~EEUnitActionScope`: the `ActionChanged` returns
 pub fn ee_units_note_action_end() {
-    with(|d| d.notes.action_end());
+    with(|d, _| d.notes.action_end());
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done). A leaf's store read
@@ -209,7 +211,7 @@ pub fn ee_units_note_step_commit(ticks: u32) {
     if !noting() {
         return;
     }
-    let (mismatches, (ustm, usst)) = with(|d| (d.reads.mismatches, d.notes.commit(ticks)));
+    let (mismatches, (ustm, usst)) = with(|d, _| (d.reads.mismatches, d.notes.commit(ticks)));
     if mismatches != 0 {
         eprintln!(
             "EE-UNIT-STEP: a store read (records differing from the members) of unit 0x00000000: Rust {mismatches}, \

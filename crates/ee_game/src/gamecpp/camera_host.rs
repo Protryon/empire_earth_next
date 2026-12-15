@@ -8,7 +8,8 @@
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
+use super::camera_io::CameraIoHost;
+use ee_sim::world::camera_targets::CameraTargets;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture_record::{self, Record};
@@ -20,10 +21,6 @@ use super::P;
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
 const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
-
-fn fields(_: P) -> *mut EeAppCameraFields {
-    super::camera_io::fields()
-}
 
 /// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
 /// centre just above the terrain.
@@ -99,14 +96,14 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_s
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
 /// world and the viewport (the orthographic size, the field of view, the clipping distances) and the mini map's
 /// view; CAMU before and after (TEST ONLY).
-///
-/// # Safety
-/// `camera` is a live EECameraControl.
-pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
-    let c = camera as P;
-    ee_gamecpp_capture_camera(camera, 0, elapsed);
-    let mut size = 0.0f32;
-    let action = super::camera_io::with_camera(|f, h| camera::update(f, h, elapsed, &mut size));
+pub(crate) fn update(targets: &CameraTargets, elapsed: f32) {
+    let mut host = CameraIoHost(targets);
+    capture(&host, 0, elapsed);
+    let mut size = 0f32;
+    let (action, view) = host.apply(|f, h| {
+        let action = camera::update(f, h, elapsed, &mut size);
+        (action, f.mView)
+    });
     if action != EE_APP_CAMERA_UPDATE_DONE {
         let vp = super::records::ref_mut(super::rast::game_viewport());
         if action == EE_APP_CAMERA_UPDATE_ORTHO {
@@ -114,18 +111,18 @@ pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
             let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
             ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle(vp, &r);
         }
-        set_world_camera(&super::records::ref_of(fields(c)).mView, vp);
+        set_world_camera(&view, vp);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(vp, CAMERA_FIELD_OF_VIEW);
-        super::rast::publish_projection(vp);
-        super::camera_io::with_camera(|f, h| camera::set_clipping_distances(f, h));
+        targets.set_projection(*vp, super::orthographic());
+        host.apply(|f, h| camera::set_clipping_distances(f, h));
         if crate::rts::minimap::installed() {
             super::minimap::refresh_view();
         }
         super::globals::set!(gB529066, false);
-        crate::sim_world::shared().camera.set_following(false);
+        targets.set_following(false);
         super::globals::set!(gB529068, false);
     }
-    ee_gamecpp_capture_camera(camera, 1, elapsed);
+    capture(&host, 1, elapsed);
 }
 
 // CAMU stores points XYZ, quaternions XYZW and matrices row by row.
@@ -155,11 +152,11 @@ pub fn camera_flags(c: &EeAppCameraFields) -> u32 {
 /// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
 /// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
 /// (phase 0, with its elapsed time) and end (1).
-pub fn ee_gamecpp_capture_camera(_camera: *mut c_void, phase: u32, elapsed: f32) {
+fn capture(host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
     if !capture_record::active() {
         return;
     }
-    let c = super::camera_io::snapshot_fields();
+    let c = host.snapshot();
     let mut r = Record::new(u32::from_le_bytes(*b"CAMU"));
     r.u32(phase);
     r.f32(elapsed);
@@ -173,8 +170,8 @@ pub fn ee_gamecpp_capture_camera(_camera: *mut c_void, phase: u32, elapsed: f32)
     point(&mut r, &c.mEndFocus);
     matrix(&mut r, &c.mView);
     point(&mut r, &c.mTargetPoint);
-    r.u32(crate::sim_world::shared().camera.unit(0));
-    r.u32(crate::sim_world::shared().camera.unit(1));
+    r.u32(host.0.unit(0));
+    r.u32(host.0.unit(1));
     for f in [c.mFraction, c.mRate, c.mZoom, c.mWait, c.mWaited, c.mTurnYaw, c.mTurnPitch] {
         r.f32(f);
     }
