@@ -8,8 +8,8 @@ pub trait GameOverHost {
     fn num_players(&mut self) -> u64;
     fn scenario(&mut self) -> bool;
     fn defeat_without_recovery(&mut self) -> bool;
-    /// The team's victory state and members before individual defeats.
-    fn standing(&mut self, team: usize) -> Option<(i64, Vec<u64>)>;
+    /// Teams eligible for victory, in match order before individual defeats.
+    fn standings(&mut self) -> Vec<(i64, Vec<u64>)>;
     /// Re-read membership after removals, returning the sole remaining team if any.
     fn sole_team(&mut self) -> Option<Vec<u64>>;
     /// whether `mPlayers[i]` is set; its `mObserverMode`, `mEndOfGameCount`, `mGameResult`, `IsHuman()`
@@ -78,8 +78,7 @@ pub fn check_game_over<H: GameOverHost + ?Sized>(h: &mut H) -> i64 {
     }
     let next = 'decide: {
         if h.victory_enabled() {
-            let mut i = 0;
-            while let Some((state, members)) = h.standing(i) {
+            for (state, members) in h.standings() {
                 if state != 0 {
                     // (the C++ set it to 0 first: never read)
                     for p in members {
@@ -87,7 +86,6 @@ pub fn check_game_over<H: GameOverHost + ?Sized>(h: &mut H) -> i64 {
                     }
                     result = 2;
                 }
-                i += 1;
             }
             if result != 0 {
                 break 'decide Next::Results;
