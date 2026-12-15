@@ -623,15 +623,12 @@ impl PmHost for Game {
         impact_decal(obj, p)
     }
     fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
-        let (previous, placement) = super::player_units::UnitQuery::Unit(obj)
-            .read(|world, handle| {
-                let flag = crate::units::rec::unit_in(world, handle).is_some_and(|u| u.complex.mHasArrived);
-                (flag, ripple.map(|at| (at, world.shared.graphic_effects.clone())))
-            })
-            .expect("physics step on a registered game");
-        if previous != arrived {
-            super::rec::write_complex(obj, |u| u.mHasArrived = arrived);
-        }
+        let placement = super::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                unit.complex.mHasArrived = arrived;
+            }
+            ripple.map(|at| (at, step.world.shared.graphic_effects.clone()))
+        });
         if let Some((at, catalog)) = placement {
             let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
             effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
