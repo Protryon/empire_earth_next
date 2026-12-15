@@ -298,3 +298,37 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
     assert_eq!(UnitStep::new(&mut w, handle, false).breath_weather(0.1), BreathWeather::Cold);
     assert_eq!(UnitStep::new(&mut w, 0, false).breath_weather(0.1), BreathWeather::MissingUnit);
 }
+
+#[test]
+fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count() {
+    use crate::ids::StatsHandle;
+    use crate::world::{Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mHealingPoints = 4;
+    stats.fields.mMaxHitPoints = 11;
+    let unit = || Box::new(Unit::new(true));
+    let shared = StatsHandle::from_u64(world.register_upgrade(stats));
+    let mut cargo = unit();
+    cargo.unit.mStats = shared;
+    cargo.unit.mHitPoints = 3;
+    let (a, first) = world.units_mut().insert(cargo, false);
+    let mut cargo = unit();
+    cargo.unit.mStats = shared;
+    cargo.unit.mHitPoints = 6;
+    let (b, second) = world.units_mut().insert(cargo, false);
+    let mut carrier = unit();
+    carrier.unit.mStats = shared;
+    carrier.complex.mCargo.extend([None, Some(a), Some(a)]);
+    let (key, handle) = world.units_mut().insert(carrier, false);
+    let mut scan = GarrisonScan::new(handle);
+    let (target, read) = scan.next_in(&world, handle).unwrap();
+    assert_eq!((target, read.hit_points, read.healing, read.max_hit_points), (first, 3, 4, 11));
+    let slots = &mut world.units_mut().get_mut(key).unwrap().complex.mCargo;
+    slots[2] = Some(b);
+    slots.push(Some(a));
+    let (target, read) = scan.next_in(&world, handle).unwrap();
+    assert_eq!((target, read.hit_points), (second, 6));
+    assert!(scan.finished());
+    assert!(scan.next_in(&world, handle).is_none());
+}
