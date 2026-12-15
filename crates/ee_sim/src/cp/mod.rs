@@ -135,26 +135,36 @@ impl From<crate::ids::UnitId> for UnitKey {
     }
 }
 
-impl UnitKey {
-    fn id_in(self, world: &crate::World) -> Option<crate::ids::UnitId> {
+/// A CP query may select one unit or an ordered list from a herd. Resolve
+/// the selection and its related records together, before any host call.
+trait UnitSelection: Sized {
+    type Matched;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched>;
+
+    fn read<R>(self, read: impl FnOnce(&crate::World, Self::Matched) -> Option<R>) -> Option<R> {
+        cp_world(|world| read(world, self.select_in(world)?))
+    }
+}
+
+impl UnitSelection for UnitKey {
+    type Matched = crate::ids::UnitId;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched> {
         match self {
             Self::Handle(handle) => unit_id_in(world, handle),
             Self::Id(id) => Some(id),
         }
     }
+}
 
-    // Resolve the handle once and keep the generational key for the entire
-    // query. An ID from a previous callback must still match at get time.
-    fn read<R>(self, read: impl FnOnce(&crate::World, crate::ids::UnitId) -> Option<R>) -> Option<R> {
-        cp_world(|w| read(w, self.id_in(w)?))
-    }
-
+impl UnitKey {
     fn edit_in(
         self,
         world: &mut crate::World,
         change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>,
     ) -> u64 {
-        let Some(unit) = self.id_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
+        let Some(unit) = self.select_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
         let detached = change(unit);
         world.units().handle_of_opt(detached)
     }

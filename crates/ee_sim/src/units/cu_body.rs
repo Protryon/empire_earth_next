@@ -35,7 +35,8 @@ pub trait UnitProperties {
     fn held_clear_holder(&mut self, unit: u64, index: i64);
     fn held_dereference(&mut self, unit: u64, index: i64);
     fn build_target_dereference(&mut self, unit: u64, index: i64);
-    fn citizen_front_dereference(&mut self, unit: u64);
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
+    fn citizen_front_dereference(&mut self, unit: u64, target: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
     fn first_queue_len(&mut self, unit: u64) -> usize;
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
@@ -102,8 +103,8 @@ pub trait UnitProperties {
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
-    fn patrol_remove(&mut self, unit: u64);
-    fn patrol_dereference(&mut self, unit: u64);
+    fn patrol_remove(&mut self, unit: u64, group: u64);
+    fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64);
@@ -117,7 +118,6 @@ pub trait UnitProperties {
     fn location_y(&mut self, unit: u64) -> f32;
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
-    fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
     fn current_player_handle(&mut self, unit: u64) -> u64;
@@ -215,6 +215,7 @@ pub trait UnitServices {
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
@@ -227,7 +228,9 @@ pub trait UnitActions {
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    #[cfg(test)]
     fn clear_model(&mut self, unit: u64);
+    #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn affecting_removed_from(&mut self, unit: u64, index: usize);
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
@@ -366,14 +369,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         Vec::new()
     }
 
-    #[cfg(not(test))]
-    fn effect_origin(&mut self, unit: u64) -> Option<[f32; 2]> {
-        crate::units::rec::with_unit(unit, |u| {
-            let loc = &u.physical_model.location;
-            [loc.m[0][3], loc.m[1][3]]
-        })
-    }
-
     #[cfg(test)]
     fn effect_origin(&mut self, _unit: u64) -> Option<[f32; 2]> {
         None
@@ -416,14 +411,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
             Default::default()
         }
-    }
-
-    #[cfg(not(test))]
-    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
-        if handles[0] == handles[1] || handles.contains(&0) {
-            return;
-        }
-        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
@@ -503,8 +490,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
+        use crate::units::cu_records::Trace;
         let (key, a, b, c) = change.trace(None);
-        self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0
+        let result = self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0;
+        if matches!(key, Trace::SetPatrolGroup) && a != 0 {
+            self.record(Trace::PatrolReference, unit, a, 0, 0, &mut [0.0; 4]);
+        }
+        result
     }
 
     #[cfg(not(test))]
@@ -894,11 +886,14 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.write_record(unit, Change::Field(Field::ClearBuildTargets));
     release(h, unit, Query::Owner, Link::Owner);
     release(h, unit, Query::LastAttacker, Link::LastAttacker);
-    if h.read_record(unit, Query::PatrolGroup) != 0 {
-        h.patrol_remove(unit);
-        if h.read_record(unit, Query::PatrolGroup) != 0 {
-            h.patrol_dereference(unit);
-            h.write_record(unit, Change::Field(Field::PatrolGroup(None)));
+    let group = h.read_record(unit, Query::PatrolGroup) as u64;
+    if group != 0 {
+        h.patrol_remove(unit, group);
+        // Removal may have changed the unit's route through a callback.
+        let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
+        if remaining != 0 {
+            h.patrol_dereference(unit, remaining);
+            h.write_record(unit, Change::PatrolGroup(0));
         }
     }
     release_set(h, unit, Query::PreviousPart, Link::PreviousPart);
@@ -1302,7 +1297,7 @@ pub mod game {
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::host_fwd::set_unit_transform(unit, *m);
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform(*m);
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {

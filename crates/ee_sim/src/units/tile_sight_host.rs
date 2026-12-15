@@ -81,7 +81,7 @@ impl SightWorld for Game<'_> {
 
 pub(crate) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
     crate::units::rec::with_read(|token| {
-        let world = WorldView::global(token);
+        let world = token.view();
         f(&mut Game { world, token });
     });
 }

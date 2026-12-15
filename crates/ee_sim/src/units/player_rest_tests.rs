@@ -50,8 +50,6 @@ enum Call {
     UnloadClassMedia,
     AtcUpdate,
     KillKilled,
-    UpgradeSlots,
-    UpgradeAt,
 }
 use Call::*;
 
@@ -91,7 +89,6 @@ struct World {
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
     tech_load_result: i32,
-    upgrades: Vec<u64>,
 
     calls: Vec<(Call, u64, i64, i64)>,
     list: Vec<u64>,
@@ -102,7 +99,6 @@ struct World {
     moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
-    herd_units: Vec<u64>,
 }
 
 impl World {
@@ -332,14 +328,6 @@ impl RestHost for World {
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
-    fn upgrade_count(&mut self, _: u64) -> usize {
-        self.observe(UpgradeSlots, 0, 0, 0);
-        self.upgrades.len()
-    }
-    fn upgrade_at(&mut self, _: u64, index: usize) -> u64 {
-        self.observe(UpgradeAt, 0, index as i64, 0);
-        self.upgrades[index]
-    }
     fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
             PlayerList::Towns => &mut self.towns,
@@ -353,9 +341,6 @@ impl RestHost for World {
     }
     fn media_warning(&mut self, _: u64, text: Vec<u8>) {
         self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
-    }
-    fn media_warnings(&mut self, _: u64) -> Vec<std::ffi::CString> {
-        self.warnings.clone()
     }
     fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
         let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
@@ -410,9 +395,6 @@ impl RestHost for World {
         self.refs.push(('b', 0));
         tiles.clone_from(&self.ring);
     }
-    fn herd_units(&mut self, _: u64) -> Vec<u64> {
-        self.herd_units.clone()
-    }
     fn movable(&mut self, u: u64) -> bool {
         u != 0x66
     }
@@ -433,10 +415,6 @@ impl RestHost for World {
     }
     fn chat_result(&mut self, title: &[u8], line: &[u8]) {
         self.results.push((title.to_vec(), line.to_vec()));
-    }
-    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
-        assert_eq!(upgrade, 0x90);
-        Some(("Knight".into(), 7))
     }
     fn names(&mut self, _: u64) -> (Vec<u8>, Vec<u8>) {
         (b"Ann".to_vec(), b"Rome".to_vec())
@@ -725,15 +703,47 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 }
 
 #[test]
-fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
-    let mut w = World { herd_units: vec![0x41, 0x42], ..Default::default() };
-    kill_herd_units(&mut w, 0x30, false);
+fn a_herd_dies_from_its_last_unit() {
+    let mut w = World::default();
+    kill_herd_units(&mut w, &[0x41, 0x42], false);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
-    let mut w = World { upgrades: vec![0, 0x90, 0], ..Default::default() };
-    w.warnings = vec![c"one".to_owned(), c"two".to_owned()];
+}
+
+#[test]
+fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::player::PlayerQuery;
+    use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let class = ClassId::new(7);
+    let mut knight = UnitClass::new();
+    knight.set_name_bytes(b"Knight");
+    world.unit_classes_mut().insert(class, knight);
+    let mut upgrade = UnitClassUpgrade::new(Some(class));
+    upgrade.fields.mMediaCount = 7;
+    let handle = world.register_upgrade(upgrade);
+    let mut p = Box::new(Player::new());
+    p.rts.mPlayerID = 3;
+    p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
+    p.objects.upgrades = vec![0, handle, 0];
+    p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
+    let players = [0, p.as_handle()];
+    world.set_player(PlayerId::new(3).unwrap(), p);
+    for id in 1..=3 {
+        let mut u = Box::new(Unit::new(true));
+        u.unit.mUnitClass = Some(class);
+        u.rts.mUnitID = id;
+        world.units_mut().insert(u, id != 2);
+    }
+    assert!(CaptureMedia { players: &players, leaks: false }.read(&world, 0).leaks.is_empty());
+    let report = CaptureMedia { players: &players, leaks: true }.read(&world, 0);
+    drop(world);
+    assert!(report.players[0].is_none());
+    assert_eq!(report.leaks.iter().map(|row| row.id).collect::<Vec<_>>(), [3, 1]);
+    assert_eq!(report.leaks[0].class_name, "Knight");
     let mut out = Vec::new();
-    dump_media(&mut w, 1, |bytes| out.extend_from_slice(bytes));
+    report.players[1].as_ref().unwrap().write(|bytes| out.extend_from_slice(bytes));
     assert_eq!(out, b"Media Information For Player 3, The Players Name is Ann\n\n\tKnight has a media count of 7\n\n\n\t\tMedia that might not have been loaded correctly:\n\t\tone\t\ttwo");
 }
 

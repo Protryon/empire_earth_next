@@ -233,9 +233,8 @@ fn rally_goal(
         if !at_war(host, target, building.player) {
             return location(host, rally);
         }
-        let visible = host.unit_seen_by(target.id, owner) || host.unit_ghost_seen(target.id);
-        if visible
-            && host.unit_class_targetable(target.id)
+        let seen = host.unit_seen_by(target.id, owner);
+        if host.rally_targetable(target.id, seen)
             && ((building.category != CATEGORY_AIRPLANE && building.category != CATEGORY_PLANET_SPACESHIP)
                 || host.unit_can_attack_class(building.id, target.id))
         {

@@ -44,8 +44,11 @@ impl GoalSplitHost for Mock {
         [unit as f32, 2.0, 3.0]
     }
     fn deposit_load(&mut self, _unit: u64, _container: u64) {}
-    fn resource_index(&mut self, _unit: u64) -> i64 {
-        0
+    fn deposit(&mut self, _unit: u64, _container: u64) -> Option<crate::units::goal_split::Deposit> {
+        unreachable!()
+    }
+    fn gather_time(&mut self, _unit: u64, _resource: u64) -> crate::units::goal_split::GatherTime {
+        unreachable!()
     }
 }
 

@@ -106,8 +106,12 @@ impl PatrolGroupHost for Mock {
         self.log.push(format!("select {player:x} {unit:x} {flag}"));
         self.refuse_select != Some(unit)
     }
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        self.ids[&unit]
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
+        PatrolSave {
+            fields: self.fields(group),
+            ids: self.points(group).into_iter().map(|u| self.ids[&u]).collect(),
+            next_id: current_id(),
+        }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         self.ids.iter().find(|(_, &i)| i == id).map(|(&u, _)| u).unwrap_or(0)
@@ -258,6 +262,36 @@ fn select_stops_at_the_first_refusal() {
 }
 
 #[test]
+fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
+    use crate::units::cu_records::Change;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 7;
+    let player = world.register_unplaced_player(owner);
+    let (group, id) = NewLone(player).allocate(&mut world);
+    assert_eq!(id, 7);
+    let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    Change::PatrolGroup(group).apply(&mut world, handle);
+    assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 2);
+}
+
+#[test]
+fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
+    let mut world = crate::World::new();
+    let group = new_group_in(world.patrol_groups_mut());
+    let mut unit = Box::new(crate::world::Unit::new(false));
+    unit.rts.mUnitID = 99;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    world.patrol_groups_mut().get_raw_mut(group).unwrap().points = vec![handle, 0, handle];
+    let route = world.patrol_groups().get_raw(group).unwrap();
+    let saved = route.snapshot(&world);
+    assert_eq!(saved.ids, [99, 0, 99]);
+    assert_eq!(saved.next_id, 1);
+    assert_eq!(saved.fields.id, 0);
+}
+
+#[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
     reset_ids();
     let mut m = Mock::new();
@@ -367,8 +401,12 @@ impl PatrolGroupHost for ObjectHost {
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         self.0.try_select(player, unit, flag)
     }
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        self.0.unit_id(unit)
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
+        PatrolSave {
+            fields: self.fields(group),
+            ids: self.points(group).into_iter().map(|u| self.0.ids[&u]).collect(),
+            next_id: current_id(),
+        }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         self.0.find_unit(id)

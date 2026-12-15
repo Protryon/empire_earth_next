@@ -122,9 +122,8 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 queue,
             )
         },
-        world_read: sim_world::read_request,
-        world_write: |caller, f| sim_world::with_world_mut_at(caller, |w| f(w)),
-        world_address: || gamecpp::records::g_world() as u64,
+        world: sim_world::cell(),
+        world_address: gamecpp::records::g_world() as u64,
         world_rts_fields: |w| {
             core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
         },

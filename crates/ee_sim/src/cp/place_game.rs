@@ -13,6 +13,7 @@ use super::lists;
 use super::place_capture as pc;
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
+use super::UnitSelection;
 
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]

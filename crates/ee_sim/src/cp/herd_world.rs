@@ -52,13 +52,39 @@ pub(crate) fn herd_filter(
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
 
+use super::{herd::HerdMembers, UnitSelection};
+
+/// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
+/// keep their place, including when a prey list is read after releasing a target.
+struct SavedMember(u32);
+
+impl UnitSelection for SavedMember {
+    type Matched = u64;
+
+    fn select_in(self, w: &crate::World) -> Option<u64> {
+        crate::units::ffi::resolve_unit_in(w, self.0).map(|unit| unit.as_handle())
+    }
+}
+
+impl UnitSelection for HerdMembers<'_> {
+    type Matched = Vec<u64>;
+
+    fn select_in(self, w: &crate::World) -> Option<Vec<u64>> {
+        let ids = match self {
+            Self::Draft(ids) => ids,
+            Self::Prey(herd) => &w.areas().herd_fields(herd).expect("live herd fields").mLists.units,
+        };
+        Some(ids.iter().map(|&id| SavedMember(id).select_in(w).unwrap_or(0)).collect())
+    }
+}
+
 /// Capture tile occupants in traversal order. The caller runs IsPassableBy after
 /// this borrow ends, before considering whether the corresponding owner blocks us.
 fn stand_nodes(
     w: &crate::World,
     mover: &crate::world::Unit,
     pos: crate::ids::TilePos,
-    members: &[u64],
+    members: &[u32],
 ) -> Option<Vec<(u64, bool)>> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
@@ -69,6 +95,7 @@ fn stand_nodes(
         return None;
     }
     let holder = units.handle_of_opt(mover.complex.mHolder);
+    let members = HerdMembers::Draft(members).select_in(w)?;
     Some(
         tile.units()
             .iter()
@@ -103,6 +130,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.held = c.mHeldUnits.len() as i64;
     r.holder = w.units().handle_of_opt(c.mHolder);
     r.herd = u.herd_handle();
+    r.herd_animal = w.areas().herd_fields(r.herd).map(|h| h.mAnimal);
     r.player = u.player_in(w).map_or(0, |p| p.handle());
     r.last_attacker = w.units().handle_of_opt(c.mLastAttacker);
     r.model = stats.map_or(0, |s| s.model_handle());
@@ -119,6 +147,49 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.has_goal = c.mGoalState.is_some();
     r.regrowing = c.mIsRegrowing;
     r.b34f = c.mB34F;
+}
+
+/// Move orders carry their radius. Other orders must yield for a physics
+/// draw after publishing the initial centre but before calculating slots.
+enum CirclePlacement {
+    Start(super::herd::Formation, [f32; 3]),
+    Resume { circle: u64, radius: f32, retain: bool },
+}
+
+impl CirclePlacement {
+    fn step(
+        self,
+        w: &mut crate::World,
+        units: &[u64],
+    ) -> std::ops::ControlFlow<Vec<crate::formations::units::EeFormationUnitSlot>, (u64, bool)> {
+        use super::herd::Formation;
+        use crate::formations::units as formations;
+        use std::ops::ControlFlow::{Break, Continue};
+        let (circle, radius, retain) = match self {
+            Self::Start(plan, center) => {
+                let circle = formations::formation_new_in(w, 6);
+                if matches!(plan, Formation::MoveTo { place: false, .. }) {
+                    // Even skipped moves consume a formation ID.
+                    formations::formation_dereference_in(w, circle);
+                    return Break(Vec::new());
+                }
+                formations::formation_fields_mut_in(w, circle).mCenter = center;
+                match plan {
+                    Formation::MoveTo { radius, .. } => (circle, radius, false),
+                    Formation::Chase | Formation::Surround => {
+                        return Continue((circle, matches!(plan, Formation::Chase)))
+                    }
+                }
+            }
+            Self::Resume { circle, radius, retain } => (circle, radius, retain),
+        };
+        formations::formation_fields_mut_in(w, circle).mMinRadius = radius;
+        let slots = formations::formation_place_in(w, circle, units);
+        if !retain {
+            formations::formation_dereference_in(w, circle);
+        }
+        Break(slots)
+    }
 }
 
 #[cfg(not(test))]
@@ -213,21 +284,16 @@ pub mod game {
         fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
             ee_data::db_tables::animals().fields(animal).unwrap_or_default()
         }
-        fn with_other_fields(&mut self, herd: u64, f: &mut dyn FnMut(&EeHerdFields)) {
-            objects::with_herd_fields(herd, |fields| f(fields));
-        }
         fn unit(&mut self, u: u64) -> EeHerdUnit {
             let mut r = EeHerdUnit::default();
             crate::cp::read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]) {
-            // During reload a serialized ID may still refer to a shadowed unit.
-            crate::cp::cp_world(|w| {
-                for (&id, handle) in ids.iter().zip(handles) {
-                    *handle = crate::units::ffi::resolve_unit_in(w, id).map_or(0, |unit| unit.as_handle());
-                }
-            });
+        fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
+            members.read(|_, handles| Some(handles)).expect("herd roster")
+        }
+        fn resolve(&mut self, id: u32) -> u64 {
+            SavedMember(id).read(|_, handle| Some(handle)).unwrap_or(0)
         }
         fn reference(&mut self, u: u64) {
             crate::units::unit_calls::shims::reference(u as usize);
@@ -316,7 +382,7 @@ pub mod game {
         fn formation(&mut self, plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
             formation(plan, center, units)
         }
-        fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u64]) -> bool {
+        fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             stand(u, x, y, members)
         }
         fn media(&mut self, media: u64, load: bool) {
@@ -385,11 +451,24 @@ pub mod game {
         fn birth(&mut self, parent: u64, animal: u64) {
             birth(parent, animal, self.runtime.time.unwrap_or(0) as u32)
         }
-        fn player_herds(&mut self, player: u64) -> Vec<u64> {
+        fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
             Owner::Installed(player)
-                .read(|_, owner| {
+                .read(|world, owner| {
                     let p = crate::world::PlayerView::from_player(owner);
-                    (0..p.herds_len()).rev().map(|i| p.herd_handle(i)).collect()
+                    (0..p.herds_len())
+                        .rev()
+                        .map(|i| p.herd_handle(i))
+                        .filter(|&h| h != self.herd)
+                        .map(|handle| {
+                            let herd = world.areas().herd_fields(handle).expect("live herd fields");
+                            Candidate {
+                                handle,
+                                animal_id: herd.mAnimalID,
+                                animal: herd.mAnimal,
+                                continent: herd.mContinent,
+                            }
+                        })
+                        .collect()
                 })
                 .unwrap_or_default()
         }
@@ -449,46 +528,28 @@ pub mod game {
     }
 
     fn formation(plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
-        use crate::formations::units as formations;
-        let place = !matches!(plan, Formation::MoveTo { place: false, .. });
-        let center = [center.x, center.y, center.z];
-        let f = crate::cp::cp_world_mut(|w| {
-            let f = formations::formation_new_in(w, 6);
-            if place {
-                formations::formation_fields_mut_in(w, f).mCenter = center;
-            } else {
-                formations::formation_dereference_in(w, f);
-            }
-            f
-        });
-        // The RNG call happens after setting the centre, with no live formation borrow.
-        if place {
-            let radius = match plan {
-                Formation::MoveTo { radius, .. } => radius,
-                _ => crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25,
-            };
-            crate::cp::cp_world_mut(|w| {
-                formations::formation_fields_mut_in(w, f).mMinRadius = radius;
-                let slots = formations::formation_place_in(w, f, units);
-                // Chase retains its circle. Other orders keep only the calculated slots.
-                if !matches!(plan, Formation::Chase) {
-                    formations::formation_dereference_in(w, f);
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut next = CirclePlacement::Start(plan, [center.x, center.y, center.z]);
+        let slots = loop {
+            match crate::cp::cp_world_mut(|w| next.step(w, units)) {
+                Break(slots) => break slots,
+                Continue((circle, retain)) => {
+                    let radius = crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25;
+                    next = CirclePlacement::Resume { circle, radius, retain };
                 }
-                slots
-            })
+            }
+        };
+        slots
             .into_iter()
             .map(|s| {
                 let [x, y, z] = s.position;
                 Slot { position: Ge3DPoint { x, y, z }, heading: s.heading }
             })
             .collect()
-        } else {
-            Vec::new()
-        }
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
-    fn stand(handle: u64, x: i32, y: i32, members: &[u64]) -> bool {
+    fn stand(handle: u64, x: i32, y: i32, members: &[u32]) -> bool {
         let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else { return false };
         let pos = crate::ids::TilePos::new(x, y);
         let Some(nodes) = with_unit(handle, |w, mover| stand_nodes(w, mover, pos, members)).flatten() else {
@@ -601,6 +662,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
+        use crate::cp::herd::Formation;
+        use crate::formations::units::{formation_dereference_in, formation_fields_in};
+        let mut w = crate::World::new();
+        let center = [5.0, 7.0, 9.0];
+        for place in [false, true] {
+            let movement = CirclePlacement::Start(Formation::MoveTo { place, radius: 2.0 }, center);
+            assert!(movement.step(&mut w, &[]).is_break());
+            assert!(w.formations.is_empty());
+        }
+        for (plan, keep) in [(Formation::Surround, false), (Formation::Chase, true)] {
+            let start = CirclePlacement::Start(plan, center);
+            let (circle, retain) = start.step(&mut w, &[]).continue_value().unwrap();
+            assert_eq!(retain, keep);
+            assert_eq!(formation_fields_in(&w, circle).mCenter, center);
+            assert_eq!(formation_fields_in(&w, circle).mMinRadius, 0.5);
+            assert!(CirclePlacement::Resume { circle, retain, radius: 1.75 }.step(&mut w, &[]).is_break());
+            if keep {
+                assert_eq!(formation_fields_in(&w, circle).mMinRadius, 1.75);
+                formation_dereference_in(&mut w, circle);
+            }
+            assert!(w.formations.is_empty());
+        }
+    }
+
+    #[test]
+    fn saved_member_selection_observes_shadowing_and_retains_empty_slots() {
+        let mut w = crate::World::new();
+        let (_, prior) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, current) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let generations = [(42, prior), (42, current)];
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
+        let ids = [0xffff_ffff, 42, 7, 42];
+        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, current, 0, current]));
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
+        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+    }
+
+    #[test]
     fn tile_checks_keep_prepend_order_and_exempt_held_members() {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
@@ -626,14 +726,12 @@ mod tests {
         tile.add_unit_raw(member);
         w.install_map(map);
         let pos = crate::ids::TilePos::new(0, 0);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), Some(vec![(member, true), (0, false)]));
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member)], false);
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, true), (0, false)]));
         w.units_mut().get_mut(other).unwrap().complex.mHolder = Some(id);
-        assert_eq!(
-            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]),
-            Some(vec![(member, false), (0, false)])
-        );
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, false), (0, false)]));
         w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), None);
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), None);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(other);
         let mut info = crate::cp::herd::EeHerdUnit::default();
         unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);

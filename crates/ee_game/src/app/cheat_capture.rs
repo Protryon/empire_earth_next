@@ -109,7 +109,7 @@ fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>
     r.i32(p.tech_tree().map_or(-1, |t| t.current_epoch() as i32));
     let mut units = Fnv::default();
     let mut count = 0u32;
-    for u in p.units() {
+    crate::gamecpp::records::visit_player_units(p, |_, u| {
         count += 1;
         units.i32(u.id() as i32);
         let hit_points: i32 = u.hit_points() as i32;
@@ -125,7 +125,7 @@ fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>
             units.bytes(&power.to_le_bytes());
             units.i32(i32::from(commandable));
         }
-    }
+    });
     r.u32(count).hash64(units.0);
     let mut levels = Fnv::default();
     let mut index = 0;

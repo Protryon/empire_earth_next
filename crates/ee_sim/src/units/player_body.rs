@@ -109,9 +109,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn is_enemy_attacker(&mut self, player: u64, from: usize) -> bool;
     fn set_combat(&mut self, player: u64, state: i64);
-    fn tech_set_index(&mut self, player: u64, id: u32);
-    fn tech_set_player(&mut self, player: u64);
-    fn reset_economy(&mut self, player: u64);
+    fn bind_tree_and_reset_economy(&mut self, player: u64);
     fn last_unit(&mut self, player: u64) -> u64;
     fn complex_of(&mut self, unit: u64) -> u64;
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
@@ -795,10 +793,7 @@ pub fn damage_taken<H: PlayerBodyHost>(h: &mut H, p: u64, from: i64, amount: i64
 /// `ResetTechTree()`: the game's tree copied in and bound to the player, the population bonus and tribute fee reset.
 pub fn reset_tech_tree<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.tech_copy(p);
-    let id = h.player_id(p);
-    h.tech_set_index(p, id);
-    h.tech_set_player(p);
-    h.reset_economy(p);
+    h.bind_tree_and_reset_economy(p);
 }
 
 /// `GetNextComplexUnit(unit)`: the next unit after `unit` (the first for 0) with a complex unit, its complex unit (0
@@ -855,6 +850,131 @@ impl RegisterPlayer {
     }
 }
 
+/// Initial game options. Loaded players retain the values read from their save instead.
+pub struct StartingResources {
+    pub citizens: i32,
+    pub civ_points: Option<u32>,
+    pub caps: [i32; 5],
+}
+
+struct StagePlayer {
+    index: usize,
+    handle: u64,
+    initial: Option<StartingResources>,
+}
+
+impl StagePlayer {
+    fn stage(self, world: &mut crate::World) {
+        // A previous game may still occupy this slot. Always initialize the
+        // exact new allocation, independently of which player is visible.
+        if let Some(initial) = self.initial {
+            let player = world.player_by_handle_mut(self.handle).expect("new player registered before staging");
+            if let Some(points) = initial.civ_points {
+                player.civilization.mMaxPoints = points;
+                player.civilization.mAvailablePoints = points;
+            }
+            player.fields.mMaxStartingCitizens = initial.citizens;
+            player.saved.mResourceCaps[2..].copy_from_slice(&initial.caps);
+        }
+        if let Some(id) = crate::ids::PlayerId::from_index(self.index) {
+            world.stage_player(id, self.handle as usize);
+        }
+    }
+}
+
+/// Normal game and replacement players rebind their tree. Editor-created
+/// players instead retain the binding from their named constructor.
+#[derive(Clone, Copy)]
+pub enum TreeBinding {
+    Keep,
+    Bind,
+}
+
+struct InstallPlayer {
+    slot: Option<crate::ids::PlayerId>,
+    handle: u64,
+    binding: TreeBinding,
+}
+
+impl InstallPlayer {
+    fn install(self, world: &mut crate::World) -> (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>) {
+        // None rebinds an unchanged RTS slot without replacing its owner.
+        let old = self.slot.and_then(|slot| {
+            if self.handle == 0 {
+                world.take_player(slot)
+            } else {
+                world.install_player_from_handle(slot, self.handle)
+            }
+        });
+        if matches!(self.binding, TreeBinding::Keep) {
+            return (old, None);
+        }
+        let slot = world.player_id_of_addr(self.handle as usize).expect("installed technology owner");
+        let player = world.player(slot).expect("technology owner occupies a slot");
+        let tree = TreeOwner::of(player).bind(world);
+        (old, Some(tree))
+    }
+}
+
+struct TreeOwner {
+    tree: crate::ids::TechTreeId,
+    player: super::player_objects::HumanPlayerHandle,
+    index: i32,
+}
+
+impl TreeOwner {
+    fn of(player: &crate::world::Player) -> Self {
+        Self {
+            tree: player.objects.mTechnologies.expect("player has a technology tree"),
+            player: super::player_objects::HumanPlayerHandle::from_raw(player.as_handle() as usize),
+            index: player.raw_id() as i32,
+        }
+    }
+
+    fn bind(self, world: &mut crate::World) -> crate::ids::TechTreeId {
+        let record = world.tech_mut().tree_fields_mut(self.tree);
+        record.mPlayer = self.player;
+        record.mPlayerIndex = self.index;
+        self.tree
+    }
+}
+
+enum ResetTarget {
+    Controller(NewKind),
+    Economy,
+}
+
+/// Runs after Reset or the global tree copy returns. Neither external call
+/// can retain a borrow of the player or of the old tree.
+struct FinishReset {
+    handle: u64,
+    target: ResetTarget,
+    bind_tree: bool,
+}
+
+impl FinishReset {
+    fn finish(self, world: &mut crate::World) {
+        let Some(player) = world.player_by_handle_mut(self.handle) else {
+            assert!(matches!(self.target, ResetTarget::Economy), "registered player");
+            return;
+        };
+        // SetPlayer immediately overwrote SetPlayerIndex with the actual
+        // player ID. No callback observed the intermediate assignment.
+        let owner = self.bind_tree.then(|| TreeOwner::of(player));
+        match self.target {
+            ResetTarget::Controller(kind) => prepare_controller(player, kind),
+            ResetTarget::Economy => {
+                player.fields.mBB44 = false;
+                player.fields.mPopulationLimitBonus = 0;
+                player.fields.mTributeFee = super::player::EE_UNITS_PLAYER_TRIBUTE_FEE;
+            }
+        }
+        if let Some(owner) = owner {
+            owner.bind(world);
+        }
+    }
+}
+
 struct RetirePlayer(u64);
 
 impl RetirePlayer {
@@ -889,6 +1009,41 @@ pub mod game {
             self.install(w)
         }
     }
+    impl PlayerMutation for StagePlayer {
+        type Output = ();
+        fn apply_in(self, world: &mut crate::World) {
+            self.stage(world);
+        }
+    }
+
+    pub fn stage_player(index: usize, handle: u64, initial: Option<StartingResources>) {
+        StagePlayer { index, handle, initial }.apply();
+    }
+
+    impl PlayerMutation for InstallPlayer {
+        type Output = (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>);
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            self.install(world)
+        }
+    }
+
+    pub fn install_player(
+        slot: Option<crate::ids::PlayerId>,
+        handle: u64,
+        binding: TreeBinding,
+    ) -> Option<crate::ids::TechTreeId> {
+        // Drop the previous allocation after releasing the World borrow.
+        let (_old, tree) = InstallPlayer { slot, handle, binding }.apply();
+        tree
+    }
+
+    impl PlayerMutation for FinishReset {
+        type Output = ();
+        fn apply_in(self, world: &mut crate::World) {
+            self.finish(world);
+        }
+    }
+
     impl PlayerMutation for RetirePlayer {
         type Output = Option<Box<crate::world::Player>>;
         fn apply_in(self, w: &mut crate::World) -> Self::Output {
@@ -901,18 +1056,19 @@ pub mod game {
     pub fn construct(
         player: Box<crate::world::Player>,
         kind: NewKind,
-        id: Option<u32>,
+        named: bool,
         services: &'static dyn player::PlayerServices,
     ) -> u64 {
         let p = RegisterPlayer(player).apply();
         player::ee_units_player_set_host(services);
         let h = &mut GameGroups;
         reset(h, p);
-        if let Some(id) = id {
-            h.tech_set_index(p, id);
-            h.tech_set_player(p);
+        FinishReset {
+            handle: p,
+            target: ResetTarget::Controller(kind),
+            bind_tree: named && to::tree_bodies().is_some(),
         }
-        with_player_mut(p, |pl| prepare_controller(pl, kind)).expect("registered player");
+        .apply();
         if kind == NewKind::Computer {
             crate::cp::player_game::ee_cp_pl_construct(p);
         }
@@ -931,10 +1087,10 @@ pub mod game {
     }
 
     // Return only stable IDs to tree operations, which may call back into the player.
-    fn tech_tree(player: u64) -> Option<(&'static to::TreeBodies, usize, i32)> {
+    fn tech_tree(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
         let tb = to::tree_bodies()?;
-        let (tree, index) = with_player(player, |p| (to::tree_raw(p.objects.mTechnologies), p.raw_id() as i32))?;
-        Some((tb, tree, index))
+        let tree = with_player(player, |p| to::tree_raw(p.objects.mTechnologies))?;
+        Some((tb, tree))
     }
     #[derive(Default)]
     struct Restrictions {
@@ -1164,12 +1320,12 @@ pub mod game {
             }
         }
         fn tech_copy(&mut self, player: u64) {
-            if let Some((tb, tree, _)) = tech_tree(player) {
+            if let Some((tb, tree)) = tech_tree(player) {
                 (tb.copy_global)(tree);
             }
         }
         fn tech_delete(&mut self, player: u64) {
-            if let Some((tb, tree, _)) = tech_tree(player) {
+            if let Some((tb, tree)) = tech_tree(player) {
                 (tb.delete)(tree);
             }
         }
@@ -1228,9 +1384,7 @@ pub mod game {
             po::with_player_civ(player, |_, civ| !civ.mNoPointsAdded && civ.mAvailablePoints != 0).unwrap_or(false)
         }
         fn recount_population(&mut self, player: u64) {
-            if let Some(refs) = player::refs_of(player) {
-                player::with_ref(&refs, |p| p.recount_population());
-            }
+            player_units::recount_roster(&[player]);
         }
         fn recount_heroes(&mut self, player: u64) {
             if let Some(refs) = player::refs_of(player) {
@@ -1257,12 +1411,12 @@ pub mod game {
             with_player(player, |pl| pl.saved.mNumCapitols).unwrap_or_default()
         }
         fn tech_obsolete(&mut self, player: u64, tech: i64) -> bool {
-            tech_tree(player).is_some_and(|(_, tree, _)| {
+            tech_tree(player).is_some_and(|(_, tree)| {
                 to::is_obsolete(to::tree_get(tree, tech as i32).expect("the tree's tech node"))
             })
         }
         fn allow_tech(&mut self, player: u64, tech: i64, allowed: bool) {
-            if let Some((_, tree, _)) = tech_tree(player) {
+            if let Some((_, tree)) = tech_tree(player) {
                 let node = to::tree_get(tree, tech as i32).expect("the tree's tech node");
                 to::with_node_mut(node, |n| n.mIsAllowed = allowed);
             }
@@ -1377,26 +1531,9 @@ pub mod game {
                 pl.saved.mCombatState = state as _;
             });
         }
-        fn tech_set_index(&mut self, player: u64, id: u32) {
-            if let Some((_, tree, _)) = tech_tree(player) {
-                to::with_tree_mut(tree, |t| t.mPlayerIndex = id as i32);
-            }
-        }
-        fn tech_set_player(&mut self, player: u64) {
-            if let Some((_, tree, id)) = tech_tree(player) {
-                let handle = po::HumanPlayerHandle::from_raw(player as usize);
-                to::with_tree_mut(tree, |t| {
-                    t.mPlayer = handle;
-                    t.mPlayerIndex = id;
-                });
-            }
-        }
-        fn reset_economy(&mut self, player: u64) {
-            with_player_mut(player, |pl| {
-                pl.fields.mBB44 = false;
-                pl.fields.mPopulationLimitBonus = 0;
-                pl.fields.mTributeFee = player::EE_UNITS_PLAYER_TRIBUTE_FEE;
-            });
+        fn bind_tree_and_reset_economy(&mut self, player: u64) {
+            FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: to::tree_bodies().is_some() }
+                .apply();
         }
         fn last_unit(&mut self, player: u64) -> u64 {
             with_player(player, |pl| pl.objects.mLastUnit.raw() as u64).unwrap_or_default()
@@ -1452,6 +1589,78 @@ pub mod game {
 mod selection_transaction_tests {
     use super::*;
     use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn reset_binds_the_staged_owner_and_preserves_the_controller() {
+        let mut world = crate::World::new();
+        let tree = world.tech_mut().new_tree();
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        player.rts.mPlayerID = 5;
+        player.fields.mPopulationLimitBonus = 22;
+        let handle = RegisterPlayer(player).install(&mut world);
+        FinishReset { handle, target: ResetTarget::Controller(NewKind::Human), bind_tree: true }.finish(&mut world);
+        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
+        assert_eq!(world.player_by_handle(handle).unwrap().fields.mPopulationLimitBonus, 22);
+        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 9;
+        FinishReset { handle, target: ResetTarget::Economy, bind_tree: true }.finish(&mut world);
+        let player = world.player_by_handle(handle).unwrap();
+        assert_eq!(player.objects.mHumanPlayer.raw(), handle as usize);
+        assert_eq!(player.fields.mPopulationLimitBonus, 0);
+        assert_eq!(player.fields.mTributeFee, crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE);
+        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
+    }
+
+    #[test]
+    fn installation_rebinds_the_tree_with_the_player_id_even_when_the_slot_is_unchanged() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let tree = world.tech_mut().new_tree();
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        player.rts.mPlayerID = 7;
+        let handle = RegisterPlayer(player).install(&mut world);
+        let install = |slot, binding| InstallPlayer { slot, handle, binding };
+        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 4;
+        install(Some(slot), TreeBinding::Keep).install(&mut world);
+        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 4);
+        let (old, bound) = install(None, TreeBinding::Bind).install(&mut world);
+        assert!(old.is_none());
+        assert_eq!(bound, Some(tree));
+        let record = world.tech().tree_fields(tree);
+        assert_eq!(record.mPlayer.raw(), handle as usize);
+        assert_eq!(record.mPlayerIndex, 7);
+        assert_eq!(world.player_handle(slot), handle);
+        let clear = InstallPlayer { slot: Some(slot), handle: 0, binding: TreeBinding::Keep };
+        let (removed, _) = clear.install(&mut world);
+        assert_eq!(removed.unwrap().as_handle(), handle);
+        assert_eq!(world.player_handle(slot), 0);
+    }
+
+    #[test]
+    fn staging_a_new_player_preserves_the_previous_owner_and_saved_caps() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let mut old = Box::new(crate::world::Player::new());
+        old.civilization.mMaxPoints = 101;
+        world.set_player(slot, old);
+        let mut player = Box::new(crate::world::Player::new());
+        player.saved.mResourceCaps = [10, 20, 0, 0, 0, 0, 0];
+        let handle = RegisterPlayer(player).install(&mut world);
+        let stage = |world: &mut crate::World, initial| {
+            StagePlayer { index: slot.index(), handle, initial }.stage(world);
+        };
+        stage(&mut world, Some(StartingResources { citizens: 8, civ_points: Some(55), caps: [-1, 2, 3, 4, 5] }));
+        assert_eq!(world.player(slot).unwrap().civilization.mMaxPoints, 101);
+        world.take_player(slot).unwrap();
+        stage(&mut world, None);
+        assert_eq!(world.player_handle(slot), handle);
+        let staged = world.player_by_handle(handle).unwrap();
+        assert_eq!(staged.civilization.mMaxPoints, 55);
+        assert_eq!(staged.civilization.mAvailablePoints, 55);
+        assert_eq!(staged.fields.mMaxStartingCitizens, 8);
+        assert_eq!(staged.saved.mResourceCaps, [10, 20, -1, 2, 3, 4, 5]);
+    }
+
     #[test]
     fn owners_are_fully_registered_until_their_final_detach() {
         let mut world = crate::World::new();

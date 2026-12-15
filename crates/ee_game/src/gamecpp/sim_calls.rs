@@ -23,23 +23,10 @@ pub fn cu_set_scaled_model(complex: P, model: P) {
     );
 }
 
-/// `Fn23CEE2(complex, own, opacity)` (the unit's translucency)
-pub fn ck_translucent(complex: P, opacity: &mut f32, own: bool) -> bool {
-    ee_sim::units::uu_cloak::game::translucent_of(complex as u64, own, opacity)
-}
-
 /// `ee_units_group_len(group)`
 pub fn group_len(group: P) -> u64 {
     // SAFETY: a live group (an EEGroup is its record)
     ee_sim::units::group_host::ee_units_group_len(group as *mut _) as u64
-}
-
-/// `ee_units_group_contains(player->mSelectedGroup, complex)`
-pub fn selected_contains(player: P, complex: P) -> bool {
-    // SAFETY: a live player's objects
-    let group = super::pobj(player).mSelectedGroup;
-    // SAFETY: the player's live group
-    ee_sim::units::group_host::ee_units_group_contains(group.cast(), complex as *mut c_void)
 }
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`

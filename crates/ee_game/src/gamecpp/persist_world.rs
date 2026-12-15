@@ -490,14 +490,8 @@ impl WorldHost for PwCtx {
             ee_app_active_set(unit_id(cx), true);
         }
     }
-    fn forests(&self) -> Vec<u64> {
-        cm_io::forests()
-    }
-    fn renewal(&self, forest: u64) -> u32 {
-        cm_io::forest_next_renewal(forest)
-    }
-    fn forest_tiles(&self, forest: u64) -> Vec<(i32, i32)> {
-        cm_io::area_tile_points(forest).iter().map(|p| (p.x as i32, p.y as i32)).collect()
+    fn timers(&self) -> SavedTimers {
+        cm_io::saved_timers()
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
         ee_sim::astar::world_view::registered().area_at(ee_sim::astar::cm_queries::CmArea::Forest, x, y)
@@ -507,9 +501,6 @@ impl WorldHost for PwCtx {
     }
     fn forest_size(&self, forest: u64) -> usize {
         cm_io::area_tile_count(forest) as usize
-    }
-    fn ai_schedule(&self) -> SavedSchedule {
-        schedule::snapshot()
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved);

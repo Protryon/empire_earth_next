@@ -156,8 +156,8 @@ pub trait Host {
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
     /// mComplexUnit->GetNumCargoUnits() > 0`, read on the object
     fn unit_can_unload(&mut self, unit: u32) -> bool;
-    /// `goal->SetTransport(unit->mComplexUnit)` on an unload goal not yet given
-    fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32);
+    /// Select the first carrier with cargo, and assign it to the goal if present.
+    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32>;
     /// `goal->CanUnloadAtDestination()` on an unload goal not yet given
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
@@ -189,6 +189,10 @@ pub trait Host {
     fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool;
     /// `target->CanTake(unit, unit->mResourceType)`
     fn can_take(&mut self, target: u32, unit: u32) -> bool;
+    /// Non-farm orders require a positive load before checking the destination.
+    fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
+        self.unit(unit).is_some_and(|u| u.resource_amount > 0) && self.can_take(target, unit)
+    }
     /// `unit->SetGatheredResource(NULL)`
     fn unit_drop_gathered(&mut self, unit: u32);
     /// `EEWorkFarm(farm, unit)`
@@ -233,12 +237,10 @@ pub trait Host {
     fn player_selection(&mut self, player: HostRef) -> HostRef;
     /// `EEIsSeenBy(unit, player, true)`, read on the objects
     fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool;
-    /// one of the doppelgangers of the unit's tile is the unit's (`mTile->mDoppelgangers[i]->mUnit == unit`)
-    fn unit_ghost_seen(&mut self, unit: u32) -> bool;
     /// `unit->mUnitClass->CanBeAttacked() && EEDamageFactor(unit->mUnitClass->mFamily, index) > 0.0f`
     fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool;
-    /// `EEUUGetIsUnitClassTargetable(NULL, unit->mUnitClass)`
-    fn unit_class_targetable(&mut self, unit: u32) -> bool;
+    /// A rally target must be visible or have a live image, and have a targetable class.
+    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool;
     /// `unit->mComplexUnit->CanAttackClass(target->mUnitClass)`
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool;
     /// `unit->mStats->mMaxHitPoints`
@@ -433,7 +435,7 @@ pub mod game {
             return None;
         }
         read_world_view(|t| {
-            let u = crate::world::UnitView::by_id(t, id)?;
+            let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })
     }
@@ -628,19 +630,20 @@ pub mod game {
             crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
         }
         fn unit_can_unload(&mut self, unit: u32) -> bool {
-            // `(IsTransport() || mIsParatrooperBomber) && GetNumCargoUnits() > 0`
-            view_of(unit, |u| {
-                let carries = u.class().is_some_and(|c| {
-                    matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
-                        || c.unit_class().fields.mIsParatrooperBomber
-                });
-                carries && u.complex_unit().is_some_and(|c| c.cargo_len() > 0)
-            })
-            .unwrap_or(false)
+            GameGroups.inspect(|world, _| crate::units::goal_spec::can_unload_in(world, unit))
         }
-        fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-            // SAFETY: a goal the host created and nothing consumed yet
-            crate::units::goal_spec::set_transport(goal.as_ptr() as usize as u64, unit)
+        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+            let (unit, assignment) = GameGroups.inspect(|world, _| {
+                let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
+                let assignment =
+                    goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.as_ptr() as usize as u64, id));
+                Some((id, assignment))
+            })?;
+            // SetTransport can release the old transport and re-enter the world.
+            if let Some((call, complex)) = assignment {
+                call.invoke((complex, 0));
+            }
+            Some(unit)
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             // SAFETY: as above
@@ -714,22 +717,10 @@ pub mod game {
             uh::farm_drop_sites(&mut UhGame::default(), farm, out)
         }
         fn can_take(&mut self, target: u32, unit: u32) -> bool {
-            if target == EE_UNIT_ID_NONE || unit == EE_UNIT_ID_NONE {
-                return false;
-            }
-            crate::units::ffi::with_resolved_id(target, false, |world, handle| {
-                if handle == 0 {
-                    return false;
-                }
-                let other = world.unit_ids.resolve(unit, false);
-                if other == 0 {
-                    return false;
-                }
-                let resource =
-                    |object: usize| world.units().get_by_handle(object as u64).map_or(0, |u| u.unit.mResourceType);
-                let have = resource(handle);
-                have == 1 || have == resource(other)
-            })
+            crate::units::grp_fwd_view::can_deliver(unit, target, false)
+        }
+        fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
+            crate::units::grp_fwd_view::can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
@@ -834,25 +825,21 @@ pub mod game {
             // SAFETY: a registered unit and a live player
             crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit), player.0 as u64, true)
         }
-        fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-            unit != EE_UNIT_ID_NONE && crate::units::ffi::with_resolved_id(unit, false, uh::unit_ghost_seen)
-        }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             let object = crate::units::goal_spec::resolve(unit);
             if object == 0 {
                 return false;
             }
-            crate::units::rec::with_unit_class(object, |_, cls| (cls.fields.mIsFlare, cls.fields.mFamily)).is_some_and(
-                |(is_flare, family)| {
-                    !is_flare
-                        && crate::combat::damage_table::ee_combat_damage_factor(family as i32, damage_index as i32) > 0.
-                },
-            )
+            crate::units::rec::with_unit_and_class(object, |world, _, cls| {
+                cls.is_some_and(|c| {
+                    !c.fields.mIsFlare
+                        && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
+                })
+            })
+            .unwrap_or(false)
         }
-        fn unit_class_targetable(&mut self, unit: u32) -> bool {
-            // `EEUUGetIsUnitClassTargetable(NULL, unit->mUnitClass)`
-            let class = view_of(unit, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
-            crate::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
+        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+            crate::units::grp_fwd_view::rally_targetable(unit, seen)
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
@@ -1060,8 +1047,7 @@ pub mod game {
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
             crate::units::host_fwd::placement_upgrade(
                 player_id,
-                crate::units::uh_body::Creation::Unit(unit_type),
-                Some(center),
+                crate::units::host_fwd::Placement::Origin(unit_type, center),
             )
             .origin
         }
@@ -1545,9 +1531,13 @@ pub(crate) mod tests {
             self.calls.push(Call::CanUnload(unit));
             self.cargo.contains(&unit)
         }
-        fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-            let kind = self.goal_kind(goal);
-            self.calls.push(Call::SetTransport(kind, unit));
+        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+            let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id))?;
+            if let Some(goal) = goal {
+                let kind = self.goal_kind(goal);
+                self.calls.push(Call::SetTransport(kind, unit));
+            }
+            Some(unit)
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             let kind = self.goal_kind(goal);
@@ -1697,16 +1687,17 @@ pub(crate) mod tests {
             self.calls.push(Call::SeenBy(unit, player));
             self.seen.contains(&unit)
         }
-        fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-            self.calls.push(Call::GhostSeen(unit));
-            // a unit off the tiles (in a carrier) has no tile and so no doppelganger (EEUnitHost.cpp)
-            !self.off_tiles.contains(&unit) && self.ghosts.contains(&unit)
-        }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             self.calls.push(Call::Attackable(unit, damage_index));
             self.attackable.contains(&unit)
         }
-        fn unit_class_targetable(&mut self, unit: u32) -> bool {
+        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+            if !seen {
+                self.calls.push(Call::GhostSeen(unit));
+                if self.off_tiles.contains(&unit) || !self.ghosts.contains(&unit) {
+                    return false;
+                }
+            }
             self.calls.push(Call::Targetable(unit));
             self.targetable.contains(&unit)
         }

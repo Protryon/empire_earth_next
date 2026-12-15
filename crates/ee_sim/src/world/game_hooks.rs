@@ -32,16 +32,15 @@ pub struct SharedWorld {
     pub sounds: crate::units::audio::Sounds,
 }
 
-/// Reading shared records or a recorder does not borrow the unit arena.
-pub enum ReadRequest<'a> {
-    State(&'a mut dyn FnMut(&crate::World)),
-    Recording(&'a mut Option<Arc<Recording>>),
-    Shared(&'a mut Option<Arc<SharedWorld>>),
+/// The game binds its owning cell once. Reads of shared resources and
+/// recording streams must remain available during an arena borrow.
+pub trait GameWorld: Sync {
+    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
+    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
+    fn shared(&self) -> Arc<SharedWorld>;
+    fn recording(&self) -> Arc<Recording>;
 }
 
-pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
-/// Exclusive write hook into the game's single owned [`crate::World`].
-pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&mut crate::World));
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
@@ -92,12 +91,10 @@ pub struct GameHooks {
     /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
     /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
-    /// Shared read access to the game's single owned [`crate::World`] (for transitional callers without `&World`).
-    pub world_read: WorldReadHook,
-    /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
-    pub world_write: WorldWriteHook,
+    /// The owner of this session's simulation and independent resources.
+    pub world: &'static dyn GameWorld,
     /// `&gWorld` (0 if none).
-    pub world_address: fn() -> u64,
+    pub world_address: u64,
     /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object.
     pub world_rts_fields: fn(u64) -> *const crate::records::EeRtsWorldFields,
     /// `EEWorld`'s record (`EeWorldFields`) of a world object.
@@ -130,9 +127,7 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
 #[track_caller]
 pub fn shared() -> Arc<SharedWorld> {
     if let Some(game) = hooks() {
-        let mut owner = None;
-        (game.world_read)(Location::caller(), ReadRequest::Shared(&mut owner));
-        return owner.expect("game must supply its shared records");
+        return game.world.shared();
     }
     #[cfg(any(test, feature = "test-world"))]
     {
@@ -160,11 +155,7 @@ pub fn area_records() -> Arc<AreaRecords> {
 #[track_caller]
 pub(crate) fn recording() -> Option<Arc<Recording>> {
     if let Some((game, enabled)) = HOOKS.get() {
-        let mut owner = None;
-        if *enabled {
-            (game.world_read)(Location::caller(), ReadRequest::Recording(&mut owner));
-        }
-        return owner;
+        return enabled.then(|| game.world.recording());
     }
     #[cfg(any(test, feature = "test-world"))]
     {
@@ -284,14 +275,11 @@ fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> 
     if let Some(h) = hooks() {
         let mut f = Some(f);
         let mut out = None;
-        (h.world_read)(
-            caller,
-            ReadRequest::State(&mut |w| {
-                if let Some(cb) = f.take() {
-                    out = Some(cb(w));
-                }
-            }),
-        );
+        h.world.read(caller, &mut |w| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(w));
+            }
+        });
         return Some(out.expect("world_read hook must invoke callback once"));
     }
     #[cfg(any(test, feature = "test-world"))]
@@ -309,7 +297,7 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
     if let Some(h) = hooks() {
         let mut f = Some(f);
         let mut out = None;
-        (h.world_write)(caller, &mut |w| {
+        h.world.write(caller, &mut |w| {
             if let Some(cb) = f.take() {
                 out = Some(cb(w));
             }
@@ -333,23 +321,18 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     let mut session = None;
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
-        (hooks.world_read)(
-            Location::caller(),
-            ReadRequest::State(&mut |world| {
-                session = Some(Arc::clone(&world.ai_session));
-                enabled = world.recording.active();
-            }),
-        );
-        assert!(session.is_some(), "world_read hook must invoke callback once");
+        hooks.world.write(Location::caller(), &mut |world| {
+            world.published_rts = hooks.world_address;
+            session = Some(Arc::clone(&world.ai_session));
+            enabled = world.recording.active();
+        });
+        assert!(session.is_some(), "world_write hook must invoke callback once");
         (hooks, enabled)
     });
     if session.is_none() {
-        (registered.world_read)(
-            Location::caller(),
-            ReadRequest::State(&mut |world| {
-                session = Some(Arc::clone(&world.ai_session));
-            }),
-        );
+        registered.world.read(Location::caller(), &mut |world| {
+            session = Some(Arc::clone(&world.ai_session));
+        });
     }
     session.expect("world_read hook must invoke callback once")
 }
@@ -361,7 +344,7 @@ pub fn is_installed() -> bool {
 
 /// `&gWorld` (0 if unregistered).
 pub fn world_address() -> u64 {
-    hooks().map_or(0, |h| (h.world_address)())
+    hooks().map_or(0, |h| h.world_address)
 }
 
 /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).

@@ -252,11 +252,7 @@ fn class_type(class: u64) -> i64 {
 /// The units on tile (x, y) of the world's map, in its list's order (none off the map or without one).
 #[cfg(not(test))]
 fn tile_units(x: i64, y: i64) -> Vec<u64> {
-    crate::units::rec::with_published_map(|map| {
-        let Some(tile) = map.tile(x, y) else { return Vec::new() };
-        tile.units().map(|u| u.map_or(0, |u| u.handle())).collect()
-    })
-    .unwrap_or_default()
+    crate::units::rec::TileSource::Published(x, y).unit_handles().unwrap_or_default()
 }
 
 // the unit tests' world: handles are ids, every tile empty

@@ -13,6 +13,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
 
@@ -238,7 +239,7 @@ pub(crate) fn clear_queue(unit: u64, index: usize) {
 /// Pops the front or back goal of goal queue `index` on `unit` (`PopFront()`/`PopBack()`).
 #[cfg(not(test))]
 pub(crate) fn pop_delete_queue(unit: u64, index: usize, front: bool) {
-    pop_delete_unit_queue(unit, index, front, &mut Goals);
+    pop_delete_unit_queue(unit, index, front, &mut Goals, QueueCheck::Done);
 }
 
 enum QueueEnd {
@@ -246,7 +247,13 @@ enum QueueEnd {
     Back(u64),
 }
 
-fn pop_delete_unit_queue(unit: u64, index: usize, front: bool, w: &mut dyn GoalWorld) {
+fn pop_delete_unit_queue(
+    unit: u64,
+    index: usize,
+    front: bool,
+    w: &mut dyn GoalWorld,
+    then: QueueCheck,
+) -> Option<Front> {
     let end = with_queue(unit, index, |q| {
         if front {
             q.goals.first().copied().map(QueueEnd::Front)
@@ -255,26 +262,24 @@ fn pop_delete_unit_queue(unit: u64, index: usize, front: bool, w: &mut dyn GoalW
         }
     })
     .flatten();
-    if let Some(end) = end {
-        delete_queued_goal(unit, index, end, w);
-    }
+    delete_queued_goal(unit, index, end?, w, then)
 }
 
-/// Destroy the selected goal before removing its slot. Its destructor may
-/// re-enter the unit, so resolve the queue again after it returns.
-fn delete_queued_goal(unit: u64, index: usize, end: QueueEnd, w: &mut dyn GoalWorld) {
+/// Destroy the selected goal before removing its slot. The destructor may
+/// change the queue. Resolve it anew, then take the next operation from that
+/// same generation before allowing further callbacks.
+fn delete_queued_goal(
+    unit: u64,
+    index: usize,
+    end: QueueEnd,
+    w: &mut dyn GoalWorld,
+    then: QueueCheck,
+) -> Option<Front> {
     let (QueueEnd::Front(goal) | QueueEnd::Back(goal)) = end;
     if goal != 0 {
         w.delete(goal);
     }
-    with_queue(unit, index, |q| match end {
-        QueueEnd::Front(_) => {
-            q.goals.remove(0);
-        }
-        QueueEnd::Back(_) => {
-            q.goals.pop();
-        }
-    });
+    QueueVisit { index, remove: Some(end), check: then }.commit(unit).flatten()
 }
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
@@ -537,6 +542,7 @@ fn automatic_location(record: &crate::world::Goal) -> bool {
 }
 
 enum QueueCheck {
+    Done,
     Keep,
     Replace { first: bool },
     Finished,
@@ -554,7 +560,35 @@ struct Front {
 /// Only the first replacement clears the active link. A destructor may
 /// install a different link while the leading waypoints are removed.
 fn prepare_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Front>> {
-    crate::world::game_hooks::with_world_mut(|world| {
+    QueueVisit { index, remove: None, check }.commit(unit)
+}
+
+struct QueueVisit {
+    index: usize,
+    remove: Option<QueueEnd>,
+    check: QueueCheck,
+}
+
+impl RecordUpdate for QueueVisit {
+    type Output = Option<Option<Front>>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let Self { index, remove, check } = self;
+        if let Some(end) = remove {
+            if let Some(queue) = world.units_mut().get_by_handle_mut(unit)?.owned_goal_queue_mut(index) {
+                match end {
+                    QueueEnd::Front(_) if !queue.goals.is_empty() => {
+                        queue.goals.remove(0);
+                    }
+                    QueueEnd::Back(_) => {
+                        queue.goals.pop();
+                    }
+                    QueueEnd::Front(_) => {} // The destructor already emptied the queue.
+                }
+            }
+        }
+        if matches!(check, QueueCheck::Done) {
+            return Some(None);
+        }
         let candidate = |world: &crate::World, goal: u64| {
             let record = world.goals().get_raw(goal);
             Front {
@@ -583,7 +617,7 @@ fn prepare_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Fr
             crate::units::rec::unit_mut_in(world, unit)?.complex.mActiveGoal = None;
         }
         Some(Some(front))
-    })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -645,11 +679,8 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
     let Some(front) = prepare_front(unit, index, check) else { return };
     if let Some(mut front) = front {
         loop {
-            delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w);
-            if !front.automatic {
-                break;
-            }
-            let Some(next) = prepare_front(unit, index, QueueCheck::Replace { first: false }).flatten() else {
+            let then = if front.automatic { QueueCheck::Replace { first: false } } else { QueueCheck::Done };
+            let Some(next) = delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w, then) else {
                 break;
             };
             front = next;
@@ -674,9 +705,8 @@ pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
             break;
         }
         // Suits can re-enter the owner. Delete the actual head after it returns.
-        pop_delete_unit_queue(unit, index, true, w);
+        next = pop_delete_unit_queue(unit, index, true, w, QueueCheck::CheckSuitability);
         popped = true;
-        next = prepare_front(unit, index, QueueCheck::CheckSuitability).flatten();
     }
     update_links(unit, if popped { LinkUpdate::Both } else { LinkUpdate::Current });
 }
@@ -718,11 +748,9 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
     if let Some(Front { goal: mut front, automatic: true, .. }) = prepare_front(unit, 0, QueueCheck::Finished).flatten()
     {
-        loop {
-            delete_queued_goal(unit, 0, QueueEnd::Front(front), w);
-            let Some(next) = update_links(unit, LinkUpdate::Current) else {
-                break;
-            };
+        while let Some(next) =
+            delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
+        {
             let auto = next.automatic;
             front = next.goal;
             if start_all || !auto {
@@ -965,6 +993,37 @@ mod tests {
                 w.goals_mut().remove_raw(goal);
             }
         });
+    }
+
+    #[test]
+    fn deletion_can_clear_the_queue_before_the_outer_pop() {
+        struct ClearOnDelete(u64);
+        impl GoalWorld for ClearOnDelete {
+            fn clone_goal(&mut self, _: u64) -> u64 {
+                unreachable!()
+            }
+            fn set_owner(&mut self, _: u64, _: u64) {
+                unreachable!()
+            }
+            fn delete(&mut self, goal: u64) {
+                assert_eq!(goal, crate::ids::GoalId::from_parts(17, 1).to_raw());
+                with_queue(self.0, 0, |q| q.goals.clear()).unwrap();
+            }
+        }
+        let unit = crate::world::game_hooks::with_world_mut(|w| {
+            let (_, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let u = w.units_mut().get_by_handle_mut(handle).unwrap();
+            let first = crate::ids::GoalId::from_parts(17, 1);
+            u.push_owned_goal_queue(Box::new(queue(handle, &[first.to_raw(), 18])));
+            u.complex.mGoalState = Some(first);
+            handle
+        });
+        let next =
+            pop_delete_unit_queue(unit, 0, true, &mut ClearOnDelete(unit), QueueCheck::Relink(LinkUpdate::Current));
+        assert!(next.is_none());
+        let removed = crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap().unit;
+        assert!(removed.owned_goal_queue(0).unwrap().goals.is_empty());
+        assert_eq!(removed.complex.mGoalState, None);
     }
 
     #[test]

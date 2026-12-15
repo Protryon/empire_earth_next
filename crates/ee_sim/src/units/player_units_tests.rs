@@ -984,6 +984,14 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     w.player_by_handle_mut(observer).unwrap().saved.mGameResult = 1;
     assert_eq!(ActivePopulation(&[0, player, observer]).read(&w, 0), 2);
     assert_eq!(CountPopulation.read(&w, player).units, 7);
+    let mut gaia = Box::new(crate::world::Player::new());
+    gaia.saved.mPopulationCount = 15;
+    let gaia = w.register_unplaced_player(gaia);
+    w.player_by_handle_mut(observer).unwrap().saved.mPopulationCount = 22;
+    RecountRoster(&[player, 0, observer]).update(&mut w);
+    assert_eq!(w.player_by_handle(gaia).unwrap().saved.mPopulationCount, 15);
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
+    assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
 
     let fortress = crate::ids::ClassId::new(8);
     let mut cls = crate::world::unit_class::UnitClass::new();
@@ -992,6 +1000,8 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     w.units_mut().get_mut(first).unwrap().unit.mUnitClass = Some(fortress);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = Some(first);
     assert_eq!(CountPopulation.read(&w, player).units, 0);
+    RecountRoster(&[player]).update(&mut w);
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     let mut lists = Box::<super::super::player_lists::EeUnitsPlayerLists>::default();
     lists[super::super::player_lists::PlayerList::Pending].push(tail);
     w.player_by_handle_mut(player).unwrap().lists = Some(lists);

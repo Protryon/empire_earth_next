@@ -50,11 +50,6 @@ pub fn forest_resource_kind(h: u64) -> i32 {
     crate::astar::objects::with_forest(h, |f| f.resource_kind as i32).unwrap_or(0)
 }
 
-/// The forest `h`'s next renewal (`GetNextRenewal`; player/tech round 12: was EESaveLoad.cpp's case).
-pub fn forest_next_renewal(h: u64) -> u32 {
-    crate::astar::objects::with_forest(h, |f| f.next_renewal).unwrap_or(0)
-}
-
 /// `SetNextRenewal`.
 pub fn set_forest_next_renewal(h: u64, time: u32) {
     crate::astar::objects::with_forest(h, |f| f.next_renewal = time);
@@ -88,9 +83,33 @@ pub fn area_tile_points(h: u64) -> Vec<EePoint> {
     list
 }
 
-/// `gContinentManager.GetForests()`: the forests table.
-pub fn forests() -> Vec<u64> {
-    crate::astar::world_view::cm().map_or(Vec::new(), |r| r.table(EeAStarCmTable::Forests).to_vec())
+/// Preserve table order, including repeated entries. Stale and dormant
+/// forests have no pending renewal to serialize.
+fn renewing_forests(areas: &AreaTable, handles: &[u64]) -> Vec<crate::units::world_save::ForestRenewal> {
+    handles
+        .iter()
+        .filter_map(|&h| {
+            let forest = areas.forest(h)?;
+            let time = forest.rec.next_renewal;
+            if time == 0 {
+                return None;
+            }
+            let mut points = Vec::new();
+            forest.base.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+            Some((time, points.into_iter().map(|p| (p.x, p.y)).collect()))
+        })
+        .collect()
+}
+
+#[cfg(not(test))]
+pub fn saved_timers() -> crate::units::world_save::SavedTimers {
+    super::world_view::with_manager(|world, manager| {
+        let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
+        crate::units::world_save::SavedTimers {
+            forests: renewing_forests(world.areas(), handles),
+            schedule: crate::ai::next_game::schedule::snapshot(world),
+        }
+    })
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
@@ -1546,6 +1565,26 @@ mod tests {
         // a count past the bytes left is refused
         let big = 100u32.to_le_bytes();
         assert_eq!(In { bytes: &big, at: 0 }.count(), None);
+    }
+
+    #[test]
+    fn renewal_snapshot_keeps_table_order_and_ignores_missing_and_dormant_forests() {
+        let mut w = crate::World::new();
+        let mut add = |time, x| {
+            let (_, h) = w.areas_mut().alloc(EeAStarCmTable::Forests);
+            let AreaPayload::Forest(f) = w.areas_mut().payload_mut(h).unwrap() else { unreachable!() };
+            f.rec.next_renewal = time;
+            f.base.tiles.set.create(&[EePoint { x, y: 7 }]);
+            h
+        };
+        let a = add(55, 3);
+        let b = add(11, 4);
+        let sleeping = add(0, 5);
+        let wrong = w.areas_mut().alloc(EeAStarCmTable::Hills).1;
+        assert_eq!(
+            renewing_forests(w.areas(), &[0, b, wrong, sleeping, a, b]),
+            [(11, vec![(4, 7)]), (55, vec![(3, 7)]), (11, vec![(4, 7)])]
+        );
     }
 
     #[test]

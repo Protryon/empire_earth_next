@@ -771,6 +771,40 @@ impl super::player::PlayerQuery for CountHeroes {
     }
 }
 
+/// The limit has already been published. Population reads no host data
+/// and calls no player methods, so the whole roster can be recounted in
+/// slot order without releasing the world between a scan and its writes.
+struct RecountRoster<'a>(&'a [u64]);
+
+impl RecountRoster<'_> {
+    fn update(self, world: &mut crate::World) {
+        use super::player::PlayerQuery;
+        for &handle in self.0 {
+            if handle != 0 {
+                let count = CountPopulation.read(world, handle);
+                let player = world.player_by_handle_mut(handle).expect("roster player");
+                count.save(&mut player.saved);
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for RecountRoster<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        self.update(world);
+    }
+}
+
+#[cfg(not(test))]
+pub fn recount_roster(players: &[u64]) {
+    // The old per-player path did nothing until the player host was installed.
+    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+        RecountRoster(players).apply();
+    }
+}
+
 struct CountPopulation;
 impl super::player::PlayerQuery for CountPopulation {
     type Output = Population;

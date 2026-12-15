@@ -322,9 +322,7 @@ pub(crate) mod game {
     use crate::units::uc_body::game::Game;
     impl UcgSeaRust for Game {
         fn world_line(&mut self) -> Ge3DLine {
-            crate::units::rec::with_read(|token| {
-                crate::world::WorldView::global(token).expect("active world").rts().get().mLine
-            })
+            crate::units::rec::with_read(|token| token.view().expect("active world").rts().get().mLine)
         }
         fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
             crate::terrain::ground::project(0, point)

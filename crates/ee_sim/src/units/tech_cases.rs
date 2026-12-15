@@ -199,6 +199,7 @@ pub trait ResearchHost {
     fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool);
     fn node_allowed(&mut self, unit: u64, node: u64) -> bool;
     fn node_kind(&mut self, unit: u64, node: u64) -> i64;
+    #[cfg(test)]
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32;
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64;
@@ -248,11 +249,6 @@ impl ResearchHost for crate::units::cu_body::game::Game {
     }
     fn node_kind(&mut self, _unit: u64, node: u64) -> i64 {
         data(nd(node)).mKind as i64
-    }
-    fn unit_upgrade(&mut self, _unit: u64, target: u64) -> u64 {
-        let Some(ty) = unit_class(target).and_then(class_unit_type) else { return 0 };
-        unit_player(target)
-            .map_or(0, |player| crate::units::player_upgrades::at(player as u64, ty as i32 as usize) as u64)
     }
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
         let Some(player) = unit_player(unit) else { return 0.0 };
@@ -426,6 +422,17 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
             0
         }
         GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
+        GoalOp::NodeNewClass => {
+            let node = nd(a).expect("a live tech node");
+            crate::tech::store::with(|store, _| {
+                let effect = store
+                    .research_step(node, Some(0), None)
+                    .1
+                    .and_then(|step| step.effect)
+                    .expect("researched event effect");
+                i64::from(effect.mNewUnitClass)
+            })
+        }
         GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
         GoalOp::NodeId => data(nd(a)).mID as i64,
@@ -433,18 +440,6 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
         GoalOp::NodeBuildTime => build_time(nd(a)),
         _ => return None,
     })
-}
-
-/// A list walk uses the candidate's player, while retargeting uses the searcher's.
-pub(crate) fn search_kind_six(owner: u64, candidate: u64) -> bool {
-    let Some((player, technology)) = crate::units::rec::with_unit_and_class(candidate, |w, _, class| {
-        let player = crate::units::rec::player_handle_in(w, crate::units::rec::unit_in(w, owner)?.rts.mPlayer);
-        (player != 0).then_some((player as usize, class?.fields.mTechnology as i64))
-    })
-    .flatten() else {
-        return false;
-    };
-    data(node_of(player, technology)).mKind == 6
 }
 
 #[cfg(not(test))]

@@ -158,6 +158,13 @@ impl go::GroupRecords for crate::World {
             })
             .unwrap_or_default()
     }
+    fn world_players(&self) -> Vec<u64> {
+        let Some(view) = WorldView::from_world(self) else { return Vec::new() };
+        let header = view.rts().get();
+        // During reload the published slots can differ from the installed
+        // arena. Keep empty slots, which also have two saved list lengths.
+        (0..header.mNumPlayers as usize).map(|i| header.mPlayers.get(i).map_or(0, |&p| p as usize as u64)).collect()
+    }
     fn player_groups(&self, player: u64, list: go::GroupList) -> &[u64] {
         self.player_by_handle(player)
             .and_then(|p| p.group_lists.as_ref())
@@ -337,8 +344,10 @@ impl GroupHost for GameGroups {
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // Resolve the RTS map once. The continent lookup may re-enter the world,
         // so detach the output buffer until the last edge has been visited.
-        let map = crate::units::rec::MapSource::terrain(0);
-        let Some((space, mut runs)) = map.edit(|m| (m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs))) else {
+        use crate::units::rec::MapSource;
+        let Some((handle, space, mut runs)) =
+            MapSource::Published.edit(|m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
+        else {
             return;
         };
         crate::terrain::raise::selection_runs(
@@ -348,20 +357,13 @@ impl GroupHost for GameGroups {
             &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
             &mut runs,
         );
-        map.edit(|m| m.tile_runs = runs);
+        MapSource::Installed(handle).edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         crate::units::player_units::Roster::Player(player).handles(false)
-    }
-    fn world_players(&mut self) -> Vec<u64> {
-        read(|t| {
-            WorldView::global(t).map_or_else(Vec::new, |w| {
-                (0..w.num_players() as usize).map(|i| w.player(i).map_or(0, |p| p.handle())).collect()
-            })
-        })
     }
 }
 

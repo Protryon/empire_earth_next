@@ -490,6 +490,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
 
 mod area_collect;
 
+#[cfg(test)]
 fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
     use ee_base::math::types::Ge2DPoint;
     let s = &mut S { h, unit };
@@ -512,9 +513,13 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
-pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(area) = collection(h, unit) {
-        area.run();
+pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    use crate::units::player_units::UnitQuery;
+    let records = crate::world::game_hooks::area_records();
+    let source =
+        UnitQuery::Unit(unit).read(|world, source| area_collect::Collection::read(world, source, &records)).flatten();
+    if let Some((area, count)) = source {
+        area.run(&records, count);
     }
 }
 
@@ -601,14 +606,49 @@ pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.write_record(s.unit, Change::Field(Field::ClearHeld));
 }
 
-/// `ClearBuildTargets()`: the citizen's build queue emptied, each building released.
-pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    while s.h.read_record(s.unit, Query::TargetCount) != 0 {
-        s.h.citizen_front_dereference(s.unit);
-        s.h.write_record(s.unit, Change::Field(Field::RemoveTarget(0)));
+/// The production queue and the citizen's build targets are separate.
+/// Only a production reset clears both.
+#[derive(Clone, Copy)]
+pub enum BuildQueueStep {
+    Start,
+    ResetProduction,
+    RemoveFront,
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn build_queue(self, step: BuildQueueStep) -> Option<u64> {
+        let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
+        match step {
+            BuildQueueStep::Start => {}
+            BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
+            BuildQueueStep::RemoveFront => {
+                cx.mCitizenBuildQueue.remove(0);
+            }
+        }
+        let Some(&target) = cx.mCitizenBuildQueue.first() else {
+            cx.mHasShiftQueuedBuild = false;
+            return None;
+        };
+        // Even a missing link still occupies a slot that must be removed.
+        Some(self.world.units().handle_of_opt(target))
     }
-    s.h.write_record(s.unit, Change::Field(Field::ClearShiftQueued));
+}
+
+/// Release can reenter gameplay. The front stays linked until release returns,
+/// then its removal and selection of the next live entry share a borrow.
+fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
+    while let Some(target) = h.build_queue(unit, step) {
+        h.citizen_front_dereference(unit, target);
+        step = BuildQueueStep::RemoveFront;
+    }
+}
+
+pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::Start);
+}
+
+pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
 }
 
 /// A detached list still owns each peer reference. We can unlink its
@@ -713,15 +753,28 @@ pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 
 /// `SetBlockingUnit(other)` and `SetLastResource(other)`: a reference-counted link (`get`, `set`).
 fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(unit, get) as u64;
-    if old != 0 {
-        s.h.dereference(s.unit, old);
-        s.h.write_record(unit, Change::Link(set, 0));
-    }
-    if other != 0 {
-        s.h.write_record(unit, Change::Link(set, other));
-        s.h.reference_other(s.unit, other);
+    let old = h.read_record(unit, get) as u64;
+    LinkChange { previous: old, next: other, link: set }.apply(h, unit);
+}
+
+pub(super) struct LinkChange {
+    pub previous: u64,
+    pub next: u64,
+    pub link: Link,
+}
+
+impl LinkChange {
+    /// Release may invoke arbitrary unit callbacks, so the link is still live
+    /// when the reference is released and each subsequent write resolves anew.
+    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        if self.previous != 0 {
+            h.dereference(unit, self.previous);
+            h.write_record(unit, Change::Link(self.link, 0));
+        }
+        if self.next != 0 {
+            h.write_record(unit, Change::Link(self.link, self.next));
+            h.reference_other(unit, self.next);
+        }
     }
 }
 
@@ -751,13 +804,11 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::PatrolGroup) as u64 != 0 {
-        s.h.patrol_dereference(s.unit);
+    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
+    if old != 0 {
+        s.h.patrol_dereference(s.unit, old);
     }
-    s.h.write_record(s.unit, Change::Field(Field::PatrolGroup(crate::ids::PatrolGroupId::from_raw(group))));
-    if group != 0 {
-        s.h.patrol_reference(s.unit, group);
-    }
+    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.

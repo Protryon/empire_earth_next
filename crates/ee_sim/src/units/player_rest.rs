@@ -79,8 +79,6 @@ pub trait RestHost {
     fn unload_player_class(&mut self, player: u64, class: i32);
     fn update_air_control(&mut self, player: u64, index: usize);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
-    fn upgrade_count(&mut self, player: u64) -> usize;
-    fn upgrade_at(&mut self, player: u64, index: usize) -> u64;
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
     /// the player's list `list`'s entries
@@ -97,9 +95,8 @@ pub trait RestHost {
     fn allies(&mut self, p: u64) -> Vec<u64> {
         self.list_all(p, PlayerList::Allies)
     }
-    /// the player's media warnings (`mMediaWarnings`): one pushed, all of them
+    /// Append a warning to the player's media list.
     fn media_warning(&mut self, p: u64, text: Vec<u8>);
-    fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString>;
     /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
     fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
     /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
@@ -136,9 +133,6 @@ pub trait RestHost {
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
     fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>);
-    /// herd `herd`'s units (`EEHerd::GetUnits`: its unit handles resolved, in order)
-    fn herd_units(&mut self, herd: u64) -> Vec<u64>;
-
     fn movable(&mut self, unit: u64) -> bool;
     /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
     /// epoch range
@@ -151,7 +145,6 @@ pub trait RestHost {
     /// unit `u`'s `mPlayer`
     fn unit_player(&mut self, u: u64) -> u64;
     fn chat_result(&mut self, title: &[u8], line: &[u8]);
-    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)>;
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
     fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
 }
@@ -688,33 +681,114 @@ pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, herd: u64, killed: bool) {
-    for u in h.herd_units(herd).into_iter().rev() {
+pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool) {
+    for &u in members.iter().rev() {
         h.kill_herd_unit(u, killed);
     }
 }
 
-/// `DumpMedia(file)`: the player's line, each upgrade's media counts, the media warnings.
-pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, mut write: impl FnMut(&[u8])) {
-    let id = h.player_id(p) as i32;
-    let name = h.names(p).0;
-    let head = format!("Media Information For Player {id}, The Players Name is ");
-    write(&[head.as_bytes(), &name, b"\n\n"].concat());
-    let n = h.upgrade_count(p);
-    for i in 0..n {
-        let up = h.upgrade_at(p, i);
-        if up != 0 {
-            if let Some((name, count)) = h.media_count(up) {
-                write(format!("\t{name} has a media count of {count}\n").as_bytes());
-            }
+/// Owned report rows. No file operations run while a player, upgrade or unit is borrowed.
+pub struct MediaReport {
+    pub players: Vec<Option<PlayerMedia>>,
+    pub leaks: Vec<LeakedUnit>,
+}
+
+pub struct LeakedUnit {
+    pub tile: [i32; 2],
+    pub id: u32,
+    pub command: u32,
+    pub growth: f32,
+    pub class_name: String,
+}
+
+pub struct PlayerMedia {
+    id: i32,
+    name: Vec<u8>,
+    counts: Vec<(String, i32)>,
+    warnings: Vec<std::ffi::CString>,
+}
+
+impl PlayerMedia {
+    fn capture(w: &crate::World, handle: u64) -> Option<Self> {
+        let player = w.player_by_handle(handle)?;
+        // The name follows the installed slot, even if the header currently
+        // refers to a staged player. Media counts and warnings use the handle.
+        let name = w
+            .player_id_of_addr(handle as usize)
+            .and_then(|slot| w.player(slot))
+            .map(|p| p.names.mName.bytes_vec())
+            .unwrap_or_default();
+        let counts = player
+            .objects
+            .upgrades
+            .iter()
+            .filter_map(|&handle| {
+                let upgrade = w.upgrade(handle)?;
+                let count = upgrade.fields.mMediaCount;
+                if count <= 0 {
+                    return None;
+                }
+                let class = w.class(upgrade.class_id()?)?;
+                Some((class.name_str().to_owned(), count))
+            })
+            .collect();
+        let warnings = player.lists.as_deref().expect("live player for mLists").warnings.clone();
+        Some(Self { id: player.raw_id() as i32, name, counts, warnings })
+    }
+
+    pub fn write(&self, mut write: impl FnMut(&[u8])) {
+        let head = format!("Media Information For Player {}, The Players Name is ", self.id);
+        write(&[head.as_bytes(), &self.name, b"\n\n"].concat());
+        for (name, count) in &self.counts {
+            write(format!("\t{name} has a media count of {count}\n").as_bytes());
+        }
+        write(b"\n\n\t\tMedia that might not have been loaded correctly:\n");
+        for warning in &self.warnings {
+            let mut line = b"\t\t".to_vec();
+            line.extend_from_slice(warning.as_bytes());
+            write(&line);
         }
     }
-    let title = c"\n\n\t\tMedia that might not have been loaded correctly:\n";
-    write(title.to_bytes());
-    for w in h.media_warnings(p) {
-        let mut line = b"\t\t".to_vec();
-        line.extend_from_slice(w.as_bytes());
-        write(&line);
+}
+
+struct CaptureMedia<'a> {
+    players: &'a [u64],
+    leaks: bool,
+}
+
+impl super::player::PlayerQuery for CaptureMedia<'_> {
+    type Output = MediaReport;
+    fn read(self, w: &crate::World, _: u64) -> MediaReport {
+        let players = self.players.iter().map(|&handle| PlayerMedia::capture(w, handle)).collect();
+        let mut leaks = Vec::new();
+        if self.leaks {
+            for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {
+                let unit = &entry.unit;
+                let class_name = unit
+                    .unit
+                    .mUnitClass
+                    .and_then(|id| w.class(id))
+                    .map(|c| c.name_str().to_owned())
+                    .unwrap_or_default();
+                leaks.push(LeakedUnit {
+                    tile: [unit.rts.mTileX, unit.rts.mTileY],
+                    id: unit.rts.mUnitID,
+                    command: crate::units::script::command_kind(w, unit.complex.mCommand),
+                    growth: unit.complex.mGrowth,
+                    class_name,
+                });
+            }
+            // The pool diagnostic walks allocated slots from last to first.
+            leaks.reverse();
+        }
+        MediaReport { players, leaks }
+    }
+}
+
+impl MediaReport {
+    pub fn capture(players: &[u64], leaks: bool) -> Self {
+        use super::player::PlayerQuery;
+        CaptureMedia { players, leaks }.query(0)
     }
 }
 
@@ -813,10 +887,6 @@ pub mod game {
     }
 
     pub struct Game;
-
-    pub fn write_media(player: u64, write: impl FnMut(&[u8])) {
-        dump_media(&mut Game, player, write);
-    }
 
     impl RestHost for Game {
         fn register_area(&mut self, area: u64) {
@@ -1025,12 +1095,6 @@ pub mod game {
             use crate::units::unit_calls as vc;
             vc::game::kill(unit, killed, false, false);
         }
-        fn upgrade_count(&mut self, player: u64) -> usize {
-            crate::units::player_upgrades::slots(player)
-        }
-        fn upgrade_at(&mut self, player: u64, index: usize) -> u64 {
-            crate::units::player_upgrades::at(player, index)
-        }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
         }
@@ -1041,9 +1105,6 @@ pub mod game {
             crate::units::player_lists::with_lists_mut(p, |l| {
                 l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
             });
-        }
-        fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString> {
-            crate::units::player_lists::with_player_lists(p, |l| l.warnings.clone()).expect("live player for mLists")
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
@@ -1111,11 +1172,6 @@ pub mod game {
             let (x, y, size) = (x as i32, y as i32, size as i32);
             crate::units::uu_ffi::block_ring(0, x, y, size, size, tiles, false, true);
         }
-        fn herd_units(&mut self, herd: u64) -> Vec<u64> {
-            let ids: Vec<u32> =
-                crate::astar::objects::with_herd_fields(herd, |f| f.mLists.units.clone()).unwrap_or_default();
-            ids.into_iter().map(crate::units::goal_spec::resolve).collect()
-        }
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
@@ -1151,16 +1207,6 @@ pub mod game {
         fn chat_result(&mut self, title: &[u8], line: &[u8]) {
             let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
             crate::world::game_hooks::shared().ui.post_chat(message);
-        }
-        fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
-            crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {
-                let count = up.fields.mMediaCount;
-                if count <= 0 {
-                    return None;
-                }
-                Some((class?.name_str().to_owned(), count))
-            })
-            .flatten()
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
