@@ -234,8 +234,8 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
                 go::add(h, g, new);
             }
         }
-        if p == h.current_player() {
-            h.post_selection();
+        if let Some(owner) = h.selection_owner(p) {
+            h.post_selection(&owner);
         }
         if h.unbuilt_wall(new) {
             add_construction_site(h, p, new);
@@ -261,8 +261,7 @@ pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
     let g = h.player_group(p, index as i64) as G;
-    go::clear(h, g);
-    h.post_saved_group(index + 1);
+    go::clear_saved_button(h, g, index + 1);
 }
 
 /// `LoadPlayerEffects()`: the three effects loaded and recorded as the player's media.

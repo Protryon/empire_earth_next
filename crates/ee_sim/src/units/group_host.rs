@@ -244,14 +244,14 @@ impl GroupHost for GameGroups {
         // `(long)TMGetTime()`
         ee_base::time::ee_time_get() as i32
     }
-    fn post_selection(&mut self) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+    fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
+        if let Some(ui) = owner.ui.current() {
             ui.icon_bar_once();
         }
     }
-    fn post_saved_group(&mut self, index: i32) {
+    fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
         // (the C++ tests `gUserInterface != NULL` first)
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(ui) = owner.ui.current() {
             ui.saved_group(i64::from(index));
         }
     }
