@@ -36,7 +36,6 @@ use std::ffi::c_void;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
-#[cfg(test)]
 use crate::units::player_save::EeUnitsPlayerSaved;
 #[cfg(test)]
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -506,6 +505,22 @@ pub enum PlayerBacking<'a> {
     _Marker(std::marker::PhantomData<&'a ()>),
 }
 
+/// Gold and iron share one balance check when metallurgy is active.
+struct Metals {
+    gold: i32,
+    iron: i32,
+}
+
+impl Metals {
+    fn read(saved: &EeUnitsPlayerSaved) -> Self {
+        Self { gold: saved.mResourceCaps[GOLD as usize], iron: saved.mResourceCaps[IRON as usize] }
+    }
+
+    fn covers(&self, cost: i32) -> bool {
+        self.gold.wrapping_add(self.iron) >= cost
+    }
+}
+
 /// The decisions over the host and the player's records.
 pub struct Player<'a, H: PlayerHost + ?Sized> {
     pub h: &'a mut H,
@@ -572,7 +587,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let cost = self
                     .scaled_cost(node, IRON, unit_class, scale, count)
                     .wrapping_add(self.scaled_cost(node, GOLD, unit_class, scale, count));
-                if self.cap(IRON).wrapping_add(self.cap(GOLD)) >= cost {
+                if self.saved_ref(Metals::read).covers(cost) {
                     result = true;
                 }
             }
@@ -612,7 +627,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     let iron = self.h.scale_cost(trunc_long(iron)).wrapping_mul(count);
                     let gold = self.h.cost(node, GOLD, unit_class) as f32 + 0.0001;
                     let cost = iron.wrapping_add(self.h.scale_cost(trunc_long(gold)).wrapping_mul(count));
-                    if self.cap(IRON).wrapping_add(self.cap(GOLD)) >= cost {
+                    if self.saved_ref(Metals::read).covers(cost) {
                         result = true;
                     }
                 }
@@ -720,18 +735,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `TakeResource` of iron and gold for `cost`, the larger of the two paying what the other cannot.
-    fn take_gold_and_iron(&mut self, cost: i32) {
-        if self.cap(GOLD) >= self.cap(IRON) {
-            let iron = self.cap(IRON);
-            self.h.take(GOLD, cost.wrapping_sub(iron));
-            let iron = self.cap(IRON);
-            self.h.take(IRON, iron);
-        } else {
-            let gold = self.cap(GOLD);
-            self.h.take(IRON, cost.wrapping_sub(gold));
-            let gold = self.cap(GOLD);
-            self.h.take(GOLD, gold);
-        }
+    fn take_gold_and_iron(&mut self, cost: i32, metals: Metals) {
+        let (larger, smaller, balance) =
+            if metals.gold >= metals.iron { (GOLD, IRON, metals.iron) } else { (IRON, GOLD, metals.gold) };
+        self.h.take(larger, cost.wrapping_sub(balance));
+        // The first debit may have changed the other balance.
+        let remaining = self.cap(smaller);
+        self.h.take(smaller, remaining);
     }
 
     /// `ScaleCost((long)(GetCost(r) * fraction))` (`Pay`'s: no `+ 0.0001f`)
@@ -761,10 +771,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let resource = n.cost_resource;
                 if cost > self.cap(resource) {
                     if (resource == 5 || resource == 6)
-                        && self.cap(GOLD).wrapping_add(self.cap(IRON)) >= cost
+                        && self.saved_ref(Metals::read).covers(cost)
                         && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
                     {
-                        self.take_gold_and_iron(cost);
+                        let metals = self.saved_ref(Metals::read);
+                        self.take_gold_and_iron(cost, metals);
                     }
                 } else {
                     self.h.take(resource, cost);
@@ -791,8 +802,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let gold = self.pay_cost(node, GOLD, unit_type, fraction);
                 let iron = self.pay_cost(node, IRON, unit_type, fraction);
                 let cost = gold.wrapping_add(iron);
-                if self.cap(GOLD).wrapping_add(self.cap(IRON)) >= cost {
-                    self.take_gold_and_iron(cost);
+                let metals = self.saved_ref(Metals::read);
+                if metals.covers(cost) {
+                    self.take_gold_and_iron(cost, metals);
                     for i in 2..7 {
                         if i != 5 && i != 6 {
                             let other = self.pay_cost(node, i, unit_type, fraction);
@@ -847,17 +859,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
         for i in 2..7 {
             let cost = self.improvement_cost(node, i, scale);
-            if self.cap(i).wrapping_sub(cost) < 0 {
-                if i == 6 {
-                    let iron = self.cap(IRON);
-                    self.h.take(GOLD, cost.wrapping_sub(iron));
-                    let iron = self.cap(IRON);
-                    self.h.take(i, iron);
-                } else if i == 5 {
-                    let gold = self.cap(GOLD);
-                    self.h.take(IRON, cost.wrapping_sub(gold));
-                    let gold = self.cap(GOLD);
-                    self.h.take(i, gold);
+            let balance = self.cap(i);
+            if balance.wrapping_sub(cost) < 0 {
+                if i == IRON || i == GOLD {
+                    let other = if i == IRON { GOLD } else { IRON };
+                    self.h.take(other, cost.wrapping_sub(balance));
+                    let remaining = self.cap(i);
+                    self.h.take(i, remaining);
                 }
             } else {
                 self.h.take(i, cost);

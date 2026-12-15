@@ -744,6 +744,35 @@ impl Population {
     }
 }
 
+/// Unfinished complex buildings still cost population, but have no
+/// wonder or vital-building removal work. A simple unit has complex ID 0.
+struct TakePopulation {
+    player: u64,
+    unit: u64,
+}
+
+impl TakePopulation {
+    fn debit(saved: &mut EeUnitsPlayerSaved, u: &EeUnitsPlayerUnit) -> Option<u64> {
+        saved.mPopulationCount = saved.mPopulationCount.wrapping_sub(u.population);
+        if u.land_building && u.complex != 0 && !u.built {
+            return None;
+        }
+        if u.vital && (u.complex == 0 || u.first_part) {
+            saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_sub(1);
+        }
+        Some(u.complex)
+    }
+}
+
+impl PlayerMutation for TakePopulation {
+    type Output = Option<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let info = super::player_views::unit_info(world, self.unit);
+        let owner = world.player_by_handle_mut(self.player).expect("unit owner");
+        Self::debit(&mut owner.saved, &info)
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct HeroCounts {
     living: i32,
@@ -1033,15 +1062,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !swapped {
             self.h.changes().lost(x);
         }
-        let u = self.unit(x);
-        self.saved_mut(|s| s.mPopulationCount = s.mPopulationCount.wrapping_sub(u.population));
-        if !u.land_building || u.complex == 0 || u.built {
-            if u.vital && (u.complex == 0 || u.first_part && (!u.land_building || u.built)) {
-                self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_sub(1));
+        use super::player::PlayerBacking;
+        let removed = match &self.backing {
+            PlayerBacking::World(player) => TakePopulation { player: *player, unit: x }.apply(),
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => {
+                let u = self.unit(x);
+                self.saved_mut(|s| TakePopulation::debit(s, &u))
             }
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        };
+        if let Some(complex) = removed {
             let node = self.h.unit_node(x);
-            if self.is_wonder_node(node) && u.complex != 0 {
-                self.remove_wonder(u.complex);
+            if self.is_wonder_node(node) && complex != 0 {
+                self.remove_wonder(complex);
             }
             let u = self.unit(x);
             if u.land_building && u.vital {
@@ -1119,19 +1154,20 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().register_wonder(c);
         }
         let u = self.unit(c);
-        if u.land_building && u.first_part && u.vital {
-            self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
-        }
+        let mut unit_type = u.unit_type;
         if u.land_building && u.vital {
             let count = self.saved_mut(|s| {
+                if u.first_part {
+                    s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1);
+                }
                 s.mNumVitalBuildings = s.mNumVitalBuildings.wrapping_add(1);
                 s.mNumVitalBuildings
             });
             if count == 1 {
                 self.h.changes().camouflage(true);
+                unit_type = self.unit(c).unit_type;
             }
         }
-        let unit_type = self.unit(c).unit_type;
         self.exploration_pulse(c, unit_type);
         self.h.changes().clear_footprint(c);
         if self.unit(c).unit_type == TYPE_HOUSE {

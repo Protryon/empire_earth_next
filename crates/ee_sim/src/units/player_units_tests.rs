@@ -991,6 +991,10 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
 
+    assert_eq!(TakePopulation { player, unit: tail }.apply_in(&mut w), Some(tail));
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
+    RecountRoster(&[player]).apply_in(&mut w);
+
     let fortress = crate::ids::ClassId::new(8);
     let mut cls = crate::world::unit_class::UnitClass::new();
     cls.fields.mCategory = CATEGORY_FORTRESS as _;
