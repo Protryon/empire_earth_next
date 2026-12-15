@@ -898,36 +898,61 @@ pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
     with_group_ref(g, |gr| gr.requests.iter().map(|(&k, r)| (k, r.clone())).collect())
 }
 
-/// Capture the geometry that belongs to this placement. Angle notes and
-/// goal callbacks run only after the formation and group are released.
-#[cfg(not(test))]
-pub(crate) fn arrange(group: u64, center: [f32; 3], yaw: Option<f32>) -> super::ag::Arrangement {
-    with_groups_mut(|world| arrange_in(world, group, center, yaw))
+/// Resolve the goal heading and live member geometry in the same generation.
+/// Angle notes and goal callbacks run after this edit returns.
+pub(super) struct Arrange {
+    pub group: u64,
+    pub center: [f32; 3],
+    pub facing: super::ag::FormationFacing,
 }
 
-fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>) -> super::ag::Arrangement {
-    use super::ag::{Arrangement, FormationMember, Slot};
-    let slots = formations::place_at_in(world, center, group, yaw)
-        .into_iter()
-        .map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading })
-        .collect();
-    let active = world.groups().get_raw(group).expect("live group");
-    let members = active
-        .units
-        .iter()
-        .map(|&unit| {
-            let view = crate::world::UnitView::from_world_handle(world, unit).expect("live group member");
-            let class = view.class_in(world);
-            FormationMember {
-                unit,
-                location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
-                position: super::unit_geom::position(&view),
-                max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
-                inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
+impl PlayerMutation for Arrange {
+    type Output = Option<super::ag::Arrangement>;
+
+    fn apply_in(self, world: &mut World) -> Self::Output {
+        use super::ag::{unload_heading, Arrangement, FormationFacing, FormationMember, Slot};
+        use super::goal_obj::GoalOrder;
+        use super::rust_goal::{BodySnapshot, GOAL_UNLOAD_TRANSPORT};
+        let Self { group, center, facing } = self;
+        let first = *world.groups().get_raw(group)?.units.first()?;
+        let yaw = match facing {
+            FormationFacing::Current => None,
+            FormationFacing::Location(goal) => Some(GoalOrder::read_in(world.goals(), goal).body.location().yaw),
+            FormationFacing::Unload(goal) => {
+                let order = GoalOrder::read_in(world.goals(), goal);
+                let destination = match (order.base, order.body) {
+                    (Some(base), BodySnapshot::Unload(u)) if base.kind == GOAL_UNLOAD_TRANSPORT => u.destination(),
+                    _ => (0, 0),
+                };
+                let origin = crate::world::UnitView::from_world_handle(world, first).map_or((0, 0), |unit| {
+                    let (x, y) = unit.tile_xy();
+                    (x as i32, y as i32)
+                });
+                Some(unload_heading(destination, origin))
             }
-        })
-        .collect();
-    Arrangement { slots, members, speed: active.fields.mSpeed, moves_together: active.fields.mMovesTogether }
+        };
+        let slots = formations::place_at_in(world, center, group, yaw)
+            .into_iter()
+            .map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading })
+            .collect();
+        let active = world.groups().get_raw(group).expect("live group");
+        let members = active
+            .units
+            .iter()
+            .map(|&unit| {
+                let view = crate::world::UnitView::from_world_handle(world, unit).expect("live group member");
+                let class = view.class_in(world);
+                FormationMember {
+                    unit,
+                    location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
+                    position: super::unit_geom::position(&view),
+                    max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
+                    inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
+                }
+            })
+            .collect();
+        Some(Arrangement { slots, members, speed: active.fields.mSpeed, moves_together: active.fields.mMovesTogether })
+    }
 }
 
 /// `SetFormation(formation)`: the reference moves.
@@ -935,22 +960,22 @@ pub fn set_formation(group: u64, source: FormationSource) {
     GroupSetup::Assign { group, source }.apply();
 }
 
-/// Take the reference created before posting. Resolve the selection only
-/// after posting and closing the menu, since both may reenter UI code.
-pub fn take_menu_formation(player: u64, formation: u64) {
-    GroupSetup::Menu { player, formation }.apply();
+pub enum FormationOrder {
+    /// Take the reference created before posting. Resolve the selection only
+    /// after posting and closing the menu, since both may reenter UI code.
+    Menu(u64),
+    /// Network orders address the sender's active group, including its saved link.
+    Network { kind: i32, b5c: bool },
 }
 
-/// Network orders address the sender's active group, including its saved link.
-pub fn change_formation(player: u64, kind: i32, b5c: bool) {
-    GroupSetup::Network { player, kind, b5c }.apply();
+pub fn set_player_formation(player: u64, order: FormationOrder) {
+    GroupSetup::Order { player, order }.apply();
 }
 
 /// Resolve players, groups and formation references in one generation.
 /// Unit callbacks and path restoration run outside this edit.
 enum GroupSetup<'a> {
-    Menu { player: u64, formation: u64 },
-    Network { player: u64, kind: i32, b5c: bool },
+    Order { player: u64, order: FormationOrder },
     Assign { group: u64, source: FormationSource },
     Copy { group: u64, other: u64, count: usize },
     Fill { group: u64, selection: u64 },
@@ -962,13 +987,15 @@ impl PlayerMutation for GroupSetup<'_> {
 
     fn apply_in(self, world: &mut World) {
         match self {
-            Self::Menu { player, formation } => {
-                let group = world.player_by_handle(player).expect("current player").objects.mSelectedGroup.raw();
-                formations::replace_group_in(world, group as u64, FormationSource::Menu(formation));
-            }
-            Self::Network { player, kind, b5c } => {
-                let group = world.player_by_handle(player).expect("formation sender").objects.mActiveGroup.raw();
-                formations::replace_group_in(world, group as u64, FormationSource::Selection { kind, b5c });
+            Self::Order { player, order } => {
+                let objects = &world.player_by_handle(player).expect("formation player").objects;
+                let (group, source) = match order {
+                    FormationOrder::Menu(formation) => (objects.mSelectedGroup.raw(), FormationSource::Menu(formation)),
+                    FormationOrder::Network { kind, b5c } => {
+                        (objects.mActiveGroup.raw(), FormationSource::Selection { kind, b5c })
+                    }
+                };
+                formations::replace_group_in(world, group as u64, source);
             }
             Self::Assign { group, source } => {
                 formations::replace_group_in(world, group, source);
@@ -2562,14 +2589,14 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     world.groups_mut().get_raw_mut(slots.active).unwrap().saved_group = saved;
     let pending = formations::formation_new_in(&mut world, 3);
     // The send may run the network order before the menu hands over its reference.
-    GroupSetup::Network { player, kind: 5, b5c: false }.apply_in(&mut world);
+    GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, player), 0);
     let active = formation_of_in(&world, slots.active);
     assert_eq!(formation_of_in(&world, saved), active);
     let fields = formations::formation_fields_in(&world, active);
     assert_eq!(fields.mType, 5);
     assert!(!fields.mB5C);
-    GroupSetup::Menu { player, formation: pending }.apply_in(&mut world);
+    GroupSetup::Order { player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, player), 3);
     assert_eq!(formation_of_in(&world, slots.selected), pending);
     assert!(formations::formation_fields_in(&world, pending).mB5C);
@@ -2647,7 +2674,9 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     simple.unit.mComplexUnit = Some(link);
     let (_, s) = w.units_mut().insert(simple, false);
     let g = w.groups_mut().alloc(Group { formation: f, units: vec![c, s, c], ..Default::default() }).to_raw();
-    let layout = arrange_in(&mut w, g, [8.0, 9.0, 0.0], None);
+    let layout = Arrange { group: g, center: [8., 9., 0.], facing: super::ag::FormationFacing::Current }
+        .apply_in(&mut w)
+        .unwrap();
     assert_eq!(layout.slots.len(), 3);
     assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), [c, s, c]);
     assert_eq!(layout.members[0].position[0], 6.25);
@@ -2655,6 +2684,21 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     assert_eq!(layout.members[1].location[0], 6.25);
     assert_eq!(layout.members[2].max_velocity, 0.75);
     assert_eq!(layout.members[2].inner_sphere, 0.125);
+
+    // Removing the original first member exposes the simple unit's tile
+    // (3,4), not its linked complex unit's physical position.
+    let goal = super::goal_obj::goal_new_in(&mut w, super::rust_goal::GOAL_UNLOAD_TRANSPORT, false, 0);
+    w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Unload(super::unload::EMPTY));
+    w.groups_mut().get_raw_mut(g).unwrap().units.remove(0);
+    let facing = super::ag::FormationFacing::Unload(goal);
+    let plan = Arrange { group: g, center: [5., 7., 0.], facing };
+    assert_eq!(plan.apply_in(&mut w).unwrap().members.len(), 2);
+    let state = formations::formation_fields_in(&w, f);
+    assert_eq!(state.mHeading, ee_base::math::um::um_arctan2(3., -4.));
+    w.groups_mut().get_raw_mut(g).unwrap().units.clear();
+    let empty = Arrange { group: g, center: [1., 2., 0.], facing: super::ag::FormationFacing::Current };
+    assert!(empty.apply_in(&mut w).is_none());
+    assert_eq!(formations::formation_fields_in(&w, f).mCenter, [5., 7., 0.]);
 }
 
 #[test]

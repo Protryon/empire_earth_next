@@ -316,7 +316,8 @@ fn chat_game_line(text: P) {
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
-    ee_sim::units::group_obj::change_formation(sender(m) as u64, get_i32(m, 1) as i32, get_bool(m, 2));
+    use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
+    set_player_formation(sender(m) as u64, FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) });
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
