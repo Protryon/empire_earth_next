@@ -405,14 +405,10 @@ pub mod game {
         with_player(player, |p| p.id()).unwrap_or(0)
     }
 
-    /// A store on the active group's record (`EeUnitsActiveGroupFields`).
-    fn group_fields(group: HostRef, f: impl FnOnce(&mut crate::units::ag_fields::EeUnitsActiveGroupFields)) {
-        crate::units::group_obj::with_fields_mut(group.0 as usize as u64, f);
-    }
-
     use crate::units::ag_host::AgGame;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::{self as go, GroupHost};
+    use crate::units::player::PlayerMutation;
 
     /// A group the host handed out (its handle is the group object's address).
     fn grp(group: HostRef) -> go::G {
@@ -493,7 +489,7 @@ pub mod game {
             go::set_goal(&mut GameGroups, grp(group), goal.as_ptr() as usize as u64, queued)
         }
         fn group_set_action(&mut self, group: HostRef, action: i32) {
-            group_fields(group, |f| f.mAction = action as _)
+            go::GroupOrder { group: group.0 as usize as u64, action: Some(action), ..Default::default() }.apply();
         }
         fn group_plan(&mut self, group: HostRef) {
             crate::units::ag::plan(&mut AgGame(self.markers), group.0 as u64)
@@ -555,7 +551,7 @@ pub mod game {
             GameGroups.inspect(|world, _| filter.check(world, ids))
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
-            group_fields(group, |f| f.mIsQueued = queued)
+            go::GroupOrder { group: group.0 as usize as u64, queued: Some(queued), ..Default::default() }.apply();
         }
         fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
             let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
