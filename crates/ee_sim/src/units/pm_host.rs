@@ -544,6 +544,17 @@ impl PmHost for Game {
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd)
     }
+    fn push_motion(
+        &mut self,
+        unit: u64,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
+        crate::units::step::UnitStep::live(unit, |step| step.push_motion(speed, tick))
+    }
+    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32 {
+        crate::units::step::UnitStep::live(unit, |step| step.level_roll(before, elapsed))
+    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(obj, |u| u.contacts().to_vec()).unwrap_or_default()
     }
