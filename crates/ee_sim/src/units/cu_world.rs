@@ -468,13 +468,10 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
     s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
     for i in 0..4 {
-        let template = s.h.stats_area_template(s.unit, i);
-        if template <= 0 {
+        let Some(template) = s.h.stats_area_template(unit, i) else {
             continue;
-        }
-        let effect = s.h.create_area_effect(s.unit, i64::from(template));
-        s.h.add_generated_effect(unit, effect);
-        s.h.effect_dereference(s.unit, effect);
+        };
+        s.h.install_area_effect(unit, template);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
     }
 }

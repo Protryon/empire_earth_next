@@ -671,13 +671,9 @@ pub fn init<H: CuHost + ?Sized>(
     s.h.pm_set_location(unit, &t);
     s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
-        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
-        if template <= 0 {
-            continue;
+        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+            s.h.install_area_effect(unit, template);
         }
-        let effect = s.h.create_area_effect(s.unit, template);
-        s.h.add_generated_effect(unit, effect);
-        s.h.effect_dereference(s.unit, effect);
     }
 }
 

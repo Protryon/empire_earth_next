@@ -845,13 +845,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
-    fn add_generated_effect(&mut self, unit: u64, effect: u64) {
-        let effect = crate::ids::AreaEffectHandle::from_raw(effect as usize).expect("live area effect");
-        crate::world::game_hooks::area_records().effects.retain(effect.raw());
-        UnitStep::live(unit, |step| {
-            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
-        });
-    }
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
         let height = crate::units::ucn_noted::ee_units_ucn_height_at(
             crate::units::rec::unit_class_handle(unit),
@@ -914,11 +907,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
-    fn effect_dereference(&mut self, _unit: u64, effect: u64) {
-        if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(effect as usize) {
-            crate::world::game_hooks::area_records().release(effect);
-        }
     }
     fn activate(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, true);
@@ -1049,11 +1037,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         super::uu_cases::gate_side_part(unit) != 0
     }
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
-        crate::ids::AreaEffectHandle::opt_raw(
-            crate::world::game_hooks::area_records()
-                .create(template as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
-        ) as u64
+    fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
+        let records = template.records;
+        let effect = records
+            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize))
+            .expect("live area effect");
+        records.effects.retain(effect.raw());
+        UnitStep::live(unit, |step| {
+            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
+        });
+        records.release(effect);
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
         let model = unit_model_state(other);

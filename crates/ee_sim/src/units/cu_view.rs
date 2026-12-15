@@ -370,8 +370,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (queue, index) = slot;
         goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        rec::with_world_unit(unit, |world, _, unit| {
+            super::cu_body::AreaTemplate::read(world, crate::ids::StatsHandle::opt_u64(unit.unit.mStats), index)
+        })?
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
