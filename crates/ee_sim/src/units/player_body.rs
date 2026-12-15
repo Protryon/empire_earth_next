@@ -1318,7 +1318,7 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
-                    dm_body::unregister_player(&mut dm_body::game::Game::default(), player);
+                    dm_body::unregister_player(&mut dm_body::game::Game::for_owner(self.world_owner()), player);
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     player_events::clear(player, owned);
@@ -1637,10 +1637,10 @@ pub mod game {
                     self.world_owner().update(|w| ResetTrade(player).apply_in(w))
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
-                    crate::units::player_lists::player_op(player, list, op)
+                    crate::units::player_lists::player_op_in(self.world_owner(), player, list, op)
                 }
                 fn clear_off_map(&mut self, player: u64) {
-                    player_lists::player_off_map(player, player_lists::OffMapOp::Clear);
+                    player_lists::player_off_map_in(self.world_owner(), player, player_lists::OffMapOp::Clear);
                 }
                 fn repair_off_map(&mut self, player: u64) {
                     let _ = self.world_owner().update(|w| native::PlayerEdit::RepairOffMap { player }.apply_in(w));

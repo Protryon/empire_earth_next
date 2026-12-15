@@ -181,8 +181,29 @@ pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u6
 pub(crate) mod game {
     use super::*;
 
+    use crate::units::rec;
     use crate::units::uc_body::game::Game;
-    use crate::units::{rec, unit_geom::with_unit};
+    use crate::world::UnitView;
+
+    fn with_owner<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).inspect(f)
+    }
+
+    pub(crate) fn tile_status_in(w: &crate::World, unit: u64) -> ([i32; 2], bool) {
+        UnitView::from_world_handle(w, unit)
+            .map(|u| {
+                let (x, y) = u.tile_xy();
+                ([x as i32, y as i32], u.queued_for_delete())
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn hull_in(w: &crate::World, unit: u64) -> Hull {
+        rec::unit_in(w, unit)
+            .map(|u| Hull { sinking: u.complex.mCollisionState == 8, radius: u.complex.mCollisionRadius })
+            .unwrap_or_default()
+    }
+
     /// Refcount changes must run after releasing the mutable tile borrow.
     pub(crate) fn tile_membership(tile: u64, unit: u64, add: bool) {
         use crate::units::unit_calls::shims;
@@ -205,26 +226,25 @@ pub(crate) mod game {
     }
     impl UcgRust for Game {
         fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
-            with_unit(unit, |u| {
-                let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.queued_for_delete())
-            })
-            .unwrap_or_default()
+            with_owner(|w| tile_status_in(w, unit))
         }
         fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
             tile_membership(tile, unit, add)
         }
         fn initialize_health(&mut self, unit: u64) {
-            if let Some(max) = with_unit(unit, |u| Some(u.stats()?.max_hit_points())).flatten() {
+            if let Some(max) = with_owner(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
+            {
                 crate::units::eu_body::game::set_hit_points(unit, max);
             }
         }
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
             let unit = crate::units::uck_dispatch::game::create_unit_at(class, creator, Some(t.m), 0, 0);
-            rec::complex_handle(unit as u64)
+            with_owner(|w| rec::complex_handle_in(w, unit as u64))
         }
         fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
-            if let Some(id) = with_unit(caller, |u| u.player().map(|p| p.id() as i32)).flatten() {
+            if let Some(id) =
+                with_owner(|w| UnitView::from_world_handle(w, caller)?.player_in(w).map(|p| p.id() as i32))
+            {
                 crate::units::uca_air::carrier_aircraft(&mut crate::units::uc_body::game::Game::default(), plane, id);
             }
         }
@@ -232,11 +252,7 @@ pub(crate) mod game {
             crate::units::uc_host_fwd::new_unload(plane, tile)
         }
         fn hull(&self, unit: u64) -> Hull {
-            rec::with_unit(unit, |u| Hull {
-                sinking: u.complex.mCollisionState == 8,
-                radius: u.complex.mCollisionRadius,
-            })
-            .unwrap_or_default()
+            with_owner(|w| hull_in(w, unit))
         }
         fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
             crate::units::waypoints::with_list(unit, |l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))

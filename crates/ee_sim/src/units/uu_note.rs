@@ -303,18 +303,20 @@ pub(super) fn event(stream: Option<NoteStream<128>>, words: [i32; 3]) {
 }
 
 /// A missing handle uses the low word of -2, including null list nodes.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn unit_id_in(w: &crate::World, unit: u64) -> i64 {
+    super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
+}
+
+/// A missing handle uses the low word of -2, including null list nodes.
 fn unit_ids(units: &[u64]) -> Vec<u32> {
     if units.is_empty() {
         return Vec::new();
     }
     #[cfg(not(test))]
     {
-        super::uu_cases::read_records(|reader| {
-            units
-                .iter()
-                .map(|&u| super::rec::unit_in(reader.0, u).map_or((-2i32) as u32, |record| record.rts.mUnitID))
-                .collect()
-        })
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| units.iter().map(|&u| unit_id_in(w, u) as u32).collect())
     }
     #[cfg(test)]
     {
@@ -324,7 +326,8 @@ fn unit_ids(units: &[u64]) -> Vec<u32> {
 
 #[cfg(not(test))]
 fn unit_id(unit: u64) -> i64 {
-    crate::units::rec::with_unit(unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(-2)
+    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+        .inspect(|w| unit_id_in(w, unit))
 }
 
 #[cfg(not(test))]
