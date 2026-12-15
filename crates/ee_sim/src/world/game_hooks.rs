@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
@@ -40,6 +41,7 @@ impl Default for SharedWorld {
         let areas = Arc::new(AreaRecords::default());
         let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
+            clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
@@ -331,7 +333,7 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
 #[derive(Default)]
 pub struct GameSession {
     pub ai: Arc<crate::ai::Session>,
-    pub clock: Arc<crate::units::physics_save::SessionClock>,
+    pub shared: Arc<SharedWorld>,
 }
 
 /// Registers the game's bodies once. Hand the world-owned AI session to the
@@ -343,7 +345,7 @@ pub fn register(hooks: GameHooks) -> GameSession {
         let mut enabled = false;
         hooks.world.write(Location::caller(), &mut |world| {
             world.published_rts = Some(hooks.records.clone());
-            session = Some(Arc::clone(&world.ai_session));
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
             enabled = world.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
@@ -351,13 +353,10 @@ pub fn register(hooks: GameHooks) -> GameSession {
     });
     if session.is_none() {
         registered.world.read(Location::caller(), &mut |world| {
-            session = Some(Arc::clone(&world.ai_session));
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
         });
     }
-    GameSession {
-        ai: session.expect("world_read hook must invoke callback once"),
-        clock: registered.records.clock.clone(),
-    }
+    session.expect("world_read hook must invoke callback once")
 }
 
 /// Whether the game hooks have been registered (`false` in standalone unit tests).

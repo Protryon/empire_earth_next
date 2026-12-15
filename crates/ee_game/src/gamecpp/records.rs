@@ -599,7 +599,7 @@ pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
 
 /// Copy the record before any call that can reenter the physics worker.
 pub fn physics_saved(physics: P) -> EeUnitsPhysicsSaved {
-    physics_obj(physics).clock.saved()
+    physics_obj(physics).shared.clock.saved()
 }
 
 pub fn g_physics_saved() -> EeUnitsPhysicsSaved {
