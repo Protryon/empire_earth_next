@@ -273,7 +273,8 @@ impl UuHost for Game {
         crate::units::rec::MapSource::Active(0).read(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        crate::units::goal_fwd_view::tile_visible_to(tile, player)
+        use crate::units::player::PlayerQuery;
+        crate::units::tile_sight::VisibleTile(tile).query(player)
     }
     fn group_units(&mut self, player: u64) -> i32 {
         let g = player_read(player, |p| p.active_group_handle());
