@@ -790,8 +790,8 @@ mod tests {
         let unbound = prepare(&World::new());
         drop(first);
         drop(second);
-        assert_eq!(a.service.unwrap()(crate::units::rust_goal::GoalService::RandomContinent), 3042);
-        assert_eq!(b.service.unwrap()(crate::units::rust_goal::GoalService::RandomContinent), 81);
+        assert_eq!(a.service.unwrap()(crate::units::rust_goal::GoalService::RefreshGroup), 3042);
+        assert_eq!(b.service.unwrap()(crate::units::rust_goal::GoalService::RefreshGroup), 81);
         assert!(unbound.service.is_none());
     }
 
@@ -1081,7 +1081,7 @@ mod tests {
 
     fn inner_op(service: crate::units::rust_goal::GoalService<'_>) -> i64 {
         match service {
-            crate::units::rust_goal::GoalService::RandomContinent => 3042,
+            crate::units::rust_goal::GoalService::RefreshGroup => 3042,
             _ => panic!("unexpected game request: {service:?}"),
         }
     }
@@ -1099,10 +1099,7 @@ mod tests {
         assert!(!goal_base(goal).unwrap().is_active);
         assert_eq!(host.base_fields(goal), fields);
         let mut split = crate::units::goal_split::FfiSplit(&inner);
-        assert_eq!(
-            crate::units::goal_split::GoalSplitHost::raw(&mut split, GoalOp::RandomContinent, 0, 0, &mut io),
-            3042
-        );
+        assert_eq!(crate::units::goal_split::GoalSplitHost::raw(&mut split, GoalOp::RefreshGroup, 0, 0, &mut io), 3042);
         inner.append("goal dump");
         dealloc(goal);
         assert_eq!(inner.context.dump.into_inner(), "goal dump");

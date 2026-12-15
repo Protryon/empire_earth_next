@@ -134,7 +134,6 @@ pub struct EeUnitsGoalContext {
 pub enum GoalService<'a> {
     AppendText { buffer: usize, text: &'a str },
     AppendClassName { buffer: usize, unit: u64 },
-    RandomContinent,
     ReplaceUnit { unit: u64, class: u64 },
     FinishBuilding { building: u64 },
     RefreshGroup,
