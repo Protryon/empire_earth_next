@@ -8,15 +8,15 @@ use super::{hud_direct::FormCallHead, ui14a_direct::with_form_call};
 
 use crate::screens::main_form::{self, EeScreensMainFormIo, FormHost};
 
-struct Host<'a>(&'a mut FormCallHead);
+struct Host<'a, 'scope>(&'a mut FormCallHead<'scope>);
 
-impl Host<'_> {
+impl Host<'_, '_> {
     fn form(&self) -> *mut c_void {
         self.0.o.mForm
     }
 }
 
-impl FormHost for Host<'_> {
+impl FormHost for Host<'_, '_> {
     fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
         if a == main_form::EE_SCREENS_MF_FIELD_CLOCK_MODE {
             match op {
@@ -32,7 +32,7 @@ impl FormHost for Host<'_> {
         }) {
             return value;
         }
-        if let Some(r) = crate::screens::hud_views::main_form(&self.0.token, op, a) {
+        if let Some(r) = crate::screens::hud_views::main_form(self.0.scope, op, a) {
             return r;
         }
         if op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_UNIT

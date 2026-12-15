@@ -680,7 +680,8 @@ mod record_tests {
     #[test]
     fn uninitialized_and_retired_hud_slots_do_not_expose_payloads() {
         use super::super::main_form_fields::{register_objects, remove_objects};
-        let mut call = FormCallHead::default();
+        let scope = crate::sim_world::WorldScope::read();
+        let mut call = FormCallHead::new(&scope);
         let key = 0x7211;
         call.o.mForm = core::ptr::with_exposed_provenance_mut(key);
         register_objects(key);
