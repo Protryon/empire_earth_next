@@ -1524,7 +1524,7 @@ fn queue_message(p: P, message: P) {
 /// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
 /// switch to it.
 fn swap_unit(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
-    crate::gamecpp::camera_io::swap_unit(frame.owner, old, new);
+    crate::gamecpp::camera_io::swap_unit(frame.owner, camera, old, new);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
         &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
