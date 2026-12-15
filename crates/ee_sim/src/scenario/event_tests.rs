@@ -375,6 +375,26 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn tree_events_resolve_staged_players_and_reject_stale_units() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 5;
+    let actor = EventActor::from_tree(&world, tree, None);
+    assert_eq!((actor.player_index, actor.player, actor.unit), (5, 0, 0));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    let player = world.register_unplaced_player(player);
+    world.tech_mut().tree_fields_mut(tree).mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    let actor = EventActor::from_tree(&world, tree, Some(id));
+    assert_eq!((actor.player_index, actor.player, actor.unit), (2, player, handle));
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    assert_eq!(EventActor::from_tree(&world, tree, Some(id)).unit, 0);
+}
+
+#[test]
 fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -640,8 +660,7 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
     assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
     assert!(table.effect_by_index(2).is_none());
     let (count, first) = table.event_step(0, Some(0), None);
-    let mut table = table;
-    table.set_events_enabled(false);
+    let _paused = table.suppress();
     let second = table.event_step(0, Some(1), None).1.unwrap();
     assert_eq!(count, 2);
     assert!(first.unwrap().enabled);
@@ -684,15 +703,43 @@ fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_
 }
 
 #[test]
+fn absent_research_slot_releases_the_event_gate_on_early_return() {
+    fn first_slot(world: &mut crate::World) -> Option<EventStep> {
+        let _paused = world.tech().events.suppress();
+        let slot = world.tech().events.event_step(0, Some(0), None).1?;
+        assert!(!slot.enabled);
+        Some(slot)
+    }
+    let mut world = crate::World::new();
+    assert!(first_slot(&mut world).is_none());
+    assert!(world.tech().events.enabled());
+    world.tech_mut().events.events.push(EeScenarioEvent { mNumEffects: 1, effects: vec![0], ..Default::default() });
+    assert!(first_slot(&mut world).is_some());
+    assert!(world.tech().events.enabled());
+}
+
+#[test]
 fn event_suppression_is_local_to_the_world() {
     let mut first = crate::World::new();
     let second = crate::World::new();
-    assert!(!first.event_table.suppressed);
-    first.event_table.set_events_enabled(false);
-    assert!(first.event_table.suppressed);
-    assert!(!second.event_table.suppressed);
-    first.event_table.set_events_enabled(true);
-    assert!(!first.event_table.suppressed);
+    assert!(first.tech().events.enabled());
+    let paused = first.tech().events.suppress();
+    assert!(!first.tech().events.enabled());
+    assert!(second.tech().events.enabled());
+    {
+        let _inner = first.tech().events.suppress();
+        assert!(!first.tech().events.enabled());
+    }
+    assert!(!first.tech().events.enabled());
+    let mut replacement = EvTable::default();
+    replacement.events.push(EeScenarioEvent { mID: 88, ..Default::default() });
+    first.tech_mut().events.install(replacement);
+    first.clear();
+    assert_eq!(first.tech().events.event_by_id(0).unwrap().mID, 88);
+    assert!(!first.tech().events.enabled());
+    drop(paused);
+    assert!(first.tech().events.enabled());
+    assert!(second.tech().events.event_by_id(0).is_none());
 }
 
 #[test]

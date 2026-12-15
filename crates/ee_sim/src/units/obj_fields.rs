@@ -120,17 +120,6 @@ pub fn doppelganger_id(handle: u64) -> Option<DoppelgangerId> {
     DoppelgangerId::from_raw(handle)
 }
 
-/// Allocates a Rust-owned [`DoppelgangerObj`] in [`World`](crate::world::World) and returns its integer handle
-/// (the id's `to_raw`).
-pub fn new_doppelganger(is_complex: bool) -> u64 {
-    let mut obj = DoppelgangerObj::default();
-    obj.base.mIsComplex = is_complex;
-    if is_complex {
-        obj.complex.reset();
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(obj)).to_raw()
-}
-
 /// Read an image and its links from one arena generation. Do not retain
 /// the borrow while writing a save or querying the renderer.
 pub struct DoppelgangerView<'a> {
@@ -168,18 +157,6 @@ impl<'a> DoppelgangerView<'a> {
 pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(DoppelgangerView<'_>) -> R) -> Option<R> {
     let id = doppelganger_id(handle)?;
     crate::world::game_hooks::with_world(|w| DoppelgangerView::new(w, id).map(f))
-}
-
-/// Mutable checked access to a live [`DoppelgangerObj`] by handle.
-pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj) -> R) -> Option<R> {
-    let id = doppelganger_id(handle)?;
-    crate::world::game_hooks::with_world_mut(|w| w.doppelganger_mut(id).map(f))
-}
-
-/// Removes and returns a live [`DoppelgangerObj`] by handle.
-pub fn remove_doppelganger(handle: u64) -> Option<DoppelgangerObj> {
-    let id = doppelganger_id(handle)?;
-    crate::world::game_hooks::with_world_mut(|w| w.remove_doppelganger(id))
 }
 
 /// Rust-owned `EEGhostUnit` (its record, then its transformation).

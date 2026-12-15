@@ -80,6 +80,9 @@ impl TechNodeData {
 /// Every tech tree, node, epoch and node data of the game.
 #[derive(Debug, Default)]
 pub struct TechStore {
+    /// Database records referenced by researched-event IDs. These outlive
+    /// individual trees, save loads and World::clear just like the epoch catalog.
+    pub(crate) events: crate::scenario::event::EvTable,
     pub(super) epochs: tech_ids::EpochCatalog,
     trees: Arena<TechTreeId, EeTechTreeFields>,
     global_tree: Option<TechTreeId>,

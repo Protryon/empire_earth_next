@@ -1009,15 +1009,15 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some(tech) = tech.filter(|_| is_int(l, 2) && is_int(l, 3)) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    if !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {
+    let Some(map) = g.world.map().filter(|m| m.tile(x as i64, y as i64).is_some()) else {
         return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    s.with_mut(|st| st.ids2.clear());
+    };
     if tree(&g).and_then(|tr| tr.node(tech)).is_none() {
+        s.with_mut(|st| st.ids2.clear());
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host_ops::gate_side(me_ptr, x, y);
+    let side = host_ops::gate_side(me_ptr, s, map.handle(), x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1736,10 +1736,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, host_ops::wall_line);
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let blocked = {
-        let line = s.with(|st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>());
-        host_ops::wall_blocked(me_ptr, &line)
-    };
+    let blocked = host_ops::wall_blocked(me_ptr, s, input.map().map_or(0, |m| m.handle()));
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {

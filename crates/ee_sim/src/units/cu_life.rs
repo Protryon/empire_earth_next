@@ -378,6 +378,47 @@ pub(super) fn reset_behavior(
     (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
+/// Snapshot the previous model after applying the new record and links.
+/// Model release runs outside both unit borrows and may retire the unit.
+struct ResetModel {
+    key: crate::ids::UnitId,
+    previous: Option<crate::geom::model_handle::ModelHandle>,
+}
+
+impl ResetModel {
+    fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
+        let key = step.key?;
+        let unit = step.world.units_mut().get_mut(key)?;
+        LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
+        Change::ResetLinks { has_class }.apply(step.world, step.handle);
+        Some(Self { key, previous: step.world.units().get(key)?.physical_model.model })
+    }
+
+    fn finish(
+        &self,
+        world: &mut crate::World,
+        cleared: super::cu_small::ModelPlacement,
+        queues: usize,
+    ) -> QueueCleanup {
+        let Some(unit) = world.units_mut().get_mut(self.key) else { return QueueCleanup::Done };
+        cleared.install(unit);
+        let model = &mut unit.physical_model;
+        model.scale = 1.;
+        model.location.m = ee_base::math::types::GeTransformation::default().m;
+        model.frame = 0;
+        LifeUpdate::ResetAppearance { queues }.apply_to_unit(unit)
+    }
+}
+
+#[cfg(not(test))]
+fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
+    use super::step::UnitStep;
+    let Some(reset) = UnitStep::live(unit, |step| ResetModel::begin(step, input, has_class)) else { return };
+    let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
+    let cleanup = UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues));
+    cleanup.release(reset.key);
+}
+
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
@@ -393,16 +434,21 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
-    s.h.update_life(unit, LifeUpdate::ResetRecord(input));
-    s.h.write_record(unit, Change::ResetLinks { has_class });
-    s.h.clear_model(s.unit);
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
-    s.h.edit_unit(
-        unit,
-        crate::units::uc_body::UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m),
-    );
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
-    s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
+    #[cfg(not(test))]
+    reset_model(unit, input, has_class, goal_queues as usize);
+    #[cfg(test)]
+    {
+        s.h.update_life(unit, LifeUpdate::ResetRecord(input));
+        s.h.write_record(unit, Change::ResetLinks { has_class });
+        s.h.clear_model(s.unit);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
+        s.h.edit_unit(
+            unit,
+            crate::units::uc_body::UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m),
+        );
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
+        s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
+    }
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
@@ -861,6 +907,32 @@ pub(super) enum QueueCleanup {
 }
 
 impl QueueCleanup {
+    /// The original generation, never the reusable address, identifies the
+    /// next queue after a destructor reenters the simulation.
+    #[cfg(not(test))]
+    pub(super) fn release(mut self, id: crate::ids::UnitId) {
+        loop {
+            match self {
+                Self::Done => return,
+                Self::Removed(queues) => {
+                    for mut queue in queues {
+                        queue.clear_owned(&mut crate::units::goals::Goals);
+                    }
+                    return;
+                }
+                Self::Excess(mut queue, count) => {
+                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    if count == 0 {
+                        return;
+                    }
+                    self = super::rec::with_units_mut(|units| {
+                        units.get_mut(id).map_or(Self::Done, |unit| Self::pop(unit, count))
+                    });
+                }
+            }
+        }
+    }
+
     pub(super) fn pop(unit: &mut crate::world::Unit, count: usize) -> Self {
         unit.pop_owned_goal_queue().map_or(Self::Done, |queue| Self::Excess(queue, count - 1))
     }

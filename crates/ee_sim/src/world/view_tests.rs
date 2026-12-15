@@ -429,8 +429,10 @@ fn a_unit_by_id_is_the_stores_object() {
     let f = fixture();
     let id = 0x7e00_0001;
     let object = f.soldier_addr as u64;
-    crate::units::store::with_store(|s| {
-        s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
+    crate::world::game_hooks::with_world_mut(|world| {
+        world.with_unit_store_ctx(|s, _| {
+            s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
+        })
     });
     let t = read_token();
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
@@ -444,7 +446,7 @@ fn a_unit_by_id_is_the_stores_object() {
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
     assert!(UnitView::by_id(&t, id).is_none());
-    crate::units::store::with_store(|s| s.remove(id, object));
+    crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
 }
 
 #[test]

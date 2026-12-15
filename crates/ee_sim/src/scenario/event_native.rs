@@ -8,12 +8,6 @@ use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
-/// Only suppress events for the tree's simulation. The event host reads
-/// the flag during the existing table lookup, before invoking any effects.
-pub fn set_events_enabled(enabled: bool) {
-    with_table(|table| table.set_events_enabled(enabled));
-}
-
 /// Resolve the player's slot or a previously captured handle while reading
 /// its live record. Never retain the world borrow through an event effect.
 enum UpgradeSource {

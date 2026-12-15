@@ -129,13 +129,14 @@ impl Repair {
         if let Some(gathered) = links::Resource::Gathered.commit(self.unit) {
             crate::units::cu_misc::set_gathered_resource(&mut Game::default(), self.unit, gathered);
         }
-        if let Some(id) = links::Attacker::Saved.commit(self.unit) {
-            if crate::save_versions::EESaveHasGhosts(self.version.major, self.version.minor) {
-                let attacker = host_fwd::find_loaded_ghost(id);
-                links::Attacker::Ghost(attacker).commit(self.unit);
+        let allow_ghosts = crate::save_versions::EESaveHasGhosts(self.version.major, self.version.minor);
+        match (links::References { allow_ghosts }).commit(self.unit) {
+            std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
+            std::ops::ControlFlow::Break(init) => {
+                let unit = init.create();
+                links::CreatedAttacker { unit, record: init.record }.commit(self.unit)
             }
         }
-        links::OwnerAndMine.commit(self.unit)
     }
     fn model_and_wonder(&self) {
         let parts = model_parts(self.unit) as usize;

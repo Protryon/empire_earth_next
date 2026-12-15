@@ -22,18 +22,6 @@ use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
 use crate::units::save_prim::SaveIo;
 use std::ffi::c_void;
 
-/// Allocates owned [`EeUnitsPlayerLists`] directly on `Player`.
-#[cfg(not(test))]
-pub(crate) fn alloc_for_player_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerLists>> {
-    pl.lists.replace(Box::default())
-}
-
-/// Frees the owned [`EeUnitsPlayerLists`] on `Player`.
-#[cfg(not(test))]
-pub(crate) fn free_for_player_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerLists>> {
-    pl.lists.take()
-}
-
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsOffMapInfo {

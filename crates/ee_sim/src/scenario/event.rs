@@ -14,6 +14,10 @@
 use crate::ids::{StatsHandle, TechNodeId};
 use std::num::NonZeroUsize;
 use std::os::raw::c_uchar;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use crate::app::capture_record::Record;
 use crate::tech::effects::{
@@ -462,11 +466,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::Trigger`.
-    fn trigger(&mut self, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn trigger(&mut self, event: i32, id: i32, actor: EventActor, first: (usize, Option<EventStep>)) -> i32 {
         let mut result = 0;
-        let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
+        let EventActor { player_index, player, unit } = actor;
         // Fix the loop bound once but resolve subsequent slots after each callback.
-        let (count, mut step) = self.h.event_step(event, 0);
+        let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
                 step = self.h.event_step(event, i).1;
@@ -1103,7 +1107,9 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 
 /// `EEEvent::Trigger` over a host.
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
-    Ev { h }.trigger(event, index, id, player, unit)
+    let player_index = if player != 0 { h.player_id(player) as i32 } else { index };
+    let first = h.event_step(event, 0);
+    Ev { h }.trigger(event, id, EventActor { player_index, player, unit }, first)
 }
 
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
@@ -1122,7 +1128,7 @@ pub struct EeScenarioEvent {
 #[derive(Debug, Default)]
 pub struct EvTable {
     /// EETechTree temporarily suppresses events while applying changes.
-    suppressed: bool,
+    suppressed: Arc<AtomicBool>,
     effects: Vec<EeScenarioEvEffect>,
     events: Vec<EeScenarioEvent>,
 }
@@ -1153,9 +1159,33 @@ impl EventFile for ee_base::fs::CppFile {
     }
 }
 
+/// Research can trigger other technology operations. Keep only the gate
+/// alive across callbacks and restore its prior state on every exit.
+#[must_use]
+pub(crate) struct EventSuppression {
+    gate: Arc<AtomicBool>,
+    previous: bool,
+}
+
+impl Drop for EventSuppression {
+    fn drop(&mut self) {
+        self.gate.store(self.previous, Ordering::Relaxed);
+    }
+}
+
 impl EvTable {
-    pub fn set_events_enabled(&mut self, enabled: bool) {
-        self.suppressed = !enabled;
+    pub(crate) fn suppress(&self) -> EventSuppression {
+        // The simulation serializes research. This flag carries no other data.
+        EventSuppression { gate: self.suppressed.clone(), previous: self.suppressed.swap(true, Ordering::Relaxed) }
+    }
+
+    fn enabled(&self) -> bool {
+        !self.suppressed.load(Ordering::Relaxed)
+    }
+
+    fn install(&mut self, table: Self) {
+        self.effects = table.effects;
+        self.events = table.events;
     }
 
     /// Read complete effect records, then event headers and their index lists.
@@ -1212,7 +1242,28 @@ impl EvTable {
             .and_then(|event| event.effects.get(index))
             .map(|&id| id as u32)
             .or(missing_key);
-        (count, key.map(|key| EventStep { key, effect: self.effect_by_index(key), enabled: !self.suppressed }))
+        (count, key.map(|key| EventStep { key, effect: self.effect_by_index(key), enabled: self.enabled() }))
+    }
+}
+
+/// A tree without a player uses its saved index. A bound player uses its
+/// own gameplay ID, even while staged outside the active roster.
+struct EventActor {
+    player_index: i32,
+    player: u64,
+    unit: u64,
+}
+
+impl EventActor {
+    fn from_tree(world: &crate::World, tree: crate::ids::TechTreeId, unit: Option<crate::ids::UnitId>) -> Self {
+        let tree = world.tech().tree_fields(tree);
+        let player = tree.mPlayer.raw() as u64;
+        let player_index = if player == 0 {
+            tree.mPlayerIndex
+        } else {
+            world.player_by_handle(player).map_or(0, |p| p.raw_id() as i32)
+        };
+        Self { player_index, player, unit: world.units().handle_of_opt(unit) }
     }
 }
 
@@ -1229,6 +1280,14 @@ enum EventSource {
 
 impl EventSource {
     fn sample(self, index: Option<usize>) -> (usize, Option<EventStep>) {
+        self.sample_with(index, |_, slot| slot)
+    }
+
+    fn sample_with<R>(
+        self,
+        index: Option<usize>,
+        read: impl FnOnce(&crate::World, (usize, Option<EventStep>)) -> R,
+    ) -> R {
         crate::world::game_hooks::with_world(|world| {
             let (event, fallback) = match self {
                 #[cfg(not(test))]
@@ -1238,7 +1297,7 @@ impl EventSource {
                     (data.fields.mResearchedEvent, missing_key)
                 }
             };
-            world.event_table.event_step(event, index, fallback)
+            read(world, world.tech().events.event_step(event, index, fallback))
         })
     }
 }
@@ -1251,11 +1310,6 @@ pub(crate) fn researched_effect_count(node: TechNodeId) -> i32 {
 /// key in an existing slot still denotes a missing effect.
 pub fn researched_effect(node: TechNodeId, index: usize, missing_key: Option<u32>) -> Option<EeScenarioEvEffect> {
     EventSource::Research { node, missing_key }.sample(Some(index)).1?.effect
-}
-
-/// Run `f` with exclusive access to the world's event table.
-pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
 
 /// Apply live effects and collect capture records for one event.
@@ -1330,28 +1384,26 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
 /// effect's result.
 #[cfg(not(test))]
 pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+    tree: crate::ids::TechTreeId,
     event: i32,
-    index: i32,
     id: i32,
-    player: u64,
-    unit: u64,
+    unit: Option<crate::ids::UnitId>,
 ) -> i32 {
+    let (actor, first) = EventSource::Trigger(event)
+        .sample_with(Some(0), |world, first| (EventActor::from_tree(world, tree, unit), first));
     let token = super::world_views::token();
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext::new(&token),
         game: std::marker::PhantomData,
         unit_steps: Default::default(),
     };
-    trigger(&mut host, event, index, id, player, unit)
+    Ev { h: &mut host }.trigger(event, id, actor, first)
 }
 
 /// Install both databases after reading them without holding a world borrow.
 pub fn ee_scenario_ev_load(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> i32 {
     let (table, status) = EvTable::load(&mut events, &mut effects);
-    with_table(|target| {
-        target.effects = table.effects;
-        target.events = table.events;
-    });
+    crate::tech::store::with_mut(|store| store.events.install(table));
     status
 }
 
