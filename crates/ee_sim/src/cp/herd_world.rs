@@ -566,7 +566,7 @@ pub mod game {
             Owner::Player(player).read(|_, p| p.raw_id()).unwrap_or(0)
         }
         fn unit_by_id(&mut self, id: u32) -> u64 {
-            crate::world::game_hooks::world_complex(id)
+            crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
         }
         fn animal_on_map(&mut self, u: u64) -> bool {
             ee_cp_is_animal_on_map(u)

@@ -338,24 +338,3 @@ pub fn register(hooks: GameHooks) -> GameSession {
 pub fn is_installed() -> bool {
     hooks().is_some()
 }
-
-/// `gWorld.GetUnit(id)` (0: none, or no world registered).
-pub fn world_unit(id: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, None)
-}
-
-/// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
-/// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
-pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, Some(bit))
-}
-
-/// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`
-pub fn world_complex(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT)
-}
-
-/// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
-pub fn world_eeunit(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
-}

@@ -260,7 +260,7 @@ impl PlaceHost for Game<'_> {
         self.unit(unit).id
     }
     fn world_complex_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_complex(id)
+        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
     }
     fn scope_open(&mut self, method: u32) -> u64 {
         let Some(s) = pc::scope_begin(self.ctx().player, method, false) else { return 0 };
@@ -291,7 +291,7 @@ impl PlaceHost for Game<'_> {
         crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
     fn world_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_unit(id)
+        crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {

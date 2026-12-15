@@ -352,10 +352,7 @@ impl UnitEdit {
 /// arena borrow. Never call game or virtual operations from the inspector.
 #[cfg(not(test))]
 pub(super) fn read_saved_unit<R: Default>(id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-    if !crate::world::game_hooks::is_installed() {
-        return R::default();
-    }
-    read_world(|world| inspect(world, crate::units::uu_cases::world_unit_in(world, id as u32)))
+    crate::units::player_units::UnitQuery::WorldId(id as u32).read(inspect).unwrap_or_default()
 }
 
 pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
