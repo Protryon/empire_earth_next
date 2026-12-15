@@ -516,7 +516,7 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
         .unwrap_or(false)
 }
 pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
-    ee_sim::units::rec::with_class_ref(class as u64, |c| {
+    ee_sim::units::rec::with_class_ref(class as u64, |c, _| {
         c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32
     })
     .unwrap_or(false)
