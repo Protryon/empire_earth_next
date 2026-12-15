@@ -368,3 +368,36 @@ fn queue_filter_leaves_the_suffix_visible_at_each_refund() {
     assert_eq!(UnitStep::new(&mut world, unit, false).remove_until(0x5ab, false, &mut kept), None);
     assert_eq!(kept, [(11, 1), (12, 0), (0x5ab, 1)]);
 }
+
+#[test]
+fn admission_uses_the_borrowed_cargo_and_host_records() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 5;
+    fields.fields.mWeight = 3;
+    world.unit_classes_mut().insert(class, fields);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mCargoRoom = 1;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.unit.mUnitClass = Some(class);
+    let (passenger, cargo) = world.units_mut().insert(passenger, true);
+    let mut step = UnitStep::new(&mut world, handle, false);
+    step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 0;
+    assert!(!(Admission::Load { cargo, ignore_room: true }).update(&mut step));
+    step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 1;
+    assert!(!(Admission::Load { cargo, ignore_room: false }).update(&mut step));
+    assert!((Admission::Load { cargo, ignore_room: true }).update(&mut step));
+    assert!(Admission::Garrison(cargo).update(&mut step));
+    assert!(!Admission::Garrison(cargo).update(&mut step));
+    let cx = &step.world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mCargoRoom, -2);
+    assert_eq!(cx.mCargo, [Some(passenger)]);
+    assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 3));
+    assert!((Admission::Adjust { amount: -5, population: 17 }).update(&mut step));
+    let cx = &step.world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (0, 17));
+}

@@ -438,15 +438,9 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
-    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let room = long(h.read_record(unit, Query::CargoRoom));
-    if !((room >= cost || ignore_room) && long(h.read_peer(unit, cargo, Query::HitPoints)) > 0) {
+    if !(Admission::Load { cargo, ignore_room }).apply(h, unit) {
         return 7;
     }
-    h.write_records(
-        unit,
-        [Change::Field(Field::CargoRoom(room.wrapping_sub(cost))), Change::Link(Link::AppendCargo, cargo)],
-    );
     h.reference_other(unit, cargo);
     if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
         h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
@@ -471,15 +465,9 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
 /// (reason 7), dies and counts as a dead unit.
 pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let value = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
-    let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < cost {
+    if !Admission::Garrison(cargo).apply(h, unit) {
         return false;
     }
-    h.write_record(unit, Change::Field(Field::GarrisonCount(count.wrapping_add(cost))));
-    let population = long(h.read_record(unit, Query::GarrisonPopulation));
-    h.write_record(unit, Change::Field(Field::GarrisonPopulation(population.wrapping_add(value))));
     h.take_off_map(unit, cargo);
     let info = h.off_map_info(unit, cargo);
     if info != 0 {
@@ -495,18 +483,108 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
 
 /// `AddGarrison(amount, population)`: the weight added (never below 0) and the population set, if it fits.
 pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, population: i64) -> bool {
-    let amount = long(amount);
-    let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < amount {
-        return false;
+    Admission::Adjust { amount: long(amount), population: long(population) }.apply(h, unit)
+}
+
+/// The capacity decision and its stores are atomic with respect to host
+/// callbacks. Unit references, map removal and death handling follow it.
+enum Admission {
+    Load { cargo: u64, ignore_room: bool },
+    Garrison(u64),
+    Adjust { amount: i32, population: i32 },
+}
+
+impl Admission {
+    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::live(unit, |mut step| self.update(&mut step))
+        }
+        #[cfg(test)]
+        {
+            self.update(&mut (_h, unit))
+        }
     }
-    let count = count.wrapping_add(amount);
-    h.write_record(unit, Change::Field(Field::GarrisonCount(count)));
-    if count < 0 {
-        h.write_record(unit, Change::Field(Field::GarrisonCount(0)));
+    fn update(self, r: &mut impl AdmissionRecords) -> bool {
+        enum Population {
+            Increase(i32),
+            Set(i32),
+        }
+        let (amount, mode) = match self {
+            Self::Load { cargo, ignore_room } => {
+                let cost = r.cargo(cargo, Query::Class(ClassField::Weight));
+                let room = r.read(Query::CargoRoom);
+                if (room < cost && !ignore_room) || r.cargo(cargo, Query::HitPoints) <= 0 {
+                    return false;
+                }
+                r.store(Change::Field(Field::CargoRoom(room.wrapping_sub(cost))));
+                r.store(Change::Link(Link::AppendCargo, cargo));
+                return true;
+            }
+            Self::Garrison(cargo) => {
+                let (cost, value) = r.garrison_weight(cargo);
+                (cost, Population::Increase(value))
+            }
+            Self::Adjust { amount, population } => (amount, Population::Set(population)),
+        };
+        let count = r.read(Query::GarrisonCount);
+        let capacity = r.read(Query::Class(ClassField::GarrisonCapacity));
+        if capacity.wrapping_sub(count) < amount {
+            return false;
+        }
+        let count = count.wrapping_add(amount);
+        r.store(Change::Field(Field::GarrisonCount(count)));
+        let population = match mode {
+            Population::Increase(weight) => r.read(Query::GarrisonPopulation).wrapping_add(weight),
+            Population::Set(population) => {
+                if count < 0 {
+                    r.store(Change::Field(Field::GarrisonCount(0)));
+                }
+                population
+            }
+        };
+        r.store(Change::Field(Field::GarrisonPopulation(population)));
+        true
     }
-    h.write_record(unit, Change::Field(Field::GarrisonPopulation(population as i32)));
-    true
+}
+
+trait AdmissionRecords {
+    fn read(&mut self, query: Query) -> i32;
+    fn cargo(&mut self, unit: u64, query: Query) -> i32;
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32);
+    fn store(&mut self, change: Change);
+}
+impl AdmissionRecords for super::step::UnitStep<'_> {
+    fn read(&mut self, query: Query) -> i32 {
+        long(query.get(self.world, self.handle))
+    }
+    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+        long(query.get(self.world, unit))
+    }
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+        let weight = self.cargo(cargo, Query::Class(ClassField::Weight));
+        (weight, weight)
+    }
+    fn store(&mut self, change: Change) {
+        self.change(change);
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
+    fn read(&mut self, query: Query) -> i32 {
+        long(self.0.read_record(self.1, query))
+    }
+    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+        long(self.0.read_peer(self.1, unit, query))
+    }
+    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+        let weight = Query::Class(ClassField::Weight);
+        (self.cargo(cargo, weight), self.cargo(cargo, weight))
+    }
+    fn store(&mut self, change: Change) {
+        self.0.write_record(self.1, change);
+    }
 }
 
 /// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
