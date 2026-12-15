@@ -317,7 +317,9 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup.raw();
-    ee_sim::formations::units::change_selection_formation(group as u64, get_i32(m, 1) as i32, get_bool(m, 2));
+    let source =
+        ee_sim::formations::units::FormationSource::Selection { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) };
+    ee_sim::units::group_obj::set_formation(group as u64, source);
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
