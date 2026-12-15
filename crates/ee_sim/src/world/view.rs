@@ -1268,6 +1268,12 @@ impl<'t> WorldView<'t> {
     pub fn current_player_in(&self, world: &'t crate::World) -> Option<PlayerView<'t>> {
         usize::try_from(self.current_player_index()).ok().and_then(|i| self.player_in(world, i))
     }
+    /// Nonempty published slots in RTS order. During setup this order can
+    /// differ from the installed simulation roster. Read the header once.
+    pub(crate) fn published_players(&self) -> impl Iterator<Item = PlayerView<'t>> + 't {
+        let rts = self.rts().get();
+        rts.mPlayers.iter().take(rts.mNumPlayers as usize).filter_map(|&p| PlayerView::at(p as usize))
+    }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
     pub fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         if index >= EE_WORLD_PLAYER_SLOTS {
