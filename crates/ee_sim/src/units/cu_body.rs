@@ -126,8 +126,7 @@ pub trait UnitProperties {
     fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
-    fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
+    fn water_level(&mut self, unit: u64) -> Option<i8>;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
     fn game_time(&mut self, unit: u64) -> u32;
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
