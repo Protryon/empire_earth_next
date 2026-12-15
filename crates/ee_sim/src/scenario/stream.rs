@@ -36,12 +36,6 @@ pub trait Stream {
     fn list_push(&mut self, value: u32);
     fn list_count(&mut self) -> u32;
     fn list_at(&mut self, index: u32) -> u32;
-    fn entry_count(&mut self, _slot: TriggerList) -> u32 {
-        0
-    }
-    fn entry_at(&mut self, _slot: TriggerList, _index: u32) -> EeScenarioEntry {
-        EeScenarioEntry::default()
-    }
     fn entry_set(&mut self, _slot: TriggerList, _index: u32, _entry: EeScenarioEntry) {}
     fn element_load(&mut self, _kind: ScenarioElementKind) -> i32 {
         0
@@ -61,6 +55,7 @@ pub trait Stream {
 }
 
 enum StreamTarget<'a> {
+    TriggerStrings([crate::wide_text::WideText; 2]),
     Element(crate::ids::ScenarioElementId),
     ManagerStrings(crate::ids::ScenarioManagerId),
     ManagerMedia(crate::ids::ScenarioManagerId),
@@ -105,6 +100,7 @@ impl EeScenarioStream<'_> {
         let mut file = self.file;
         let io_str = |s: &mut WideText, file: &mut CppFile| if save { s.save(file) } else { s.load(file) };
         match &mut self.target {
+            StreamTarget::TriggerStrings(strings) => strings[slot as usize].save(&mut file),
             StreamTarget::Element(id) => {
                 store::with_element_mut(*id, |elem| elem.string_mut(slot).map_or(0, |s| io_str(s, &mut file)))
                     .unwrap_or(0)
@@ -176,13 +172,31 @@ pub(super) fn record_io(
             }
             result
         }
+        ScenarioElementKind::Triggers if save => {
+            // A save writes the strings, fields and both lists of one generation.
+            // Drop the arena borrow before making the first file call.
+            let (strings, fields, conditions, effects) = super::world_views::read_world(|world| {
+                let store = world.scenario();
+                let trigger = store.element(id).and_then(|e| e.as_trigger()).expect("live trigger");
+                let entries = |slot| {
+                    (0..store.entry_count(id, slot))
+                        .map(|index| store.trigger_entry(id, slot, index))
+                        .collect::<Vec<_>>()
+                };
+                (
+                    [trigger.mName.clone(), trigger.mText.clone()],
+                    trigger.mFields,
+                    entries(TriggerList::Conditions),
+                    entries(TriggerList::Effects),
+                )
+            });
+            stream.target = StreamTarget::TriggerStrings(strings);
+            save::trigger_save(stream, &fields, &conditions, &effects)
+        }
         ScenarioElementKind::Triggers => {
             let mut fields = store::with_trigger(id, |r| r.mFields).expect("live trigger");
-            let result =
-                if save { save::trigger_save(stream, &fields) } else { save::trigger_load(stream, &mut fields) };
-            if !save {
-                store::with_trigger_mut(id, |r| r.mFields = fields);
-            }
+            let result = save::trigger_load(stream, &mut fields);
+            store::with_trigger_mut(id, |r| r.mFields = fields);
             result
         }
         ScenarioElementKind::Areas => {
@@ -275,14 +289,6 @@ impl Stream for EeScenarioStream<'_> {
     }
     fn list_at(&mut self, index: u32) -> u32 {
         self.id_list(|v| v.as_slice()[index as usize])
-    }
-    fn entry_count(&mut self, slot: TriggerList) -> u32 {
-        let t = self.element_id();
-        super::world_views::read_world(|w| w.scenario().entry_count(t, slot)) as u32
-    }
-    fn entry_at(&mut self, slot: TriggerList, index: u32) -> EeScenarioEntry {
-        let t = self.element_id();
-        super::world_views::read_world(|w| w.scenario().trigger_entry(t, slot, index as usize))
     }
     fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let t = self.element_id();
@@ -573,12 +579,6 @@ impl Stream for Bytes {
     fn list_at(&mut self, index: u32) -> u32 {
         self.ids[index as usize]
     }
-    fn entry_count(&mut self, slot: TriggerList) -> u32 {
-        self.entries[slot as usize].len() as u32
-    }
-    fn entry_at(&mut self, slot: TriggerList, index: u32) -> EeScenarioEntry {
-        self.entries[slot as usize][index as usize]
-    }
     fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let list = &mut self.entries[slot as usize];
         let i = index as usize;
@@ -741,6 +741,11 @@ mod tests {
                     });
                 } else if kind == Triggers {
                     use super::super::trigger_members::TriggerList;
+                    store::with_trigger_mut(id, |t| {
+                        t.mName.assign_str("start");
+                        t.mText.assign_str("objective");
+                        t.mFields.mID = 37;
+                    });
                     store::edit_trigger(id, |mut entries| {
                         entries.set_condition(0, true, 8);
                         entries.set_operator(TriggerList::Effects, 0, 1);
@@ -758,6 +763,10 @@ mod tests {
                     crate::scenario::world_views::read_world(|world| {
                         let store = world.scenario();
                         use super::super::trigger_members::TriggerList;
+                        let tr = store.element(loaded).unwrap().as_trigger().unwrap();
+                        assert_eq!(tr.mName.bytes(), b"start");
+                        assert_eq!(tr.mText.bytes(), b"objective");
+                        assert_eq!(tr.mFields.mID, 37);
                         assert_eq!(
                             store.trigger_entry(loaded, TriggerList::Conditions, 0),
                             EeScenarioEntry { first: 1, value: 8, op: 0 }
