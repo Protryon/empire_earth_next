@@ -149,10 +149,59 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     }
 }
 
+/// A script transition resolves both action kinds after trigger callbacks
+/// and before installing the new command. Reapplying the current command
+/// after a copy cannot cross the idle boundary.
+#[derive(Clone, Copy)]
+pub(super) enum CamouflageCommand {
+    Requested(u32),
+    Script(u64),
+    Current,
+}
+
+#[derive(PartialEq, Eq, Debug)]
+pub(super) enum CamouflageClock {
+    Keep,
+    EnterIdle,
+    LeaveIdle,
+}
+
+impl CamouflageCommand {
+    fn transition(self, current: u32, kind: impl FnOnce(u64) -> u32) -> CamouflageClock {
+        let next = match self {
+            Self::Requested(id) => id,
+            Self::Script(handle) => kind(handle),
+            Self::Current => current,
+        };
+        match (current == ACTION_IDLE as u32, next == ACTION_IDLE as u32) {
+            (false, true) => CamouflageClock::EnterIdle,
+            (true, false) => CamouflageClock::LeaveIdle,
+            _ => CamouflageClock::Keep,
+        }
+    }
+}
+
+impl crate::units::cu_records::RecordQuery for CamouflageCommand {
+    type Value = CamouflageClock;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let current = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+        self.transition(current, |action| crate::units::script::action_kind_in(&world.scripts, action).unwrap_or(0))
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use crate::units::cu_records::Trace;
+        assert!(peer.is_none());
+        self.transition(read(Trace::CommandType, 0, 0) as u32, |action| read(Trace::ScriptAction, action, 0) as u32)
+    }
+}
+
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
-pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
-    let action = action as i32;
+pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
     let camouflaged = h.has_camouflage(unit) && h.camouflage_set(unit) != 0 && {
         let set = h.camouflage_set(unit);
         h.read_record(unit, Query::SetHasType(set)) != 0
@@ -171,14 +220,20 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
         h.write_record(unit, Change::Field(Field::ClearCloaked));
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
-    } else if h.command_type(unit) == ACTION_IDLE as u32 && action != 5000 {
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
-        let timing = h.camouflage_timing2(unit);
-        h.write_record(unit, Change::Field(Field::U32C(timing)));
-    } else if h.command_type(unit) != ACTION_IDLE as u32 && action == 5000 {
-        let timing = h.camouflage_timing(unit);
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
-        h.write_record(unit, Change::Field(Field::U32C(0)));
+        return;
+    }
+    match h.read_record(unit, action) {
+        CamouflageClock::Keep => {}
+        CamouflageClock::LeaveIdle => {
+            h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
+            let timing = h.camouflage_timing2(unit);
+            h.write_record(unit, Change::Field(Field::U32C(timing)));
+        }
+        CamouflageClock::EnterIdle => {
+            let timing = h.camouflage_timing(unit);
+            h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
+            h.write_record(unit, Change::Field(Field::U32C(0)));
+        }
     }
 }
 

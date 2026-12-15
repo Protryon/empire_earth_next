@@ -655,14 +655,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            action as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Requested(action as u32),
         );
     }
     fn update_camouflage_command(&mut self, unit: u64) {
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            U(unit).command_type() as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Current,
         );
     }
     fn link_part_to(&mut self, unit: u64, part: u64) {
