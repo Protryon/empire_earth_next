@@ -195,11 +195,11 @@ pub mod game {
     ) -> Option<crate::ids::ScenarioElementId> {
         v::read_world(|world| current_element_in(world, kind, index))
     }
-    fn unit_id(unit: *mut c_void) -> i32 {
-        if unit.is_null() {
+    fn unit_id(unit: u64) -> i32 {
+        if unit == 0 {
             return -1;
         }
-        v::read_unit(unit as usize as u64, |unit| unit.rts.mUnitID as i32).unwrap_or(0)
+        v::read_unit(unit, |unit| unit.rts.mUnitID as i32).unwrap_or(0)
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -809,26 +809,30 @@ pub mod game {
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
-    pub fn ee_scenario_en_change_unit<G: ScenarioGame>(
-        attribute: u32,
-        percent: bool,
-        unit: *mut c_void,
-        minimum: i32,
+    pub(crate) fn ee_scenario_en_change_unit<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        unit: u64,
+        change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
-        mode: i32,
     ) {
+        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         let s = if active() { G::seed() } else { 0 };
-        let id: i32 = unit_id(unit);
+        let id = unit_id(unit);
         {
-            let mut h = crate::scenario::host_native::LiveChange::<G>::new(unit as u64);
+            let mut h = crate::scenario::host_native::LiveChange::<G>::new(unit);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if active() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after =
-                if id >= 0 { core::ptr::with_exposed_provenance_mut(unit_by_id(id as i64) as usize) } else { null() };
-            cap::ee_scenario_cap_unit_change::<G>(0, &args, after, null(), null(), s, save_version());
+            let after = if id >= 0 { unit_by_id(id as i64) } else { 0 };
+            cap::ee_scenario_cap_unit_change::<G>(
+                scene,
+                crate::scenario::sm_capture::ChangeTarget::Unit(after),
+                &args,
+                s,
+                save_version(),
+            );
         }
     }
 
@@ -974,16 +978,20 @@ pub mod game {
         r
     }
 
-    /// TEST ONLY: SMCU (`kind`, the 7 longs `args`, the unit, player and upgrade, the seed) with the save version.
-    pub fn ee_scenario_en_cap_unit_change<G: ScenarioGame>(
-        kind: i32,
+    pub(crate) fn capture_class_change<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
         args: &[i32; 7],
-        unit: *const c_void,
-        player: *const c_void,
-        upgrade: *const c_void,
+        player_id: i32,
+        upgrade: Option<crate::ids::StatsHandle>,
         seed: u32,
     ) {
-        cap::ee_scenario_cap_unit_change::<G>(kind, args, unit, player, upgrade, seed, save_version());
+        cap::ee_scenario_cap_unit_change::<G>(
+            scene,
+            crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
+            args,
+            seed,
+            save_version(),
+        );
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
@@ -1096,7 +1104,7 @@ pub mod game {
             area::contains_unit(&mut h, &record)
         };
         if active() {
-            let id: i32 = unit_id(unit);
+            let id = unit_id(unit as u64);
             cap::ee_scenario_cap_area::<G>(scene, a, 0, id, 0, [result as i32, 0], 0);
         }
         result
