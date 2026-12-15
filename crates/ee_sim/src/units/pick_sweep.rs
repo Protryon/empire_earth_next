@@ -108,21 +108,60 @@ fn sweep_records(
     }
 }
 
+use crate::world::view::WorldView;
+
+const PICK_TAG: u32 = u32::from_le_bytes(*b"USPK");
+const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
+
+/// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
+fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
+    (0..view.num_players() as usize)
+        .rfind(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
+        .map_or(-1, |i| i as i32)
+}
+
+/// The two sweep inputs follow the same linked lists. Retain empty slots
+/// because pick cases wrap to the next player, including vacant slots.
+pub(crate) struct SelectionInputs {
+    picks: Vec<Option<List>>,
+    fills: Vec<Option<List>>,
+}
+
+impl SelectionInputs {
+    pub(crate) fn read<'a>(world: &'a crate::World, view: WorldView<'a>) -> Self {
+        let (picks, fills) = (0..view.num_players() as usize)
+            .map(|i| {
+                let Some(owner) = view.player(i) else { return (None, None) };
+                let player = owner.handle();
+                let index = player_index(&view, player);
+                let mut picks = List { player, index, ids: Vec::new() };
+                let mut fills = List { player, index, ids: Vec::new() };
+                for unit in owner.units_in(world) {
+                    picks.ids.push(unit.id());
+                    if unit.is_complex() {
+                        fills.ids.push(unit.id());
+                    }
+                }
+                (Some(picks), Some(fills))
+            })
+            .unzip();
+        Self { picks, fills }
+    }
+
+    pub(crate) fn records(self, world: &mut crate::World) -> Vec<(u32, Vec<u8>)> {
+        world.with_unit_store_ctx(|store, _| {
+            let mut records = Vec::new();
+            sweep_records(Sweep::Pick, &self.picks, store, |row| records.push((PICK_TAG, row)));
+            sweep_records(Sweep::Fill, &self.fills, store, |row| records.push((FILL_TAG, row)));
+            records
+        })
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::app::capture::active_recording;
-    use crate::world::view::WorldView;
-
-    const PICK_TAG: u32 = u32::from_le_bytes(*b"USPK");
-    const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
-
-    /// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
-    fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
-        (0..view.num_players() as usize)
-            .rfind(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
-            .map_or(-1, |i| i as i32)
-    }
 
     fn capture_index(player: u64) -> i32 {
         crate::units::rec::with_read(|t| WorldView::global(t).map_or(-1, |w| player_index(&w, player)))
@@ -141,52 +180,24 @@ pub mod game {
             owner.commit(FILL_TAG, &fill_record(case, capture_index(player), slot, ids, taken));
         }
     }
-
-    /// Read the legacy player slots before entering the simulation. Snapshot the
-    /// lists once, in their original order, before borrowing the store for all cases.
-    fn sweep(kind: Sweep) {
-        let Some(owner) = active_recording() else { return };
-        let tag = match kind {
-            Sweep::Pick => PICK_TAG,
-            Sweep::Fill => FILL_TAG,
-        };
-        crate::units::rec::with_read(|t| {
-            let Some(view) = WorldView::global(t) else { return };
-            let slots: Vec<_> = (0..view.num_players() as usize)
-                .map(|i| view.player(i).map(|p| (p, player_index(&view, p.handle()))))
-                .collect();
-            crate::world::game_hooks::with_world_mut(|world| {
-                let lists: Vec<_> = slots
-                    .into_iter()
-                    .map(|slot| {
-                        let (p, index) = slot?;
-                        let ids = p
-                            .units_in(world)
-                            .filter(|u| matches!(kind, Sweep::Pick) || u.is_complex())
-                            .map(|u| u.id())
-                            .collect();
-                        Some(List { player: p.handle(), index, ids })
-                    })
-                    .collect();
-                world.with_unit_store_ctx(|store, _| {
-                    sweep_records(kind, &lists, store, |bytes| owner.commit(tag, &bytes));
-                });
-            });
-        });
-    }
-
-    pub fn ee_units_select_pick_sweep() {
-        sweep(Sweep::Pick);
-    }
-
-    pub fn ee_units_fill_sweep() {
-        sweep(Sweep::Fill);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_store_emits_all_picks_before_the_fill_cases() {
+        let slot = || Some(List { player: 11, index: 4, ids: vec![] });
+        let sample = SelectionInputs { picks: vec![slot(), None], fills: vec![slot(), None] };
+        let rows = sample.records(&mut crate::World::new());
+        let picks = pick_cases(&[], &[]).len();
+        let fills = fill_cases(&[]).len();
+        assert_eq!(rows.len(), picks + fills);
+        assert!(rows[..picks].iter().all(|(tag, _)| *tag == PICK_TAG));
+        assert!(rows[picks..].iter().all(|(tag, _)| *tag == FILL_TAG));
+        assert_eq!(rows[picks].1, fill_record(1, 4, 0, &[], &[]));
+    }
 
     #[test]
     fn sweeps_preserve_empty_slots_wraparound_and_case_boundaries() {

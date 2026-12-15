@@ -20,9 +20,7 @@ use super::sim_ops::{h, hd, hf, EeSimDriverSim as O, UiLock};
 /// cbindgen:ignore
 mod sys {
     pub(crate) use ee_sim::combat::capture_fold::game::ee_combat_capture_fold_flush;
-    pub(crate) use ee_sim::netmsg::decisions::ee_netmsg_capture_decision_sweep;
-    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_fill_sweep;
-    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_select_pick_sweep;
+    pub(crate) use ee_sim::netmsg::decisions::capture_unit_sweeps;
 }
 
 use crate::gamecpp::{calamity_capture, cheats, msg_capture, stats_capture, tech_capture, weather};
@@ -735,9 +733,7 @@ pub fn sweep(kind: i32, arg: i32) {
                 1.0,
                 world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
             ];
-            sys::ee_netmsg_capture_decision_sweep(&rates);
-            sys::ee_units_select_pick_sweep(); // the box selection's pick over every player's units
-            sys::ee_units_fill_sweep(); // the active groups' Fill test over every player's units
+            sys::capture_unit_sweeps(&rates);
             h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
         }
         EE_SIM_DRIVER_SWEEP_MESSAGES => {
