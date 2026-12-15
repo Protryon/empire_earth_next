@@ -223,7 +223,7 @@ fn new_load_for_owner(
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
 pub fn ee_units_goal_call3(op: GoalAction, goal: u64, targets: (u64, u64), vals: [i64; 3]) -> i64 {
     let mut io = io3(vals);
-    crate::units::goal_obj::invoke_io(goal, op, targets, &mut io)
+    crate::units::goal_obj::invoke_io_for_owner(None, goal, op, targets, &mut io)
 }
 
 pub fn goal_call3_in(
@@ -242,15 +242,17 @@ pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
     crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply(goal);
 }
 
+pub fn set_path_attempts_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, value: i32) {
+    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_for(Some(owner), goal);
+}
+
 pub fn set_path_attempts_in(world: &mut crate::World, goal: u64, value: i32) {
     crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_in(world.goals_mut(), goal);
 }
 
 #[cfg(not(test))]
 pub(crate) fn calamity_type(goal: u64) -> i32 {
-    let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, GoalAction::CalamityFields, (0, 0), &mut io);
-    io.i[0] as i32
+    calamity_type_in(&crate::astar::world_view::RegisteredWorld, goal)
 }
 
 pub fn calamity_type_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
@@ -260,7 +262,7 @@ pub fn calamity_type_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u
 }
 
 pub fn unload_transport(goal: u64) -> u64 {
-    crate::units::goal_obj::invoke(goal, GoalAction::UnloadFields, (0, 0)) as u64
+    crate::units::goal_obj::invoke_for_owner(None, goal, GoalAction::UnloadFields, (0, 0)) as u64
 }
 
 pub fn unload_transport_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
@@ -271,12 +273,20 @@ pub fn ee_units_location_goal_of(goal: u64) -> EeUnitsLocationGoal {
     crate::units::location::get(goal)
 }
 
+pub fn location_goal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeUnitsLocationGoal {
+    owner.inspect(|w| location_goal_of_in(w, goal))
+}
+
 pub fn location_goal_of_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {
     crate::units::location::get_in(world, goal)
 }
 
 pub fn set_group_movement(goal: u64, group_movement: bool) {
     set_group_movement_for_owner(None, goal, group_movement);
+}
+
+pub fn set_group_movement_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, group_movement: bool) {
+    set_group_movement_for_owner(Some(owner), goal, group_movement);
 }
 
 pub(super) fn set_group_movement_for_owner(
@@ -297,6 +307,11 @@ pub fn ee_units_location_goal_set_point(goal: u64, x: f32, y: f32, z: f32) {
     crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point([x, y, z])).apply(goal);
 }
 
+pub fn location_goal_set_point_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, point: [f32; 3]) {
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point(point))
+        .apply_for(Some(owner), goal);
+}
+
 pub fn location_goal_set_point_in(world: &mut crate::World, goal: u64, point: [f32; 3]) {
     crate::units::location::PathEdit::Point(point).apply_in(world.goals_mut(), goal);
 }
@@ -305,6 +320,10 @@ pub fn location_goal_set_point_in(world: &mut crate::World, goal: u64, point: [f
 pub fn ee_units_location_goal_point(goal: u64) -> Ge3DPoint {
     let l = crate::units::location::get(goal).location;
     Ge3DPoint { x: l[0], y: l[1], z: l[2] }
+}
+
+pub fn location_goal_point_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Ge3DPoint {
+    owner.inspect(|w| location_goal_point_in(w, goal))
 }
 
 pub fn location_goal_point_in(world: &crate::World, goal: u64) -> Ge3DPoint {
@@ -413,6 +432,10 @@ pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
 }
 
+pub fn goal_location_point_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Ge3DPoint {
+    owner.inspect(|w| goal_location_point_any_in(w, goal))
+}
+
 pub fn goal_location_point_any_in(world: &crate::World, goal: u64) -> Ge3DPoint {
     let [x, y, z] = crate::units::location::movement_in(world, goal).location;
     Ge3DPoint { x, y, z }
@@ -426,10 +449,22 @@ pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
     }
 }
 
+pub fn goal_set_location_point_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, point: [f32; 3]) {
+    if goal != 0 {
+        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint(point))
+            .apply_for(Some(owner), goal);
+    }
+}
+
 pub fn goal_set_location_point_any_in(world: &mut crate::World, goal: u64, point: [f32; 3]) {
     if goal != 0 {
         crate::units::location::PathEdit::MovementPoint(point).apply_in(world.goals_mut(), goal);
     }
+}
+
+/// `EELocationGoalYaw(goal)` in `owner`: a location goal's yaw, else 0.
+pub fn goal_location_yaw_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> f32 {
+    owner.inspect(|w| goal_location_yaw_any_in(w, goal))
 }
 
 /// `EELocationGoalYaw(goal)` in `world`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).

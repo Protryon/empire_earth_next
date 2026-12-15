@@ -343,16 +343,20 @@ pub(crate) mod game {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let check = crate::units::unit_geom::geometry(created, |world, unit| {
-                let (x, y) = unit.tile_xy();
-                let player = unit.player_in(world).map_or(0, |p| p.id());
-                Some(world.shared.areas.spawn_cloak_in(
-                    world,
-                    created,
-                    player,
-                    ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                ))
-            });
+            let check = crate::units::unit_geom::geometry_for(
+                &crate::astar::world_view::RegisteredWorld,
+                created,
+                |world, unit| {
+                    let (x, y) = unit.tile_xy();
+                    let player = unit.player_in(world).map_or(0, |p| p.id());
+                    Some(world.shared.areas.spawn_cloak_in(
+                        world,
+                        created,
+                        player,
+                        ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                    ))
+                },
+            );
             if check.is_some_and(|check| check.covered()) {
                 crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }
@@ -375,7 +379,8 @@ pub(crate) mod game {
             }
         }
         fn inherit_build_target(&mut self, created: u64, goal: u64) {
-            let target = goal_obj::invoke(goal, GoalAction::BuildFields, (0, 0));
+            let target =
+                goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::BuildFields, (0, 0));
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::default(),
                 created,
@@ -387,19 +392,29 @@ pub(crate) mod game {
         }
         fn load_container(&mut self, goal: u64) -> u64 {
             let goal = if self.goal_type(goal) == GOAL_LOAD_GARRISON { goal } else { 0 };
-            goal_obj::invoke(goal, GoalAction::LoadFields, (0, 0)) as u64
+            goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::LoadFields, (0, 0)) as u64
         }
         fn add_to_load(&mut self, container: u64, created: u64) {
             let active = rec::with_unit(container, |u| u.complex.mActiveGoal).flatten();
             if let Some(active) = active {
                 let raw = active.to_raw();
                 if self.goal_type(raw) == GOAL_LOAD_GARRISON {
-                    goal_obj::invoke(raw, GoalAction::LoadAddUnit, (created, 0));
+                    goal_obj::invoke_in(
+                        &crate::astar::world_view::RegisteredWorld,
+                        raw,
+                        GoalAction::LoadAddUnit,
+                        (created, 0),
+                    );
                 }
             }
         }
         fn add_created(&mut self, goal: u64, created: u64) {
-            goal_obj::invoke(goal, GoalAction::AddCreatedUnit, (created, 0));
+            goal_obj::invoke_in(
+                &crate::astar::world_view::RegisteredWorld,
+                goal,
+                GoalAction::AddCreatedUnit,
+                (created, 0),
+            );
         }
         fn collision_sphere(&mut self, unit: u64) -> f32 {
             rec::with_unit_class(unit, |_, c| c.fields.mOuterCollisionSphere).unwrap_or_default()
@@ -416,12 +431,14 @@ pub(crate) mod game {
             if !crate::units::eu_body::game::run_can_gather((created, target), tile, (false, true)) {
                 return None;
             }
-            let gather = crate::units::goal_calls::gather(true, target, 0);
-            goal_obj::delete_goal(attack);
+            let owner = &crate::astar::world_view::RegisteredWorld;
+            let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
+            goal_obj::delete_goal_in(owner, attack);
             Some(gather)
         }
         fn goal_action(&mut self, goal: u64) -> u32 {
-            goal_obj::invoke(goal, GoalAction::StartAction, (0, 0)) as u32
+            goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::StartAction, (0, 0))
+                as u32
         }
         fn production_population(&mut self, unit: u64) -> i32 {
             let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }

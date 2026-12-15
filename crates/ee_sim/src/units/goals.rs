@@ -43,6 +43,10 @@ pub struct QueueEntry {
 
 /// The goal world the queue calls (goal_obj.rs; a fake in the tests).
 pub trait GoalWorld {
+    /// Optional explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld) owner.
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     /// `inGoal->Clone()`: the copy's handle
     fn clone_goal(&mut self, goal: u64) -> u64;
     /// `inGoal->SetOwner(inUnit)`
@@ -93,6 +97,9 @@ impl GoalWorld for Goals {
 }
 
 impl GoalWorld for ScopedGoals<'_> {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        self.0
+    }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         goal_obj::clone_goal_for_owner(self.0, goal)
     }
@@ -219,6 +226,27 @@ pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&EeUnitsGoalQueue) 
     crate::units::rec::with_unit(unit, |u| u.owned_goal_queue(index).map(f)).flatten()
 }
 
+pub fn with_queue_in<R>(
+    world: &crate::World,
+    unit: u64,
+    index: usize,
+    f: impl FnOnce(&EeUnitsGoalQueue) -> R,
+) -> Option<R> {
+    crate::units::rec::unit_in(world, unit)?.owned_goal_queue(index).map(f)
+}
+
+pub(super) fn with_queue_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    index: usize,
+    f: impl FnOnce(&EeUnitsGoalQueue) -> R,
+) -> Option<R> {
+    match owner {
+        Some(owner) => owner.inspect(|world| with_queue_in(world, unit, index, f)),
+        None => with_queue(unit, index, f),
+    }
+}
+
 pub enum TimerUpdate {
     Restart { delay: i32 },
     Extend { delay: i32 },
@@ -268,6 +296,15 @@ impl RecordUpdate for QueueChange {
 
 pub fn change_timer(unit: u64, index: usize, update: TimerUpdate) -> bool {
     QueueChange::Timer { index, update }.commit(unit).is_some()
+}
+
+pub fn change_timer_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    index: usize,
+    update: TimerUpdate,
+) -> bool {
+    owner.update(|world| QueueChange::Timer { index, update }.apply(world, unit)).is_some()
 }
 
 #[cfg(test)]
@@ -457,7 +494,7 @@ fn pop_delete_unit_queue(
     w: &mut dyn GoalWorld,
     then: QueueCheck,
 ) -> Option<Front> {
-    let end = with_queue(unit, index, |q| {
+    let end = with_queue_for(w.world_owner(), unit, index, |q| {
         if front {
             q.goals.first().copied().map(QueueEnd::Front)
         } else {
@@ -482,7 +519,7 @@ fn delete_queued_goal(
     if goal != 0 {
         w.delete(goal);
     }
-    QueueVisit { index, remove: Some(end), check: then }.commit(unit).flatten()
+    QueueVisit { index, remove: Some(end), check: then }.commit_for(w.world_owner(), unit).flatten()
 }
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
@@ -826,8 +863,13 @@ struct Front {
 /// Prepare the front and its linked state together, before any callbacks.
 /// Only the first replacement clears the active link. A destructor may
 /// install a different link while the leading waypoints are removed.
-fn prepare_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Front>> {
-    QueueVisit { index, remove: None, check }.commit(unit)
+fn prepare_front_for(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    index: usize,
+    check: QueueCheck,
+) -> Option<Option<Front>> {
+    QueueVisit { index, remove: None, check }.commit_for(owner, unit)
 }
 
 struct QueueVisit {
@@ -922,16 +964,24 @@ fn update_links_in(world: &mut crate::World, unit: u64, change: LinkUpdate) -> u
     first
 }
 
-fn update_links(unit: u64, change: LinkUpdate) -> Option<Front> {
-    prepare_front(unit, 0, QueueCheck::Relink(change)).flatten()
+fn update_links_for(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    change: LinkUpdate,
+) -> Option<Front> {
+    prepare_front_for(owner, unit, 0, QueueCheck::Relink(change)).flatten()
 }
 
 pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
     update_links_in(world, unit, LinkUpdate::Both)
 }
 
+pub(crate) fn refresh_both_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
+    update_links_for(owner, unit, LinkUpdate::Both);
+}
+
 pub(crate) fn refresh_both(unit: u64) {
-    update_links(unit, LinkUpdate::Both);
+    refresh_both_for(None, unit);
 }
 
 /// `GetQueuedGoal(inIndex)`: the queue's first goal (0: no such queue or none).
@@ -939,12 +989,17 @@ pub fn queued_goal(unit: u64, index: usize) -> u64 {
     with_queue(unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
 }
 
+/// `GetQueuedGoal(inIndex)` in `owner`.
+pub fn queued_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> u64 {
+    with_queue_for(Some(owner), unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
+}
+
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)` (0x1fa2f5): the goal at the queue's front, the front goal kept
 /// (restarted at the unit's action) or else dropped with its leading automatic waypoints; on the main queue it is
 /// the current goal and, unless an automatic waypoint, the active one.
 pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn GoalWorld) {
     let check = if keep { QueueCheck::Keep } else { QueueCheck::Replace { first: true } };
-    let Some(front) = prepare_front(unit, index, check) else { return };
+    let Some(front) = prepare_front_for(w.world_owner(), unit, index, check) else { return };
     if let Some(mut front) = front {
         loop {
             let then = if front.automatic { QueueCheck::Replace { first: false } } else { QueueCheck::Done };
@@ -955,23 +1010,23 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
         }
     }
     w.insert_front(unit, QueueEntry { index, goal });
-    update_links(unit, LinkUpdate::Install { goal, main: index == 0 });
+    update_links_for(w.world_owner(), unit, LinkUpdate::Install { goal, main: index == 0 });
 }
 
 /// `DropUnsuitedGoals(inIndex)` (0x1fbf66): the queue's front goals that no longer suit the unit deleted, then the
 /// current goal and (when any went) the active one refreshed.
 pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(mut next) = prepare_front(unit, index, QueueCheck::CheckSuitability) else { return };
+    let Some(mut next) = prepare_front_for(w.world_owner(), unit, index, QueueCheck::CheckSuitability) else { return };
     let mut popped = false;
     while let Some(front) = next {
-        if front.suits.invoke((unit, 0)) != 0 {
+        if front.suits.invoke_for_owner(w.world_owner(), (unit, 0)) != 0 {
             break;
         }
         // Suits can re-enter the owner. Delete the actual head after it returns.
         next = pop_delete_unit_queue(unit, index, true, w, QueueCheck::CheckSuitability);
         popped = true;
     }
-    update_links(unit, if popped { LinkUpdate::Both } else { LinkUpdate::Current });
+    update_links_for(w.world_owner(), unit, if popped { LinkUpdate::Both } else { LinkUpdate::Current });
 }
 
 /// `GetQueuedGoal(inIndex)`.
@@ -993,6 +1048,15 @@ pub fn append_and_set_owner_in(
     InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run_for_owner(Some(owner), unit)
 }
 
+/// `QueueGoal(goal, index)` in `owner`.
+pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, entry: QueueEntry) {
+    if append_and_set_owner_in(owner, unit, entry) {
+        owner.update(|world| {
+            refresh_both_in(world, unit);
+        });
+    }
+}
+
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
@@ -1002,11 +1066,26 @@ pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
     }
 }
 
+/// `SetGoal(inGoal, inKeepCurrent, inIndex)` in `owner`.
+pub fn unit_set_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+    keep: bool,
+) {
+    set_goal(unit, goal, keep, index, &mut ScopedGoals(Some(owner)));
+}
+
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
 pub fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32) {
     if index >= 0 {
         set_goal(unit, goal, keep, index as usize, &mut Goals);
     }
+}
+
+/// `DropUnsuitedGoals(inIndex)` in `owner`.
+pub fn unit_drop_unsuited_goals_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
+    drop_unsuited_goals(unit, index, &mut ScopedGoals(Some(owner)));
 }
 
 /// `DropUnsuitedGoals(inIndex)`.
@@ -1018,7 +1097,8 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 /// the main queue and the next goal starts when it suits the unit (every next one with `start_all`, else the first
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
-    if let Some(Front { goal: mut front, automatic: true, .. }) = prepare_front(unit, 0, QueueCheck::Finished).flatten()
+    if let Some(Front { goal: mut front, automatic: true, .. }) =
+        prepare_front_for(w.world_owner(), unit, 0, QueueCheck::Finished).flatten()
     {
         while let Some(next) =
             delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
@@ -1026,12 +1106,12 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
             let auto = next.automatic;
             front = next.goal;
             if start_all || !auto {
-                if next.suits.invoke((unit, 0)) != 0 {
-                    goal_obj::invoke(front, GoalAction::Start, (unit, 0));
+                if next.suits.invoke_for_owner(w.world_owner(), (unit, 0)) != 0 {
+                    goal_obj::invoke_for_owner(w.world_owner(), front, GoalAction::Start, (unit, 0));
                 }
                 if auto {
                     // Suits and Start may replace the queue.
-                    let Some(actual) = with_queue(unit, 0, |q| q.goal(0)).flatten() else { break };
+                    let Some(actual) = with_queue_for(w.world_owner(), unit, 0, |q| q.goal(0)).flatten() else { break };
                     front = actual;
                 }
             }
@@ -1040,7 +1120,12 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
             }
         }
     }
-    refresh_both(unit);
+    refresh_both_for(w.world_owner(), unit);
+}
+
+/// `DropFinishedGoals(inStartAll)` in `owner`.
+pub fn unit_drop_finished_goals_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, start_all: bool) {
+    drop_finished_goals(unit, start_all, &mut ScopedGoals(Some(owner)));
 }
 
 /// `DropFinishedGoals(inStartAll)`.

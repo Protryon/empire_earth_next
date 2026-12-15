@@ -696,7 +696,9 @@ pub(crate) mod game {
         }
         fn rally(&self, goal: u64) -> Rally {
             use crate::unit_ids::EEUnitGoalKind as K;
-            let k = crate::units::goal_obj::goal_kind_at(goal as usize);
+            use crate::world::game_hooks::GameWorld;
+            let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
+            let k = owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
             if k == K::kGoalAttackUnit as u8 {
                 Rally::Attack
             } else if k == K::kGoalExplore as u8 {
@@ -831,7 +833,12 @@ pub(crate) mod game {
             ucp_people::game::heal_search(unit);
         }
         fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
+            crate::units::goal_obj::invoke_in(
+                &crate::astar::world_view::RegisteredWorld,
+                goal,
+                crate::units::rust_goal::GoalAction::Work,
+                (unit, 0),
+            );
         }
         fn regenerates(&mut self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
