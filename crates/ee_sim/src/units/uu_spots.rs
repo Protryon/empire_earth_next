@@ -6,7 +6,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
-use crate::units::uu::{can_stand_on, pick_tile_near, tiles_around, units_on_tiles, UuHost, UuView};
+use crate::units::uu::{pick_tile_near, stand_with_reservation, tiles_around, units_on_tiles, UuHost, UuView};
 use crate::units::uu_tiles::{tiles_near_point, Tile};
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint};
 use ee_base::math::um::floor;
@@ -113,12 +113,9 @@ pub fn find_open_spot<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, out
     let mut free;
     loop {
         let p = points[i];
-        if me.0.active_group != 0 {
-            // (the C++ asks and drops the answer)
-            h.reserved(me.0.active_group, [p[0], p[1], 0.0]);
-        }
+        let reservation = (me.0.active_group != 0).then_some((me.0.active_group, [p[0], p[1], 0.]));
         let tile: Tile = [crate::units::uu_tiles::trunc_long(p[0]), crate::units::uu_tiles::trunc_long(p[1])];
-        free = can_stand_on(h, tile, unit);
+        free = stand_with_reservation(h, tile, unit, reservation);
         for &u in &units {
             if !free {
                 break;

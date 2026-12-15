@@ -261,7 +261,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::waypoints::ee_units_waypoints_drop(unit);
     }
     fn ground_under(&mut self, unit: u64) -> f32 {
-        WorldUnits.tile_height(rec::unit_tile_handle(unit))
+        rec::TileSource::Unit(unit).read(|tile| tile.height()).unwrap_or_default()
     }
     fn physics_model(&self, class: u64) -> Option<i32> {
         let model = crate::units::uc_host_fwd::class_links(class)?.mPhysicsModel;

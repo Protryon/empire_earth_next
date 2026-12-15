@@ -94,6 +94,9 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl UuHost for World {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        read(self)
+    }
     fn published_map(&mut self) -> PublishedMap {
         self.map_reads += 1;
         PublishedMap { handle: 7, size: 16 }

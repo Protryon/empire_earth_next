@@ -136,14 +136,6 @@ impl go::GroupRecords for crate::World {
         go::next_validation_in(self, pending, start)
     }
 
-    fn class_count(&self) -> u64 {
-        u64::from(self.unit_classes().len() as u32)
-    }
-
-    fn player_upgrades(&self, player: u64) -> &[u64] {
-        self.player_by_handle(player).map_or(&[], |p| p.objects.upgrades.as_slice())
-    }
-
     fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
         self.player_by_handle(player)
             .map(|pl| go::PlayerGroupSlots {
@@ -169,14 +161,6 @@ impl go::GroupRecords for crate::World {
     fn current_selection(&self) -> Option<(u64, u64)> {
         let p = WorldView::from_world(self)?.current_player()?;
         Some((p.handle(), p.selected_group_handle()))
-    }
-
-    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64) {
-        let Some(upgrade) = self.upgrade(upgrade) else { return (0, 0, 0, 0) };
-        let f = &upgrade.fields;
-        let unit_type =
-            upgrade.class_id().and_then(|id| self.class(id)).map_or(0, |c| c.fields.mUnitType as u32 as i32 as i64);
-        (f.mFlightTime, f.mMaxHitPoints, f.mAreaEffectTemplates[0], unit_type)
     }
 }
 
@@ -374,8 +358,13 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        let tile = crate::units::rec::unit_tile_handle(unit);
-        let id = self.player_id(player);
+        let (tile, id) = self.inspect(|world, _| {
+            let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
+            (
+                crate::units::rec::tile_handle_in(world, position),
+                world.player_by_handle(player).map_or(0, |p| p.raw_id()),
+            )
+        });
         crate::units::dm_body::has_doppelganger_of(
             &mut crate::units::dm_body::game::Game::default(),
             tile,
@@ -426,8 +415,12 @@ impl crate::units::selection::SelectionHost for GameGroups {
 }
 
 impl crate::units::selection::UpgradesHost for GameGroups {
-    fn init_upgrade(&mut self, upgrade: u64) {
-        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), upgrade);
+    fn refresh_next(
+        &mut self,
+        player: u64,
+        cursor: &mut super::selection::UpgradeCursor,
+    ) -> Option<(super::selection::UpgradeValues, super::selection::UpgradeValues)> {
+        crate::units::uc_rest::refresh_upgrade(&mut crate::units::uc_body::game::Game::default(), player, cursor)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));

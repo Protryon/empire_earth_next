@@ -202,7 +202,6 @@ impl PendingSight {
 mod live {
     use super::*;
     use crate::scenario::world_views::{read_world, write_world, ScenarioContext};
-    use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
     use crate::world::view::{PlayerView, UnitView};
 
     #[derive(Default)]
@@ -276,13 +275,15 @@ mod live {
                 return true;
             }
             let sight = target.sight.map(SightChange::remove);
-            let updated = with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
+            let updated = write_world(|world| {
+                let (u, classes) = world.upgrade_and_class_table_mut(target.upgrade)?;
+                let (class, projectile) = u.linked_classes(classes);
                 if let Some(pending) = &sight {
                     u.fields.mLineOfSight = pending.value;
                 } else {
                     apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
                 }
-                (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
+                Some((class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized))
             });
             if let Some(pending) = sight {
                 pending.restore(crate::units::unit_calls::game::sight_here);

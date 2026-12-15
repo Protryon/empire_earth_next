@@ -99,10 +99,13 @@ mod live {
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
             crate::units::ghost_more::construct(class, player, no_media)
         }
-        fn class(&self, index: i64) -> Class {
-            crate::units::uu_host::class_for_slot(index as usize)
-                .map(|c| Class::from_fields(c.obj, &c.fields))
-                .unwrap_or_default()
+        fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
+            use crate::units::uu::PlacementRead;
+            crate::units::uu_host::Game.read_placement(|reader| {
+                indices.map(|index| {
+                    reader.class_at(index as usize).map(|c| Class::from_fields(c.obj, &c.fields)).unwrap_or_default()
+                })
+            })
         }
         fn gate_class(&self, handle: u64) -> Class {
             Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
