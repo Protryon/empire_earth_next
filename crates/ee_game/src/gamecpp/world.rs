@@ -347,7 +347,7 @@ pub fn clear_g_world() {
 fn world_clear(w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    ee_sim::units::ffi::ee_units_world_clearing(true);
+    let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         super::picker::lock_default(true);
@@ -368,7 +368,7 @@ fn world_clear(w: P) {
     }
     world_unload_media(w);
     {
-        let _guard = crate::sim_world::shared().ghost_units.lock();
+        let _guard = session.ghost_units.lock();
         clear_ghosts();
     }
     let env = wf(w).mEnvironmentManager as P;

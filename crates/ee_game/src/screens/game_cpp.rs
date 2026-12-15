@@ -297,6 +297,7 @@ macro_rules! recorded_calls {
 
 #[cfg(test)]
 recorded_calls! {
+    fn actions_process();
     fn hot_key_new() -> usize;
     fn hot_key_set_key(key: usize, code: u32);
     fn hot_key_set_just_pressed(key: usize, event: usize);
@@ -773,7 +774,6 @@ shims! {
     fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
     fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
-    fn actions_process() = uit_direct::actions_process;
     fn ui_resume_graphics(ui: usize) = ui14a_direct::ui_resume_graphics;
     fn continents_clear() = ui15a_direct::continents_clear;
     fn continents_build_regions() = ui15a_direct::continents_build_regions;
@@ -2018,7 +2018,6 @@ shims! {
     fn ug_file_scenario_at(file: usize) -> u64 = ui15a_direct::ug_file_scenario_at;
     fn ug_post_load(a: bool, b: bool) = ui15a_direct::ug_post_load;
     fn ug_delete_file(file: usize) = fs_direct::spec_delete;
-    fn ug_update_interface(ui: usize) = ui14a_direct::ug_update_interface;
     fn ug_free_camera() -> bool = uit_globals::ug_free_camera;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
     fn ug_wait_preload() = cpp_direct::ug_wait_preload;
