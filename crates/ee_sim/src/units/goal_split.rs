@@ -127,6 +127,18 @@ pub trait GoalSplitHost {
         panic!("unexpected mining beam")
     }
     #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
+    #[cfg(test)]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        let node = op_ints(self, GoalOp::PlayerTech, unit, 0, &[io.i[0]]) as u64;
+        if node == 0 {
+            return 0;
+        }
+        io.i[0] = op0(self, GoalOp::NodeCalamity, node, 0);
+        self.raw(GoalOp::CalamityClassOf, 0, 0, io)
+    }
+
+    #[cfg(not(test))]
     fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64);
     #[cfg(test)]
     fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
@@ -231,15 +243,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         // the cast calamity's
-        GoalOp::CalamityClass => {
-            let node = op_ints(h, GoalOp::PlayerTech, a, 0, &[io.i[0]]) as u64;
-            if node == 0 {
-                return Some(0);
-            }
-            let calamity = op0(h, GoalOp::NodeCalamity, node, 0);
-            io.i[0] = calamity;
-            h.raw(GoalOp::CalamityClassOf, 0, 0, io)
-        }
+        GoalOp::CalamityClass => h.calamity_class(a, io),
         GoalOp::CreateCalamity => {
             let calamity = io.i[1];
             let source = h.read(a, UnitRead::Id);
@@ -520,6 +524,28 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
 pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 
 impl GoalSplitHost for FfiSplit<'_> {
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        use super::player::PlayerQuery;
+        let Some((index, class)) = super::rec::with_world_unit(unit, |world, _, caster| {
+            let player = super::rec::player_handle_in(world, caster.rts.mPlayer);
+            super::tech_cases::TechnologyCalamity(io.i[0] as i32).read(world, player)
+        })
+        .flatten() else {
+            return 0;
+        };
+        io.i[0] = i64::from(index);
+        let Some(class) = class else {
+            return 0;
+        };
+        io.i[1] = i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind));
+        io.i[2] = i64::from(class.cost);
+        io.i[3] = i64::from(class.range);
+        io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
+        io.i[5] = i64::from(class.unit_class);
+        class.handle as i64
+    }
+
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
         use crate::world::effects::{effects, EffectPlace, EffectRequest};

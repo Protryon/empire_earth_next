@@ -281,10 +281,13 @@ pub enum GoalOp {
     /// `a->mActiveGroup->TellGroup(a, f[0..3])`
     NotifyGroup,
     /// `a->mPlayer->mTechnologies->Get(i[0])`
+    #[cfg(test)]
     PlayerTech,
     /// node `a`'s `mData->mCalamity`
+    #[cfg(test)]
     NodeCalamity,
     /// `EECalamityManager::GetInstance()->GetCalamityClass(i[0])`
+    #[cfg(test)]
     CalamityClassOf,
     /// `a->mPlayer->GetPlayerID()`
     UnitPlayerId,
