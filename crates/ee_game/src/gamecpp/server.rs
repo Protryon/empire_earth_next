@@ -558,13 +558,7 @@ impl SessHost for session_objs::Frame {
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
         crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
-        // gPhysics->GetRandom(0L, 0x7fffffffL) (a draw)
-        #[cfg(not(test))]
-        {
-            let physics = super::globals::get!(gPhysics);
-            // SAFETY: the live physics
-            crate::rts::physics::physics_random_range(physics as usize, (0, 0x7fff_ffff));
-        }
+        self.start_draw();
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::ee_net_pr_status(protocol);
     }
