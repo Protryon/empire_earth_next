@@ -182,6 +182,52 @@ pub(crate) fn play(handle: u64, playback: Playback) {
     crate::world::game_hooks::shared().sounds.play(handle as usize, playback);
 }
 
+/// Keep the catalog that provided a link until playback. Only the handle
+/// crosses class callbacks, not a pinned sample row.
+pub struct Cue {
+    pub handle: u64,
+    catalog: Arc<Sounds>,
+}
+
+impl Cue {
+    pub(crate) fn new(world: &crate::World, handle: u64) -> Self {
+        Self { handle, catalog: world.shared.sounds.clone() }
+    }
+
+    pub(crate) fn play(&self, playback: Playback) {
+        self.catalog.play(self.handle as usize, playback);
+    }
+    #[cfg(test)]
+    pub(crate) fn mock(handle: u64) -> Self {
+        Self { handle, catalog: Arc::default() }
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(crate) enum UnitCue {
+    Death,
+    Creation,
+}
+
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for UnitCue {
+    type Value = Cue;
+    fn resolve(self, world: &crate::World, unit: u64) -> Cue {
+        let stats = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        Cue::new(
+            world,
+            stats.map_or(0, |upgrade| match self {
+                Self::Death => upgrade.links.mDeathSound.raw() as u64,
+                Self::Creation => upgrade.links.mCreationSound.raw() as u64,
+            }),
+        )
+    }
+}
+
 /// The node ID belongs to this unit's catalog. Keep both together when
 /// leaving the world borrow. The voice is looked up at the actual playback
 /// step so a sound callback can replace or remove it.

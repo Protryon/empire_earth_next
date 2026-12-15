@@ -660,8 +660,10 @@ pub mod game {
         }
     }
 
-    pub fn sound(cue: GroupCue) -> Option<u64> {
-        crate::world::game_hooks::with_world_mut(|world| cue.resolve(world))
+    pub fn sound(cue: GroupCue) -> Option<crate::units::audio::Cue> {
+        crate::world::game_hooks::with_world_mut(|world| {
+            cue.resolve(world).map(|id| crate::units::audio::Cue::new(world, id))
+        })
     }
 
     impl crate::units::player_native::PlayerMutation for ReleaseUpgrade {

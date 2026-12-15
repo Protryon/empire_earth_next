@@ -211,7 +211,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         use crate::units::upgrade_media::{game::sound, GroupCue};
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
         let Some(sound) = sound(GroupCue::ScenarioOrder(group as u64)) else { return };
-        G::acknowledge(self.scene.player(player as usize).unwrap_or(0), sound);
+        G::acknowledge(self.scene.player(player as usize).unwrap_or(0), sound.handle);
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();

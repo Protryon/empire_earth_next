@@ -499,7 +499,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {
     pub(super) origin: Option<[i64; 2]>,
-    creation_sound: Option<u64>,
+    creation_sound: Option<audio::Cue>,
 }
 
 pub(super) enum Placement {
@@ -528,7 +528,7 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
                 } else {
                     0
                 };
-                return PlacementUpgrade { origin: None, creation_sound: Some(creation_sound) };
+                return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
             }
         };
         let player = view.as_ref().and_then(|w| w.player(player as usize));
@@ -546,16 +546,16 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
         });
         let creation_sound =
             player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-        PlacementUpgrade { origin, creation_sound }
+        PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
-    }
-    fn play_sound(&mut self, sound: u64) {
-        audio::play(sound, Playback::DefaultVolume);
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
+        let cue = placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player");
+        if cue.handle != 0 {
+            cue.play(Playback::DefaultVolume);
+        }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };

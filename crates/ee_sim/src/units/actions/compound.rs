@@ -227,8 +227,9 @@ impl ActionReads<'_> {
         self.note(ActionNote::DeathSound, 0, 0);
         #[cfg(not(test))]
         {
-            let sound = rec::with_unit_upgrade(self.host.unit, |u| u.links.mDeathSound.raw() as u64).unwrap_or(0);
-            audio::play(sound, Playback::Spatial(self.sound_parameters(sound)));
+            use crate::units::cu_records::RecordQuery;
+            let cue = audio::UnitCue::Death.live(self.host.unit);
+            cue.play(Playback::Spatial(self.sound_parameters(cue.handle)));
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -277,9 +278,10 @@ impl ActionReads<'_> {
         self.note(ActionNote::GateSound, 0, 0);
         #[cfg(not(test))]
         {
-            let sound = crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32);
+            let catalog = self.host.inspect_link(|world, _| world.shared.sounds.clone());
+            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundGate as u32);
             if sound != 0 {
-                audio::one_shot(sound as usize, self.sound_parameters(sound as u64));
+                catalog.one_shot(sound, self.sound_parameters(sound as u64));
             }
         }
     }
