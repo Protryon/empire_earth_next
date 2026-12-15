@@ -206,11 +206,44 @@ fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
     }
 }
 
+/// A movement order and its base flags must refer to the same generation.
+/// The location fields are also inherited by heal orders. Other bodies stay
+/// in the arena, even when a caller only wants the base fields.
+#[derive(Default)]
+pub(super) struct GoalOrder {
+    pub base: Option<GoalBaseSnapshot>,
+    pub point: crate::units::location::OrderPoint,
+}
+
+impl GoalOrder {
+    #[inline]
+    pub(super) fn read(goal: u64) -> Self {
+        with_goals(|goals| Self::read_in(goals, goal))
+    }
+
+    fn read_in(goals: &Goals, goal: u64) -> Self {
+        use crate::units::location::OrderPoint;
+        if let Some(record) = goals.get_raw(goal) {
+            return Self { base: Some(snapshot(record)), point: OrderPoint::from_state(&record.state) };
+        }
+        // Standalone replay goals can have a body without an arena record.
+        #[cfg(test)]
+        if let Some(state) = goals.kind_state(goal) {
+            return Self { base: None, point: OrderPoint::from_state(state) };
+        }
+        Self::default()
+    }
+
+    pub(super) fn auto_waypoint(&self) -> Option<bool> {
+        self.base.filter(|b| b.kind == GOAL_LOCATION).map(|_| self.point.location().auto_waypoint)
+    }
+}
+
 /// Returns a copy of a live goal's base fields, if present.
 #[inline]
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
-    let id = crate::ids::GoalId::from_raw(goal)?;
-    with_goals(|g| g.get(id).map(snapshot))
+    crate::ids::GoalId::from_raw(goal)?;
+    GoalOrder::read(goal).base
 }
 
 /// `kActionIdle`
