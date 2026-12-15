@@ -333,14 +333,12 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     let mut session = None;
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
-        (hooks.world_read)(
-            Location::caller(),
-            ReadRequest::State(&mut |world| {
-                session = Some(Arc::clone(&world.ai_session));
-                enabled = world.recording.active();
-            }),
-        );
-        assert!(session.is_some(), "world_read hook must invoke callback once");
+        (hooks.world_write)(Location::caller(), &mut |world| {
+            world.published_rts = hooks.world_address;
+            session = Some(Arc::clone(&world.ai_session));
+            enabled = world.recording.active();
+        });
+        assert!(session.is_some(), "world_write hook must invoke callback once");
         (hooks, enabled)
     });
     if session.is_none() {

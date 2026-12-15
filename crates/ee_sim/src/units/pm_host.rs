@@ -12,7 +12,7 @@ use crate::app::capture_record;
 use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
-use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
+use crate::units::host_fwd::with_unit_and_class;
 use crate::units::pm::{
     EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
 };
@@ -775,22 +775,14 @@ impl FlightHost for Game {
         })
         .unwrap_or_else(|| EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() })
     }
-    fn missile_motion(&mut self, obj: u64) -> (EeCombatFlightIn, f32) {
-        with_world_unit(obj, |world, _, u| {
-            let mut input = EeCombatFlightIn {
-                location: flat(&u.physical_model.location),
-                step: game_tick(world).tick_seconds,
-                speed: u.complex.mVelocity,
-                ..Default::default()
-            };
-            let Some(stats) = u.unit.mStats.and_then(|s| world.upgrade(s.raw_u64())) else { return (input, 0.) };
-            input.max_speed = stats.fields.mMaxVelocity;
-            input.accel = stats.fields.mAcceleration;
-            input.max_angular = stats.fields.mMaxAngularVelocity;
-            (input, stats.fields.mBC)
-        })
-        .unwrap_or_else(|| {
-            (EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() }, 0.)
+    fn move_missile(
+        &mut self,
+        obj: u64,
+        target: Option<[f32; 3]>,
+    ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
+        crate::units::step::UnitStep::live(obj, |step| {
+            let seconds = game_tick(step.world).tick_seconds;
+            step.move_missile(seconds, target)
         })
     }
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
@@ -803,9 +795,6 @@ impl FlightHost for Game {
         // SAFETY: live unit on the simulation thread
         crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p);
         p
-    }
-    fn set_velocity(&mut self, obj: u64, bc: f32, v: f32) {
-        edit_unit(obj, |u| crate::units::cu_inline::set_velocity(&mut u.complex, bc, v));
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));

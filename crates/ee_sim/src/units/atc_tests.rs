@@ -34,6 +34,7 @@ struct World {
     requeue_on_reroute: Option<AtcRef>,
     append_on_release: Option<(AtcRef, Unit)>,
     released: Vec<usize>,
+    clearance_at_release: Vec<bool>,
 }
 
 fn u(n: usize) -> Unit {
@@ -49,10 +50,29 @@ impl World {
     }
 }
 
-impl AtcHost for World {
-    fn weight(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).weight as i32
+impl PlaneRecords for World {
+    fn weight(&self, _: &crate::World, unit: Unit) -> i32 {
+        self.units[&(unit as usize)].weight as i32
     }
+    fn slot_room(&self, _: &crate::World, slot: &Slot) -> i32 {
+        let airport = &self.units[&(slot.airport_ptr() as usize)];
+        slot.room(
+            airport.cargo_room as i32,
+            |p| airport.cargo.contains(&p),
+            |p| self.units[&(p as usize)].weight as i32,
+        )
+    }
+    fn set_clearance(&mut self, _: &mut crate::world::Units, unit: Unit, requested: bool) -> bool {
+        let plane = self.unit(unit);
+        if requested && plane.hp as i32 <= 0 {
+            return false;
+        }
+        plane.clearance = requested;
+        requested
+    }
+}
+
+impl AtcHost for World {
     fn capacity(&mut self, unit: Unit) -> i32 {
         self.unit(unit).capacity as i32
     }
@@ -61,31 +81,14 @@ impl AtcHost for World {
     }
     fn dereference(&mut self, unit: Unit) {
         self.released.push(unit as usize);
+        self.clearance_at_release.push(self.units[&(unit as usize)].clearance);
         self.unit(unit).refs -= 1;
         if let Some((control, airport)) = self.append_on_release.take() {
             add_airport(control, self, airport);
         }
     }
-    fn set_clearance(&mut self, unit: Unit, requested: bool) -> bool {
-        if requested && self.hit_points(unit) <= 0 {
-            return false;
-        }
-        self.unit(unit).clearance = requested;
-        requested
-    }
     fn hit_points(&mut self, unit: Unit) -> i32 {
         self.unit(unit).hp as i32
-    }
-    fn slot_room(&mut self, control: AtcRef, index: usize) -> i32 {
-        control.with(|a| {
-            let slot = &a.slots[index];
-            let airport = &self.units[&(slot.airport_ptr() as usize)];
-            slot.room(
-                airport.cargo_room as i32,
-                |p| airport.cargo.contains(&p),
-                |p| self.units[&(p as usize)].weight as i32,
-            )
-        })
     }
     fn family(&mut self, unit: Unit) -> i64 {
         self.unit(unit).family
@@ -438,5 +441,26 @@ fn destroy_rechecks_slots_after_reentrant_dereference() {
     w.released.clear();
     destroy(p, &mut w);
     assert_eq!(w.released, [1, 11, 10, 2, 3, 4]);
+    assert!(w.units.values().all(|unit| unit.refs == 0));
+}
+
+#[test]
+fn removing_a_plane_reenters_before_revocation_and_keeps_the_next_item() {
+    let (mut w, p) = world();
+    w.add(4, airport(4, 4, (8, 8)));
+    for n in [10, 11] {
+        assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
+        w.unit(u(n)).clearance = true;
+    }
+    w.append_on_release = Some((p, u(4)));
+    remove_from_entry(p, &mut w, 0, u(10));
+    assert_eq!(p.slot_count(), 4);
+    assert_eq!(p.airport(3), u(4));
+    assert_eq!(p.item(0, true, 0).unwrap().unit_ptr(), u(11));
+    assert_eq!(w.released, [10]);
+    assert_eq!(w.clearance_at_release, [true]);
+    assert!(!w.units[&10].clearance);
+    assert!(w.units[&11].clearance);
+    destroy(p, &mut w);
     assert!(w.units.values().all(|unit| unit.refs == 0));
 }

@@ -640,6 +640,19 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 }
 
 #[test]
+fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
+    let record = FakeWorld::default();
+    let mut owner = crate::World::new();
+    let standalone = crate::World::new();
+    owner.published_rts = addr(&record) as u64;
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), owner.published_rts);
+    assert!(WorldView::from_world(&standalone).is_none());
+    owner.clear();
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
+    assert!(read_token().view().is_none());
+}
+
+#[test]
 fn simultaneous_world_views_keep_their_own_records_and_options() {
     let mut first = FakeWorld::default();
     first.rts.mNumPlayers = 4;

@@ -452,7 +452,6 @@ impl GoalSplitHost for FfiSplit<'_> {
         }
         let request = match op {
             GoalOp::RandomContinent => GoalService::RandomContinent,
-            GoalOp::NodeNewClass => GoalService::ResearchedClass { node: a },
             GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
             GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
             GoalOp::RefreshGroup => GoalService::RefreshGroup,

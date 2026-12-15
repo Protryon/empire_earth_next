@@ -1382,8 +1382,8 @@ impl<'t> WorldView<'t> {
         self.physics().map_or(0, |p| p.get().mTickTimeMs as i64)
     }
     /// The world (`&gWorld`), borrowing `world` directly without a [`WorldRead`] token.
-    pub fn from_world(_world: &'t crate::World) -> Option<Self> {
-        Self::at(crate::world::game_hooks::world_address())
+    pub fn from_world(world: &'t crate::World) -> Option<Self> {
+        Self::at(world.published_rts)
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
