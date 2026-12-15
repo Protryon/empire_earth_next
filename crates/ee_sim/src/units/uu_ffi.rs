@@ -298,35 +298,50 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
     count
 }
 
+/// Use the utility's initial unit read for both its inputs and its replay id.
+/// The note can call into diagnostics, so open it after releasing the records.
+fn recorded_actor(kind: u32, unit: u64) -> (Note, uu::UuView) {
+    let (record, recording) = super::uu_cases::read_records(|reader| {
+        (uu::UuView(uu::unit_record(reader.0, unit)), reader.0.shared.recording.clone())
+    });
+    let n = Note::for_recording(kind, Some(&recording));
+    n.i(recorded_id(&record));
+    (n, record)
+}
+
 pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(36);
-    n.u(unit).t(tiles);
-    uu::footprint_tiles(&mut Game, unit, tiles);
+    let (n, record) = recorded_actor(36, unit);
+    n.t(tiles);
+    uu::footprint_from(&mut Game, record, tiles);
     n.t(tiles);
 }
 
 pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(44);
-    n.u(unit).t(tiles);
-    uu::resource_spots(&mut Game, unit, tiles);
+    use uu::PlacementReader;
+    let (map, record, recording) = super::uu_cases::read_records(|reader| {
+        (reader.map_handle(), reader.record(unit), reader.0.shared.recording.clone())
+    });
+    let n = Note::for_recording(44, Some(&recording));
+    n.i(recorded_id(&record)).t(tiles);
+    uu::resource_spots(&mut Game, record, map, tiles);
     n.t(tiles);
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
-    let n = Note::begin(16);
+    let (n, record) = recorded_actor(16, unit);
     let mut units = Vec::new();
-    n.u(unit).us(&units);
-    let found = uu::farm_drop_sites(&mut Game, unit, &mut units);
+    n.us(&units);
+    let found = uu::farm_drop_sites(&mut Game, record, &mut units);
     n.b(found).us(&units);
     (found, units)
 }
 
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let n = Note::begin(17);
-    n.u(unit).i(i64::from(free_only)).i((*ring).into());
-    let farm = uu::find_free_farm(&mut Game, unit, free_only, ring);
+    let (n, record) = recorded_actor(17, unit);
+    n.i(i64::from(free_only)).i((*ring).into());
+    let farm = uu::find_free_farm(&mut Game, record, free_only, ring);
     let complex = with_unit(farm, |f| f.complex_unit_handle());
     n.u(complex).i((*ring).into());
     complex
@@ -441,11 +456,18 @@ pub fn find_place_on_tile(
 /// # Safety
 /// `EEGetTilesAroundUnit` (5): the tiles around `target` (its tile and size) for `unit`.
 pub(crate) fn tiles_around(unit: u64, target: u64, range: i32, corners: i32, virtual_call: bool) -> Vec<Tile> {
-    let n = Note::begin(5);
-    n.u(unit).u(target).i(range.into()).i(corners.into()).b(virtual_call);
-    let (x, y, size) = foot_of(target);
-    let tiles =
-        uu::tiles_around(&mut Game, unit, target, x as i32, y as i32, size as i32, range, corners, virtual_call);
+    let (actor, destination, (x, y), size, recording) = super::uu_cases::read_records(|reader| {
+        let world = reader.0;
+        let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
+        let dst = UnitView::from_world_handle(world, target);
+        let id = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
+        let origin = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
+        let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
+        (actor, id, origin, size, world.shared.recording.clone())
+    });
+    let n = Note::for_recording(5, Some(&recording));
+    n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
+    let tiles = uu::tiles_around(&mut Game, unit, target, x as i32, y as i32, size, range, corners, virtual_call);
     n.t(&tiles);
     tiles
 }
@@ -629,9 +651,15 @@ pub fn ee_units_uu_unit_block_takes(
     height: i32,
     ignore_owner: i32,
 ) -> u8 {
-    let n = Note::begin(12);
-    n.u(unit).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).i(ignore_owner.into());
-    let player = with_unit(unit, |u| u.player().map_or(0, |p| p.handle()));
+    let (id, player, recording) = super::uu_cases::read_records(|reader| {
+        let world = reader.0;
+        let actor = UnitView::from_world_handle(world, unit);
+        let id = actor.as_ref().map_or(-2, |u| i64::from(u.id()));
+        let player = actor.and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
+        (id, player, world.shared.recording.clone())
+    });
+    let n = Note::for_recording(12, Some(&recording));
+    n.i(id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).i(ignore_owner.into());
     let r = uu_place::block_takes(&mut Game, player, unit_type, x, y, width, height, ignore_owner != 0);
     n.b(r);
     u8::from(r)
@@ -931,12 +959,9 @@ pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i3
 
 /// `EEDepositLoad` (84).
 pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
-    let n = Note::begin(84);
-    if n.on() {
-        let (amount, kind) = with_unit(unit, |u| (u.resource_amount(), u.resource_type() as i64));
-        n.u(unit).u(container).i(amount).i(kind);
-    }
-    uu_world::deposit_load(&mut Game, unit, container);
+    let (n, load) = recorded_actor(84, unit);
+    n.u(container).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
+    uu_world::deposit_load(&mut Game, unit, container, load);
 }
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
@@ -952,8 +977,10 @@ pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
 
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
 pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
-    let a = with_unit(unit, |u| u.location());
-    let b = with_unit(other, |u| u.location());
+    let [a, b] = super::uu_cases::read_records(|reader| {
+        [unit, other]
+            .map(|handle| UnitView::from_world_handle(reader.0, handle).map_or([0.0; 3], |u| u.location_in(reader.0)))
+    });
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
 }
 
@@ -971,9 +998,15 @@ pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
 
 /// `EEGetAimPoint` (63).
 pub fn aim_point(unit: u64, target: [f32; 3]) -> [f32; 3] {
-    let n = Note::begin(63);
-    n.u(unit).p(target);
-    let (position, range) = with_unit(unit, |u| (u.location(), u.stats().map_or(0.0, |s| s.range())));
+    let ((id, position, range), recording) = super::uu_cases::read_records(|reader| {
+        let world = reader.0;
+        let input = UnitView::from_world_handle(world, unit).map_or((-2, [0.0; 3], 0.0), |u| {
+            (i64::from(u.id()), u.location_in(world), u.stats().map_or(0.0, |s| s.range()))
+        });
+        (input, world.shared.recording.clone())
+    });
+    let n = Note::for_recording(63, Some(&recording));
+    n.i(id).p(target);
     let p = uu_reads::aim_point(position, target, range);
     n.p(p);
     p

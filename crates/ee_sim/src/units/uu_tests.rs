@@ -639,16 +639,18 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     // the granary class (size 1: nine rings)
     m.add(15, 15, UU_TYPE_GRANARY, 3, |_| {});
     let farm = m.add(6, 10, UU_TYPE_FARM, 1, |_| {});
+    let farmer = UuView(m.unit(me));
+    let plot = UuView(m.unit(farm));
     let mut ring = 0;
-    assert_eq!(find_free_farm(&mut m, me, false, &mut ring), farm);
+    assert_eq!(find_free_farm(&mut m, farmer, false, &mut ring), farm);
     assert_eq!(ring, 2);
     let mut ring = 2;
-    assert_eq!(find_free_farm(&mut m, me, false, &mut ring), 0);
+    assert_eq!(find_free_farm(&mut m, farmer, false, &mut ring), 0);
     assert_eq!(ring, 9);
     let mut out = Vec::new();
-    assert!(!farm_drop_sites(&mut m, farm, &mut out));
+    assert!(!farm_drop_sites(&mut m, plot, &mut out));
     let g = m.add(7, 11, UU_TYPE_GRANARY, 1, |_| {});
-    assert!(farm_drop_sites(&mut m, farm, &mut out));
+    assert!(farm_drop_sites(&mut m, plot, &mut out));
     assert_eq!(out, vec![g]);
 }
 
@@ -660,13 +662,17 @@ fn footprints_and_resource_spots() {
     footprint_tiles(&mut m, big, &mut out);
     assert_eq!(out, vec![[4, 4], [4, 5], [5, 4], [5, 5]]);
     let mut spots = Vec::new();
-    resource_spots(&mut m, big, &mut spots);
+    let resource = UuView(m.unit(big));
+    let map = m.map();
+    resource_spots(&mut m, resource, 0, &mut spots);
+    assert!(spots.is_empty());
+    resource_spots(&mut m, resource, map, &mut spots);
     // the ring of a 4-square around (3, 3): the corners first, then the sides
     assert_eq!(spots.len(), 4 + 16);
     assert_eq!(spots[0], [2, 2]);
     m.add(2, 2, 81, 1, |_| {});
     let mut spots = Vec::new();
-    resource_spots(&mut m, big, &mut spots);
+    resource_spots(&mut m, resource, map, &mut spots);
     assert_eq!(spots.len(), 19);
     let (d, at) = nearest_footprint_tile(&mut m, big, [7.0, 7.0, 0.0]);
     assert_eq!((d, at), (2.5 * 2.5 / 2.5 * 0.0 + 1.5 * 1.5 * 2.0, [5, 5]));

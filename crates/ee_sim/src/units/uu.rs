@@ -934,6 +934,10 @@ pub(super) fn player_units_of_type_in(
 /// `unsigned long`s.
 pub fn footprint_tiles<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Tile>) {
     let unit = UuView(h.unit(obj));
+    footprint_from(h, unit, out);
+}
+
+pub(super) fn footprint_from<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Vec<Tile>) {
     let cls = unit.class();
     let y = unit.tile_y() as u32;
     let mut size = cls.tile_size() as u32;
@@ -983,12 +987,10 @@ pub fn footprint_tiles<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Ti
 
 /// `EEGetResourceSpots` (0x24c6fc): appends the tiles around the unit (the ring's corners first, then its sides) that
 /// are empty or hold only citizens and units the unit's complex unit may pass that are not foundations.
-pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Tile>) {
-    let map = h.map();
+pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, out: &mut Vec<Tile>) {
     if map == 0 {
         return;
     }
-    let unit = UuView(h.unit(obj));
     let size = unit.class().tile_size() + 2;
     let (x, y) = (unit.tile_x() - 1, unit.tile_y() - 1);
     let mut tiles = ring_corners(h, 0, x, y, size, size);
@@ -1024,8 +1026,7 @@ pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<Til
 
 /// `EEGetFarmDropSites` (0x245903): appends the unit's player's granaries on the corners and sides of its footprint
 /// (and on it, for a granary); whether `out` holds any.
-pub fn farm_drop_sites<H: UuHost + ?Sized>(h: &mut H, obj: u64, out: &mut Vec<u64>) -> bool {
-    let unit = UuView(h.unit(obj));
+pub fn farm_drop_sites<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &mut Vec<u64>) -> bool {
     let cls = unit.class();
     let size = cls.tile_size();
     let (x, y) = (unit.tile_x(), unit.tile_y());
@@ -1092,8 +1093,7 @@ impl super::step::UnitStep<'_> {
 /// `EEFindFreeFarm` (0x245a19): the unit's player's first farm (or robotic farm) on the slot tiles ring by ring from
 /// `ring` (free: a built farm nobody works or an unbuilt one nobody builds, with `free_only`); the units of every
 /// ring so far are read again each ring, as the C++'s list grows. The ring reached goes back.
-pub fn find_free_farm<H: UuHost + ?Sized>(h: &mut H, obj: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let unit = UuView(h.unit(obj));
+pub fn find_free_farm<H: UuHost + ?Sized>(h: &mut H, unit: UuView, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring;
     let last = town_center_last_ring(h);
     let from = [unit.tile_x(), unit.tile_y()];

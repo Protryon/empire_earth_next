@@ -1142,11 +1142,10 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 /// `EEDepositLoad` (0x245284): the unit's load into the container's player's stock (the variant's factor; stone,
 /// gold and iron from a site near a town building, or food from a farm near a granary, gain its garrison's bonus,
 /// with the effect), its statistic series, and the unit's load emptied.
-pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64) {
-    let u = h.unit(unit);
-    let kind = UuView(u).resource_type();
+pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, load: UuView) {
+    let kind = load.resource_type();
     h.can_take(container, unit, kind);
-    let carried = UuView(u).resource_amount();
+    let carried = load.resource_amount();
     let (factor, c) = h.deposit_site(container);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
