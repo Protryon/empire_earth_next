@@ -582,13 +582,8 @@ impl PlayerHost for Game<'_> {
             }
         });
     }
-    fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)> {
-        let (handle, enabled, ai_kind, unit_type) = world_read(|t| {
-            let c = crate::world::ClassView::by_index(t, class as usize)?;
-            Some((c.handle(), c.unit_class().fields.mIsEnabled, c.ai_kind(), c.unit_type()))
-        })?;
-        (enabled && super::player_game::favorite_screen(self.ctx(), handle, kind, epoch as i64))
-            .then_some((ai_kind as i32, unit_type as i32))
+    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)> {
+        super::player_game::favorite_candidates(self.ctx(), kind, epoch)
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
         self.ctx().edit_fields(|r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
@@ -628,10 +623,6 @@ impl PlayerHost for Game<'_> {
         })
         .unwrap_or_default()
     }
-}
-
-fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::cp::cp_world_read(f)
 }
 
 impl Game<'_> {
