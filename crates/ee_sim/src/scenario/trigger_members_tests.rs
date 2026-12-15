@@ -120,3 +120,181 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
         .is_empty());
     store::remove_element(t);
 }
+
+#[test]
+fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks() {
+    use crate::scenario::lists::{names_in, NameList};
+    use crate::scenario::objeval::{self, ObjectTable};
+    use crate::scenario::store::during_load_for;
+    use crate::world::game_hooks::GameWorld;
+    use std::sync::Mutex;
+
+    struct TestOwner(Mutex<crate::World>);
+
+    impl GameWorld for TestOwner {
+        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            f(&self.0.try_lock().expect("non-reentrant World read"));
+        }
+        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            f(&mut self.0.try_lock().expect("non-reentrant World write"));
+        }
+    }
+
+    struct ReentrantHost<'a> {
+        owner: &'a dyn GameWorld,
+        trigger: ScenarioElementId,
+        object: ScenarioElementId,
+        rewritten_effect: u32,
+        units: Vec<i32>,
+    }
+
+    impl Host for ReentrantHost<'_> {
+        fn object_unit(&mut self, _: i32) -> Option<crate::scenario::host::ObjectUnit> {
+            Some(crate::scenario::host::ObjectUnit { alive: true, complex: true, ..Default::default() })
+        }
+
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            match op {
+                ScenarioRead::Condition(0) => {
+                    // Re-enter the same world mid-trigger-evaluation (as Pacific scenario
+                    // callbacks do) without tripping a nested borrow or touching the other world.
+                    self.owner.update(|world| {
+                        let s = world.scenario_mut();
+                        assert!(!s.trigger(self.trigger).mFields.mHasFired);
+                        s.trigger_entries(self.trigger).set_effect(0, 0, self.rewritten_effect);
+                    });
+                    1
+                }
+                ScenarioRead::ContextUnitCount => self.units.len() as i64,
+                ScenarioRead::ContextUnitAt(i) => i64::from(self.units[i as usize]),
+                _ => 0,
+            }
+        }
+
+        fn rebuild_player_units(
+            &mut self,
+            _players: &[i32],
+            _filter: &crate::scenario::object::EeScenarioObjectFilter,
+        ) {
+            // Re-enter the same world mid-object-evaluation and mutate the object's fields.
+            self.owner.update(|world| {
+                let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                obj.mFields.mMaxCount = 1;
+            });
+            self.units = vec![101, 202];
+        }
+
+        fn edit_object(&mut self, edit: objeval::ObjectEdit) {
+            match edit {
+                objeval::ObjectEdit::Clear => self.units.clear(),
+                objeval::ObjectEdit::Truncate(n) => self.units.truncate(n),
+                _ => {}
+            }
+        }
+    }
+
+    let cell_a = TestOwner(Mutex::new(crate::World::new()));
+    let cell_b = TestOwner(Mutex::new(crate::World::new()));
+    let world_a: &dyn GameWorld = &cell_a;
+    let world_b: &dyn GameWorld = &cell_b;
+
+    let setup = |owner: &dyn GameWorld, trig_name: &str, obj_name: &str, delay: u32, effect_id: u32| {
+        owner.update(|w| {
+            let s = w.scenario_mut();
+            let mgr = s.new_manager();
+            let trig = s.new_element(ScenarioElementKind::Triggers);
+            let obj = s.new_element(ScenarioElementKind::Objects);
+            let cond = s.new_element(ScenarioElementKind::Conditions);
+            s.trigger_mut(trig).mName.assign_str(trig_name);
+            s.trigger_mut(trig).mFields.mIsInCinematic = true;
+            s.trigger_entries(trig).set_effect(0, delay, effect_id);
+            {
+                let o = s.element_mut(obj).unwrap().as_object_mut().unwrap();
+                o.mName.assign_str(obj_name);
+                o.mFields.mIsSelectOnMap = false;
+                o.mFields.mIsDynamic = true;
+                o.mFields.mMaxCount = 2;
+            }
+            {
+                let c = s.element_mut(cond).unwrap().as_condition_mut().unwrap();
+                c.mFields.mType = 1;
+                c.mFields.mObjectIndex = 0;
+            }
+            let m = s.manager_mut(mgr).unwrap();
+            m.lists.list_mut(ScenarioElementKind::Triggers).push(trig);
+            m.lists.list_mut(ScenarioElementKind::Objects).push(obj);
+            m.lists.list_mut(ScenarioElementKind::Conditions).push(cond);
+            (mgr, trig, obj, cond)
+        })
+    };
+
+    let (mgr_a, trig_a, obj_a, cond_a) = setup(world_a, "MeatGrinder", "CarrierA", 2, 11);
+    let (mgr_b, trig_b, obj_b, cond_b) = setup(world_b, "CarrierStrike", "CarrierB", 5, 22);
+
+    // Identical generational IDs in both worlds.
+    assert_eq!((mgr_a, trig_a, obj_a, cond_a), (mgr_b, trig_b, obj_b, cond_b));
+
+    // Scoped loading flag on world_a never touches world_b or the global fallback world.
+    during_load_for(world_a, true, || {
+        assert!(world_a.inspect(|w| w.scenario().loading_scenario()));
+        assert!(!world_b.inspect(|w| w.scenario().loading_scenario()));
+        assert!(!crate::scenario::world_views::read_world(|w| w.scenario().loading_scenario()));
+    });
+    assert!(!world_a.inspect(|w| w.scenario().loading_scenario()));
+
+    // Name resolution stays isolated across identical manager/element IDs.
+    assert_eq!(world_a.update(|w| names_in(w.scenario_mut(), mgr_a, NameList::Triggers)), [b"MeatGrinder".to_vec()]);
+    assert_eq!(world_b.update(|w| names_in(w.scenario_mut(), mgr_b, NameList::Triggers)), [b"CarrierStrike".to_vec()]);
+    assert_eq!(
+        world_a.update(|w| names_in(w.scenario_mut(), mgr_a, NameList::Conditions)),
+        [b"<CarrierA Exists>".to_vec()],
+    );
+    assert_eq!(
+        world_b.update(|w| names_in(w.scenario_mut(), mgr_b, NameList::Conditions)),
+        [b"<CarrierB Exists>".to_vec()],
+    );
+
+    // Re-entrant object evaluation on world_a updates mMaxCount -> 1 and truncates only world_a's list.
+    let mut obj_table_a = ObjectTable {
+        owner: world_a,
+        host: ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() },
+        object: obj_a,
+    };
+    assert!(objeval::evaluate(&mut obj_table_a, false));
+    assert_eq!(obj_table_a.host.units, [101]);
+    assert_eq!(world_b.inspect(|w| w.scenario().element(obj_b).unwrap().as_object().unwrap().mFields.mMaxCount), 2,);
+
+    // Interleaved re-entrant trigger evaluation across world_a and world_b.
+    let timed_a = evaluate(
+        world_a,
+        &mut ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() },
+        trig_a,
+        10.0,
+        || true,
+    );
+    assert_eq!(timed_a, [trigger::EeScenarioTimedEffect { effect: 11, time: 2010 }]);
+
+    // world_b's identical trigger ID has NOT fired yet and still holds its own effect (22).
+    world_b.inspect(|w| {
+        assert!(!w.scenario().trigger(trig_b).mFields.mHasFired);
+        assert_eq!(w.scenario().trigger_entry(trig_b, Effects, 0).value, 22);
+    });
+
+    let timed_b = evaluate(
+        world_b,
+        &mut ReentrantHost { owner: world_b, trigger: trig_b, object: obj_b, rewritten_effect: 88, units: Vec::new() },
+        trig_b,
+        20.0,
+        || true,
+    );
+    assert_eq!(timed_b, [trigger::EeScenarioTimedEffect { effect: 22, time: 5020 }]);
+
+    world_a.inspect(|w| {
+        assert!(w.scenario().trigger(trig_a).mFields.mHasFired);
+        assert_eq!(w.scenario().trigger_entry(trig_a, Effects, 0).value, 77);
+    });
+    world_b.inspect(|w| {
+        assert!(w.scenario().trigger(trig_b).mFields.mHasFired);
+        assert_eq!(w.scenario().trigger_entry(trig_b, Effects, 0).value, 88);
+    });
+}

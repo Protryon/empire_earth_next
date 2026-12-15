@@ -190,7 +190,7 @@ mod live {
                     )
                 })
                 .unwrap_or_default();
-            crate::units::uck_kinds::game::action_changed(class, unit);
+            crate::units::uck_kinds::game::action_for_owner(self.scene.owner(), class, unit);
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
             self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);

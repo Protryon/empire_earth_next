@@ -9,12 +9,16 @@ use crate::combat::walks::EeCombatHandle;
 
 /// Keep related record lookups on one world borrow. Host tests can provide their own
 /// isolated world without installing a simulation or changing another test's reads.
-pub(super) fn read_records<R>(#[cfg(test)] fixture: Option<&crate::World>, read: impl FnOnce(&crate::World) -> R) -> R {
+pub(super) fn read_records<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    #[cfg(test)] fixture: Option<&crate::World>,
+    read: impl FnOnce(&crate::World) -> R,
+) -> R {
     #[cfg(test)]
     if let Some(world) = fixture {
         return read(world);
     }
-    crate::combat::world_views::read_world(read)
+    crate::combat::world_views::inspect_or_global(owner, read)
 }
 
 /// Fields used by combat queries and goal evaluation.

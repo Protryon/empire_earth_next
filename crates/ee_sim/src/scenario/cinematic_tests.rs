@@ -63,6 +63,13 @@ impl Cinematic for Log {
     fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId> {
         self.triggers.get(index).copied()
     }
+    fn edit_trigger(
+        &mut self,
+        id: crate::ids::ScenarioElementId,
+        edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
+    ) {
+        crate::scenario::store::with_trigger_mut(id, |tr| edit(&mut tr.mFields));
+    }
     fn post_hide(&mut self) {}
     fn message_count(&mut self) -> usize {
         self.messages.len()

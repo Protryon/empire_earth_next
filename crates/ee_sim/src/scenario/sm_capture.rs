@@ -34,13 +34,17 @@ pub struct CaptureClock {
     pub path: u32,
 }
 
-pub(super) fn capture_area(area: u64) -> Option<super::area_fields::EeScenarioAreaFields> {
-    crate::ids::ScenarioElementId::from_raw(area).and_then(|id| super::store::with_area(id, |a| a.mFields))
+pub(super) fn capture_area(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    area: u64,
+) -> Option<super::area_fields::EeScenarioAreaFields> {
+    let id = crate::ids::ScenarioElementId::from_raw(area)?;
+    owner.inspect(|w| w.scenario().element(id)?.as_area().map(|a| a.mFields))
 }
 
-fn message_count(manager: u64) -> usize {
+fn message_count(owner: &dyn crate::world::game_hooks::GameWorld, manager: u64) -> usize {
     crate::ids::ScenarioManagerId::from_raw(manager)
-        .and_then(|id| super::store::with_manager(id, |m| m.messages.items.len()))
+        .and_then(|id| owner.inspect(|w| w.scenario().manager(id).map(|m| m.messages.items.len())))
         .unwrap_or(0)
 }
 
@@ -224,13 +228,13 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     /// The manager `m`'s record (`m` its packed id), in the scenario store.
     fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
         crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.fields))
+            .and_then(|id| self.w.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.fields)))
             .unwrap_or_default()
     }
     /// `TimedEffects`: the count, then each entry's index, time and flags.
     fn timed(&mut self, m: u64) {
         let entries = crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.timed.entries.clone()))
+            .and_then(|id| self.w.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.timed.entries.clone())))
             .unwrap_or_default();
         self.u32(entries.len() as u32);
         for e in entries {
@@ -287,7 +291,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
 pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
     let mut r = R::new(w, b"SMCE");
     let c: EeScenarioConditionFields = crate::ids::ScenarioElementId::from_raw(condition)
-        .and_then(|id| crate::scenario::store::with_condition(id, |c| c.mFields))
+        .and_then(|id| r.w.owner().inspect(|w| w.scenario().element(id)?.as_condition().map(|c| c.mFields)))
         .unwrap_or_default();
     for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
         r.u32(v as u32);
@@ -320,20 +324,30 @@ pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed:
 
 /// The trigger's state before its Evaluate.
 pub fn trigger_before(trigger: u64) -> EeScenarioCapTriggerBefore {
-    let t = trigger_fields(trigger);
+    let t = crate::ids::ScenarioElementId::from_raw(trigger)
+        .and_then(|id| crate::scenario::store::with_trigger(id, |t| t.mFields))
+        .unwrap_or_default();
+    EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
+}
+
+pub(crate) fn trigger_before_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    trigger: u64,
+) -> EeScenarioCapTriggerBefore {
+    let t = trigger_fields(owner, trigger);
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 
 /// The trigger `trigger`'s record (`trigger` its packed id), in the scenario store.
-fn trigger_fields(trigger: u64) -> EeScenarioTriggerFields {
+fn trigger_fields(owner: &dyn crate::world::game_hooks::GameWorld, trigger: u64) -> EeScenarioTriggerFields {
     crate::ids::ScenarioElementId::from_raw(trigger)
-        .and_then(|id| crate::scenario::store::with_trigger(id, |t| t.mFields))
+        .and_then(|id| owner.inspect(|w| w.scenario().element(id)?.as_trigger().map(|t| t.mFields)))
         .unwrap_or_default()
 }
 
 /// SMTE: a trigger's Evaluate.
 pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    let t = trigger_fields(trigger);
+    let t = trigger_fields(w.owner(), trigger);
     let mut r = R::new(w, b"SMTE");
     r.u32(t.mID as u32);
     r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
@@ -344,7 +358,11 @@ pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapT
     r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
 
     let (conditions, effects) = crate::ids::ScenarioElementId::from_raw(trigger)
-        .and_then(|id| super::store::with_trigger(id, |t| (t.mConditions.items.len(), t.mEffects.items.len())))
+        .and_then(|id| {
+            r.w.owner().inspect(|w| {
+                w.scenario().element(id)?.as_trigger().map(|t| (t.mConditions.items.len(), t.mEffects.items.len()))
+            })
+        })
         .unwrap_or_default();
     r.u32(conditions as u32);
     r.u32(effects as u32);
@@ -392,7 +410,7 @@ pub fn object_end<W: CaptureWorld>(
     let index = r.index_of(ScenarioElementKind::Objects, object);
     r.i32(index);
     let o: EeScenarioObjectFields = crate::ids::ScenarioElementId::from_raw(object)
-        .and_then(|id| crate::scenario::store::with_object(id, |o| o.mFields))
+        .and_then(|id| r.w.owner().inspect(|w| w.scenario().element(id)?.as_object().map(|o| o.mFields)))
         .unwrap_or_default();
     for v in [
         o.mL64,
@@ -470,7 +488,7 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
     let index = r.index_of(ScenarioElementKind::Areas, area);
     r.i32(index);
 
-    let f = capture_area(area).unwrap_or_default();
+    let f = capture_area(r.w.owner(), area).unwrap_or_default();
     r.u32(f.mID as u32);
     r.u32(f.mSelectMode as u32);
     r.i32(f.mAnchor.mX as i32);
@@ -486,15 +504,15 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
 }
 
 /// The effect `effect`'s record (`effect` its packed id), in the scenario store.
-fn effect_fields(effect: u64) -> EeScenarioEffectFields {
+fn effect_fields(owner: &dyn crate::world::game_hooks::GameWorld, effect: u64) -> EeScenarioEffectFields {
     crate::ids::ScenarioElementId::from_raw(effect)
-        .and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
+        .and_then(|id| owner.inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mFields)))
         .unwrap_or_default()
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).
 pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
-    let e = effect_fields(effect);
+    let e = effect_fields(w.owner(), effect);
     let mut r = R::new(w, b"SMEX");
     for v in [
         e.mID,
@@ -586,7 +604,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     if m == 0 {
         return;
     }
-    let e = effect_fields(effect);
+    let e = effect_fields(w.owner(), effect);
     let mut r = R::new(w, b"SMEW");
     r.u32(e.mID as u32);
     let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Effect, effect, file, version));
@@ -650,7 +668,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
         let h = r.text(CaptureText::MediaSection(m, slot));
         r.u64(h);
     }
-    let messages = message_count(m);
+    let messages = message_count(r.w.owner(), m);
     r.u32(messages as u32);
     let pending = r.w.list_len(m, ScenarioElementKind::Pending);
     r.u32(pending as u32);
@@ -676,7 +694,7 @@ fn triggers_state<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, start: bool) {
             r.u32(0xffff_ffff);
             continue;
         }
-        let f = trigger_fields(t);
+        let f = trigger_fields(r.w.owner(), t);
         let mut v = b(f.mIsOn) | (b(f.mHasFired) << 1);
         if start {
             v |= (f.mConditionStartTime as u32) << 2;
@@ -722,7 +740,7 @@ pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenar
     );
     triggers_state(&mut r, m, false);
     r.timed(m);
-    let messages = message_count(m);
+    let messages = message_count(r.w.owner(), m);
     r.u32(messages as u32);
     let f = r.manager_fields(m);
     r.i32(f.mGameResult as i32);

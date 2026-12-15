@@ -1,7 +1,9 @@
 //! Live scenario text transport. Each import owns its line and error buffers.
 
+#[cfg(test)]
+use super::store;
 use super::text::*;
-use super::{lists::Element, store, world_views};
+use super::{lists::Element, world_views};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::wide_text::WideText;
 use ee_base::fs::spec::EeFsSpec;
@@ -43,28 +45,37 @@ fn error_message<F: FormatError>(kind: u32, id: i32, line: &[u8], name: &[u8]) -
     message
 }
 
-fn element_text<R: Default>(slot: u32, element: Element, access: impl FnOnce(&mut WideText) -> R) -> R {
+fn element_text<R: Default>(
+    scene: world_views::ScenarioContext<'_>,
+    slot: u32,
+    element: Element,
+    access: impl FnOnce(&mut WideText) -> R,
+) -> R {
     let id = ScenarioElementId::from_raw(element as usize as u64).expect("live text element");
-    if slot == EE_SCENARIO_TEXT_CHAT {
-        store::with_condition_mut(id, |c| access(&mut c.mChatText)).unwrap_or_default()
-    } else {
-        store::with_effect_mut(id, |e| {
-            access(match slot {
-                EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
-                EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
-                _ => &mut e.mDescription,
-            })
+    scene
+        .update_or_global(|w| {
+            let elem = w.scenario_mut().element_mut(id)?;
+            if slot == EE_SCENARIO_TEXT_CHAT {
+                elem.as_condition_mut().map(|c| access(&mut c.mChatText))
+            } else {
+                elem.as_effect_mut().map(|e| {
+                    access(match slot {
+                        EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
+                        EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
+                        _ => &mut e.mDescription,
+                    })
+                })
+            }
         })
         .unwrap_or_default()
-    }
 }
 
 impl<F: FormatError> Text for Document<'_, F> {
     fn text(&mut self, slot: u32, element: Element) -> Vec<u8> {
-        element_text(slot, element, |s| s.bytes_vec())
+        element_text(self.scene, slot, element, |s| s.bytes_vec())
     }
     fn set_text(&mut self, slot: u32, element: Element, text: &[u8]) {
-        element_text(slot, element, |s| s.assign_bytes(before_nul(text)));
+        element_text(self.scene, slot, element, |s| s.assign_bytes(before_nul(text)));
     }
     fn players(&mut self) -> u32 {
         self.scene.players() as u32
@@ -106,19 +117,36 @@ impl<F: FormatError> Text for Document<'_, F> {
         Some(line)
     }
     fn clear_errors(&mut self) {
-        store::with_manager_mut(self.manager, |mgr| mgr.data.mImportErrors.clear());
+        let manager = self.manager;
+        self.scene.update_or_global(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.data.mImportErrors.clear();
+            }
+        });
     }
     fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
         let message = error_message::<F>(kind, id, line, name);
-        store::with_manager_mut(self.manager, |mgr| mgr.data.mImportErrors.push(&message));
+        let manager = self.manager;
+        self.scene.update_or_global(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.data.mImportErrors.push(&message);
+            }
+        });
     }
     fn media(&mut self, slot: u32) -> Vec<u8> {
-        store::with_manager_mut(self.manager, |mgr| mgr.media_strings.section(slot as usize).bytes_vec())
+        let manager = self.manager;
+        self.scene
+            .update_or_global(|w| {
+                w.scenario_mut().manager_mut(manager).map(|mgr| mgr.media_strings.section(slot as usize).bytes_vec())
+            })
             .unwrap_or_default()
     }
     fn set_media(&mut self, slot: u32, text: &[u8]) {
-        store::with_manager_mut(self.manager, |mgr| {
-            mgr.media_strings.section(slot as usize).assign_bytes(before_nul(text))
+        let manager = self.manager;
+        self.scene.update_or_global(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.media_strings.section(slot as usize).assign_bytes(before_nul(text));
+            }
         });
     }
 }

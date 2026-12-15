@@ -9,7 +9,7 @@
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
 #[cfg(not(test))]
-use super::world_views::{read_unit, read_world, write_unit};
+use super::world_views::{inspect_or_global, read_unit_for, write_unit_for};
 #[cfg(not(test))]
 use crate::world::UnitView;
 use std::cell::RefCell;
@@ -79,6 +79,9 @@ const PI: f32 = std::f32::consts::PI;
 
 /// The world's reads of the bodies here (`EeCombatQueryHost` over the C++, a mock in the tests).
 pub trait QueryHost: QueryReads {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn complex_unit(&mut self, object: u64) -> u64;
     fn previous_part(&mut self, object: u64) -> u64;
     fn unit_owner(&mut self, object: u64) -> u64;
@@ -560,6 +563,7 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 
     pub(super) fn read_records<R>(&mut self, f: impl FnOnce(&crate::World) -> R) -> R {
         store::read_records(
+            self.host.world_owner(),
             #[cfg(test)]
             self.world,
             |w| {
@@ -571,6 +575,9 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 }
 
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        self.host.world_owner()
+    }
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.read_records(|w| match store::unit_of_in(w, object)?.complex {
             EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
@@ -656,6 +663,7 @@ pub type CombatIntersectsFn =
 /// The internal host of the reads (see [`QueryHost`]; `ctx` is the call's query context).
 #[derive(Clone, Copy)]
 pub struct EeCombatQueryHost<'a> {
+    pub owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     pub ctx: Option<&'a RefCell<QueryContext>>,
     /// the location's `mMatrix` row by row
     pub location: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16],
@@ -665,9 +673,14 @@ pub struct EeCombatQueryHost<'a> {
 }
 
 impl QueryHost for EeCombatQueryHost<'_> {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        self.owner
+    }
     #[cfg(not(test))]
     fn complex_unit(&mut self, object: u64) -> u64 {
-        read_world(|w| UnitView::from_world_handle(w, object).map_or(0, |u| u.complex_unit_handle_in(w)))
+        inspect_or_global(self.owner, |w| {
+            UnitView::from_world_handle(w, object).map_or(0, |u| u.complex_unit_handle_in(w))
+        })
     }
     #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
@@ -675,7 +688,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn previous_part(&mut self, object: u64) -> u64 {
-        read_world(|w| {
+        inspect_or_global(self.owner, |w| {
             UnitView::from_world_handle(w, object)
                 .and_then(|u| u.previous_part_id())
                 .and_then(|id| w.units().handle_of(id))
@@ -688,7 +701,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn unit_owner(&mut self, object: u64) -> u64 {
-        read_world(|w| {
+        inspect_or_global(self.owner, |w| {
             UnitView::from_world_handle(w, object)
                 .and_then(|u| u.owner_id())
                 .and_then(|id| w.units().handle_of(id))
@@ -701,7 +714,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn goal_target(&mut self, object: u64) -> u64 {
-        crate::combat::cg_query::cgq_shot_target(object)
+        crate::combat::cg_query::shot_target_for(self.owner, object)
     }
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64 {
@@ -717,7 +730,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
-        read_unit(object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
+        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
@@ -725,7 +738,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn next_on_tile(&mut self, object: u64) -> u64 {
-        read_unit(object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
+        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn next_on_tile(&mut self, object: u64) -> u64 {
@@ -735,7 +748,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn attack_target(&mut self) -> u64 {
         let Some(ctx) = self.ctx else { return 0 };
         let goal = ctx.borrow().goal;
-        crate::combat::goal_attack::ee_combat_attack_of(goal).target
+        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
     }
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
@@ -743,8 +756,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn active_goal_target(&mut self, object: u64) -> u64 {
-        let goal = read_world(|w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()));
-        goal.map_or(0, |goal| crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+        let goal =
+            inspect_or_global(self.owner, |w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()));
+        goal.map_or(0, |goal| crate::combat::goal_attack::attack_of_for(self.owner, goal).target)
     }
     #[cfg(test)]
     fn active_goal_target(&mut self, object: u64) -> u64 {
@@ -752,13 +766,13 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn mark_firing_high(&mut self, object: u64) {
-        write_unit(object, |u| u.complex.mIsFiringHigh = true);
+        write_unit_for(self.owner, object, |u| u.complex.mIsFiringHigh = true);
     }
     #[cfg(test)]
     fn mark_firing_high(&mut self, _object: u64) {}
     #[cfg(not(test))]
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
-        write_unit(object, |u| u.complex.mWeaponTagPoint = tag);
+        write_unit_for(self.owner, object, |u| u.complex.mWeaponTagPoint = tag);
     }
     #[cfg(test)]
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
@@ -772,10 +786,26 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
+        #[cfg(not(test))]
+        if let Some(owner) = self.owner {
+            let m =
+                owner.inspect(|w| UnitView::from_world_handle(w, object).map_or([[0.0; 4]; 4], |u| u.transform_in(w)));
+            return GeTransformation { m };
+        }
         matrix(&(self.location)(self.ctx, object))
     }
     fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
         let rows = [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z];
+        #[cfg(not(test))]
+        if let Some(owner) = self.owner {
+            let me = self.ctx.map_or(0, |c| c.borrow().unit);
+            return owner.inspect(|w| {
+                let (Some(a), Some(b)) = (w.units().get_by_handle(me), w.units().get_by_handle(candidate)) else {
+                    return false;
+                };
+                crate::geom::collision::units_scaled_walk(w.collision(), a, b, segment.then_some(&rows), lod, scale)
+            });
+        }
         (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0
     }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {

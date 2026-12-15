@@ -699,7 +699,7 @@ pub fn names(manager: crate::ids::ScenarioManagerId, which: NameList) -> Vec<Vec
     super::world_views::write_world(|world| names_in(world.scenario_mut(), manager, which))
 }
 
-fn names_in(
+pub fn names_in(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     which: NameList,
@@ -750,14 +750,37 @@ fn names_in(
 
 /// A manager's editable lists.
 #[cfg(not(test))]
-pub struct LiveLists {
+pub struct LiveLists<'a> {
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     manager: crate::ids::ScenarioManagerId,
 }
 
 #[cfg(not(test))]
-impl LiveLists {
+impl LiveLists<'static> {
     pub fn new(manager: crate::ids::ScenarioManagerId) -> Self {
-        Self { manager }
+        Self { owner: None, manager }
+    }
+}
+
+#[cfg(not(test))]
+impl<'a> LiveLists<'a> {
+    pub(crate) fn for_owner(
+        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        manager: crate::ids::ScenarioManagerId,
+    ) -> Self {
+        Self { owner, manager }
+    }
+    fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.inspect(f),
+            None => super::world_views::read_world(f),
+        }
+    }
+    fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.update(f),
+            None => super::world_views::write_world(f),
+        }
     }
     fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -766,21 +789,26 @@ impl LiveLists {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
     fn edit(&mut self, list: ScenarioElementKind, f: impl FnOnce(&mut Vec<crate::ids::ScenarioElementId>)) {
-        super::store::with_manager_mut(self.manager, |m| f(m.lists.list_mut(list)));
+        let manager = self.manager;
+        self.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(manager) {
+                f(m.lists.list_mut(list));
+            }
+        });
     }
 }
 
 #[cfg(not(test))]
-impl Lists for LiveLists {
+impl Lists for LiveLists<'_> {
     fn delete_all(&mut self, list: ScenarioElementKind) {
-        crate::scenario::world_views::write_world(|world| world.scenario_mut().delete_list(self.manager, list));
+        let manager = self.manager;
+        self.update(|world| world.scenario_mut().delete_list(manager, list));
     }
     fn count(&mut self, list: ScenarioElementKind) -> usize {
-        super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
+        self.inspect(|w| w.scenario().manager(self.manager).map_or(0, |m| m.lists.list(list).len()))
     }
     fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element {
-        super::store::with_manager(self.manager, |m| m.lists.list(list).get(index).copied())
-            .flatten()
+        self.inspect(|w| w.scenario().manager(self.manager).and_then(|m| m.lists.list(list).get(index).copied()))
             .map_or(std::ptr::null_mut(), Self::elem_ptr)
     }
     fn set(&mut self, list: ScenarioElementKind, index: usize, element: Element) {
@@ -798,56 +826,94 @@ impl Lists for LiveLists {
         self.edit(list, |v| v.push(Self::elem_id(element)));
     }
     fn create(&mut self, list: ScenarioElementKind) -> Element {
-        Self::elem_ptr(super::store::new_element(list))
+        Self::elem_ptr(self.update(|w| w.scenario_mut().new_element(list)))
     }
     fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element) {
-        let src = super::store::with_manager(self.manager, |m| m.lists.list(list)[from]).expect("live manager");
-        super::entry::game::record_copy(list, to, Self::elem_ptr(src));
+        let src = self
+            .inspect(|w| w.scenario().manager(self.manager).map(|m| m.lists.list(list)[from]))
+            .expect("live manager");
+        super::entry::game::record_copy_for(self.owner, list, (Self::elem_id(to), src));
     }
     fn destroy(&mut self, _list: ScenarioElementKind, element: Element) {
         if let Some(id) = crate::ids::ScenarioElementId::from_raw(element as usize as u64) {
-            super::store::remove_element(id);
+            self.update(|w| {
+                w.scenario_mut().remove_element(id);
+            });
         }
     }
     fn name(&mut self, _list: ScenarioElementKind, element: Element) -> Vec<u8> {
-        crate::scenario::store::element_name_bytes(Self::elem_id(element))
+        let id = Self::elem_id(element);
+        self.inspect(|w| w.scenario().element(id).map(|e| e.name().bytes_vec())).unwrap_or_default()
     }
     fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]) {
         let name = name.split(|b| *b == 0).next().unwrap_or_default();
+        let id = Self::elem_id(element);
         if list == ScenarioElementKind::Objects {
-            super::entry::ee_scenario_en_object_set_name(element, name);
+            super::entry::game::object_set_name_for(self.owner, id, name);
         } else {
-            super::store::set_element_name_bytes(Self::elem_id(element), name);
+            self.update(|w| {
+                if let Some(e) = w.scenario_mut().element_mut(id) {
+                    e.name_mut().assign_bytes(name);
+                }
+            });
         }
     }
     fn id(&mut self, _list: ScenarioElementKind, element: Element) -> u32 {
-        crate::scenario::store::element_id(Self::elem_id(element)).unwrap_or(0)
+        let id = Self::elem_id(element);
+        self.inspect(|w| w.scenario().element(id).map(super::store::ScenarioElement::id)).unwrap_or(0)
     }
-    fn set_id(&mut self, _list: ScenarioElementKind, element: Element, id: u32) {
-        crate::scenario::store::set_element_id(Self::elem_id(element), id);
+    fn set_id(&mut self, _list: ScenarioElementKind, element: Element, value: u32) {
+        let id = Self::elem_id(element);
+        self.update(|w| {
+            if let Some(e) = w.scenario_mut().element_mut(id) {
+                *e.id_mut() = value;
+            }
+        });
     }
     fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
-        crate::scenario::store::with_condition_mut(Self::elem_id(element), |c| f(&mut c.mFields));
+        let id = Self::elem_id(element);
+        self.update(|w| {
+            if let Some(c) = w.scenario_mut().element_mut(id).and_then(|e| e.as_condition_mut()) {
+                f(&mut c.mFields);
+            }
+        });
     }
     fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields)) {
-        crate::scenario::store::with_effect_mut(Self::elem_id(element), |e| f(&mut e.mFields));
+        let id = Self::elem_id(element);
+        self.update(|w| {
+            if let Some(e) = w.scenario_mut().element_mut(id).and_then(|e| e.as_effect_mut()) {
+                f(&mut e.mFields);
+            }
+        });
     }
     fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields)) {
-        crate::scenario::store::with_object_mut(Self::elem_id(element), |o| f(&mut o.mFields));
+        let id = Self::elem_id(element);
+        self.update(|w| {
+            if let Some(o) = w.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()) {
+                f(&mut o.mFields);
+            }
+        });
     }
     fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32])) {
         use crate::world::unit_arrays::VecMember;
-        crate::scenario::store::with_effect_mut(Self::elem_id(element), |e| f(e.mObjects.as_mut_slice()));
+        let id = Self::elem_id(element);
+        self.update(|w| {
+            if let Some(e) = w.scenario_mut().element_mut(id).and_then(|e| e.as_effect_mut()) {
+                f(e.mObjects.as_mut_slice());
+            }
+        });
     }
     fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
-        super::world_views::write_world(|w| w.scenario_mut().edit_references(self.manager, effects, edit));
+        let manager = self.manager;
+        self.update(|w| w.scenario_mut().edit_references(manager, effects, edit));
     }
     fn effect_count(&mut self, trigger: Element) -> usize {
-        super::store::with_trigger(Self::elem_id(trigger), |t| t.mEffects.items.len()).unwrap_or_default()
+        let id = Self::elem_id(trigger);
+        self.inspect(|w| w.scenario().element(id).and_then(|e| e.as_trigger()).map_or(0, |t| t.mEffects.items.len()))
     }
     fn effect_index(&mut self, trigger: Element, index: usize) -> usize {
         // Read each entry afresh after the previous media callback.
-        super::world_views::read_world(|w| {
+        self.inspect(|w| {
             let store = w.scenario();
             let trigger = store.element(Self::elem_id(trigger)).and_then(|t| t.as_trigger()).expect("live trigger");
             store.eff_entry(trigger.mEffects.items[index]).map_or(0, |e| e.mEffectIndex as usize)
@@ -864,7 +930,14 @@ impl Lists for LiveLists {
         }
     }
     fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
-        super::entry::ee_scenario_en_area_set_anchor(area, x, y);
+        use crate::world::unit_arrays::VecMember;
+        let id = Self::elem_id(area);
+        self.update(|w| {
+            if let Some(area) = w.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()) {
+                area.mFields.set_anchor(x, y);
+                area.mTiles.clear();
+            }
+        });
     }
     fn load_media(&mut self, player: Option<PlayerView<'_>>, media: EeScenarioUnitClassMedia) {
         use crate::world::unit_arrays::VecMember;
@@ -874,13 +947,28 @@ impl Lists for LiveLists {
             media.mUnitClass,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
         );
-        super::store::with_manager_mut(self.manager, |mgr| mgr.data.mUnitClassMedia.push(media));
+        let manager = self.manager;
+        self.update(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.data.mUnitClassMedia.push(media);
+            }
+        });
     }
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
-        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields));
+        let manager = self.manager;
+        self.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(manager) {
+                f(&mut m.fields);
+            }
+        });
     }
     fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
-        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.timed));
+        let manager = self.manager;
+        self.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(manager) {
+                f(&mut m.timed);
+            }
+        });
     }
 }
 

@@ -49,7 +49,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
             i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
-            let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);
+            let area = entry::current_element(scene, ScenarioElementKind::Areas, index as u32 as usize);
             area_contains_unit(area, |id| {
                 let handle = scene.saved_unit(unit as i32, |_, unit| unit);
                 entry::ee_scenario_en_area_contains_unit::<G>(

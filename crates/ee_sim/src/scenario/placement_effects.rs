@@ -345,16 +345,19 @@ mod live {
                 Some((complex.handle(), complex.class_in(world).map_or(0, |k| k.handle())))
             })
             .unwrap_or_default();
-        units::uck_kinds::game::action_changed(class, cx);
+        units::uck_kinds::game::action_for_owner(scene.owner(), class, cx);
     }
 
     fn is_wall(scene: views::ScenarioContext<'_>, player: i32, class: u64) -> bool {
-        use crate::tech::tree_objects as tree;
-        let tech = rec::with_class(class, |k| k.unit_class().fields.mTechnology).unwrap_or(0);
-        let owner = scene.player(player as usize).unwrap_or_default() as usize;
-        tree::tree_get(tree::player_tree(owner), tech)
-            .and_then(|n| tree::with_node_data(n, |d| d.fields.mKind == 6))
-            .unwrap_or(false)
+        use crate::units::player::PlayerQuery;
+        scene.owner().inspect(|world| {
+            let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
+            let owner = scene.player(player as usize).unwrap_or_default();
+            crate::tech::nodes::PlayerTechnology(tech)
+                .read(world, owner)
+                .and_then(|n| world.tech().node_data(n))
+                .is_some_and(|d| d.fields.mKind == 6)
+        })
     }
 
     fn finish_building<G: ScenarioGame>(unit: u64) {

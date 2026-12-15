@@ -177,12 +177,13 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
 }
 
 /// The C ABI's object host: the reads and writes, and the object's typed id.
-pub struct ObjectTable<H> {
+pub struct ObjectTable<'a, H> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub host: H,
     pub object: crate::ids::ScenarioElementId,
 }
 
-impl<H: Host> Host for ObjectTable<H> {
+impl<H: Host> Host for ObjectTable<'_, H> {
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
         self.host.trigger_state(index)
     }
@@ -243,12 +244,18 @@ impl<H: Host> Host for ObjectTable<H> {
     }
 }
 
-impl<H: Host> ObjectHost for ObjectTable<H> {
+impl<H: Host> ObjectHost for ObjectTable<'_, H> {
     fn fields(&mut self) -> EeScenarioObjectFields {
-        crate::scenario::store::with_object(self.object, |o| o.mFields).unwrap_or_default()
+        self.owner
+            .inspect(|w| w.scenario().element(self.object).and_then(|e| e.as_object()).map(|o| o.mFields))
+            .unwrap_or_default()
     }
     fn set_select_on_map(&mut self) {
-        crate::scenario::store::with_object_mut(self.object, |o| o.mFields.mIsSelectOnMap = true);
+        self.owner.update(|w| {
+            if let Some(o) = w.scenario_mut().element_mut(self.object).and_then(|e| e.as_object_mut()) {
+                o.mFields.mIsSelectOnMap = true;
+            }
+        });
     }
 }
 

@@ -32,7 +32,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
 
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
     let entry =
-        |list: ScenarioElementKind, a: i32| current_element(list, a as u32 as usize).map_or(0, |id| id.to_raw());
+        |list: ScenarioElementKind, a: i32| current_element(scene, list, a as u32 as usize).map_or(0, |id| id.to_raw());
     match op {
         ScenarioRead::Difficulty => ctx.difficulty as i64,
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
@@ -60,7 +60,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::UnitSeenBy(a, b) => {
             let u = scene.saved_unit(a, |_, handle| handle);
             let player = scene.player(b as usize).unwrap_or(0);
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
+            crate::combat::cg_query::is_seen_by_for(scene.owner, u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
@@ -194,7 +194,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
                 (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
             })
             .unwrap_or_default();
-        crate::units::uck_kinds::game::action_changed(cls, c);
+        crate::units::uck_kinds::game::action_for_owner(self.scene.owner(), cls, c);
     }
     fn pause(&mut self, paused: bool) {
         let (c, anim, frame) = self

@@ -89,11 +89,13 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
 ) -> Option<i64> {
     use super::{entry, host::ScenarioRead, object_effects};
     Some(match op {
-        ScenarioRead::Object(index) => object_effects::evaluate_indexed(index as u32, entry::current_element, |id| {
-            object_effects::evaluate::<G>(scene, id)
-        })
+        ScenarioRead::Object(index) => object_effects::evaluate_indexed(
+            index as u32,
+            |kind, idx| entry::current_element(scene, kind, idx),
+            |id| object_effects::evaluate::<G>(scene, id),
+        )
         .map_or(-1, i64::from),
-        ScenarioRead::Condition(index) => entry::current_element(Kind::Conditions, index as u32 as usize)
+        ScenarioRead::Condition(index) => entry::current_element(scene, Kind::Conditions, index as u32 as usize)
             .map_or(-1, |id| {
                 i64::from(entry::ee_scenario_en_condition_evaluate::<G>(scene, entry::elem_ptr(id), difficulty))
             }),

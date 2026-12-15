@@ -9,6 +9,9 @@ use crate::combat::walks::{EeCombatHandle, TargetCheck};
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     fn candidate(&mut self, unit: EeCombatHandle) -> bool;
@@ -41,16 +44,14 @@ pub struct SearchWorld<'r, 'c, C: SearchCallbacks + ?Sized> {
     pub calls: &'c mut C,
 }
 
-/// `f` of the borrowed `World` and view of a candidate (a live unit while the search runs).
-fn with_unit<R>(unit: EeCombatHandle, f: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R) -> R {
-    crate::combat::world_views::read_world(|w| {
-        f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate"))
-    })
-}
-
 impl<C: SearchCallbacks + ?Sized> SearchWorld<'_, '_, C> {
     fn table(&self) -> &crate::combat::regions::EeCombatUnitRegions {
         self.unit_regions.expect("unit_regions required for region search")
+    }
+    fn with_unit<R>(&self, unit: EeCombatHandle, f: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R) -> R {
+        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| {
+            f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate"))
+        })
     }
 }
 
@@ -66,11 +67,12 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     }
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
         // the unit store's record (ee_combat store.rs: every handle here a live complex unit)
-        crate::combat::world_views::read_world(|w| store::unit_of_in(w, unit)).map_or((0, 0), |r| (r.tile_x, r.tile_y))
+        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| store::unit_of_in(w, unit))
+            .map_or((0, 0), |r| (r.tile_x, r.tile_y))
     }
     fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
         // the candidate's complex unit's location (a region's unit is its own complex unit)
-        with_unit(unit, |w, u| {
+        self.with_unit(unit, |w, u| {
             let p = u.complex_unit_in(w).expect("a candidate with a complex unit").location_in(w);
             (p[0], p[1])
         })
@@ -85,13 +87,13 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
         self.calls.candidate(t)
     }
     fn nature(&mut self, t: u64) -> bool {
-        with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)
+        self.with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.calls.attacked_by(t)
     }
     fn wall(&mut self, t: u64) -> bool {
-        with_unit(t, |w, u| {
+        self.with_unit(t, |w, u| {
             let c = u.class_in(w).expect("a candidate's class");
             c.wall() && !c.unit_class().fields.mIsTower
         })
@@ -130,14 +132,14 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
         self.calls.list_target(t)
     }
     fn alive(&mut self, t: u64) -> bool {
-        with_unit(t, |_, u| u.hit_points() > 0)
+        self.with_unit(t, |_, u| u.hit_points() > 0)
     }
     fn pursues(&mut self, t: u64) -> bool {
         self.calls.pursues(t)
     }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         // its class's size and type, its stats' attack and maximum velocity
-        with_unit(unit, |w, u| {
+        self.with_unit(unit, |w, u| {
             let class = u.class_in(w).expect("a candidate's class");
             let size: i32 = class.unit_class().fields.mTileSize;
             let stats = crate::combat::world_views::stats_in(w, &u).expect("a candidate's stats");

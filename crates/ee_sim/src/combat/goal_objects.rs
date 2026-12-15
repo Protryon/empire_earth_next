@@ -1,6 +1,6 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
-use crate::combat::world_views::{read_world, write_world};
+use crate::combat::world_views::{inspect_or_global, read_player_for, update_or_global, write_unit_for};
 use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, GoalService, OpHost};
 use crate::world::goal::GoalKind;
@@ -50,10 +50,13 @@ impl GoalCapture {
 /// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
     fn file(&mut self) -> impl GoalFile + '_;
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         #[cfg(not(test))]
         {
-            let Some((owner, ids, hp)) = read_world(|w| {
+            let Some((owner, ids, hp)) = inspect_or_global(self.world_owner(), |w| {
                 if !w.shared.recording.active() {
                     return None;
                 }
@@ -76,13 +79,22 @@ pub trait GoalHost {
     }
     fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         #[cfg(not(test))]
-        crate::combat::cg_goal::game::step(kind, unit, goal, target);
+        {
+            use crate::combat::cg_goal::game::{step_for_owner, GoalStepCall};
+            step_for_owner(self.world_owner(), GoalStepCall { kind, unit, goal, target });
+        }
         #[cfg(test)]
         panic!("unexpected step {kind:?} {unit} {goal} {target}")
     }
     fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
         #[cfg(not(test))]
-        return crate::combat::cg_goal::game::condition(kind, unit, event, target, goal, 0);
+        {
+            use crate::combat::cg_goal::game::{condition_for_owner, GoalConditionCall};
+            return condition_for_owner(
+                self.world_owner(),
+                GoalConditionCall { kind, unit, event, target, goal, class: 0 },
+            );
+        }
         #[cfg(test)]
         panic!("unexpected condition {kind:?} {unit} {event} {target} {goal}")
     }
@@ -104,87 +116,83 @@ pub trait GoalHost {
     }
 
     fn unit_id(&mut self, unit: u64) -> u32 {
-        query(unit, |_, u| Some(u.id()))
+        query(self.world_owner(), unit, |_, u| Some(u.id()))
     }
     fn tile(&mut self, unit: u64) -> [i32; 2] {
-        query(unit, |_, u| Some([u.rts_fields().mTileX, u.rts_fields().mTileY]))
+        query(self.world_owner(), unit, |_, u| Some([u.rts_fields().mTileX, u.rts_fields().mTileY]))
     }
     fn location(&mut self, unit: u64) -> [u32; 3] {
-        query(unit, |w, u| Some(u.location_in(w).map(f32::to_bits)))
+        query(self.world_owner(), unit, |w, u| Some(u.location_in(w).map(f32::to_bits)))
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
-        query(unit, |_, u| Some(u.unit_fields().mHitPoints))
+        query(self.world_owner(), unit, |_, u| Some(u.unit_fields().mHitPoints))
     }
     fn max_hit_points(&mut self, unit: u64) -> i32 {
-        query(unit, |_, u| Some(u.stats()?.upgrade().fields.mMaxHitPoints))
+        query(self.world_owner(), unit, |_, u| Some(u.stats()?.upgrade().fields.mMaxHitPoints))
     }
     fn on_tile(&mut self, unit: u64) -> bool {
-        query(unit, |_, u| Some(u.has_tile_node()))
+        query(self.world_owner(), unit, |_, u| Some(u.has_tile_node()))
     }
     fn complex(&mut self, unit: u64) -> u64 {
-        query(unit, |w, u| Some(u.complex_unit_handle_in(w)))
+        query(self.world_owner(), unit, |w, u| Some(u.complex_unit_handle_in(w)))
     }
     fn linked_parts(&mut self, unit: u64) -> u8 {
-        query(unit, |w, u| Some(linked_parts(w, u)))
+        query(self.world_owner(), unit, |w, u| Some(linked_parts(w, u)))
     }
     fn family(&mut self, unit: u64) -> u32 {
-        query(unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mFamily))
+        query(self.world_owner(), unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mFamily))
     }
     fn category(&mut self, unit: u64) -> u32 {
-        query(unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mCategory))
+        query(self.world_owner(), unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mCategory))
     }
     fn velocity(&mut self, unit: u64) -> f32 {
-        query(unit, |_, u| Some(u.complex_fields().mVelocity))
+        query(self.world_owner(), unit, |_, u| Some(u.complex_fields().mVelocity))
     }
     fn player(&mut self, unit: u64) -> u64 {
-        query(unit, |w, u| Some(u.player_in(w)?.handle()))
+        query(self.world_owner(), unit, |w, u| Some(u.player_in(w)?.handle()))
     }
     fn ammo_type(&mut self, unit: u64) -> i32 {
-        query(unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mAmmoType))
+        query(self.world_owner(), unit, |w, u| Some(u.class_in(w)?.unit_class().fields.mAmmoType))
     }
     fn has_group(&mut self, unit: u64) -> bool {
-        query(unit, |_, u| Some(u.active_group_handle() != 0))
+        query(self.world_owner(), unit, |_, u| Some(u.active_group_handle() != 0))
     }
     fn has_projectile(&mut self, unit: u64) -> bool {
-        query(unit, |w, u| Some(w.class(u.class_in(w)?.unit_class().links.mProjectileClass?).is_some()))
+        query(self.world_owner(), unit, |w, u| {
+            Some(w.class(u.class_in(w)?.unit_class().links.mProjectileClass?).is_some())
+        })
     }
     fn path_attempts(&mut self, goal: u64) -> i32 {
         crate::units::goal_obj::goal_path_attempts(goal)
     }
     fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
-        query(unit, |w, u| {
+        query(self.world_owner(), unit, |w, u| {
             let class = u.class_in(w)?;
             let fields = &class.unit_class().fields;
             Some(!fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.0)
         })
     }
     fn heal_environment(&mut self) -> (bool, i32) {
-        read_world(|w| {
+        inspect_or_global(self.world_owner(), |w| {
             crate::world::WorldView::from_world(w)
                 .map_or((false, 0), |view| (view.in_cinematic(), view.tick_ms() as i32))
         })
     }
     fn player_id(&mut self, player: u64) -> u32 {
-        crate::combat::world_views::read_player(player, |p| p.rts.mPlayerID).unwrap_or(0)
+        read_player_for(self.world_owner(), player, |p| p.rts.mPlayerID).unwrap_or(0)
     }
     fn is_enemy(&mut self, player: u64, other: u32) -> bool {
-        crate::combat::world_views::read_player(player, |p| {
-            p.saved.mEnemies.get(other as usize).copied().unwrap_or(0) != 0
-        })
-        .unwrap_or(false)
+        read_player_for(self.world_owner(), player, |p| p.saved.mEnemies.get(other as usize).copied().unwrap_or(0) != 0)
+            .unwrap_or(false)
     }
     fn attackers(&mut self, unit: u64) -> u32 {
-        query(unit, |_, u| Some(u.complex_fields().mNumAttackers))
+        query(self.world_owner(), unit, |_, u| Some(u.complex_fields().mNumAttackers))
     }
     fn add_attacker(&mut self, unit: u64) {
-        crate::combat::world_views::write_unit(unit, |u| {
-            u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1)
-        });
+        write_unit_for(self.world_owner(), unit, |u| u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1));
     }
     fn remove_attacker(&mut self, unit: u64) {
-        crate::combat::world_views::write_unit(unit, |u| {
-            u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1)
-        });
+        write_unit_for(self.world_owner(), unit, |u| u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1));
     }
     fn begin_attack(&mut self, unit: u64, restored_live: bool) {
         let player = self.player(unit);
@@ -214,7 +222,7 @@ pub trait GoalHost {
             if unit == 0 {
                 return Attacker::default();
             }
-            let Some((player, projectile, priest)) = read_world(|w| {
+            let Some((player, projectile, priest)) = inspect_or_global(self.world_owner(), |w| {
                 let u = UnitView::from_world_handle(w, unit)?;
                 let player = u.player_in(w).map_or(0, |p| p.handle());
                 let class = u.class_in(w)?;
@@ -238,7 +246,7 @@ pub trait GoalHost {
     }
     fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
         #[cfg(not(test))]
-        crate::combat::cg_query::cgq_attack_position(firing, attacker, target, point);
+        crate::combat::cg_query::attack_position_for(self.world_owner(), firing, (attacker, target), point);
         #[cfg(test)]
         panic!("unexpected attack position {attacker} {target} {firing} {point:?}")
     }
@@ -345,8 +353,12 @@ pub(crate) fn load_point(file: &mut impl GoalFile, point: &mut [u32; 3]) -> i32 
 }
 
 /// Return an owned answer, releasing the world before another host call.
-fn query<R: Default>(unit: u64, read: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> R {
-    read_world(|w| UnitView::from_world_handle(w, unit).and_then(|u| read(w, &u))).unwrap_or_default()
+fn query<R: Default>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    read: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>,
+) -> R {
+    inspect_or_global(owner, |w| UnitView::from_world_handle(w, unit).and_then(|u| read(w, &u))).unwrap_or_default()
 }
 
 /// Resolve both links in one snapshot. A stale arena id is not a live part.
@@ -366,7 +378,7 @@ impl GoalHost for TableHost<'_> {
         crate::units::goal_obj::goal_new(kind, arg)
     }
     fn class_name(&mut self, unit: u64) -> String {
-        crate::combat::world_views::read_world(|w| {
+        inspect_or_global(self.world_owner(), |w| {
             let u = w.units().get_by_handle(unit)?;
             let cls = w.unit_classes().get(u.unit.mUnitClass?)?;
             Some(cls.name_str().to_owned())
@@ -397,21 +409,37 @@ pub(crate) fn goal_kind_in(w: &crate::World, goal: u64) -> Option<&GoalKind> {
     w.goals().kind_state(goal)
 }
 
+pub(crate) fn with_goal_kind_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    goal: u64,
+    f: impl FnOnce(Option<&GoalKind>) -> R,
+) -> R {
+    inspect_or_global(owner, |w| f(goal_kind_in(w, goal)))
+}
+
 /// Runs `f` with the goal-kind state of `goal` under a single [`crate::World`] read lock.
 pub(crate) fn with_goal_kind<R>(goal: u64, f: impl FnOnce(Option<&GoalKind>) -> R) -> R {
-    read_world(|w| f(goal_kind_in(w, goal)))
+    with_goal_kind_for(None, goal, f)
+}
+
+pub(crate) fn set_goal_kind_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64, kind: GoalKind) {
+    update_or_global(owner, |w| w.goals_mut().set_kind_state(goal, kind));
 }
 
 /// Sets the goal-kind state of `goal` under a single [`crate::World`] write lock.
 pub(crate) fn set_goal_kind(goal: u64, kind: GoalKind) {
-    write_world(|w| w.goals_mut().set_kind_state(goal, kind));
+    set_goal_kind_for(None, goal, kind);
 }
 
-fn ground_of(goal: u64) -> GroundGoal {
-    with_goal_kind(goal, |k| match k {
+fn ground_of_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> GroundGoal {
+    with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::AttackGround(x)) => *x,
         _ => GroundGoal::default(),
     })
+}
+
+fn ground_of(goal: u64) -> GroundGoal {
+    ground_of_for(None, goal)
 }
 
 // ---- the attack-ground goal's bodies
@@ -455,10 +483,17 @@ pub fn ee_combat_ground_target(goal: u64, out: &mut [f32; 3]) {
     *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])];
 }
 
+pub(crate) fn ground_target_point_for(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    goal: u64,
+) -> ee_base::math::types::Ge3DPoint {
+    let t = ground_of_for(owner, goal).target;
+    ee_base::math::types::Ge3DPoint { x: f32::from_bits(t[0]), y: f32::from_bits(t[1]), z: f32::from_bits(t[2]) }
+}
+
 /// The attack-ground goal's target point by value (`GetGroundTarget()`).
 pub fn ee_combat_ground_target_point(goal: u64) -> ee_base::math::types::Ge3DPoint {
-    let t = ground_of(goal).target;
-    ee_base::math::types::Ge3DPoint { x: f32::from_bits(t[0]), y: f32::from_bits(t[1]), z: f32::from_bits(t[2]) }
+    ground_target_point_for(None, goal)
 }
 
 /// A new attack-ground goal's record (its target point).
@@ -466,9 +501,13 @@ pub fn ground_create(goal: u64, point: [f32; 3]) {
     set_goal_kind(goal, GoalKind::AttackGround(GroundGoal { target: bits(point) }));
 }
 
+pub(crate) fn goal_drop_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) {
+    update_or_global(owner, |w| w.goals_mut().clear_kind_state(goal));
+}
+
 /// The goal object goes: its record with it (any kind).
 pub fn goal_drop(goal: u64) {
-    write_world(|w| w.goals_mut().clear_kind_state(goal));
+    goal_drop_for(None, goal);
 }
 
 #[cfg(test)]

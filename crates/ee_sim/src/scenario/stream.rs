@@ -5,8 +5,11 @@
 #![allow(clippy::unnecessary_cast)]
 
 pub use super::lists::ScenarioElementKind;
-use super::{save, store};
+use super::save;
+#[cfg(test)]
+use super::store;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::world::game_hooks::GameWorld;
 use crate::world::unit_arrays::VecMember;
 use ee_base::fs::{CppFile, FsFile};
 
@@ -64,25 +67,47 @@ enum StreamTarget<'a> {
 }
 
 pub(super) struct EeScenarioStream<'a> {
+    owner: Option<&'a dyn GameWorld>,
     file: CppFile,
     target: StreamTarget<'a>,
     major: u32,
     minor: u32,
 }
 
-fn with_target_stream<R>(
+fn with_target_stream<'a, R>(
+    owner: Option<&'a dyn GameWorld>,
     file: CppFile,
-    target: StreamTarget<'_>,
-    major: u32,
-    minor: u32,
-    f: impl FnOnce(&mut EeScenarioStream<'_>) -> R,
+    target: StreamTarget<'a>,
+    (major, minor): (u32, u32),
+    f: impl FnOnce(&mut EeScenarioStream<'a>) -> R,
 ) -> R {
-    f(&mut EeScenarioStream { file, target, major, minor })
+    f(&mut EeScenarioStream { owner, file, target, major, minor })
 }
 
-impl EeScenarioStream<'_> {
+impl<'a> EeScenarioStream<'a> {
+    pub(super) fn for_manager_with_owner(
+        owner: Option<&'a dyn GameWorld>,
+        file: CppFile,
+        mid: ScenarioManagerId,
+        (major, minor): (u32, u32),
+    ) -> Self {
+        Self { owner, file, target: StreamTarget::ManagerStrings(mid), major, minor }
+    }
+    #[cfg(test)]
     pub(super) fn for_manager(file: CppFile, mid: ScenarioManagerId, major: u32, minor: u32) -> Self {
-        Self { file, target: StreamTarget::ManagerStrings(mid), major, minor }
+        Self::for_manager_with_owner(None, file, mid, (major, minor))
+    }
+    fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.inspect(f),
+            None => super::world_views::read_world(f),
+        }
+    }
+    fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.update(f),
+            None => super::world_views::write_world(f),
+        }
     }
     fn manager_id(&self) -> ScenarioManagerId {
         let StreamTarget::ManagerStrings(id) = self.target else { panic!("expected manager stream") };
@@ -93,36 +118,56 @@ impl EeScenarioStream<'_> {
         id
     }
     fn id_list<R: Default>(&mut self, f: impl FnOnce(&mut super::elements::EeScenarioObjectUnits) -> R) -> R {
-        store::with_element_mut(self.element_id(), |e| e.id_list_mut().map(f)).flatten().unwrap_or_default()
+        let id = self.element_id();
+        self.update(|w| w.scenario_mut().element_mut(id).and_then(|e| e.id_list_mut().map(f))).unwrap_or_default()
     }
     fn string(&mut self, slot: u32, save: bool) -> i32 {
         use crate::wide_text::WideText;
         let mut file = self.file;
+        let owner = self.owner;
+        let update = |f: &mut dyn FnMut(&mut crate::World) -> i32| match owner {
+            Some(owner) => owner.update(f),
+            None => super::world_views::write_world(f),
+        };
         let io_str = |s: &mut WideText, file: &mut CppFile| if save { s.save(file) } else { s.load(file) };
         match &mut self.target {
             StreamTarget::TriggerStrings(strings) => strings[slot as usize].save(&mut file),
             StreamTarget::Element(id) => {
-                store::with_element_mut(*id, |elem| elem.string_mut(slot).map_or(0, |s| io_str(s, &mut file)))
-                    .unwrap_or(0)
-            }
-            StreamTarget::ManagerStrings(mid) => store::with_manager_mut(*mid, |mgr| {
-                let s = if slot == 0 { &mut mgr.data.mExportFileName } else { &mut mgr.data.mLastChatText };
-                io_str(s, &mut file)
-            })
-            .unwrap_or(0),
-            StreamTarget::ManagerMedia(mid) => store::with_manager_mut(*mid, |mgr| {
-                // The save stream has seven fields. Trigger text sections use a different order.
-                io_str(mgr.media_strings.string(slot as usize), &mut file)
-            })
-            .unwrap_or(0),
-            StreamTarget::ManagerMessage(mid, msg_idx) => {
-                let msg_idx = *msg_idx;
-                store::with_manager_mut(*mid, |mgr| {
-                    let msg = &mut mgr.messages.as_mut_slice()[msg_idx];
-                    let s = if slot == 0 { &mut msg.mText } else { &mut msg.mSound };
-                    io_str(s, &mut file)
+                let id = *id;
+                update(&mut |w| {
+                    w.scenario_mut()
+                        .element_mut(id)
+                        .and_then(|elem| elem.string_mut(slot).map(|s| io_str(s, &mut file)))
+                        .unwrap_or(0)
                 })
-                .unwrap_or(0)
+            }
+            StreamTarget::ManagerStrings(mid) => {
+                let mid = *mid;
+                update(&mut |w| {
+                    w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
+                        let s = if slot == 0 { &mut mgr.data.mExportFileName } else { &mut mgr.data.mLastChatText };
+                        io_str(s, &mut file)
+                    })
+                })
+            }
+            StreamTarget::ManagerMedia(mid) => {
+                let mid = *mid;
+                update(&mut |w| {
+                    w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
+                        // The save stream has seven fields. Trigger text sections use a different order.
+                        io_str(mgr.media_strings.string(slot as usize), &mut file)
+                    })
+                })
+            }
+            StreamTarget::ManagerMessage(mid, msg_idx) => {
+                let (mid, msg_idx) = (*mid, *msg_idx);
+                update(&mut |w| {
+                    w.scenario_mut().manager_mut(mid).map_or(0, |mgr| {
+                        let msg = &mut mgr.messages.as_mut_slice()[msg_idx];
+                        let s = if slot == 0 { &mut msg.mText } else { &mut msg.mSound };
+                        io_str(s, &mut file)
+                    })
+                })
             }
             StreamTarget::Media(media) => io_str(media.string(slot as usize), &mut file),
         }
@@ -130,52 +175,68 @@ impl EeScenarioStream<'_> {
 }
 
 /// Save or load just one element, committing partial fields even if the file ended early.
-pub(super) fn record_io(
+pub(super) fn record_io_for(
+    owner: Option<&dyn GameWorld>,
     kind: ScenarioElementKind,
     id: ScenarioElementId,
     file: CppFile,
-    major: u32,
-    minor: u32,
+    (major, minor): (u32, u32),
     save: bool,
 ) -> i32 {
-    with_target_stream(file, StreamTarget::Element(id), major, minor, |stream| match kind {
+    with_target_stream(owner, file, StreamTarget::Element(id), (major, minor), |stream| match kind {
         ScenarioElementKind::Conditions => {
-            let mut fields = store::with_condition(id, |r| r.mFields).expect("live condition");
+            let mut fields = stream
+                .inspect(|w| w.scenario().element(id)?.as_condition().map(|r| r.mFields))
+                .expect("live condition");
             let result =
                 if save { save::condition_save(stream, &fields) } else { save::condition_load(stream, &mut fields) };
             if !save {
-                store::with_condition_mut(id, |r| r.mFields = fields);
+                stream.update(|w| {
+                    if let Some(r) = w.scenario_mut().element_mut(id).and_then(|e| e.as_condition_mut()) {
+                        r.mFields = fields;
+                    }
+                });
             }
             result
         }
         ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
-            let mut fields = store::with_effect(id, |r| r.mFields).expect("live effect");
+            let mut fields =
+                stream.inspect(|w| w.scenario().element(id)?.as_effect().map(|r| r.mFields)).expect("live effect");
             let result = if save {
                 save::effect_save(stream, &fields, major, minor)
             } else {
                 save::effect_load(stream, &mut fields, major, minor)
             };
             if !save {
-                store::with_effect_mut(id, |r| r.mFields = fields);
+                stream.update(|w| {
+                    if let Some(r) = w.scenario_mut().element_mut(id).and_then(|e| e.as_effect_mut()) {
+                        r.mFields = fields;
+                    }
+                });
             }
             result
         }
         ScenarioElementKind::Objects => {
-            let mut fields = store::with_object(id, |r| r.mFields).expect("live object");
+            let mut fields =
+                stream.inspect(|w| w.scenario().element(id)?.as_object().map(|r| r.mFields)).expect("live object");
             let result = if save {
                 save::object_save(stream, &fields, minor)
             } else {
                 save::object_load(stream, &mut fields, major, minor)
             };
             if !save {
-                store::with_object_mut(id, |r| r.mFields = fields);
+                stream.update(|w| {
+                    if let Some(r) = w.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()) {
+                        r.mFields = fields;
+                    }
+                });
             }
             result
         }
         ScenarioElementKind::Triggers if save => {
             // A save writes the strings, fields and both lists of one generation.
             // Drop the arena borrow before making the first file call.
-            let (strings, fields, conditions, effects) = super::world_views::read_world(|world| {
+            let (strings, fields, conditions, effects) = stream.inspect(|world| {
                 let store = world.scenario();
                 let trigger = store.element(id).and_then(|e| e.as_trigger()).expect("live trigger");
                 let entries = |slot| {
@@ -194,55 +255,90 @@ pub(super) fn record_io(
             save::trigger_save(stream, &fields, &conditions, &effects)
         }
         ScenarioElementKind::Triggers => {
-            let mut fields = store::with_trigger(id, |r| r.mFields).expect("live trigger");
+            let mut fields =
+                stream.inspect(|w| w.scenario().element(id)?.as_trigger().map(|r| r.mFields)).expect("live trigger");
             let result = save::trigger_load(stream, &mut fields);
-            store::with_trigger_mut(id, |r| r.mFields = fields);
+            stream.update(|w| {
+                if let Some(r) = w.scenario_mut().element_mut(id).and_then(|e| e.as_trigger_mut()) {
+                    r.mFields = fields;
+                }
+            });
             result
         }
         ScenarioElementKind::Areas => {
-            let mut fields = store::with_area(id, |r| r.mFields.save_record()).expect("live area");
+            let mut fields = stream
+                .inspect(|w| w.scenario().element(id)?.as_area().map(|r| r.mFields.save_record()))
+                .expect("live area");
             let result = if save { save::area_save(stream, &fields) } else { save::area_load(stream, &mut fields) };
-            store::with_area_mut(id, |r| r.mFields.store_save_record(&fields));
+            stream.update(|w| {
+                if let Some(r) = w.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()) {
+                    r.mFields.store_save_record(&fields);
+                }
+            });
             result
         }
     })
 }
 
+#[cfg(test)]
+pub(super) fn record_io(
+    kind: ScenarioElementKind,
+    id: ScenarioElementId,
+    file: CppFile,
+    major: u32,
+    minor: u32,
+    save: bool,
+) -> i32 {
+    record_io_for(None, kind, id, file, (major, minor), save)
+}
+
 pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: CppFile, save: bool) -> i32 {
-    with_target_stream(file, StreamTarget::Media(media), 0, 0, |stream| save::strings(stream, 7, save))
+    with_target_stream(None, file, StreamTarget::Media(media), (0, 0), |stream| save::strings(stream, 7, save))
 }
 
 /// `EESMDialogMessage::Load` / `Save` for a manager's message at `index`.
 fn manager_message_io(
+    owner: Option<&dyn GameWorld>,
     mid: crate::ids::ScenarioManagerId,
     index: usize,
     file: CppFile,
     (major, minor): (u32, u32),
     save: bool,
 ) -> i32 {
-    let mut n = store::with_manager(mid, |mgr| {
+    let read_msg = |w: &crate::World| {
+        let mgr = w.scenario().manager(mid)?;
         let message = &mgr.messages.as_slice()[index];
-        save::MessageNumbers {
+        Some(save::MessageNumbers {
             scroll_speed: message.mFields.mScrollSpeed,
             unit_type: message.mFields.mUnitType,
             duration: message.mFields.mDuration,
             unit_id: message.mFields.mUnitID,
             cinematic: message.mFields.mIsCinematic,
-        }
-    })
+        })
+    };
+    let mut n = match owner {
+        Some(owner) => owner.inspect(read_msg),
+        None => super::world_views::read_world(read_msg),
+    }
     .expect("live manager");
-    let r = with_target_stream(file, StreamTarget::ManagerMessage(mid, index), major, minor, |t| {
+    let r = with_target_stream(owner, file, StreamTarget::ManagerMessage(mid, index), (major, minor), |t| {
         save::message_io(t, &mut n, major, minor, save)
     });
     if !save {
-        store::with_manager_mut(mid, |mgr| {
-            let message = &mut mgr.messages.as_mut_slice()[index];
-            message.mFields.mScrollSpeed = n.scroll_speed;
-            message.mFields.mUnitType = n.unit_type;
-            message.mFields.mDuration = n.duration;
-            message.mFields.mUnitID = n.unit_id;
-            message.mFields.mIsCinematic = n.cinematic;
-        });
+        let write_msg = |w: &mut crate::World| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(mid) {
+                let message = &mut mgr.messages.as_mut_slice()[index];
+                message.mFields.mScrollSpeed = n.scroll_speed;
+                message.mFields.mUnitType = n.unit_type;
+                message.mFields.mDuration = n.duration;
+                message.mFields.mUnitID = n.unit_id;
+                message.mFields.mIsCinematic = n.cinematic;
+            }
+        };
+        match owner {
+            Some(owner) => owner.update(write_msg),
+            None => super::world_views::write_world(write_msg),
+        }
     }
     r
 }
@@ -292,15 +388,16 @@ impl Stream for EeScenarioStream<'_> {
     }
     fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let t = self.element_id();
-        store::edit_trigger(t, |mut entries| entries.put(slot, index as usize, entry));
+        self.update(|w| w.scenario_mut().trigger_entries(t).put(slot, index as usize, entry));
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
-        let id = store::new_element(kind);
-        let result = record_io(kind, id, self.file, self.major, self.minor, false);
+        let id = self.update(|w| w.scenario_mut().new_element(kind));
+        let result = record_io_for(self.owner, kind, id, self.file, (self.major, self.minor), false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
-        crate::scenario::world_views::write_world(|world| {
+        let mid = self.manager_id();
+        self.update(|world| {
             let s = world.scenario_mut();
             let keep = result == 0
                 && match kind {
@@ -311,7 +408,7 @@ impl Stream for EeScenarioStream<'_> {
                     _ => true,
                 };
             if keep {
-                if let Some(manager) = s.manager_mut(self.manager_id()) {
+                if let Some(manager) = s.manager_mut(mid) {
                     manager.lists.list_mut(kind).push(id);
                 }
             } else {
@@ -321,15 +418,18 @@ impl Stream for EeScenarioStream<'_> {
         result
     }
     fn element_save(&mut self, kind: ScenarioElementKind, index: u32) -> i32 {
-        let id =
-            store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind)[index as usize]).expect("live manager");
-        record_io(kind, id, self.file, self.major, self.minor, true)
+        let mid = self.manager_id();
+        let id = self
+            .inspect(|w| w.scenario().manager(mid).map(|mgr| mgr.lists.list(kind)[index as usize]))
+            .expect("live manager");
+        record_io_for(self.owner, kind, id, self.file, (self.major, self.minor), true)
     }
     fn element_count(&mut self, kind: ScenarioElementKind) -> u32 {
-        store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind).len() as u32).unwrap_or(0)
+        let mid = self.manager_id();
+        self.inspect(|w| w.scenario().manager(mid).map_or(0, |mgr| mgr.lists.list(kind).len() as u32))
     }
     fn media(&mut self, save: bool) -> i32 {
-        with_target_stream(self.file, StreamTarget::ManagerMedia(self.manager_id()), 0, 0, |stream| {
+        with_target_stream(self.owner, self.file, StreamTarget::ManagerMedia(self.manager_id()), (0, 0), |stream| {
             save::strings(stream, 7, save)
         })
     }
@@ -337,18 +437,22 @@ impl Stream for EeScenarioStream<'_> {
         let mid = self.manager_id();
         let mut count = 0;
         let mut result = if save {
-            count = store::with_manager(mid, |mgr| mgr.messages.len() as u32).unwrap_or(0);
+            count = self.inspect(|w| w.scenario().manager(mid).map_or(0, |mgr| mgr.messages.len() as u32));
             self.write_ulong(count)
         } else {
             let r = self.read_ulong(&mut count);
-            store::with_manager_mut(mid, |mgr| mgr.messages.resize(count as usize));
+            self.update(|w| {
+                if let Some(mgr) = w.scenario_mut().manager_mut(mid) {
+                    mgr.messages.resize(count as usize);
+                }
+            });
             r
         };
         for index in 0..count {
             if result != 0 {
                 break;
             }
-            result = manager_message_io(mid, index as usize, self.file, (self.major, self.minor), save);
+            result = manager_message_io(self.owner, mid, index as usize, self.file, (self.major, self.minor), save);
         }
         result
     }

@@ -40,7 +40,8 @@ enum Event {
 use Event::*;
 
 #[derive(Default)]
-pub(super) struct Shot {
+pub(super) struct Shot<'a> {
+    _owner: std::marker::PhantomData<&'a ()>,
     state: Flight,
     impact: Impact,
     death_sound: bool,
@@ -62,7 +63,7 @@ pub(super) struct Shot {
     events: Vec<Event>,
 }
 
-impl Shot {
+impl Shot<'_> {
     fn new(command: u32) -> Self {
         Self { state: Flight { command, ..Default::default() }, ..Default::default() }
     }
