@@ -6,7 +6,7 @@
 //!   objects while it lives: the simulation thread inside a call from C++, or a holder of the world's lock. The
 //!   token stays on its originating thread, with one end point at drop.
 //! - A view is made only from a handle passed in by C++ (`of`, requiring that the handle be a live object of the
-//!   view's class) or from a store lookup ([`UnitView::by_id`]), and from other views' pointer members.
+//!   view's class) or from a store lookup ([`UnitView::of`]), and from other views' pointer members.
 //! - A view never touches a reference count, holds no Rust reference into the object (each read is a copy of
 //!   the member's bytes), and is never kept across ticks.
 //! - Save readers normalize flag bytes when constructing records. The views read typed `bool` fields.
@@ -196,34 +196,20 @@ impl<'t> UnitView<'t> {
         Some(UnitView { object: u.as_handle() as usize, unit_id: id, kind, owner: None, _t: PhantomData })
     }
 
-    /// Token-backed views have no arena borrow. Resolve the key in the
-    /// current arena and retain only its verified generation and address.
-    fn from_published_unit(key: UnitKey) -> Option<Self> {
+    /// Validate a handle, a retained generation, or a saved ID against the current arena.
+    /// Only saved IDs also consult the legacy store.
+    pub fn of(_token: &'t WorldRead, key: impl Into<UnitKey>) -> Option<Self> {
+        let key = key.into();
         if matches!(key, UnitKey::Handle(0)) {
             return None;
         }
         crate::world::game_hooks::try_with_world(|world| Self::lookup_in(world, key))?
     }
 
-    /// A live or dying unit by generation.
-    pub fn of_id(_token: &'t WorldRead, id: crate::ids::UnitId) -> Option<Self> {
-        Self::from_published_unit(UnitKey::Id(id))
-    }
-
-    /// A handle is never dereferenced until the arena has validated it.
-    pub fn of(_token: &'t WorldRead, handle: u64) -> Option<Self> {
-        Self::from_published_unit(UnitKey::Handle(handle))
-    }
-
     /// The unit of serialized id `id` (`SavedUnitId`) in `world`'s `Units` arena.
     pub fn by_id_in(token: &'t WorldRead, world: &crate::World, id: u32) -> Option<UnitView<'t>> {
         let uid = world.units().id_by_saved(crate::ids::SavedUnitId::new(id))?;
         Self::of_id_in(token, world, uid)
-    }
-
-    /// The unit of serialized id `id` (`SavedUnitId`) in `Units::by_saved_id`.
-    pub fn by_id(_token: &'t WorldRead, id: u32) -> Option<Self> {
-        Self::from_published_unit(UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id)))
     }
 
     /// `mComplexUnit` resolved against `world` without re-entering the global world lock.
@@ -586,10 +572,12 @@ impl<'t> UnitView<'t> {
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
-        match self.owner {
-            Some(world) => Self::from_world_id(world, id?),
-            None => Self::from_published_unit(UnitKey::Id(id?)),
-        }
+        let id = id?;
+        self.resolve(|world| {
+            let mut linked = Self::lookup_in(world, UnitKey::Id(id))?;
+            linked.owner = self.owner;
+            Some(linked)
+        })
     }
 
     /// `mContainer`'s [`crate::ids::UnitId`]

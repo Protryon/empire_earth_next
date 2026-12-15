@@ -716,7 +716,7 @@ fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut 
     let mut targets = Vec::new();
     crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()));
     for id in targets {
-        let Some(u) = UnitView::of_id(t, id) else { continue };
+        let Some(u) = UnitView::of(t, id) else { continue };
         let (x, y) = u.tile_xy();
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP

@@ -344,8 +344,8 @@ pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
 /// form's `EEMouseModeOp`; the visibility, attack, wonder set, range and caster reads stay the C++'s).
 pub(crate) fn mouse_mode(call: &super::hud_direct::FormCallHead, op: u32, a: i64) -> Option<i64> {
     use crate::screens::mouse_modes::*;
-    let picked = || UnitView::of_id(call.scope.token(), call.o.mPicked?);
-    let first = || UnitView::of_id(call.scope.token(), call.o.mFirst?);
+    let picked = || UnitView::of(call.scope.token(), call.o.mPicked?);
+    let first = || UnitView::of(call.scope.token(), call.o.mFirst?);
     let complex = || picked().and_then(|u| u.complex_unit());
     let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
