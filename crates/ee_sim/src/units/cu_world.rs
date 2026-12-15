@@ -604,17 +604,8 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
 
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    matching_effect(h, unit, kind).map(|(graphic, _)| graphic)
-}
-
-pub(super) fn matching_effect<H: CuHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    kind: i64,
-) -> Option<(usize, std::sync::Arc<crate::tech::area_records::AreaRecords>)> {
     let links = h.affecting_effects(unit)?;
-    let graphic = matching_graphic(h, &links, kind)?;
-    Some((graphic, links.records))
+    matching_graphic(h, &links, kind)
 }
 
 fn matching_graphic(
