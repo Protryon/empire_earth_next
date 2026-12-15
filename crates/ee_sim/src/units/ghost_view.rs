@@ -214,9 +214,7 @@ mod live {
             crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let p = self.placement(g);
-            let [mut x, mut y] = p.tile;
-            crate::units::uck_dispatch::game::location_to_tile(p.class.handle, position, &mut x, &mut y);
+            let Some([x, y]) = ghosts::location_to_tile(g, position) else { return };
             self.edit(g, |o| o.tile(x, y));
         }
         fn pick(&self) -> u64 {

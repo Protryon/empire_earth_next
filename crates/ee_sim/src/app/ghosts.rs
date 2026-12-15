@@ -58,6 +58,31 @@ impl Window<'_> {
     }
 }
 
+/// Read the ghost generation, class, view line and published terrain under
+/// one borrow. Callers update the tile only after that borrow ends.
+pub fn location_to_tile(handle: u64, position: [f32; 3]) -> Option<[i32; 2]> {
+    use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
+    inspect(GhostKey::Handle(handle), |window| {
+        let world = window.world;
+        let fields = &world.ghost(*window.slots.first()?)?.fields;
+        let unchanged = [fields.mTileX, fields.mTileY];
+        let Some(class) = fields.mUnitClass.and_then(|id| world.class(id)) else {
+            return Some(unchanged);
+        };
+        let class = &class.fields;
+        let Some(projection) =
+            Projection::for_class(class_kinds_of(class.mCategory), i64::from(class.mUnitType), class.mCruiseAltitude)
+        else {
+            return Some(unchanged);
+        };
+        let rts = crate::world::WorldView::from_world(world).expect("active world").rts();
+        Some(projection.tile(rts.get().mLine, position, |point| {
+            let map = world.map_by_handle(rts.get().mMap.addr() as u64).expect("terrain map");
+            crate::terrain::ground::ground_point(&map.terrain, point).z
+        }))
+    })
+}
+
 pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
     with_world(|world| {
         let handle;

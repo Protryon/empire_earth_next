@@ -3,8 +3,6 @@ use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
 pub(crate) struct Sea {
-    lines: usize,
-    projected: Option<[f32; 3]>,
     mesh: f32,
     probes: Vec<[f32; 2]>,
     creation: Option<(i32, bool, u64)>,
@@ -20,15 +18,6 @@ impl UcgSeaRust for Mock {
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
         self.sea.seabed = Some((unit, at));
         -3.0
-    }
-    fn world_line(&mut self) -> Ge3DLine {
-        self.sea.lines += 1;
-        Ge3DLine::default()
-    }
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        assert_eq!(self.sea.lines, 1);
-        self.sea.projected = Some(point);
-        [0.0, 0.0, 0.5]
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         self.sea.probes.push([x, y]);
@@ -55,17 +44,14 @@ impl UcgSeaRust for Mock {
 
 #[test]
 fn only_cattails_find_their_water_tile() {
-    let mut h = Mock::default().unit_type(7);
-    let mut out: [i32; 2] = [-1, -1];
-    let (x, y) = out.split_at_mut(1);
-    ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
-    assert_eq!(out, [-1, -1]);
-    assert_eq!(h.sea.lines, 0);
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AMB_CATTAILS_1);
-    let (x, y) = out.split_at_mut(1);
-    ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
-    assert_eq!(out, [0, 0]);
-    assert_eq!(h.sea.lines, 1);
+    use crate::units::kinds::EE_CLASS_KIND_AMBIENT;
+    assert!(Projection::for_class(EE_CLASS_KIND_AMBIENT, 7, 0.0).is_none());
+    let cattails = Projection::for_class(EE_CLASS_KIND_AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
+    assert_eq!(cattails.tile(Ge3DLine::default(), [2.5, 3.5, 4.0], |_| panic!("no terrain projection")), [0, 0]);
+}
+
+fn sloped_line() -> Ge3DLine {
+    Ge3DLine { direction: ee_base::math::types::GeVector { x: 1.0, y: -1.0, z: -1.0 }, ..Default::default() }
 }
 
 #[test]
@@ -83,12 +69,12 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let mut h = Mock::default().cruise(1.0);
-    let mut out: [i32; 2] = [-1, -1];
-    let (x, y) = out.split_at_mut(1);
-    submerged_location_to_tile(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] });
-    assert_eq!(out, [0, 0]);
-    assert!(h.sea.projected.is_some());
+    let projection = Projection::for_class(crate::units::kinds::EE_CLASS_KIND_SUBMERGED_NAVAL, 0, 1.0).unwrap();
+    let tile = projection.tile(sloped_line(), [6.5, 7.5, 3.0], |p| {
+        assert_eq!([p.x, p.y, p.z], [10.5, 3.5, -1.0]);
+        0.5
+    });
+    assert_eq!(tile, [9, 5]);
 }
 
 #[test]
@@ -191,16 +177,11 @@ fn each_wheel_updates() {
 
 #[test]
 fn the_water_and_cruise_tiles() {
-    let mut h = Mock::default().cruise(3.0);
-    let mut out: [i32; 2] = [-1, -1];
-    let (x, y) = out.split_at_mut(1);
-    location_to_tile_at(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] }, true);
-    assert_eq!(h.creation_reads.len(), 1);
-    let mut h = Mock::default();
-    let (x, y) = out.split_at_mut(1);
-    location_to_tile_at(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] }, false);
-    assert!(h.creation_reads.is_empty());
-    assert_eq!(out, [0, 0]);
+    use crate::units::kinds::{EE_CLASS_KIND_NAVAL, EE_CLASS_KIND_SPACE_BUILDING};
+    for (kind, expected) in [(EE_CLASS_KIND_SPACE_BUILDING, [6, 7]), (EE_CLASS_KIND_NAVAL, [9, 4])] {
+        let p = Projection::for_class(kind, 0, 3.0).unwrap();
+        assert_eq!(p.tile(sloped_line(), [6.5, 7.5, 3.0], |_| panic!("no terrain projection")), expected);
+    }
 }
 
 #[test]
