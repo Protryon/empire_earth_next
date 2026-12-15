@@ -1079,8 +1079,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         );
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
-        let b1c = crate::units::goal_obj::goal_b1c(goal);
-        invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(b1c))) as u64
+        crate::units::goal_obj::clone_unit_order(goal)
     }
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
         invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0

@@ -190,41 +190,22 @@ pub fn ee_units_goal_explore_center(op: GoalAction, goal: u64, point: &mut [f32;
     point[1] = io.i[1] as i32 as f32 + 0.5;
 }
 
-/// The kind of a goal (0 for none).
-fn kind_of(goal: u64) -> u8 {
-    if goal == 0 {
-        0
-    } else {
-        crate::units::goal_obj::goal_kind_at(goal as usize)
-    }
-}
-
 /// `EELocationGoalPoint(goal)`: a location goal's point, a heal goal's location, else 0, 0, 0.
 pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
-    match kind_of(goal) {
-        crate::units::location::GOAL_LOCATION => ee_units_location_goal_point(goal),
-        crate::combat::goal_heal::GOAL_HEAL_UNIT => crate::combat::goal_heal::ee_combat_heal_location(goal),
-        _ => Ge3DPoint::default(),
-    }
+    let [x, y, z] = crate::units::location::movement(goal).location;
+    Ge3DPoint { x, y, z }
 }
 
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
 pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
-    match kind_of(goal) {
-        crate::units::location::GOAL_LOCATION => ee_units_location_goal_set_point(goal, x, y, z),
-        crate::combat::goal_heal::GOAL_HEAL_UNIT => {
-            crate::combat::goal_heal::ee_combat_heal_set_location(goal, x.to_bits(), y.to_bits(), z.to_bits())
-        }
-        _ => {}
+    if goal != 0 {
+        crate::units::location::PathEdit::MovementPoint([x, y, z]).apply(goal);
     }
 }
 
 /// `EELocationGoalYaw(goal)`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).
 pub fn ee_units_goal_location_yaw_any(goal: u64) -> f32 {
-    if kind_of(goal) == crate::units::location::GOAL_LOCATION {
-        return crate::units::location::get(goal).yaw;
-    }
-    0.0
+    crate::units::location::movement(goal).yaw
 }
 
 /// The saved kind is a wire value. All of its default fields belong to the
@@ -363,6 +344,26 @@ mod tests {
         assert_eq!((r.yaw, r.forced_move, r.group_movement, r.group_path_state), (0.5, true, true, 7));
         set_group_movement(g, false);
         assert!(!ee_units_location_goal_of(g).group_movement);
+    }
+
+    #[test]
+    fn movement_point_preserves_heal_target_and_float_bits() {
+        use crate::combat::goal_heal::{heal_of, EeCombatHealGoal, GOAL_HEAL_UNIT};
+        let id = crate::units::goal_obj::goal_new(GOAL_HEAL_UNIT, true);
+        crate::units::goal_obj::with_goals_mut(|goals| {
+            goals.set_kind_state(
+                id,
+                crate::world::GoalKind::Heal(EeCombatHealGoal { target: 17, elapsed: 8, ..Default::default() }),
+            )
+        });
+        let nan = f32::from_bits(0x7fc00123);
+        ee_units_goal_set_location_point_any(id, -0.0, nan, 2.25);
+        let p = ee_units_goal_location_point_any(id);
+        assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
+        assert_eq!(ee_units_goal_location_yaw_any(id), 0.0);
+        let state = heal_of(id);
+        assert_eq!((state.target, state.elapsed), (17, 8));
+        crate::units::goal_obj::dealloc(id);
     }
 
     #[test]
