@@ -192,9 +192,9 @@ impl PlayerQuery for UpgradeLink {
 
 /// Resolve a unit, class and player together. The reload's explicit player
 /// can be staged alongside a different player occupying its numbered slot.
-fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool) -> Option<u64> {
+fn class_upgrade_in(world: &crate::World, unit: u64, player: u64) -> Option<u64> {
     let u = crate::units::rec::unit_in(world, unit)?;
-    let class = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
+    let class = u.unit.mUnitClass?;
     let ty = world.class(class)?.fields.mUnitType as usize;
     let owner = if player == 0 { crate::units::rec::player_handle_in(world, u.rts.mPlayer) } else { player };
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().unwrap_or(0))
@@ -203,22 +203,37 @@ fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool
 /// Health scales with the owning player's upgrade, including a staged
 /// player whose world slot still contains the previous game.
 pub(super) fn max_hit_points_in(world: &crate::World, unit: u64) -> Option<i32> {
-    let handle = class_upgrade_in(world, unit, 0, false)?;
+    let handle = class_upgrade_in(world, unit, 0)?;
     Some(world.upgrade(handle)?.fields.mMaxHitPoints)
 }
 
 /// During reload use the owner supplied to Init, before it replaces the
 /// previous player in the world's slot.
 pub(super) fn assign_stats_in(world: &mut crate::World, unit: u64, owner: u64) -> Option<()> {
-    let upgrade = class_upgrade_in(world, unit, owner, false)?;
+    let upgrade = class_upgrade_in(world, unit, owner)?;
     crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
     Some(())
 }
 
-/// A shot's speed is the launcher's player-specific upgrade.
-pub(crate) fn launch_speed_in(world: &crate::World, unit: u64) -> Option<f32> {
-    let handle = class_upgrade_in(world, unit, 0, true)?;
-    Some(world.upgrade(handle)?.fields.mLaunchSpeed)
+/// The class remains usable before its player upgrade is installed.
+#[derive(Default)]
+pub(crate) struct Launcher {
+    pub unit_type: u64,
+    pub pitch: f32,
+    pub speed: Option<f32>,
+}
+
+pub(crate) fn launcher_in(world: &crate::World, unit: u64) -> Option<Launcher> {
+    let u = crate::units::rec::unit_in(world, unit)?;
+    let class = world.class(u.complex.mLauncherClass?)?;
+    let kind = class.fields.mUnitType;
+    let owner = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let speed = world
+        .player_by_handle(owner)
+        .and_then(|player| player.objects.upgrades.get(kind as usize))
+        .and_then(|handle| world.upgrade(*handle))
+        .map(|upgrade| upgrade.fields.mLaunchSpeed);
+    Some(Launcher { unit_type: u64::from(kind), pitch: class.fields.mLaunchPitch, speed })
 }
 
 #[cfg(test)]

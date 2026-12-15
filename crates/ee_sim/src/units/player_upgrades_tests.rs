@@ -236,9 +236,9 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         (w.units_mut().insert(u, false).1, weapon, base)
     });
     assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), Some(25.5));
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), Some(25.5));
     with_world_mut(|w| drop(w.remove_upgrade(weapon)));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), None);
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), None);
     with_world_mut(|w| {
         w.clear();
         drop(w.remove_upgrade(base));
