@@ -428,20 +428,12 @@ fn affecting_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
     with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[index]).expect("live effect owner")
 }
 
-/// Place or remove one unit in the active influence table. The table belongs
-/// to the simulation thread and no World borrow spans the influence lookup.
-pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
+/// Mutate only after the influence lookup releases the World and table view.
+pub(super) fn update_influence(unit: u64, change: crate::cp::influence::InfluenceChange) {
     use crate::world::unit_arrays::mut_at;
-    let pending = crate::world::game_hooks::try_with_world(|world| {
-        let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;
-        let tile = position.unwrap_or_else(|| {
-            crate::units::rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
-        });
-        Some((std::ptr::from_ref(table) as usize, tile))
-    });
-    if let Some((table, (x, y))) = pending.flatten() {
+    if let Some((table, movement)) = change.prepare(unit) {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
-        crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table) }, position.is_some(), unit, x, y);
+        movement.apply(unsafe { mut_at(table) });
     }
 }
 

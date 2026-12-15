@@ -608,9 +608,7 @@ impl Relocation for LiveUnit {
         };
         if !same_region {
             game::region_membership(class(unit), unit, false);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, None);
-            }
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(class(unit), unit, false);
         same_region
@@ -624,9 +622,10 @@ impl Relocation for LiveUnit {
         game::tile_membership(class(unit), unit, true);
         if !same_region {
             game::region_membership(class(unit), unit, true);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, Some((to.0 as i32, to.1 as i32)));
-            }
+            crate::units::host_fwd::update_influence(
+                unit,
+                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+            );
         }
         if !origin.on_tile
             && origin.complex
