@@ -26,10 +26,6 @@ pub enum UnitRead {
     ActiveGroup,
     HitPoints,
     CommandType,
-    GarrisonCount,
-    CargoRoom,
-    IsDisabled,
-    Animation,
     TileX,
     TileY,
     Id,
@@ -333,21 +329,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             play_unit_sound(h, a, io.i[0]);
             0
         }
-        // the load goals' (zeros for no unit)
-        GoalOp::LoadUnit => {
-            if a != 0 {
-                let fields = [
-                    h.read(a, UnitRead::GarrisonCount),
-                    h.read(a, UnitRead::CargoRoom),
-                    h.read(a, UnitRead::HitPoints),
-                    h.read(a, UnitRead::IsDisabled),
-                    op0(h, GoalOp::NoWaypoints, a, 0),
-                    h.read(a, UnitRead::Animation),
-                ];
-                io.i[..6].copy_from_slice(&fields);
-            }
-            0
-        }
+        // Load goals
         GoalOp::CanLoad => {
             i64::from(op0(h, GoalOp::IsTransport, a, 0) != 0 && op0(h, GoalOp::TransportCanLoad, a, b) != 0)
         }
@@ -600,10 +582,6 @@ impl GoalSplitHost for FfiSplit<'_> {
                 UnitRead::ActiveGroup => u.active_group_handle() as i64,
                 UnitRead::HitPoints => u.hit_points(),
                 UnitRead::CommandType => i64::from(u.command_type()),
-                UnitRead::GarrisonCount => i64::from(u.complex_fields().mGarrisonCount),
-                UnitRead::CargoRoom => i64::from(u.complex_fields().mCargoRoom),
-                UnitRead::IsDisabled => i64::from(u.complex_fields().mIsDisabled),
-                UnitRead::Animation => u.complex_fields().mAnimation as i64,
                 UnitRead::TileX => u.tile_xy().0,
                 UnitRead::TileY => u.tile_xy().1,
                 UnitRead::Id => i64::from(u.id()),
