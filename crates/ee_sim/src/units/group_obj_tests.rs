@@ -210,10 +210,10 @@ impl GroupHost for World {
         self.time += 1;
         self.time
     }
-    fn post_selection(&mut self) {
+    fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, index: i32) {
+    fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
