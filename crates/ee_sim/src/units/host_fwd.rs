@@ -210,12 +210,6 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     crate::units::ag_host::can_attack_class(unit, class)
 }
 
-/// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`.
-pub(crate) fn game_variant_fields() -> ee_data::tables::EeDataGameVariantFields {
-    let variant = crate::world::view::world_options(false).mVariant as usize;
-    ee_data::tables::game_variant(variant).unwrap_or_default()
-}
-
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id_of(player: u64) -> u32 {
     with_player(player, |pl| pl.raw_id()).unwrap_or(0)

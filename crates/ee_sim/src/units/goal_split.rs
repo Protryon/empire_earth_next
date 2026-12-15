@@ -69,7 +69,8 @@ pub(super) const RESOURCE_ANY: u64 = 1;
 #[derive(Clone, Copy, Default)]
 pub struct GatherTime {
     pub ticks: i32,
-    pub stone: bool,
+    /// Stone uses raw ticks and never reads the game variant table.
+    variant: Option<usize>,
 }
 
 impl GatherTime {
@@ -84,7 +85,18 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self { ticks: ticks as i32, stone: kind == RESOURCE_STONE }
+        Self {
+            ticks: ticks as i32,
+            variant: (kind != RESOURCE_STONE).then(|| crate::world::view::game_variant_id(world)),
+        }
+    }
+
+    fn scaled(self, scale: impl FnOnce(usize) -> f32) -> i32 {
+        self.variant.map_or(self.ticks, |id| ee_base::math::um::lrintf(scale(id) * self.ticks as f32))
+    }
+
+    fn work_ticks(self) -> i32 {
+        self.scaled(|id| ee_data::tables::game_variant(id).unwrap_or_default().mWorkTimeFactor)
     }
 }
 
@@ -191,7 +203,7 @@ pub trait GoalSplitHost {
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime;
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32;
 }
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -506,13 +518,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         GoalOp::WorkTimer => {
-            // the gather time of the resource (variant-scaled except stone)
-            let GatherTime { ticks: mut rate, stone } = h.gather_time(a, b);
-            if !stone {
-                let mut args = EeUnitsGoalIo::default();
-                h.raw(GoalOp::WorkTimeFactor, 0, 0, &mut args);
-                rate = ee_base::math::um::lrintf(args.f[0] * rate as f32);
-            }
+            let rate = h.gather_time(a, b);
             op_ints(h, GoalOp::SetWorkTimer, a, 0, &[i64::from(rate)]);
             0
         }
@@ -629,13 +635,13 @@ impl GoalSplitHost for FfiSplit<'_> {
         crate::world::game_hooks::with_world(|world| Deposit::read(world, unit, container))
     }
     #[cfg(not(test))]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::GatherFrom(resource).live(unit)
+        crate::units::goal_view::GatherFrom(resource).live(unit).work_ticks()
     }
     #[cfg(test)]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
-        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource))
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
+        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource)).work_ticks()
     }
 }
 
