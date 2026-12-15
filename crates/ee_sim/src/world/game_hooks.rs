@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
@@ -40,6 +41,7 @@ impl Default for SharedWorld {
         let areas = Arc::new(AreaRecords::default());
         let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
+            clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
@@ -121,9 +123,7 @@ pub struct GameHooks {
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
-    pub records: super::view::WorldRecords,
-    /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
-    pub physics_saved: fn() -> *const crate::units::physics_save::EeUnitsPhysicsSaved,
+    pub records: super::view::PublishedWorld,
     /// `gPhysics->mRandom.Generate()`.
     pub physics_generate: fn() -> f32,
     /// `gEffectDetail` preference value.
@@ -329,16 +329,23 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
     }
 }
 
+/// The session resources needed by the two phases of game startup.
+#[derive(Default)]
+pub struct GameSession {
+    pub ai: Arc<crate::ai::Session>,
+    pub shared: Arc<SharedWorld>,
+}
+
 /// Registers the game's bodies once. Hand the world-owned AI session to the
 /// startup code while the world is available. The caller must not hold a
 /// world borrow during database compilation or network initialization.
-pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
+pub fn register(hooks: GameHooks) -> GameSession {
     let mut session = None;
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
         hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = Some(hooks.records);
-            session = Some(Arc::clone(&world.ai_session));
+            world.published_rts = Some(hooks.records.clone());
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
             enabled = world.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
@@ -346,7 +353,7 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     });
     if session.is_none() {
         registered.world.read(Location::caller(), &mut |world| {
-            session = Some(Arc::clone(&world.ai_session));
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
         });
     }
     session.expect("world_read hook must invoke callback once")
@@ -369,11 +376,6 @@ pub fn world_units_first() -> u64 {
 /// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
-}
-
-/// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null if unregistered or before physics exists.
-pub fn physics_saved() -> *const crate::units::physics_save::EeUnitsPhysicsSaved {
-    hooks().map_or(std::ptr::null(), |h| (h.physics_saved)())
 }
 
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).

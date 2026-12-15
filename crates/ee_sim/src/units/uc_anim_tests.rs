@@ -356,10 +356,40 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     let snapshot = AnimationSnapshot::read(&w, Some(&u), dispatch, Some(10));
     assert_eq!(snapshot.model, None);
     assert_eq!(snapshot.fallback_model, 81);
+    let graphic = UnitGraphic::read(&w, &u);
+    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (81, None, 0));
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.mAnimation = 4;
     u.complex.mAnimationTime = 92;
     AnimationSnapshot::read(&w, Some(&u), dispatch, Some(21)).complete_late(&mut input);
     assert!(input.foundation);
     assert_eq!((input.state, input.time, input.tick_ms, input.max_velocity), (3, 92, 21, 8.));
+}
+
+#[test]
+fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let class = ClassId::new(42);
+    let mut base = UnitClass::new();
+    base.fields.mUnitType = 0x2dc;
+    world.unit_classes_mut().insert(class, base);
+    let mut stats = UnitClassUpgrade::new(Some(class));
+    stats.fields.mScale = 1.5;
+    stats.fields.mCanFireOverWalls = true;
+    stats.links.mModel = GraphicObjectHandle::from_raw(83);
+    let mut unit = Unit::new(true);
+    unit.complex.mIsFiringHigh = true;
+    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 0);
+    unit.unit.mUnitClass = Some(class);
+    let graphic = UnitGraphic::read(&world, &unit);
+    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (83, Some(1.5), 8));
+    unit.complex.mIsSpecialAttack = true;
+    assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 11);
+    unit.unit.mStats = None;
+    let graphic = UnitGraphic::read(&world, &unit);
+    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (0, None, 0));
 }

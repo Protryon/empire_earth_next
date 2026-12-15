@@ -240,7 +240,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             );
             0
         }
-        _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => i64::from(world.physics()?.get().mCurrentTick),
+        _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => i64::from(world.physics()?.mCurrentTick),
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
         _ if key == EE_SCREENS_GAH_N_SET_USER_PAUSED => {
             crate::gamecpp::records::world(world.handle() as usize).mUserPaused = i[1] != 0;

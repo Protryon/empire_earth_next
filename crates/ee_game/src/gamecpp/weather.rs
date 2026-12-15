@@ -19,6 +19,7 @@ use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{dereference, is_done, path_tiles};
+use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
 use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
@@ -585,16 +586,15 @@ pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     crate::gamecpp::records::env_mut(m)
 }
 
-/// The record prefix stays at offset zero for the legacy world view and
-/// physics. Keep the simulation owner during loading, activation and teardown.
-#[repr(C)]
-struct Manager {
-    fields: ee_sim::records::EeEnvironmentFields,
-    environment: Arc<Environment>,
-}
-
 pub(super) fn new_manager(environment: Arc<Environment>) -> P {
-    let fields = ee_sim::records::EeEnvironmentFields {
+    let fields = EeEnvironmentFields {
+        environment,
+        mState: 0,
+        mNextStep: 0,
+        mIsEnabled: false,
+        mL50: 0,
+        mC18: Default::default(),
+        mC24: Default::default(),
         mWind: 1.25e-06,
         mWindTarget: 1.25e-06,
         mWindRate: 1.3333333e-06,
@@ -602,9 +602,8 @@ pub(super) fn new_manager(environment: Arc<Environment>) -> P {
         mMaxStorms: 3,
         mF40: 0.25,
         mF44: 0.75,
-        ..Default::default()
     };
-    Box::into_raw(Box::new(Manager { fields, environment })) as P
+    Box::into_raw(Box::new(fields)) as P
 }
 
 /// Retain the live manager's owner before any callback can mutate its fields.
@@ -612,7 +611,7 @@ pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
     if m == 0 {
         return None;
     }
-    let manager = super::records::ref_of::<Manager>(core::ptr::with_exposed_provenance(m));
+    let manager = super::records::ref_of::<EeEnvironmentFields>(core::ptr::with_exposed_provenance(m));
     Some(Arc::clone(&manager.environment))
 }
 
@@ -626,7 +625,7 @@ pub(super) fn install_manager(manager: P) {
 pub(crate) fn delete_manager(m: P) {
     if m != 0 {
         ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(m));
-        let manager = super::take_boxed::<Manager>(m);
+        let manager = super::take_boxed::<EeEnvironmentFields>(m);
         manager.environment.uninstall_manager(m);
     }
 }
@@ -871,7 +870,7 @@ mod tests {
 
     #[test]
     fn weather_stays_with_its_owner_during_replacement() {
-        assert_eq!(core::mem::offset_of!(Manager, fields), 0);
+        assert_eq!(core::mem::offset_of!(EeEnvironmentFields, mState), 0);
         assert!(owner(0).is_none());
         delete_manager(0);
         install_manager(0);

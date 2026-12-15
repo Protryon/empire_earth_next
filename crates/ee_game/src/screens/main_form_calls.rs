@@ -167,7 +167,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_MD_GATE_PREVIEW => {
             let mut direction = io.n[0] as i32;
             c.mf_gate_create_ghost(rec);
-            c.gate_preview(x, y, OutL::of(&mut direction));
+            c.gate_preview(rec, x, y, OutL::of(&mut direction));
             io.n[0] = direction as i64;
             0
         }
@@ -229,12 +229,18 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_PREVIEW_GATE => {
             let mut direction = io.n[0] as i32;
             c.mf_form_gate_create_ghost(rec);
-            c.gate_preview_at_mouse(OutL::of(&mut direction));
+            c.gate_preview_at_mouse(rec, OutL::of(&mut direction));
             io.n[0] = direction as i64;
             0
         }
         EE_SCREENS_MF_OP_GHOST_LOCK => {
-            if a != 0 {
+            if let Some(session) = &rec.session {
+                if a != 0 {
+                    session.ghost_units.enter()
+                } else {
+                    session.ghost_units.leave()
+                }
+            } else if a != 0 {
                 c.ghosts_lock_enter();
             } else {
                 c.ghosts_lock_leave();
@@ -475,7 +481,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_PREVIEW_PLACEMENT => {
-            c.mf_preview_placement_mouse();
+            c.mf_preview_placement_mouse(rec);
             0
         }
         EE_SCREENS_MF_OP_POPULATION => c.mf_population(),

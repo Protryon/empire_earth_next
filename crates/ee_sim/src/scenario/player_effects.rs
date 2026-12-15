@@ -139,8 +139,8 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
-        if let Some(physics) = self.scene.view.and_then(|view| view.physics()) {
-            super::world_views::put_rec(physics, |p| p.mTimeOfDayRuns = enabled);
+        if let Some(view) = self.scene.view {
+            view.set_time_of_day_running(enabled);
         }
     }
 

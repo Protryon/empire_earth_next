@@ -21,7 +21,7 @@ use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::EeUnitsPhysicsSaved;
+use crate::units::physics_save::{EeUnitsPhysicsSaved, SessionClock};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -84,9 +84,9 @@ pub struct RecordRead {
 /// Stable game records captured from a read scope. A game owns the records
 /// across resets and outlives the Lua states it creates. This retains their
 /// identity only, never a player, tile, or a borrow of the arena.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct WorldPublication {
-    records: Option<WorldRecords>,
+    records: Option<PublishedWorld>,
     _thread: PhantomData<std::rc::Rc<()>>,
 }
 
@@ -105,8 +105,13 @@ impl RecordRead {
 }
 
 impl WorldPublication {
+    pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
+        let records = player.and_then(|p| p.player().ai_world.clone());
+        Self { records, _thread: PhantomData }
+    }
+
     pub(crate) fn from_world(world: &crate::World) -> Self {
-        Self { records: world.published_rts, _thread: PhantomData }
+        Self { records: world.published_rts.clone(), _thread: PhantomData }
     }
 
     /// The caller must already own simulation access, as for WorldRead::begin.
@@ -201,11 +206,11 @@ impl RecordRead {
 impl WorldRead {
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
-        self.publication.records.map(WorldView::at)
+        self.publication.records.as_ref().map(WorldView::at)
     }
 
     pub(crate) fn publication(&self) -> WorldPublication {
-        self.publication
+        self.publication.clone()
     }
 
     /// Opens a read of the world. It takes no lock: a token is the caller's statement that it holds the world
@@ -220,7 +225,8 @@ impl WorldRead {
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
     pub fn begin() -> WorldRead {
-        WorldPublication { records: crate::world::game_hooks::hooks().map(|h| h.records), _thread: PhantomData }.read()
+        WorldPublication { records: crate::world::game_hooks::hooks().map(|h| h.records.clone()), _thread: PhantomData }
+            .read()
     }
 }
 
@@ -239,11 +245,44 @@ fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback()
     let owner = publish(&first);
     let other = publish(&second);
     let count = |input: WorldPublication| input.read().view().unwrap().num_players();
-    assert_eq!(count(owner), 3);
-    assert_eq!(count(other), 7);
+    assert_eq!(count(owner.clone()), 3);
+    assert_eq!(count(other.clone()), 7);
     first.rts.mNumPlayers = 5;
     assert_eq!(count(owner), 5);
     assert_eq!(count(other), 7);
+}
+
+#[test]
+fn retained_views_follow_only_their_own_live_physics_clock() {
+    let first = super::view_tests::FakeWorld::default();
+    let other = super::view_tests::FakeWorld::default();
+    let mut owner = crate::World::new();
+    let records = WorldView::fixture(&first).fixture_records();
+    let clock = records.clock.clone();
+    owner.published_rts = Some(records);
+    let publication = WorldPublication::from_world(&owner);
+    let token = publication.clone().read();
+    let view = token.view().unwrap();
+    clock.update(|s| s.mGameTime = 35);
+    assert!(view.physics().is_none());
+    assert_eq!(view.game_time(), 0);
+    clock.publish();
+    assert_eq!(view.game_time(), 35);
+    view.set_time_of_day_running(true);
+    assert!(clock.saved().mTimeOfDayRuns);
+    let other = WorldView::fixture(&other).fixture_records();
+    other.clock.update(|s| s.mGameTime = 17);
+    other.clock.publish();
+    owner.published_rts = Some(other);
+    clock.update(|s| {
+        s.mGameTime = 89;
+        s.mTickTimeMs = 12;
+    });
+    assert_eq!(view.tick_ms(), 12);
+    assert_eq!(publication.read().view().unwrap().game_time(), 89);
+    clock.retire();
+    assert!(view.physics().is_none());
+    assert_eq!(WorldView::from_world(&owner).unwrap().game_time(), 17);
 }
 
 impl Drop for RecordRead {
@@ -1362,33 +1401,46 @@ pub struct WorldRecords {
     pub lobby_options: usize,
 }
 
+/// Game-specific publication retained by a read token or Lua interpreter.
+/// A view borrows the clock so it never consults another game's worker.
+#[derive(Clone, Debug)]
+pub struct PublishedWorld {
+    pub records: WorldRecords,
+    pub clock: std::sync::Arc<SessionClock>,
+}
+
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
     records: WorldRecords,
+    clock: Option<&'t SessionClock>,
     _t: PhantomData<&'t RecordRead>,
 }
 
 impl<'t> WorldView<'t> {
-    fn at(records: WorldRecords) -> Self {
-        Self { records, _t: PhantomData }
+    fn at(publication: &'t PublishedWorld) -> Self {
+        Self { records: publication.records, clock: Some(&publication.clock), _t: PhantomData }
     }
     #[cfg(test)]
     pub(crate) fn fixture(world: &'t super::view_tests::FakeWorld) -> Self {
         use super::view_tests::addr;
-        Self::at(WorldRecords {
-            object: addr(world),
-            rts: addr(&world.rts),
-            fields: addr(&world.fields),
-            game_options: addr(&world.options),
-            lobby_options: addr(&world.lobby),
-        })
+        Self {
+            records: WorldRecords {
+                object: addr(world),
+                rts: addr(&world.rts),
+                fields: addr(&world.fields),
+                game_options: addr(&world.options),
+                lobby_options: addr(&world.lobby),
+            },
+            clock: None,
+            _t: PhantomData,
+        }
     }
     pub fn handle(&self) -> u64 {
         self.records.object as u64
     }
     #[cfg(test)]
-    pub(crate) fn fixture_records(self) -> WorldRecords {
-        self.records
+    pub(crate) fn fixture_records(self) -> PublishedWorld {
+        PublishedWorld { records: self.records, clock: Default::default() }
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
@@ -1525,22 +1577,27 @@ impl<'t> WorldView<'t> {
         let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
         Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
     }
-    /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
-    pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
-        let p = crate::world::game_hooks::physics_saved() as usize;
-        (p != 0).then(|| Record::at(p, 0))
+    /// Take a fresh copy so callbacks cannot retain the clock lock.
+    pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.clock?.snapshot()
+    }
+
+    pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
+        if let Some(clock) = self.clock {
+            clock.set_time_of_day_running(enabled);
+        }
     }
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
-        self.physics().map_or(0, |p| p.get().mGameTime as i64)
+        self.physics().map_or(0, |p| p.mGameTime as i64)
     }
     /// `gPhysics->mTickTimeMs` (0 before the physics exists)
     pub fn tick_ms(&self) -> i64 {
-        self.physics().map_or(0, |p| p.get().mTickTimeMs as i64)
+        self.physics().map_or(0, |p| p.mTickTimeMs as i64)
     }
     /// The world (`&gWorld`), borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world(world: &'t crate::World) -> Option<Self> {
-        world.published_rts.map(Self::at)
+        world.published_rts.as_ref().map(Self::at)
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {

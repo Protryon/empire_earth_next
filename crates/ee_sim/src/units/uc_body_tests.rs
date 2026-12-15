@@ -233,9 +233,11 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         false
     }
-    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         self.attack_frame_reads.push((unit, self.animation_models.len()));
-        3
+        let mut frames = crate::units::animate::EeUnitsAnimateIn { state: 3, ..Default::default() };
+        self.animation_model(unit, &mut frames);
+        frames
     }
     fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.animation_models.push((unit, model.state));
