@@ -1402,16 +1402,16 @@ pub mod game {
 
         fn energy_wall(&mut self, unit: u64, gate: bool) {
             use crate::game_ids::EEGraphicEffectID;
-            use crate::units::{host_fwd, uc_body};
+            use crate::units::{uc_body, uu_cases};
             let id = if gate {
                 EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let created = host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), false);
+            let target = uu_cases::read_records(|v| uu_cases::Attachment::capture(v.0, unit));
+            let created = target.create(id, false);
             if !created.handle.is_none() {
-                uc_body::EditTarget::Direct(unit)
-                    .edit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
+                target.commit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 

@@ -266,11 +266,6 @@ pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> cr
     })
 }
 
-/// `EEGraphicEffect::Get(index)`.
-pub(crate) fn graphic_effect(index: u32) -> u64 {
-    crate::world::game_hooks::shared().graphic_effects.get(index) as u64
-}
-
 pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)

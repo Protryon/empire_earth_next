@@ -15,7 +15,7 @@ const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = 0x2a0;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_TELEPORTER: i64 = 0x313;
+pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -607,9 +607,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
             };
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_TELEPORTER {
-                    h.teleport_in_effect(unit, cargo);
-                }
+                h.show_teleport_arrival(unit, cargo);
             }
         } else {
             h.release_cargo(unit, cargo);
