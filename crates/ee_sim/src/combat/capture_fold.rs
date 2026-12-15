@@ -1,6 +1,6 @@
 //! TEST ONLY: the combat records folded in batches (CBTC, CBQR, CBSO, CBXR, CBXA, CBGO; was C++, EECombatGoals.cpp's
 //! `EECombatFolder` and the condition record's fold; the units' behaviour lane, round 2). Each call's bytes go into
-//! an FNV-1a 64; every 4096 calls (and at [`ee_combat_capture_fold_flush`]) one record holds the count and the
+//! an FNV-1a 64; every 4096 calls (and at [`crate::app::capture::Recording::flush_combat`]) one record holds the count and the
 //! digest's two halves. With the folder's `EE_SIM_CAPTURE_*_FULL` set, each call is a record of its own bytes.
 //! Nothing is folded while no capture runs or while the capture's filters drop the tag.
 
@@ -119,38 +119,17 @@ pub(crate) fn folders() -> [Folder; 6] {
     ]
 }
 
+/// CBTC folds the condition inputs followed by its outputs.
 #[cfg(not(test))]
-pub use game::{ee_combat_capture_condition, fold};
-
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    use crate::app::capture::active_recording;
-
-    /// One call of the folder `which` (its record's bytes).
-    pub fn fold(which: Batch, data: &[u8]) {
-        if let Some(owner) = active_recording() {
-            owner.fold_combat(which, data);
-        }
-    }
-
-    /// TEST ONLY: the condition record's call (`EECombatCaptureCondition`: the record's inputs, then its outputs).
-    pub fn ee_combat_capture_condition(
-        input: &crate::combat::goals::EeCombatConditionIn,
-        output: &crate::combat::goals::EeCombatConditionOut,
-    ) {
-        let mut data = Vec::with_capacity(std::mem::size_of_val(input) + std::mem::size_of_val(output));
-        data.extend_from_slice(&crate::combat::captured::bytes_of(input));
-        data.extend_from_slice(&crate::combat::captured::bytes_of(output));
-        fold(EE_COMBAT_FOLD_CONDITION, &data);
-    }
-
-    /// TEST ONLY: every folder's partial batch as a record (`EECombatCaptureFlush`), in the folders' order.
-    pub fn ee_combat_capture_fold_flush() {
-        if let Some(owner) = active_recording() {
-            owner.flush_combat();
-        }
-    }
+pub(super) fn capture_condition(
+    owner: &crate::app::capture::Recording,
+    input: &crate::combat::goals::EeCombatConditionIn,
+    output: &crate::combat::goals::EeCombatConditionOut,
+) {
+    let mut data = Vec::with_capacity(std::mem::size_of_val(input) + std::mem::size_of_val(output));
+    data.extend_from_slice(&crate::combat::captured::bytes_of(input));
+    data.extend_from_slice(&crate::combat::captured::bytes_of(output));
+    owner.fold_combat(EE_COMBAT_FOLD_CONDITION, &data);
 }
 
 #[cfg(test)]

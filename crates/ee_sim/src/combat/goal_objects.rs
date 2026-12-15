@@ -53,17 +53,23 @@ pub trait GoalHost {
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         #[cfg(not(test))]
         {
-            let (ids, hp) = read_world(|w| {
+            let Some((owner, ids, hp)) = read_world(|w| {
+                if !w.shared.recording.active() {
+                    return None;
+                }
                 let lookup =
                     |handle| crate::combat::world_views::unit_id_in(w, handle).and_then(|id| w.units().get(id));
                 let unit = lookup(unit);
                 let target = lookup(target);
-                (
+                Some((
+                    w.shared.recording.clone(),
                     [unit.map_or(0, |u| u.rts.mUnitID), target.map_or(0, |u| u.rts.mUnitID)],
                     target.map_or(0, |u| u.unit.mHitPoints),
-                )
-            });
-            sample.emit(ids, hp, crate::combat::capture_fold::fold);
+                ))
+            }) else {
+                return;
+            };
+            sample.emit(ids, hp, |which, data| owner.fold_combat(which, data));
         }
         #[cfg(test)]
         panic!("unexpected combat capture {unit} {target} {sample:?}")
