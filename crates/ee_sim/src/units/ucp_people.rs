@@ -64,10 +64,12 @@ trait CitizenHost: UcHost {
     fn prepare_research(&mut self, unit: u64) -> Option<bool>;
     fn research(&mut self, unit: u64, technology: i64);
     fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia;
-    fn epoch_sound(&self, unit: u64, thunder: bool) -> u64;
+    fn epoch_sound(&self, unit: u64, thunder: bool) -> crate::units::audio::Cue;
     fn place_effect(&mut self, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
-    fn play_sound(&mut self, sound: u64, params: [f32; 3]);
+    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
+        sound.one_shot(params);
+    }
     fn work_timer(&self, unit: u64) -> i32;
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
@@ -100,7 +102,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
     for effect in media.removal_effects {
         h.place_effect(effect as u32, position);
     }
-    if sound == 0 {
+    if sound.handle == 0 {
         return;
     }
     let mut params = h.sound_at(position);
@@ -114,7 +116,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
         return;
     }
     let thunder = h.epoch_sound(unit, true);
-    if thunder != 0 {
+    if thunder.handle != 0 {
         let params = h.sound_at(position);
         h.play_sound(thunder, params);
     }
@@ -254,8 +256,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
     if s.h.started(unit) {
         s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
     }
-    let sound = s.h.creation_sound(stats);
-    if sound != 0 && s.h.involved(unit, old_player) {
+    if let Some(sound) = s.h.conversion_sound(unit, stats, old_player) {
         s.h.play_full(sound);
     }
 }
@@ -281,13 +282,12 @@ trait ConversionHost: UcHost {
     fn nearby(&self, at: [f32; 3]) -> Vec<u64>;
     fn seen(&self, unit: u64, other: u64) -> bool;
     fn started(&self, unit: u64) -> bool;
-    fn creation_sound(&self, stats: u64) -> u64;
-    fn involved(&self, unit: u64, old_player: u64) -> bool;
-    fn play_full(&mut self, sound: u64);
+    fn conversion_sound(&self, unit: u64, stats: u64, old_player: u64) -> Option<crate::units::audio::Cue>;
+    fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn temple(&self, class: u64) -> bool;
     fn swirl(&self, unit: u64) -> u32;
     fn smoke(&self, unit: u64) -> u32;
-    fn play_tower(&mut self, at: [f32; 3]);
+    fn play_tower(&mut self, unit: u64);
     fn destroy(&mut self, handle: u32);
     fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
 }
@@ -323,8 +323,7 @@ fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
-    let at = h.world_position(unit);
-    h.play_tower(at);
+    h.play_tower(unit);
 }
 
 /// The signed swirl handle and unsigned smoke handle have different sentinels.
@@ -487,6 +486,40 @@ pub mod game {
     use crate::units::uc_body::game::Game;
     use crate::units::{audio, cu_body, host_fwd, rec};
 
+    #[derive(Clone, Copy)]
+    struct RemovalSource;
+    impl crate::units::cu_records::RecordQuery for RemovalSource {
+        type Value = (i32, std::sync::Arc<audio::Sounds>);
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let epoch = crate::world::UnitView::from_world_handle(world, unit)
+                .and_then(|u| u.player())
+                .and_then(|p| p.tech_tree())
+                .map_or(0, |t| t.current_epoch() as i32);
+            (epoch, world.shared.sounds.clone())
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct ConversionSource {
+        stats: u64,
+        old_player: u64,
+    }
+    impl crate::units::cu_records::RecordQuery for ConversionSource {
+        type Value = Option<audio::Cue>;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            // Use the stats saved before area conversions. The target itself
+            // may no longer exist by the time the priest has spent faith.
+            let link = world.upgrade(self.stats)?.links.mCreationSound.raw() as u64;
+            if link == 0 {
+                return None;
+            }
+            let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+            (owner == current || self.old_player == current).then(|| audio::Cue::new(world, link))
+        }
+    }
+
     impl CitizenHost for Game {
         fn prepare_research(&mut self, unit: u64) -> Option<bool> {
             crate::units::step::UnitStep::live(unit, |step| step.prepare_research())
@@ -502,9 +535,11 @@ pub mod game {
             let epochs = &crate::tech::civ::rules().epochs;
             epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned().unwrap_or_default()
         }
-        fn epoch_sound(&self, unit: u64, thunder: bool) -> u64 {
-            let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
-            crate::units::host_fwd::epoch_sound(epoch, thunder)
+        fn epoch_sound(&self, unit: u64, thunder: bool) -> crate::units::audio::Cue {
+            use crate::units::cu_records::RecordQuery;
+            let (epoch, catalog) = RemovalSource.live(unit);
+            let handle = catalog.handle(host_fwd::epoch_sound(epoch, thunder)) as u64;
+            audio::Cue { catalog, handle }
         }
         fn place_effect(&mut self, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -515,9 +550,6 @@ pub mod game {
         }
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(1., at)
-        }
-        fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
-            crate::units::audio::one_shot(sound as usize, params);
         }
         fn work_timer(&self, unit: u64) -> i32 {
             crate::units::rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
@@ -650,16 +682,12 @@ pub mod game {
         fn started(&self, unit: u64) -> bool {
             rec::with_unit(unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
         }
-        fn creation_sound(&self, stats: u64) -> u64 {
-            rec::with_read(|t| rec::stats_view(t, stats).map_or(0, |s| s.links().mCreationSound.raw() as u64))
+        fn conversion_sound(&self, unit: u64, stats: u64, old_player: u64) -> Option<audio::Cue> {
+            use crate::units::cu_records::RecordQuery;
+            ConversionSource { stats, old_player }.live(unit)
         }
-        fn involved(&self, unit: u64, old_player: u64) -> bool {
-            let owner = self.owner(unit);
-            let current = crate::units::cu_view::current_player().unwrap_or_default();
-            owner == current || old_player == current
-        }
-        fn play_full(&mut self, sound: u64) {
-            audio::play(sound, audio::Playback::Once([1., 0., 1.]));
+        fn play_full(&mut self, sound: audio::Cue) {
+            sound.play(audio::Playback::Once([1., 0., 1.]));
         }
         fn temple(&self, class: u64) -> bool {
             rec::with_class(class, |c| c.category() as i64 == CATEGORY_BUILDING_PRIEST).unwrap_or(false)
@@ -670,12 +698,14 @@ pub mod game {
         fn smoke(&self, unit: u64) -> u32 {
             rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()
         }
-        fn play_tower(&mut self, at: [f32; 3]) {
-            let sound = crate::world::game_hooks::shared()
-                .sounds
-                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            let params = crate::units::uu_ffi::compute_sound(audio::volume(sound), at);
-            audio::play(sound, audio::Playback::Once(params));
+        fn play_tower(&mut self, unit: u64) {
+            let (at, catalog) = crate::units::unit_geom::geometry(unit, |world, view| {
+                Some((crate::units::unit_geom::position(view), world.shared.sounds.clone()))
+            })
+            .expect("a live unit");
+            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
+            let params = crate::units::uu_ffi::compute_sound(catalog.volume(sound as u64), at);
+            catalog.play(sound, audio::Playback::Once(params));
         }
         fn destroy(&mut self, handle: u32) {
             host_fwd::destroy_effect(handle);

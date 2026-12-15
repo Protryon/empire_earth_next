@@ -186,7 +186,7 @@ pub(crate) fn play(handle: u64, playback: Playback) {
 /// crosses class callbacks, not a pinned sample row.
 pub struct Cue {
     pub handle: u64,
-    catalog: Arc<Sounds>,
+    pub(super) catalog: Arc<Sounds>,
 }
 
 impl Cue {
@@ -196,6 +196,9 @@ impl Cue {
 
     pub(crate) fn play(&self, playback: Playback) {
         self.catalog.play(self.handle as usize, playback);
+    }
+    pub(crate) fn one_shot(&self, params: [f32; 3]) {
+        self.catalog.one_shot(self.handle as usize, params);
     }
     #[cfg(test)]
     pub(crate) fn mock(handle: u64) -> Self {
@@ -380,13 +383,16 @@ mod tests {
 
     #[test]
     fn playback_can_unload_the_catalog_before_returning_its_node() {
-        let sounds = Arc::new(Sounds::default());
+        let world = crate::World::new();
+        let cue = Cue::new(&world, 7);
+        let sounds = world.shared.sounds.clone();
+        drop(world);
         let row = install(&sounds);
         assert_eq!(row.load(), 0);
         let id = sounds.referenced(7, [0.25, -0.5, 1.5]).unwrap();
         assert_eq!(id.raw(), 25);
         assert_eq!(sounds.handle(0), 0);
-        sounds.play(7, Playback::DefaultVolume);
+        cue.play(Playback::DefaultVolume);
         sounds.retain(id);
         assert_eq!(Arc::strong_count(&row.live), 3);
         sounds.release(id);

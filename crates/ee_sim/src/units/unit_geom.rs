@@ -84,7 +84,7 @@ pub fn line_of_sight(u: &UnitView) -> f32 {
 
 /// The source, its tile, and any second endpoint are resolved in the same arena.
 /// Keep callbacks outside this read.
-fn geometry<R>(unit: u64, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
+pub(super) fn geometry<R>(unit: u64, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
     if unit == 0 {
         return None;
     }

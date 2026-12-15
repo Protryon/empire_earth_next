@@ -85,7 +85,7 @@ pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
 
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
 /// or `mRemovalThunder` (`thunder == true`).
-pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
+pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
     let rules = ee_data::ffi::game_rules();
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
@@ -99,7 +99,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
         let e = &rules.epochs[idx];
         (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
     };
-    crate::world::game_hooks::shared().sounds.handle(id as u32) as u64
+    id as u32
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
