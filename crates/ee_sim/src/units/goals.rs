@@ -624,6 +624,10 @@ fn update_links(unit: u64, change: LinkUpdate) -> Option<Front> {
     prepare_front(unit, 0, QueueCheck::Relink(change)).flatten()
 }
 
+pub(super) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
+    update_links_in(world, unit, LinkUpdate::Both)
+}
+
 pub(crate) fn refresh_both(unit: u64) {
     update_links(unit, LinkUpdate::Both);
 }

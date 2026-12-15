@@ -210,3 +210,51 @@ fn waypoint_flags_follow_the_live_goal_and_the_original_move_generation() {
     world.goals_mut().remove(current);
     assert_eq!(waypoint_flags(&world, handle, WaypointSource::Group(None)), (false, false));
 }
+
+#[test]
+fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
+    use crate::units::dop_records::RecordUpdate;
+    use crate::units::goals::EeUnitsGoalQueue;
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::map::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.rts.mU19561C = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (index, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(0, 0, Some(index));
+    world.install_map(map);
+    let first = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let replacement = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    for id in [first, replacement] {
+        world.goals_mut().set_kind_state(
+            id.to_raw(),
+            GoalKind::Location(EeUnitsLocationGoal { location: [5.2, 6.0, 0.0], ..Default::default() }),
+        );
+    }
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(first);
+    unit.unit.mHitPoints = 10;
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![first.to_raw()], ..Default::default() }));
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let points = [[0.; 3], [1.; 3], [2.; 3], [3.; 3]];
+    let route = GroupPath { map: None, path: &points }.apply(&mut world, handle).unwrap();
+    assert_eq!(route.original, Some(first.to_raw()));
+    assert!(!route.keep_attack);
+    assert_eq!(route.points, &points[3..]);
+    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = replacement.to_raw();
+    assert!(ResumeRoute { replaced: false }.apply(&mut world, handle));
+    assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(replacement));
+    for (id, state) in [(first, 3), (replacement, 4)] {
+        let Some(GoalKind::Location(l)) = world.goals().kind_state(id.to_raw()) else { panic!() };
+        assert_eq!(l.group_path_state, state);
+    }
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 6;
+    assert!(!ResumeRoute { replaced: false }.apply(&mut world, handle));
+}
