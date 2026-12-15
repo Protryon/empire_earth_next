@@ -246,10 +246,7 @@ pub trait PlayerHost {
         crate::units::rec::with_complex_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false)
     }
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
-        let handle = super::player_upgrades::upgrade(self.live().player as u64, unit_type.into());
-        crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(handle, |u, (c, proj)| {
-            super::improvement::change_level_with_classes(u, c, proj, improvement, delta);
-        });
+        ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply();
     }
     fn share_bonus(&mut self, remove: bool) {
         #[cfg(not(test))]
@@ -1174,6 +1171,26 @@ pub(crate) trait PlayerMutation: Sized {
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
     fn apply(self) -> Self::Output {
         crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
+}
+
+struct ChangeLevel {
+    player: u64,
+    unit_type: i32,
+    improvement: i32,
+    delta: i32,
+}
+
+impl PlayerMutation for ChangeLevel {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let Ok(index) = usize::try_from(self.unit_type) else { return };
+        let Some(&handle) = world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(index)) else {
+            return;
+        };
+        let Some((upgrade, classes)) = world.upgrade_and_class_table_mut(handle) else { return };
+        let (base, projectile) = upgrade.linked_classes(classes);
+        super::improvement::change_level_with_classes(upgrade, base, projectile, self.improvement, self.delta);
     }
 }
 

@@ -586,25 +586,68 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     world.register_upgrade(upgrade)
 }
 
-/// `EEUnitClassUpgrade::Init()`: the copy reset to its class (media, button, stats), then its improvements
-/// reapplied.
-pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
-    use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
-    let Some(handle) = crate::ids::StatsHandle::from_u64(upgrade) else { return };
-    // The host can re-enter the simulation while swapping live media.
-    let Some(media) =
-        with_upgrade_and_classes_mut(upgrade, |u, (base, _)| base.map(|base| initial_media(u, base))).flatten()
-    else {
-        return;
-    };
-    for (slot, value) in media {
-        h.set_upgrade_media(handle, slot, value as u64);
+use super::player::PlayerMutation;
+use super::selection::{UpgradeCursor, UpgradeValues};
+
+fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
+    let f = &upgrade.fields;
+    let unit_type = base.map_or(0, |c| c.fields.mUnitType as i32 as i64);
+    UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
+}
+
+struct PrepareUpgrade<'a> {
+    player: u64,
+    cursor: &'a mut UpgradeCursor,
+}
+struct PreparedUpgrade {
+    before: UpgradeValues,
+    handle: crate::ids::StatsHandle,
+    media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
+}
+
+impl PlayerMutation for PrepareUpgrade<'_> {
+    type Output = Option<PreparedUpgrade>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let slots = world.player_by_handle(self.player)?.objects.upgrades.as_slice();
+        let handle = self.cursor.advance(world.unit_classes().len(), slots)?;
+        let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
+            return Some(PreparedUpgrade { before: UpgradeValues::default(), handle, media: None });
+        };
+        let base = u.class_id().and_then(|id| classes.get(id));
+        let before = upgrade_values(u, base);
+        let media = base.map(|class| initial_media(u, class));
+        Some(PreparedUpgrade { before, handle, media })
     }
-    with_upgrade_and_classes_mut(upgrade, |u, (base, projectile)| {
+}
+
+struct FinishUpgrade(crate::ids::StatsHandle);
+impl PlayerMutation for FinishUpgrade {
+    type Output = UpgradeValues;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Some((u, classes)) = world.upgrade_and_class_table_mut(self.0.raw_u64()) else {
+            return UpgradeValues::default();
+        };
+        let (base, projectile) = u.linked_classes(classes);
         if let Some(base) = base {
             reset_stats(u, base, projectile);
         }
-    });
+        upgrade_values(u, base)
+    }
+}
+
+/// Capture the old statistics before swapping media. The swaps can reenter the
+/// simulation, so resolve both links again before applying the new statistics.
+pub(crate) fn refresh_upgrade<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    player: u64,
+    cursor: &mut UpgradeCursor,
+) -> Option<(UpgradeValues, UpgradeValues)> {
+    let PreparedUpgrade { before, handle, media } = PrepareUpgrade { player, cursor }.apply()?;
+    let Some(media) = media else { return Some((before, before)) };
+    for (slot, value) in media {
+        h.set_upgrade_media(handle, slot, value as u64);
+    }
+    Some((before, FinishUpgrade(handle).apply()))
 }
 
 #[cfg(not(test))]

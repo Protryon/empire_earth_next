@@ -40,7 +40,7 @@ struct World {
     selections: [u64; 2],
     viewed: u64,
     acks: (i32, i32),
-    upgrade_values: (i32, i32, i32, i64),
+    upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     selected_viewed: u64,
@@ -95,12 +95,6 @@ impl GroupRecords for World {
         TestLayout(units.len())
     }
 
-    fn class_count(&self) -> u64 {
-        2
-    }
-    fn player_upgrades(&self, _player: u64) -> &[u64] {
-        &[0, 0x900]
-    }
     fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
         self.slot_reads.set(self.slot_reads.get() + 1);
         PlayerGroupSlots {
@@ -117,9 +111,6 @@ impl GroupRecords for World {
     }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
-    }
-    fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
-        self.upgrade_values
     }
     fn member_by_id(&self, id: u32) -> u64 {
         self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
@@ -829,8 +820,16 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
 }
 
 impl crate::units::selection::UpgradesHost for World {
-    fn init_upgrade(&mut self, _upgrade: u64) {
-        self.upgrade_values = (20, 30, 0, 7);
+    fn refresh_next(
+        &mut self,
+        _player: u64,
+        cursor: &mut crate::units::selection::UpgradeCursor,
+    ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
+        cursor.advance(2, &[0, 0x900])?;
+        let old = self.upgrade_values;
+        self.upgrade_values =
+            crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
+        Some((old, self.upgrade_values))
     }
     fn flight_time(&mut self, _complex: u64) -> i32 {
         5
@@ -855,7 +854,7 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     let other = w.unit(0x20, 2, 9, 0);
     let _ = other;
     // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
-    w.upgrade_values = (10, 10, 0, 7);
+    w.upgrade_values = crate::units::selection::UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
     assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
     // Unchanged class values need no rescaling.
