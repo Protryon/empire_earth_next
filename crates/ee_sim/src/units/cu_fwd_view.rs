@@ -11,7 +11,7 @@ use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::units::eu_body::*;
-use crate::units::eu_more::{self, game::Game as Simple};
+use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units_mut};
@@ -560,20 +560,19 @@ pub(super) struct LiveUnit(pub(super) u64);
 impl Relocation for LiveUnit {
     fn prepare(&mut self, origin: &MoveOrigin, (x, y): (i64, i64)) {
         use crate::app::minimap::live::{move_unit, Movement};
-        use crate::units::{cu_view, host_fwd, player_lists, rec};
+        use crate::units::{cu_view, host_fwd, player_lists};
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let player = rec::unit_player_handle(unit);
             let time = if host_fwd::physics() != 0 { cu_view::game_time() as u32 } else { 0 };
             player_lists::player_off_map(
-                player,
+                origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
             );
         } else if tx == crate::units::eu_body::OFF_MAP {
-            player_lists::player_off_map(owner(unit), player_lists::OffMapOp::Remove { unit });
+            player_lists::player_off_map(origin.owner, player_lists::OffMapOp::Remove { unit });
         }
-        if origin.complex {
+        if origin.complex && (tx == OFF_MAP || x == OFF_MAP) {
             cu_view::UnitEdit::FinishCollisionPass.apply(unit);
         }
         if with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
@@ -620,20 +619,10 @@ impl Relocation for LiveUnit {
         same_region
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
-        use crate::units::{cu_view, rec};
-        let unit = self.0;
-        if crate::units::cu_records::Change::MoveCoordinates(to).commit(unit) {
-            crate::units::hidden::ee_units_update_hidden(unit);
+        match Simple.records(|world| write_position(world, self.0, to)) {
+            TileChange::Finished(on_tile) => on_tile,
+            TileChange::CheckHidden => self.refresh_hidden_tile(to),
         }
-        let has_map = rec::with_unit_and_class(unit, |w, _, _| {
-            crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
-        })
-        .unwrap_or(false);
-        if !has_map {
-            return None;
-        }
-        cu_view::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply(unit);
-        Some(with_unit(unit, |u| u.rts.mTile.is_some()).unwrap_or(false))
     }
     fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool) {
         use crate::units::{rec, uck_dispatch::game};
@@ -662,6 +651,11 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
+    pub(super) fn refresh_hidden_tile(&mut self, to: (i64, i64)) -> Option<bool> {
+        crate::units::hidden::ee_units_update_hidden(self.0);
+        Simple.records(|world| link_destination(world, self.0, to))
+    }
+
     pub(super) fn selected(&self) -> bool {
         crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
