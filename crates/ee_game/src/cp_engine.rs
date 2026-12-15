@@ -105,10 +105,11 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
 /// `EECPEngineLog`'s line of an already formatted text (`%s`: up to its first NUL, cut at 899 bytes as the C++'s
 /// 900-byte buffer): "EE-AI engine <text>" to the debug output, the game log when one is open, EE-SIM's stderr.
 pub fn log(text: &[u8]) {
-    ee_sim::ai::manifest::write_engine_log(text, |line| {
+    // The manifest may be loaded from a menu before a player is assigned.
+    let shared = crate::sim_world::shared();
+    ee_sim::ai::manifest::write_engine_log(&shared.log, text, |_line| {
         #[cfg(not(test))]
-        ee_base::error::debug_out(line);
-        crate::game_log::log_line_bytes(line);
+        ee_base::error::debug_out(_line);
     });
 }
 

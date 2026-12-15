@@ -345,13 +345,6 @@ pub fn ee_game_log_tick(log: &GameLog, time: u32, world: &WorldView<'_>) {
     }
 }
 
-/// The AI catalog can initialize lazily from pre-game menus, configuration
-/// or the simulation. Its diagnostics (including saved AI fallback) still
-/// lack an explicit log owner. Tick, order and chat writers use their own sessions.
-pub fn log_line_bytes(text: &[u8]) {
-    crate::sim_world::shared().log.line(text);
-}
-
 fn chat_text(bytes: &[u8]) -> String {
     // CString::new used to reject the whole message on an interior NUL.
     if bytes.contains(&0) {
