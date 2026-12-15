@@ -471,7 +471,8 @@ pub mod game {
             ucn_noted::ee_units_ucn_gate_part(class, gate, index)
         }
         fn owner(&mut self, unit: u64) -> u32 {
-            host_fwd::player_id_of(rec::unit_player_handle(unit))
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|target| target.owner().map_or(0, crate::world::Player::raw_id))
         }
         fn command(&mut self, unit: u64) -> u32 {
             with_unit(unit, |u| u.complex_unit().map_or(0, |c| c.command_type())).unwrap_or_default()

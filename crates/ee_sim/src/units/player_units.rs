@@ -548,12 +548,13 @@ pub(crate) fn repair_pointers(player: u64, version: (u32, u32)) {
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
-pub fn kill_unit(player: u64, unit: u64, force: bool) {
-    crate::units::player_native::PlayerEdit::Kill { player, unit, force }.apply();
+pub fn kill_unit(player: impl Into<Roster>, unit: u64, force: bool) {
+    crate::units::player_native::PlayerEdit::Kill { player: player.into(), unit, force }.apply();
 }
 
-pub(super) fn queue_kill_in(world: &mut crate::World, player: u64, unit: u64, force: bool) -> Option<()> {
+pub(super) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
     use crate::units::player_lists::PlayerList;
+    let player = player.into().resolve(world);
     let pl = world.player_by_handle(player)?;
     pl.lists.as_deref()?;
     let fields = &mut world.units_mut().get_by_handle_mut(unit)?.rts;
@@ -637,8 +638,11 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
 
 /// Resolve the header slot or staged player, then follow generational links
 /// in the same world. No borrowed unit escapes into the next callback.
+#[derive(Clone, Copy)]
 pub enum Roster {
     Current,
+    /// Follow the unit's player slot at the point of the query or edit.
+    OwnerOf(u64),
     Player(u64),
     Slot(usize),
 }
@@ -653,7 +657,9 @@ impl super::player::PlayerQuery for UnitList {
     fn read(self, w: &crate::World, _: u64) -> Self::Output {
         let player = match self.source {
             Roster::Current => crate::world::WorldView::from_world(w).and_then(|w| w.current_player()),
-            Roster::Player(handle) => w.player_by_handle(handle).map(crate::world::PlayerView::from_player),
+            Roster::Player(_) | Roster::OwnerOf(_) => {
+                w.player_by_handle(self.source.resolve(w)).map(crate::world::PlayerView::from_player)
+            }
             Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
         };
         let Some(player) = player else { return Vec::new() };
@@ -680,6 +686,9 @@ impl Roster {
                 crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
             }
             Self::Player(handle) => handle,
+            Self::OwnerOf(unit) => {
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id))
+            }
             Self::Slot(index) => crate::world::WorldView::from_world(world)
                 .and_then(|header| header.player(index))
                 .map_or(0, |p| p.handle()),

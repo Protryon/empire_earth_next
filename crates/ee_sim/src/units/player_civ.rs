@@ -10,12 +10,13 @@ use ee_base::fs::{FsFile, FsWrite};
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
 pub fn has_power(player: usize, id: i32) -> bool {
-    if player == 0 {
-        return false;
-    }
-    let Some(purchased) = crate::units::player_objects::with_player_civ(player as u64, |_, civ| {
-        civ.mPurchasedUpgrades.as_slice().to_vec()
-    }) else {
+    power_in(player as u64, id)
+}
+
+pub(super) fn power_in(player: impl Into<super::player::PlayerLookup>, id: i32) -> bool {
+    let Some(purchased) =
+        super::player::with_player(player, |pl| pl.civilization.mPurchasedUpgrades.as_slice().to_vec())
+    else {
         return false;
     };
     crate::tech::civ::ee_tech_civ_has_power(&purchased, id)

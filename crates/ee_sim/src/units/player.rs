@@ -1128,6 +1128,13 @@ fn player_presentations_follow_their_own_world() {
 pub enum PlayerLookup {
     Handle(u64),
     SlotOf(u64),
+    Roster(super::player_units::Roster),
+}
+
+impl From<super::player_units::Roster> for PlayerLookup {
+    fn from(roster: super::player_units::Roster) -> Self {
+        Self::Roster(roster)
+    }
 }
 
 impl From<u64> for PlayerLookup {
@@ -1144,6 +1151,7 @@ impl PlayerLookup {
     fn get(self, world: &crate::World) -> Option<&crate::world::Player> {
         match self {
             Self::Handle(h) => world.player_by_handle(h),
+            Self::Roster(source) => world.player_by_handle(source.resolve(world)),
             Self::SlotOf(h) => world.player(world.player_id_of_addr(h as usize)?),
         }
     }
@@ -1151,6 +1159,7 @@ impl PlayerLookup {
     fn get_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Player> {
         match self {
             Self::Handle(h) => world.player_by_handle_mut(h),
+            Self::Roster(source) => world.player_by_handle_mut(source.resolve(world)),
             Self::SlotOf(h) => world.player_mut(world.player_id_of_addr(h as usize)?),
         }
     }

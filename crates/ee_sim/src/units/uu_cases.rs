@@ -420,7 +420,7 @@ mod game {
             crate::units::unit_calls::game::kill(unit, false, false, false);
         }
         fn player_kill(&mut self, unit: u64) {
-            crate::units::player_units::kill_unit(rec::unit_player_handle(unit), unit, false);
+            crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(unit), unit, false);
         }
         fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
@@ -456,11 +456,7 @@ mod game {
             host_fwd::pay_class(player, class);
         }
         fn add_construction_site(&mut self, unit: u64) {
-            use crate::units::player_lists::{player_op, ListOp, PlayerList};
-            let player = rec::unit_player_handle(unit);
-            if player_op(player, PlayerList::Sites, ListOp::Has(unit)) == 0 {
-                player_op(player, PlayerList::Sites, ListOp::Add(unit));
-            }
+            crate::units::player_lists::register_site(unit);
         }
         fn space_wall_available(&mut self, player: u64) -> bool {
             crate::units::tech_cases::space_wall_available(player)

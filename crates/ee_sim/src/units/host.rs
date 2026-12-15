@@ -938,14 +938,18 @@ pub mod game {
             crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
-            use crate::units::{
-                host_fwd::{class_fields_opt, p, with_player},
-                rec,
-            };
+            use crate::units::host_fwd::p;
             let object = crate::units::goal_spec::resolve(unit);
-            let player = rec::unit_player_handle(object);
-            let idx = class_fields_opt(rec::unit_class_handle(object)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
+            let atc = crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.inspect_target(|target| {
+                let idx = target
+                    .unit()?
+                    .unit
+                    .mUnitClass
+                    .and_then(|id| target.world.class(id))
+                    .map_or(0, |class| class.fields.mAirTrafficType as usize - 1);
+                target.owner()?.objects.mAirTraffic[idx]
+            });
+            if let Some(atc) = atc {
                 crate::units::atc::host_clear_airport_queue(atc, p(object), 0);
             }
         }

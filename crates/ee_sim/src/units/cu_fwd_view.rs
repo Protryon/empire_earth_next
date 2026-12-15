@@ -132,11 +132,6 @@ pub(super) fn unit_type(unit: u64) -> i32 {
     owner_and_type(unit).1
 }
 
-/// `IsHuman()` (the player's kind tag; false for none)
-pub(crate) fn human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-}
-
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
     i64::from(
@@ -613,7 +608,10 @@ impl LiveUnit {
         crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
-        crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
+        super::unit_queries::UnitQueries { unit: self.0, class: 0 }.inspect_target(|target| {
+            let current = crate::world::WorldView::from_world(target.world).and_then(|v| v.current_player());
+            current.is_some_and(|p| p.handle() == super::player_units::Roster::OwnerOf(self.0).resolve(target.world))
+        })
     }
 }
 
@@ -749,6 +747,6 @@ impl UnitLife for LiveUnit {
         crate::units::player_kind::unit_taken(owner(self.0), self.0, keep);
     }
     fn remove(&mut self) {
-        crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(self.0), self.0, false);
+        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.0), self.0, false);
     }
 }
