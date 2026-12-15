@@ -171,3 +171,31 @@ fn script_name_uses_the_class_copy_encoding_and_ignores_padding() {
     row.0[start..start + 52].fill(b'z');
     assert_eq!(row.script_name(), "z".repeat(52));
 }
+
+#[test]
+fn missing_script_defers_publication_and_reuses_a_recursive_load() {
+    let mut world = crate::World::new();
+    world.unit_classes_mut().assign_slots(4);
+    let tree = world.tech_mut().global_tree();
+    let first = row(1, 0);
+    let second = row(3, 0);
+    let pending = |row| Pending {
+        row,
+        name: "same".into(),
+        links: Default::default(),
+        tree,
+        animal: None,
+        epoch: None,
+        complex: true,
+    };
+    let waiting = pending(&first).publish(&mut world, None).expect("file load required");
+    assert!(world.class(ClassId::new(1)).is_none());
+    let script = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap();
+    let handle = std::ptr::from_ref(script) as usize;
+    assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
+    assert!(pending(&second).publish(&mut world, None).is_none());
+    for id in [1, 3] {
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript.raw(), handle);
+    }
+    assert!(world.class(ClassId::new(2)).is_none());
+}
