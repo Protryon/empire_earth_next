@@ -101,9 +101,6 @@ impl MsgHost for Network<'_> {
     fn saved_group(&mut self, player: u64, index: i64) -> u64 {
         super::msg_direct::saved_group(player as P, index) as u64
     }
-    fn unit(&mut self, id: i64) -> u64 {
-        crate::gamecpp::gameops_direct::world_unit(0, &[id], &[]) as u64
-    }
     fn group_add(&mut self, handle: u64, unit: u64) {
         ee_sim::units::group_obj::add(&mut ee_sim::units::group_host::GameGroups, group(handle as P), unit);
     }
@@ -116,15 +113,8 @@ impl MsgHost for Network<'_> {
     fn can_delete(&mut self, unit: u64) -> bool {
         ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), unit)
     }
-    fn land_building(&mut self, unit: u64) -> bool {
-        crate::gamecpp::gameops_direct::uc_is_land_building(crate::gamecpp::records::unit_class(unit as P), &[], &[])
-            != 0
-    }
     fn as_complex(&mut self, unit: u64) -> u64 {
         crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64
-    }
-    fn in_set(&mut self, unit: u64, set: i64) -> bool {
-        super::records::unit_in_set(unit as P, set as usize)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
