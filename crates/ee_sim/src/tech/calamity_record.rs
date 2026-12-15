@@ -140,36 +140,44 @@ impl CastOrder {
         Some(ResolvedCast { caster, player: self.player, target })
     }
 
+    /// Resolve against the caller's current map and unit buckets. An unloaded
+    /// database emits no record, while a rejected order still records CALC.
+    pub fn prepare(self, world: &crate::World) -> Option<PreparedOrder> {
+        Self::prepare_from(world, || Some(self))
+    }
+
+    /// Check availability before evaluating a projectile's ignition chance.
+    /// An unsuccessful roll does not create a cast or write a record.
+    pub(crate) fn prepare_from(world: &crate::World, order: impl FnOnce() -> Option<Self>) -> Option<PreparedOrder> {
+        let env = &world.shared.environment;
+        if !env.calamities.loaded() {
+            return None;
+        }
+        let order = order()?;
+        Some(PreparedOrder { order, env: env.clone(), cast: env.calamities.prepare(world, order) })
+    }
+}
+
+/// Everything needed after releasing the arena, including the class lease.
+/// Execute synchronously before unrelated changes can invalidate unit handles.
+#[must_use]
+pub struct PreparedOrder {
+    order: CastOrder,
+    env: Arc<crate::world::environment::Environment>,
+    cast: Option<(Arc<dyn CalamityClass>, ResolvedCast)>,
+}
+
+impl PreparedOrder {
     /// CALC records successful creation even if the subsequent Start failed.
     /// Start emits its own CALT and CALS records before CALC.
     pub fn execute(self) -> bool {
-        Self::execute_from(|_| Some(self))
-    }
-
-    /// Build projectile orders under the same borrow used to resolve IDs.
-    /// A failed chance roll produces no order and therefore no capture record.
-    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Option<Self>) -> bool {
-        #[cfg(not(any(test, feature = "test-world")))]
-        if !crate::world::game_hooks::is_installed() {
-            return false;
+        let ok = self.cast.is_some();
+        if let Some((row, cast)) = self.cast {
+            row.start(&self.env, cast);
         }
-        let Some((order, cast, recording)) = crate::scenario::world_views::read_world(|world| {
-            let db = &world.shared.environment.calamities;
-            if !db.loaded() {
-                return None;
-            }
-            let order = order(world)?;
-            let cast = db.prepare(world, order).map(|(row, cast)| (world.shared.environment.clone(), row, cast));
-            Some((order, cast, world.shared.recording.clone()))
-        }) else {
-            return false;
-        };
-        let ok = cast.is_some();
-        if let Some((env, row, cast)) = cast {
-            row.start(&env, cast);
-        }
+        let recording = &self.env.calamities.recording;
         if recording.active() {
-            super::capture_rec::calamity(&recording, order, ok);
+            super::capture_rec::calamity(recording, self.order, ok);
         }
         ok
     }

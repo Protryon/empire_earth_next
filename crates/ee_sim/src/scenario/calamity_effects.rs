@@ -67,15 +67,10 @@ mod live {
         entry::ScenarioGame,
         host::EeScenarioHost,
         unit_effects::complex_unit,
-        world_views::{read_unit, read_world, ScenarioUnit},
+        world_views::{read_world, ScenarioUnit},
     };
     use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
     use crate::units::{goal_calls, rec};
-
-    fn allowed(state: &EeScenarioRunState, tile: [u32; 2], target: u64) -> bool {
-        let p = state.mPoint;
-        calamity_cast_world::check([state.mCalamity, 0, target], &[p.x, p.y, p.z], tile, true) == 0
-    }
 
     use crate::units::{player::PlayerQuery, player_units::Roster};
 
@@ -111,21 +106,33 @@ mod live {
 
         fn can_cast_calamity(&mut self, [x, y]: [i32; 2], target: Option<u32>) -> bool {
             let Some(state) = self.ctx.run_state_mut() else { return false };
-            allowed(state, [x as u32, y as u32], target.map_or(0, |id| read_saved_unit(id as i32, |_, unit| unit)))
+            let p = state.mPoint;
+            let cast = read_world(|world| {
+                let target = target.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id));
+                calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, target])
+            });
+            cast.is_some_and(|cast| cast.check(&[p.x, p.y, p.z], [x as u32, y as u32], true) == 0)
         }
 
         fn cast_calamity(&mut self, kind: CalamityIndex, target: CastTarget) {
-            immediate_order(kind.0, target).execute();
+            let order = immediate_order(kind.0, target);
+            if let Some(pending) = read_world(|world| order.prepare(world)) {
+                pending.execute();
+            }
         }
 
         fn try_unit_calamity(&mut self, kind: CalamityIndex, handle: u64) -> bool {
-            let Some((tile, id)) =
-                read_unit(handle, |unit| ([unit.rts.mTileX as u32, unit.rts.mTileY as u32], unit.rts.mUnitID))
-            else {
+            let Some(state) = self.ctx.run_state_mut() else { return false };
+            let p = state.mPoint;
+            let Some((cast, tile, id)) = read_world(|world| {
+                let unit = rec::unit_in(world, handle)?;
+                let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
+                let cast = calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, handle])?;
+                Some((cast, tile, unit.rts.mUnitID))
+            }) else {
                 return false;
             };
-            let Some(state) = self.ctx.run_state_mut() else { return false };
-            if !allowed(state, tile, handle) {
+            if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
                 return false;
             }
             // A permitted attempt counts as seen even if execution fails.

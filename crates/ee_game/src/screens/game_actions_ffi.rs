@@ -730,12 +730,12 @@ fn direct_case(
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {
                 let pt = [f[0], f[1], f[2]];
-                ee_sim::tech::calamity_cast_world::check(
-                    [p as u64, i[1] as u64, i[5] as u64],
-                    &pt,
-                    [i[2] as u32, i[3] as u32],
-                    i[4] != 0,
-                ) as i64
+                use crate::gamecpp::records::{read_unit, UnitKey};
+                use ee_sim::tech::calamity_cast_world::Cast;
+                let request = read_unit(UnitKey::Handle(i[1] as usize), |world, caster| {
+                    Cast::prepare(world, [p as u64, caster.as_handle(), i[5] as u64])
+                });
+                i64::from(request.map_or(1, |cast| cast.check(&pt, [i[2] as u32, i[3] as u32], i[4] != 0)))
             }
             (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_POP) => {
                 if !crate::iced_ui::nav_pop() {
