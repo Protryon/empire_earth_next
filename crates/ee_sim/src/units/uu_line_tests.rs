@@ -73,6 +73,9 @@ impl LfHost for Mock {
         self.walls.push((x, y));
         (self.above, self.wall)
     }
+    fn active_capture(&self, w: &crate::World) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
+        self.capture.then(|| w.shared.recording.clone())
+    }
     fn capture(&mut self) -> bool {
         self.capture
     }

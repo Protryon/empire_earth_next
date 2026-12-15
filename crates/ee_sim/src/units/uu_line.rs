@@ -25,6 +25,9 @@ pub trait LfHost {
     fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
     /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
+    fn active_capture(&self, w: &crate::World) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
+        w.shared.recording.active().then(|| w.shared.recording.clone())
+    }
     /// `EESimCaptureRecord::Active()`
     fn capture(&mut self) -> bool;
     /// a record's `Commit()`
@@ -76,9 +79,9 @@ pub fn tile_line_recorded<H: LfHost + ?Sized>(
 /// (the tag point, the model chain's transforms, the turret's yaw, the box); the arithmetic is ee_combat's
 /// `weapon_height`; CBWP records it.
 fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
-    let (complex, matrix) = h.records(|w| {
+    let (complex, matrix, recording) = h.records(|w| {
         let complex = unit_in(w, unit).and_then(|u| w.units().get(u.unit.mComplexUnit?));
-        (complex.map_or(0, crate::world::Unit::as_handle), location(complex))
+        (complex.map_or(0, crate::world::Unit::as_handle), location(complex), h.active_capture(w))
     });
     let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
     let mut chain = Vec::new();
@@ -119,8 +122,8 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
         }
     }
     let height = weapon_height(&i, &chain);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBWP);
+    if let Some(owner) = recording {
+        let mut r = Record::for_recording(TAG_CBWP, owner);
         weapon_in_bytes(&mut r, &i);
         for step in &chain {
             step.iter().for_each(|&v| r.f32(v));
@@ -200,11 +203,11 @@ impl<H: LfHost + ?Sized> LineHost for Line<'_, H> {
 /// `EEIsLineToUnitBlocked(unit, target, &blocker, &x, &y)`: whether a wall on the tile line blocks the unit's shot;
 /// the blocker (when one was asked), the last tile reached. CBLB records it.
 pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> (bool, Option<u64>, i32, i32) {
-    let i = h.records(|w| {
+    let (i, recording) = h.records(|w| {
         let from = unit_in(w, unit);
         let to = unit_in(w, target);
         let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
-        EeCombatLineIn {
+        let input = EeCombatLineIn {
             from_x: from.map_or(0, |u| u.rts.mTileX),
             from_y: from.map_or(0, |u| u.rts.mTileY),
             to_x: to.map_or(0, |u| u.rts.mTileX),
@@ -212,14 +215,15 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
             skips_check: i32::from(class.is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
             target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
             bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
-        }
+        };
+        (input, h.active_capture(w))
     });
     let mut line = Line { h, unit, target, blocker: None };
     let out = line_blocked(&i, &mut line);
     let blocker = line.blocker;
     let blocked = out.blocked != 0;
-    if h.capture() {
-        let mut r = Record::new(TAG_CBLB);
+    if let Some(owner) = recording {
+        let mut r = Record::for_recording(TAG_CBLB, owner);
         let (ids, b) = h.records(|w| {
             let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
             ([id(unit), id(target)], blocker.map_or(-1, id))
