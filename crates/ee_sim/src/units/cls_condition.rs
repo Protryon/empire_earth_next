@@ -100,6 +100,7 @@ pub enum Focus {
     Orders,
     AutoWaypoint,
     GoalClock(u64),
+    Motion,
     Attack,
     Contact,
     Target(u64),
@@ -124,6 +125,7 @@ pub struct TriggerState {
     pub location_queued: bool,
     pub auto_waypoint_queued: bool,
     pub elapsed: u32,
+    pub max_velocity: f32,
     pub fighter_goal: bool,
     pub secondary_target: bool,
 }
@@ -192,6 +194,13 @@ impl TriggerState {
             let start = crate::units::goal_obj::goal_start_time_in(world, goal);
             let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
             return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
+        }
+        if matches!(focus, Focus::Motion) {
+            let max_velocity = world
+                .units()
+                .get_by_handle(unit)
+                .map_or(0., |u| crate::units::pm_flight::rates_in(world, u).linear.max);
+            return TriggerState { max_velocity, ..Default::default() };
         }
         // Orders are also available for simple units.
         if matches!(focus, Focus::Orders | Focus::AutoWaypoint) {
@@ -262,7 +271,7 @@ impl TriggerState {
                     state.distance_squared = crate::units::unit_geom::distance_squared_to(&view, &other);
                 }
             }
-            Focus::Unit | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
+            Focus::Unit | Focus::Motion | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
         }
         state
     }
@@ -309,7 +318,6 @@ pub trait CondHost {
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
-    fn max_velocity(&mut self, unit: u64) -> f32;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
     fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
@@ -1009,7 +1017,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             let r = rec(h, u);
             r.flag(&r.cx().mIsAnimationPaused) || h.frame_count(u) == 1
         }
-        TRIGGER_CAN_I_MOVE => h.max_velocity(u) > 0.1,
+        TRIGGER_CAN_I_MOVE => h.trigger_state(u, Focus::Motion).max_velocity > 0.1,
         TRIGGER_MOVE_PREPARATION_COMPLETE => {
             let r = rec(h, u);
             r.flag(&r.cx().mIsPathDone) && h.waypoints(u) > 0
