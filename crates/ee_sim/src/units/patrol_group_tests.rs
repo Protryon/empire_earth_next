@@ -262,6 +262,40 @@ fn select_stops_at_the_first_refusal() {
 }
 
 #[test]
+fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
+    let mut groups = PatrolGroups::new();
+    for fail in 0..=6 {
+        let mut host = Mock::new();
+        host.file = vec![88, 2, 23, 44, 1, 1, 77];
+        host.fail_read_at = Some(fail);
+        let (handle, result) = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(&mut groups);
+        assert_eq!(result, 5);
+        assert_eq!(groups.next_id, fail as u32 + 1);
+        let record = groups.get_raw(handle).unwrap();
+        assert_eq!(record.fields.id, if fail == 0 { 0 } else { 88 });
+        assert_eq!(record.points, [23, 44][..fail.saturating_sub(2).min(2)]);
+        assert_eq!(record.refs, 1);
+    }
+}
+
+#[test]
+fn a_town_patrol_has_a_reference_for_each_owner_and_is_appended_in_order() {
+    use crate::units::player_lists::PlayerList;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let handle = world.register_unplaced_player(player);
+    let first = TownPatrol(handle).attach(&mut world);
+    let second = TownPatrol(handle).attach(&mut world);
+    let lists = world.player_by_handle(handle).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::Patrols], [first.to_raw(), second.to_raw()]);
+    let route = world.patrol_groups().get(second).unwrap();
+    assert_eq!(route.id(), 1);
+    assert!(route.is_town_patrol());
+    assert_eq!(route.refs, 2);
+}
+
+#[test]
 fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     use crate::units::cu_records::Change;
     let mut world = crate::World::new();
