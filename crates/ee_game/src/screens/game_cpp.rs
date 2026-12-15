@@ -1957,7 +1957,6 @@ shims! {
     fn uim_resize_game(ui: usize) = ui14a_direct::uim_resize_game;
     fn uim_resize_menu(ui: usize) = ui14a_direct::uim_resize_menu;
     fn uim_screen_active() = uit_direct::uim_screen_active;
-    fn uim_post_load_game() = ui15a_direct::uim_post_load_game;
     fn uim_has_manager() -> bool = uit_globals::uim_has_manager;
     fn uim_main_form() -> usize = obj_direct::uim_main_form;
     fn uim_main_rust(main: usize, which: u32, a: i64) = ui14a_direct::uim_main_rust;
@@ -2008,7 +2007,6 @@ shims! {
     fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_name_length(file: usize) -> u64 = ui15a_direct::ug_file_name_length;
     fn ug_file_scenario_at(file: usize) -> u64 = ui15a_direct::ug_file_scenario_at;
-    fn ug_post_load(a: bool, b: bool) = ui15a_direct::ug_post_load;
     fn ug_delete_file(file: usize) = fs_direct::spec_delete;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
     fn ug_wait_preload() = cpp_direct::ug_wait_preload;

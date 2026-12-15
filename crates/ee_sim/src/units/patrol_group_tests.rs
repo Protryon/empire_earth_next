@@ -69,7 +69,10 @@ impl PatrolGroupHost for Mock {
         self.fields.entry(group).or_default().is_loop = true;
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
-        with_patrol_groups_mut(|_| next_id_floor, |pg, floor| pg.next_id = pg.next_id.max(floor));
+        crate::world::game_hooks::with_world_mut(|world| {
+            let pg = world.patrol_groups_mut();
+            pg.next_id = pg.next_id.max(next_id_floor);
+        });
         self.fields.insert(group, fields);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {

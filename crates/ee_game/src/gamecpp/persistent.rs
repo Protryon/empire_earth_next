@@ -7,7 +7,9 @@
 //! The bodies over it: [`super::persist_world`] (EEPWorldHelper.cpp), [`super::persist_save`] (EESaveLoad.cpp,
 //! EEGameStateLoader.cpp), [`super::persist_parts`] (the players', header's, multiplayer, calamity and checksum chunks).
 
+use ee_sim::world::game_hooks::SharedWorld;
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use ee_base::fs::spec::EeFsMemFileObj;
 use ee_base::fs::{CppFile, FsFile};
@@ -237,44 +239,48 @@ pub(super) fn new_effect_manager(
     Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(session)))
 }
 
-fn new_object_for_tag(tag: i64) -> P {
-    match tag {
-        PS_TAG_MAP => super::map_more::map_new_empty() as P,
-        PS_TAG_SCENARIO => super::new_scenario_manager(),
-        PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
-            let session = crate::sim_world::shared();
-            if tag == PS_TAG_EFFECTS {
-                new_effect_manager(session) as P
-            } else {
-                super::weather::new_manager(session.environment.clone())
-            }
-        }
-        _ => 0,
-    }
-}
-
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
 pub fn new_object_chunk(tag: i64, object: P) -> P {
     Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned: true })) as P
 }
 
-/// Each entry creates a fresh object on demand. Registration no longer
-/// allocates and stores an unused instance of every kind of save chunk.
-static TYPES: ee_base::fs::persistent_list::PersistentList<P> = ee_base::fs::persistent_list::PersistentList::new();
+/// The registry is global, but the objects it constructs belong to the
+/// session restoring the save. Defer manager allocation until that session
+/// is available, without retaining it in the registry.
+enum LoadItem {
+    Ready(P),
+    Effects,
+    Environment,
+}
+
+impl LoadItem {
+    fn create(&self, session: &Arc<SharedWorld>) -> P {
+        match self {
+            Self::Ready(item) => *item,
+            Self::Effects => new_object_chunk(PS_TAG_EFFECTS, new_effect_manager(session.clone()) as P),
+            Self::Environment => {
+                new_object_chunk(PS_TAG_ENVIRONMENT, super::weather::new_manager(session.environment.clone()))
+            }
+        }
+    }
+}
+
+static TYPES: ee_base::fs::persistent_list::PersistentList<LoadItem> =
+    ee_base::fs::persistent_list::PersistentList::new();
 
 pub(super) fn register_type(tag: i64) {
-    let create: fn() -> P = match tag {
-        PS_TAG_SEED => || new_seed(0),
-        PS_TAG_CAMERA => || new_camera(Ge3DPoint::default()),
-        PS_TAG_WORLD => || new_world(false, None),
-        PS_TAG_PLAYERS => || super::persist_parts::new_players(false),
-        PS_TAG_CALAMITIES => super::persist_parts::new_calamities,
-        PS_TAG_CHECKSUM => || new_checksum(true),
-        PS_TAG_MULTIPLAYER => new_multiplayer,
-        PS_TAG_MAP => || new_object_chunk(PS_TAG_MAP, new_object_for_tag(PS_TAG_MAP)),
-        PS_TAG_SCENARIO => || new_object_chunk(PS_TAG_SCENARIO, new_object_for_tag(PS_TAG_SCENARIO)),
-        PS_TAG_EFFECTS => || new_object_chunk(PS_TAG_EFFECTS, new_object_for_tag(PS_TAG_EFFECTS)),
-        PS_TAG_ENVIRONMENT => || new_object_chunk(PS_TAG_ENVIRONMENT, new_object_for_tag(PS_TAG_ENVIRONMENT)),
+    let create: fn() -> LoadItem = match tag {
+        PS_TAG_SEED => || LoadItem::Ready(new_seed(0)),
+        PS_TAG_CAMERA => || LoadItem::Ready(new_camera(Ge3DPoint::default())),
+        PS_TAG_WORLD => || LoadItem::Ready(new_world(false, None)),
+        PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(false)),
+        PS_TAG_CALAMITIES => || LoadItem::Ready(super::persist_parts::new_calamities()),
+        PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),
+        PS_TAG_MULTIPLAYER => || LoadItem::Ready(new_multiplayer()),
+        PS_TAG_MAP => || LoadItem::Ready(new_object_chunk(PS_TAG_MAP, super::map_more::map_new_empty() as P)),
+        PS_TAG_SCENARIO => || LoadItem::Ready(new_object_chunk(PS_TAG_SCENARIO, super::new_scenario_manager())),
+        PS_TAG_EFFECTS => || LoadItem::Effects,
+        PS_TAG_ENVIRONMENT => || LoadItem::Environment,
         _ => return,
     };
     TYPES.register(tag as i32, create);
@@ -535,23 +541,31 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
     })
 }
 
-pub(super) fn load_chunk(
-    chunk: &mut ee_base::fs::EeFsChunk,
-    out: &mut P,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) -> i32 {
-    let mut object = None;
-    let result = chunk.load_persistent(&TYPES, &mut object, |item, major, minor, payload| {
+pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, session: &Arc<SharedWorld>) -> i32 {
+    *out = 0;
+    chunk.load_persistent(&TYPES, &mut None, |item, major, minor, payload| {
+        *out = item.create(session);
         let mut file = ChunkFile::new(payload);
-        persistent_io(*item as *mut c_void, major, minor, file.as_ptr(), Some(session))
-    });
-    *out = object.unwrap_or_default();
-    result
+        persistent_io(*out as *mut c_void, major, minor, file.as_ptr(), Some(session))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weather_chunks_bind_to_their_load_destination() {
+        let a = ee_sim::World::new();
+        let b = ee_sim::World::new();
+        for session in [&a.shared, &b.shared] {
+            let item = LoadItem::Environment.create(session);
+            assert_eq!(tag_of(item) as i64, PS_TAG_ENVIRONMENT);
+            let owner = super::super::weather::owner(chunk_object(item)).unwrap();
+            assert!(Arc::ptr_eq(&owner, &session.environment));
+            delete_handle(item);
+        }
+    }
 
     #[test]
     fn seed_chunk_keeps_the_tag_version_and_little_endian_payload_after_release() {

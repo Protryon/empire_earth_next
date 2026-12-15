@@ -781,7 +781,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
-fn read_persistent(file: P, out: &mut P, session: &ee_sim::world::game_hooks::SharedWorld) -> i64 {
+fn read_persistent(file: P, out: &mut P, session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> i64 {
     let mut chunk = Chunk::new();
     *out = 0;
     let mut r = chunk.load_from_file(file);

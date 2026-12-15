@@ -129,9 +129,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
         TAB_MAP => TabObj::Map(ee_screens_semp_new(form, index)),
         TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, index)),
         TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, index)),
-        TAB_UNITS => {
-            TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index, crate::sim_world::shared()))
-        }
+        TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index)),
         TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index))),
         TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, index)),
         TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, index)),

@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 
 use ee_sim::ids::{TechNodeId, TechTreeId};
-use ee_sim::tech::nodes::{ee_tech_walk_node, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechTreeFields};
+use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use ee_sim::tech::store;
 use ee_sim::tech::tree_objects as to;
 
@@ -146,13 +146,6 @@ pub(crate) fn player_tree(player: P) -> P {
     to::player_tree(player)
 }
 
-/// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
-pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
-    let tree = tree_of(node);
-    let actor = ee_sim::tech::nodes::WalkActor { researcher: None, player: unit };
-    ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, actor)
-}
-
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
 pub(crate) fn is_available(node: TechNodeId) -> bool {
     to::is_available(node)
@@ -176,7 +169,7 @@ pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bo
         (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(node, player),
         (_, false) => to::unload_media(node, player as P),
         _ => {
-            walk(node, EeTechNodeOp::Media, load as i32, false, player as P);
+            super::host::Game.tree(tree_of(node)).node_media(node, player as P, true);
         }
     }
 }

@@ -23,7 +23,6 @@ use crate::gamecpp::{h, O, P};
 #[cfg(not(test))]
 use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::tech::node_media::cost_string;
-use ee_sim::tech::nodes::EeTechNodeOp;
 use ee_sim::tech::store;
 
 /// `kErrorOK`.
@@ -363,7 +362,7 @@ pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) 
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }
     }
-    ob::walk(epoch, EeTechNodeOp::Media, 1, false, player);
+    Game.tree(ob::tree_of(epoch)).node_media(epoch, player, true);
 }
 
 #[cfg(test)]

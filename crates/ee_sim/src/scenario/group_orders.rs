@@ -239,7 +239,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             game_add_point(patrol(), tx as f32, ty as f32, player);
             game_add_point(patrol(), x, y, player);
             let group = patrol();
-            player_op(rec::unit_player_handle(first()), PlayerList::Patrols, ListOp::Add(group));
+            player_op(crate::units::player_units::Roster::OwnerOf(first()), PlayerList::Patrols, ListOp::Add(group));
         }
         clear_group_goal(state);
         plan_group(state, Action::kActionMoveToNextPatrolPoint as i32);

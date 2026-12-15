@@ -17,7 +17,6 @@ use super::P;
 use crate::tech_tree::load::{data_of, TbRecord};
 use crate::tech_tree::objects as ob;
 use ee_sim::ids::TechNodeId;
-use ee_sim::tech::nodes::EeTechNodeOp;
 
 /// `kTechEpochPrehistoric`, `kTechNone` (static_assert'd in EETechTreeEpoch.cpp): SumCosts walks the ids between.
 const TC_FIRST_ID: i32 = 0;
@@ -167,16 +166,17 @@ pub fn ee_gamecpp_tech_capture_sweep() {
                 r.u32(0);
             }
             // the prerequisite closure, one bit per id of the list
-            let mut bits: u32 = 0;
-            for (j, &other) in ids.iter().enumerate() {
-                if ob::walk(node, EeTechNodeOp::DependsOn, other as i32, false, 0) != 0 {
-                    bits |= 1u32 << (j % 32);
-                }
-                if j % 32 == 31 || j + 1 == ids.len() {
+            ee_sim::tech::store::with(|store, _| {
+                for chunk in ids.chunks(32) {
+                    let mut bits: u32 = 0;
+                    for (j, &other) in chunk.iter().enumerate() {
+                        if store.node_depends_on(tid, node, other) {
+                            bits |= 1u32 << j;
+                        }
+                    }
                     r.u32(bits);
-                    bits = 0;
                 }
-            }
+            });
             r.commit(b"TSWP");
         }
     }
