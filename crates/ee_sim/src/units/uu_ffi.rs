@@ -8,7 +8,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::units::uu;
 use crate::units::uu_host::Game;
-use crate::units::uu_note::Note;
+use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
@@ -39,7 +39,7 @@ pub(crate) fn square_ring(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = Note::for_recording(if square { 20 } else { 19 }, recording);
+    let n = Note::for_session(if square { 20 } else { 19 }, Session::current(recording));
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -56,7 +56,7 @@ pub(crate) fn square_ring_tiles(
     y: i32,
     radius: i32,
 ) -> Vec<Tile> {
-    let n = Note::for_recording(33, recording);
+    let n = Note::for_session(33, Session::current(recording));
     n.i(x.into()).i(y.into()).i(radius.into());
     let tiles = uu_tiles::square_ring_tiles(x, y, radius);
     n.t(&tiles);
@@ -72,7 +72,7 @@ pub fn tiles_in_radius(
     inclusive: bool,
     tiles: &mut Vec<Tile>,
 ) {
-    let n = Note::for_recording(35, recording);
+    let n = Note::for_session(35, Session::current(recording));
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
     uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
     n.t(tiles);
@@ -103,7 +103,7 @@ pub fn move_in_direction(
     direction: i32,
     distance: i32,
 ) -> [f32; 2] {
-    let n = Note::for_recording(31, Some(recording));
+    let n = Note::for_session(31, Session::current(Some(recording)));
     n.f(x).f(y).i(direction.into()).i(distance.into());
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
@@ -119,7 +119,7 @@ pub(super) fn tile_direction(
     (x1, y1): (i32, i32),
     (x2, y2): (i32, i32),
 ) -> i32 {
-    let n = Note::for_recording(14, recording);
+    let n = Note::for_session(14, Session::current(recording));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu_tiles::tile_direction(x1, y1, x2, y2);
     n.i(r.into());
@@ -167,7 +167,7 @@ pub fn block_ring(
     append: bool,
     square: bool,
 ) {
-    let n = Note::for_recording(if square { 22 } else { 21 }, recording);
+    let n = Note::for_session(if square { 22 } else { 21 }, Session::current(recording));
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -190,7 +190,7 @@ pub(crate) fn ring_corners(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = Note::for_recording(if square { 25 } else { 24 }, recording);
+    let n = Note::for_session(if square { 25 } else { 24 }, Session::current(recording));
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -216,20 +216,21 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
 /// session's stream for callers that permute the result after capture.
 pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> std::sync::Arc<ee_base::random::RandomStream> {
     let before = units.len();
-    let (count, shared) =
-        super::uu_cases::read_records(|reader| (uu::units_on_in(reader, tiles, units), reader.0.shared.clone()));
-    let n = Note::for_recording(42, Some(&shared.recording));
+    let (count, random, session) = super::uu_cases::read_records(|reader| {
+        (uu::units_on_in(reader, tiles, units), reader.0.shared.random.clone(), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(42, Some(session));
     n.t(tiles).appended(units, before, count);
-    shared.random.clone()
+    random
 }
 
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
 pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
     let mut units = Vec::new();
     let (count, recording) = super::uu_cases::read_records(|reader| {
-        (uu::units_on_in(reader, &[[x, y]], &mut units), reader.0.shared.recording.clone())
+        (uu::units_on_in(reader, &[[x, y]], &mut units), Session::from_world(reader.0))
     });
-    let n = Note::for_recording(41, Some(&recording));
+    let n = Note::for_session(41, Some(recording));
     n.i(x.into()).i(y.into()).i(count.into()).us(&units);
     (count, units)
 }
@@ -243,7 +244,7 @@ pub fn units_in_rectangle(
     bottom: f32,
     units: &mut Vec<u64>,
 ) -> i32 {
-    let n = Note::for_recording(38, Some(recording));
+    let n = Note::for_session(38, Session::current(Some(recording)));
     n.f(left).f(top).f(right).f(bottom).us(units);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
@@ -262,9 +263,9 @@ pub fn units_in_rectangle(
 pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut Vec<u64>) -> i32 {
     let before = units.len();
     let (count, recording) = super::uu_cases::read_records(|reader| {
-        (uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units), reader.0.shared.recording.clone())
+        (uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units), Session::from_world(reader.0))
     });
-    let n = Note::for_recording(43, Some(&recording));
+    let n = Note::for_session(43, Some(recording));
     n.t(tiles).i(unit_type.into()).appended(units, before, count);
     count
 }
@@ -272,9 +273,9 @@ pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut
 /// `EEGetTileUnitOfType` (39).
 pub fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
     let (r, recording) = super::uu_cases::read_records(|reader| {
-        (uu::tile_unit_of_type_in(reader, [x, y], unit_type, None), reader.0.shared.recording.clone())
+        (uu::tile_unit_of_type_in(reader, [x, y], unit_type, None), Session::from_world(reader.0))
     });
-    let n = Note::for_recording(39, Some(&recording));
+    let n = Note::for_session(39, Some(recording));
     n.i(x.into()).i(y.into()).i(unit_type.into()).u(r);
     r
 }
@@ -291,24 +292,22 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
             .map(|unit| unit.handle())
             .filter(|&handle| handle != 0);
         let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
-        (count, world.shared.recording.clone())
+        (count, Session::from_world(world))
     });
-    let n = Note::for_recording(40, Some(&recording));
+    let n = Note::for_session(40, Some(recording));
     n.i(unit_type.into()).i(index.into()).appended(units, before, count);
     count
 }
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
 /// The note can call into diagnostics, so open it after releasing the records.
-fn recorded_actor(unit: u64) -> (uu::UuView, std::sync::Arc<crate::app::capture::Recording>) {
-    super::uu_cases::read_records(|reader| {
-        (uu::UuView(uu::unit_record(reader.0, unit)), reader.0.shared.recording.clone())
-    })
+fn recorded_actor(unit: u64) -> (uu::UuView, Session) {
+    super::uu_cases::read_records(|reader| (uu::UuView(uu::unit_record(reader.0, unit)), Session::from_world(reader.0)))
 }
 
 pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
     let (record, recording) = recorded_actor(unit);
-    let n = Note::for_recording(36, Some(&recording));
+    let n = Note::for_session(36, Some(recording));
     n.i(recorded_id(&record));
     n.t(tiles);
     uu::footprint_from(&mut Game, record, tiles);
@@ -318,9 +317,9 @@ pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
 pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
     use uu::PlacementReader;
     let (map, record, recording) = super::uu_cases::read_records(|reader| {
-        (reader.map_handle(), reader.record(unit), reader.0.shared.recording.clone())
+        (reader.map_handle(), reader.record(unit), Session::from_world(reader.0))
     });
-    let n = Note::for_recording(44, Some(&recording));
+    let n = Note::for_session(44, Some(recording));
     n.i(recorded_id(&record)).t(tiles);
     uu::resource_spots(&mut Game, record, map, tiles);
     n.t(tiles);
@@ -329,7 +328,7 @@ pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
     let (record, recording) = recorded_actor(unit);
-    let n = Note::for_recording(16, Some(&recording));
+    let n = Note::for_session(16, Some(recording));
     n.i(recorded_id(&record));
     let mut units = Vec::new();
     n.us(&units);
@@ -341,7 +340,7 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let (record, recording) = recorded_actor(unit);
-    let n = Note::for_recording(17, Some(&recording));
+    let n = Note::for_session(17, Some(recording));
     n.i(recorded_id(&record));
     n.i(i64::from(free_only)).i((*ring).into());
     let farm = uu::find_free_farm(&mut Game, record, free_only, ring);
@@ -361,10 +360,10 @@ pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: &[Tile], out: &mut [i32]) {
 /// `EEGetTileUnitStanding` (11).
 pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ignore_owner: u8) -> i32 {
     let ((record, overlap), recording) = super::uu_cases::read_records(|reader| {
-        (uu::inspect_unit(reader.0, unit, Some(uu::Overlap::Class(unit_type))), reader.0.shared.recording.clone())
+        (uu::inspect_unit(reader.0, unit, Some(uu::Overlap::Class(unit_type))), Session::from_world(reader.0))
     });
     let unit = uu::UuView(record);
-    let n = Note::for_recording(11, Some(&recording));
+    let n = Note::for_session(11, Some(recording));
     n.i(recorded_id(&unit)).pl(player).i(unit_type.into()).i(ignore_owner.into());
     let r = uu::standing_of(&mut Game, unit, overlap, player, ignore_owner != 0);
     // (the C++ returned it as a char)
@@ -403,9 +402,9 @@ pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) ->
 /// `EECanStandOn` (8).
 pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
     let ((record, tile), recording) = super::uu_cases::read_records(|reader| {
-        (uu::standing_input(reader, [x, y], unit, None), reader.0.shared.recording.clone())
+        (uu::standing_input(reader, [x, y], unit, None), Session::from_world(reader.0))
     });
-    u8::from(stand_check(&recording, [x, y], unit, record, tile))
+    u8::from(stand_check(recording, [x, y], unit, record, tile))
 }
 
 fn recorded_id(record: &uu::UuView) -> i64 {
@@ -417,14 +416,8 @@ fn recorded_id(record: &uu::UuView) -> i64 {
 }
 
 /// Only the actor and tile are sampled up front. Terrain checks may re-enter the game.
-pub(super) fn stand_check(
-    recording: &crate::app::capture::Recording,
-    [x, y]: Tile,
-    unit: u64,
-    record: uu::UuView,
-    tile: u64,
-) -> bool {
-    let n = Note::for_recording(8, Some(recording));
+pub(super) fn stand_check(recording: Session, [x, y]: Tile, unit: u64, record: uu::UuView, tile: u64) -> bool {
+    let n = Note::for_session(8, Some(recording));
     n.i(x.into()).i(y.into()).i(recorded_id(&record));
     let r = uu::stand_on_tile(&mut Game, [x, y], unit, record, tile);
     n.b(r);
@@ -466,9 +459,9 @@ pub(crate) fn tiles_around(unit: u64, target: u64, range: i32, corners: i32, vir
         let id = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
         let origin = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
         let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
-        (actor, id, origin, size, world.shared.recording.clone())
+        (actor, id, origin, size, Session::from_world(world))
     });
-    let n = Note::for_recording(5, Some(&recording));
+    let n = Note::for_session(5, Some(recording));
     n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
     let tiles = uu::tiles_around(&mut Game, unit, target, x as i32, y as i32, size, range, corners, virtual_call);
     n.t(&tiles);
@@ -549,7 +542,7 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 
 /// `EETurnAway` (32).
 pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
-    let n = Note::for_recording(32, Some(&shared.recording));
+    let n = Note::for_session(32, Session::current(Some(&shared.recording)));
     n.i(direction.into()).i(spread.into());
     let r = uu::turn_away(&shared.random, direction, spread);
     n.i(r.into());
@@ -659,9 +652,9 @@ pub fn ee_units_uu_unit_block_takes(
         let actor = UnitView::from_world_handle(world, unit);
         let id = actor.as_ref().map_or(-2, |u| i64::from(u.id()));
         let player = actor.and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
-        (id, player, world.shared.recording.clone())
+        (id, player, Session::from_world(world))
     });
-    let n = Note::for_recording(12, Some(&recording));
+    let n = Note::for_session(12, Some(recording));
     n.i(id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).i(ignore_owner.into());
     let r = uu_place::block_takes(&mut Game, player, unit_type, x, y, width, height, ignore_owner != 0);
     n.b(r);
@@ -963,7 +956,7 @@ pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i3
 /// `EEDepositLoad` (84).
 pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
     let (load, recording) = recorded_actor(unit);
-    let n = Note::for_recording(84, Some(&recording));
+    let n = Note::for_session(84, Some(recording));
     n.i(recorded_id(&load));
     n.u(container).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
     uu_world::deposit_load(&mut Game, unit, container, load);
@@ -1008,9 +1001,9 @@ pub fn aim_point(unit: u64, target: [f32; 3]) -> [f32; 3] {
         let input = UnitView::from_world_handle(world, unit).map_or((-2, [0.0; 3], 0.0), |u| {
             (i64::from(u.id()), u.location_in(world), u.stats().map_or(0.0, |s| s.range()))
         });
-        (input, world.shared.recording.clone())
+        (input, Session::from_world(world))
     });
-    let n = Note::for_recording(63, Some(&recording));
+    let n = Note::for_session(63, Some(recording));
     n.i(id).p(target);
     let p = uu_reads::aim_point(position, target, range);
     n.p(p);
