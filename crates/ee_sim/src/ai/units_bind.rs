@@ -54,6 +54,9 @@ pub struct EeAiUnitsFacts {
     pub stance: i32,
     /// `mGarrisonCount`
     pub garrisoned: i32,
+    /// The outer unit's script ownership and the complex unit's container.
+    held: bool,
+    inside: Option<i32>,
 }
 
 impl EeAiUnitsFacts {
@@ -1147,7 +1150,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(&c, &mut f);
+    host_ops::facts(s, own.then(|| u.id() as i32), &c, &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -1164,8 +1167,8 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
             set_int(l, c"target", f.target);
         }
     }
-    if c.container_handle() != 0 {
-        set_int(l, c"inside", c.container().map_or(0, |k| k.id() as i32));
+    if let Some(container) = f.inside {
+        set_int(l, c"inside", container);
     }
     if own && f.home_base != 0 {
         set_int(l, c"base", f.home_base);
@@ -1198,8 +1201,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_int(l, c"stance", f.stance);
     if own {
-        let held = s.with(|st| st.held.contains(&(u.id() as i32)));
-        set_str(l, c"held", if held { c"lua" } else { c"engine" });
+        set_str(l, c"held", if f.held { c"lua" } else { c"engine" });
         if let Some(a) = c.last_attacker_id().and_then(|id| g.unit_by_id(id)) {
             if a.hit_points() > 0 && g.seen(&a) {
                 set_int(l, c"attacker", a.id() as i32);

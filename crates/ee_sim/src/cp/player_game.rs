@@ -880,38 +880,36 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
 fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let (category, class, tile) = uid
-        .and_then(|id| {
-            read_unit(id, |w, u| {
-                let (x, y) = u.tile_xy();
-                let class = u.class_in(w);
-                (class.map_or(0, |c| c.category()) as u32, class.map_or(0, |c| c.handle()), (x as i32, y as i32))
-            })
-        })
-        .unwrap_or((0, 0, (0, 0)));
-    let base = match category {
-        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
-        _ => return,
+    let Some(uid) = uid else { return };
+    let slot = cp.ctx.player_id as i32;
+    let Some((base, class, tile, mut sorted)) = read_unit(uid, |world, u| {
+        let class = u.class_in(world)?;
+        let base = match class.category() as u32 {
+            ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
+            ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
+            ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+            _ => return None,
+        };
+        // Like Roster::Slot use the published player list even during loading.
+        let tiles = WorldView::from_world(world)
+            .and_then(|header| header.player(slot as usize))
+            .map(|owner| ops::base_tiles(world, owner, base))
+            .unwrap_or_default();
+        Some((base, class.handle(), (u.rts_fields().mTileX, u.rts_fields().mTileY), tiles))
+    })
+    .flatten() else {
+        return;
     };
-    let mut units = Vec::new();
-    crate::units::uu_ffi::player_units_of_type(base, cp.ctx.player_id as i32, &mut units);
-    if units.is_empty() {
+    // PlayerUnitsOfType records the unsorted handles, including an empty result.
+    {
+        let note = crate::units::uu_note::Note::begin(40);
+        note.i(base.into()).i(slot.into()).us(&[]);
+        let units: Vec<_> = sorted.iter().map(|(u, _)| *u).collect();
+        note.i(i64::from(units.len() as i32)).us(&units);
+    }
+    if sorted.is_empty() {
         return;
     }
-    let tiles: Vec<(u64, (i32, i32))> = crate::cp::cp_world(|w| {
-        units
-            .iter()
-            .map(|&u| {
-                let xy = crate::cp::unit_id_in(w, u)
-                    .and_then(|id| w.units().get(id))
-                    .map_or((0, 0), |v| (v.rts.mTileX, v.rts.mTileY));
-                (u, xy)
-            })
-            .collect()
-    });
-    let mut sorted = tiles;
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| ops::tile_distance(tile, a.1) < ops::tile_distance(tile, b.1));
     let point = [0.0f32; 3];
     let mut m = [[0.0f32; 4]; 4];
