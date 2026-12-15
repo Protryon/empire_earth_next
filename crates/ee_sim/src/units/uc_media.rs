@@ -223,8 +223,8 @@ fn base_media(class: u64, player: u64, load: bool, priest: bool) {
         class_type.unit_type,
         load,
         |index| {
-            let other = crate::world::unit_class::class_id_to_handle(links.related_class(index));
-            ClassProfile::read(other).map(|k| k.unit_type as i32)
+            let slot = super::rec::ClassRef::Slot(links.related_class(index)?);
+            ClassProfile::read(slot).map(|k| k.unit_type as i32)
         },
         |i| links.effect_member(i).raw(),
         |dep, load| match dep {

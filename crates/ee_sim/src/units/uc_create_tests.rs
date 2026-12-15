@@ -382,3 +382,33 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
         SpecialShot::Flaming { class: projectile, player: 4 }
     );
 }
+
+#[test]
+fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut source = UnitClass::new();
+    source.links.mDeathSpawnClass = Some(ClassId::new(3));
+    let class = world.unit_classes_mut().insert(ClassId::new(2), source);
+    let id = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 6;
+    world.set_player(id, player);
+    let mut container = Box::new(Unit::new(true));
+    container.rts.mTileX = 42;
+    container.physical_model.location.m[1][3] = 18.0;
+    let (carrier, _) = world.units_mut().insert(container, true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(id);
+    unit.rts.mTileX = -4;
+    unit.complex.mContainer = Some(carrier);
+    let (_, u) = world.units_mut().insert(unit, true);
+    assert!(DeathSite::resolve(&world, class, u).unwrap().spawn().is_none());
+    let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
+    let spawned = DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap();
+    assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
+    world.units_mut().remove(carrier);
+    world.units_mut().insert(Box::new(Unit::new(true)), true);
+    assert_eq!(DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap().tile[0], -4);
+}

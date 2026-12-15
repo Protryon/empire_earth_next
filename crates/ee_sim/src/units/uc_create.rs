@@ -15,6 +15,9 @@ use std::f32::consts::{FRAC_PI_2, PI};
 /// Construction inputs read together. Re-read after callbacks such as UnitCreated.
 #[derive(Default, Clone, Copy)]
 pub struct ClassProfile {
+    pub handle: u64,
+    pub land_building: bool,
+    pub projectile: u64,
     pub complex: i32,
     pub category: i64,
     pub family: i64,
@@ -36,12 +39,15 @@ pub struct ClassProfile {
 }
 
 impl ClassProfile {
-    pub(crate) fn read(class: u64) -> Option<Self> {
-        crate::units::rec::with_class_ref(class, |c, _| Self::from_class(c))
+    pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
+        super::rec::with_class_ref(class, Self::from_class)
     }
-    pub(crate) fn from_class(record: &crate::world::UnitClass) -> Self {
+    fn from_class(record: &crate::world::UnitClass, world: &crate::World) -> Self {
         let k = &record.fields;
         Self {
+            handle: record.as_handle(),
+            land_building: k.mIsLandBuildingClass,
+            projectile: record.links.mProjectileClass.and_then(|id| world.class(id)).map_or(0, |k| k.as_handle()),
             complex: k.mIsComplex,
             category: i64::from(k.mCategory),
             family: i64::from(k.mFamily),
@@ -522,6 +528,22 @@ impl<'w> DeathSite<'w> {
 
     pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(DeathSite<'_>) -> Option<R>) -> Option<R> {
         crate::world::game_hooks::with_world(|world| read(DeathSite::resolve(world, class, unit)?))
+    }
+
+    pub(super) fn spawn(self) -> Option<DeathSpawn> {
+        let class = self.world.class(self.class.links.mDeathSpawnClass?)?.as_handle();
+        let owner = self
+            .unit
+            .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.as_handle()))
+            .and_then(|u| u.player_in(self.world))
+            .map(|p| p.id());
+        let origin = self.unit.map(|u| u.complex.mContainer.and_then(|id| self.world.units().get(id)).unwrap_or(u));
+        let position = origin.map_or([0.; 3], |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        });
+        let tile = origin.map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        Some(DeathSpawn { class, owner, position, tile })
     }
 
     pub(super) fn remains(self) -> Option<RemainsSite> {
