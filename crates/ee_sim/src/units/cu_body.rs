@@ -215,6 +215,7 @@ pub trait UnitServices {
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
@@ -227,6 +228,7 @@ pub trait UnitActions {
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    #[cfg(test)]
     fn clear_model(&mut self, unit: u64);
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn affecting_removed_from(&mut self, unit: u64, index: usize);

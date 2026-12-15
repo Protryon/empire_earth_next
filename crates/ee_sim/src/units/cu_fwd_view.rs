@@ -539,9 +539,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn dereference(&mut self, _unit: u64, other: u64) {
         unit_dereference(other);
     }
-    fn unit_free_node(&mut self, unit: u64) {
-        eu_more::rts_free_node(&mut Simple, unit);
-    }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
     }

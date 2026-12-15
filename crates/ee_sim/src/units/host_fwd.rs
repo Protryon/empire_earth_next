@@ -717,9 +717,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let node = audio::referenced(sound, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, node);
     }
-    fn clear_model(&mut self, unit: u64) {
-        set_unit_pm_model(unit, None);
-    }
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
         crate::world::game_hooks::area_records().radius(area_item(unit, index).raw())
     }

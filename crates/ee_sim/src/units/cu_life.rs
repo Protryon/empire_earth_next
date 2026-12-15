@@ -466,14 +466,33 @@ pub(super) fn reset_behavior(
     (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
-/// Snapshot the previous model after applying the new record and links.
+/// Snapshot the previous model after resetting the record or freeing its parts.
 /// Model release runs outside both unit borrows and may retire the unit.
-struct ResetModel {
+struct PendingModelRelease {
     key: crate::ids::UnitId,
     previous: Option<crate::geom::model_handle::ModelHandle>,
 }
 
-impl ResetModel {
+impl PendingModelRelease {
+    fn free_parts(step: super::step::UnitStep<'_>) -> Self {
+        let key = step.key.expect("live unit");
+        let unit = step.world.units_mut().get_mut(key).expect("live unit");
+        LifeUpdate::FreeParts.apply(&mut unit.complex);
+        Self { key, previous: unit.physical_model.model }
+    }
+
+    fn finish_free_node(
+        self,
+        step: super::step::UnitStep<'_>,
+        cleared: super::cu_small::ModelPlacement,
+    ) -> Result<(), crate::ids::UnitId> {
+        if step.key != Some(self.key) {
+            return Ok(());
+        }
+        cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
+        super::eu_more::release_node(step.world, step.handle, None)
+    }
+
     fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units_mut().get_mut(key)?;
@@ -501,7 +520,7 @@ impl ResetModel {
 #[cfg(not(test))]
 fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
     use super::step::UnitStep;
-    let Some(reset) = UnitStep::live(unit, |step| ResetModel::begin(step, input, has_class)) else { return };
+    let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
     let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
     let cleanup = UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues));
     cleanup.release(reset.key);
@@ -580,11 +599,22 @@ pub fn init<H: CuHost + ?Sized>(
 }
 
 /// `FreeNode()`: the turret angles, orbitals, wheels and model freed, then the base unit's data.
-pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    s.h.update_life(unit, LifeUpdate::FreeParts);
-    s.h.clear_model(s.unit);
-    s.h.unit_free_node(s.unit);
+pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    #[cfg(test)]
+    {
+        _h.update_life(unit, LifeUpdate::FreeParts);
+        _h.clear_model(unit);
+        _h.unit_free_node(unit);
+    }
+    #[cfg(not(test))]
+    {
+        use super::{eu_more, step::UnitStep};
+        let pending = UnitStep::live(unit, PendingModelRelease::free_parts);
+        let cleared = super::cu_small::ModelPlacement::replace(pending.previous, None);
+        if let Err(id) = UnitStep::live(unit, |step| pending.finish_free_node(step, cleared)) {
+            eu_more::verify_release(&mut eu_more::game::Game, unit, id);
+        }
+    }
 }
 
 /// `SwapGraphic(old, new)`: the unit on another graphic, keeping its animation progress and turret, orbital and
