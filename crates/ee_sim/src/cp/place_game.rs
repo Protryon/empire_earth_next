@@ -430,7 +430,7 @@ impl PlaceHost for Game<'_> {
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
         let bounds = (rect.left, rect.top, rect.right, rect.bottom);
         if filter == RectFilter::Any {
-            crate::units::uu_ffi::collect_units(bounds, |_| true, units);
+            crate::units::uu_ffi::collect_units(bounds, units);
         } else {
             pw::Grid.read(|_, grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
         }

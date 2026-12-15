@@ -216,11 +216,25 @@ impl MoveHost for ClsGame {
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
         use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
         let range = crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0);
-        let (x, y) = tile_of(unit);
-        let wall = target != 0
-            && crate::units::host_fwd::with_unit_and_class(target, |_, _, cls| cls.is_some_and(|c| c.fields.mIsWall))
-                .unwrap_or(false);
-        find_new_target_screened(&TargetScreen::Melee { unit, range }, attack, unit, x, y, 1, u8::from(wall), 1) != 0
+        let (publication, (x, y), wall) = super::uu_cases::read_records(|view| {
+            let world = view.0;
+            let tile = rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            let wall = rec::unit_in(world, target)
+                .and_then(|u| world.class(u.unit.mUnitClass?))
+                .is_some_and(|c| c.fields.mIsWall);
+            (crate::world::view::WorldPublication::from_world(world).read(), tile, wall)
+        });
+        find_new_target_screened(
+            Some(&publication),
+            &TargetScreen::Melee { unit, range },
+            attack,
+            unit,
+            x,
+            y,
+            1,
+            u8::from(wall),
+            1,
+        ) != 0
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {
         crate::units::cu_world::set_blocking_unit(&mut crate::units::cu_body::game::Game::default(), unit, blocker);
