@@ -1399,7 +1399,7 @@ pub mod game {
         }
 
         fn swap_queues(&mut self, old: u64, new: u64) {
-            crate::app::active::queue_swap(old, new);
+            crate::app::active::Lists::world().queue_swap(old, new);
         }
 
         fn reset_production(&mut self, unit: u64) {

@@ -430,20 +430,6 @@ pub(crate) trait ClassQuery: Sized {
     }
 }
 
-struct SlotCount;
-impl ClassQuery for SlotCount {
-    type Output = usize;
-
-    fn read(self, classes: &UnitClassTable) -> usize {
-        classes.len()
-    }
-}
-
-/// Number of slots in the active unit-class table (`EEUnitClassCount()`).
-pub fn class_table_len() -> usize {
-    SlotCount.query()
-}
-
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
 /// each slot's handle (0 for an empty slot).
