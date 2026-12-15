@@ -38,11 +38,6 @@ fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Op
     crate::units::rec::with_unit(unit, f)
 }
 
-/// `unit->mWaypoints.size()`
-fn waypoint_count(unit: u64) -> usize {
-    read_unit(unit, |u| u.waypoints.as_deref().map_or(0, |w| w.len())).unwrap_or(0)
-}
-
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
 pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     {
@@ -195,7 +190,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
                 0
             }
-            GoalOp::NoWaypoints => i64::from(waypoint_count(a) == 0),
             GoalOp::TransportCanLoad => i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(class_of(a), a, b)),
             GoalOp::GroupNumUnits => crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64,
             GoalOp::GroupClear => {
@@ -357,10 +351,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part(a)?),
-            GoalOp::Generate => {
-                io.f[0] = crate::units::uc_view::physics_generate();
-                0
-            }
             // area `a`'s `GetHullBounds()`' sides; `GetContinentAt(a)` as an area
             GoalOp::AreaTop => crate::astar::objects::with_area(a, |area, _| area.hull_bounds.top as i64).unwrap_or(0),
             GoalOp::AreaBottom => {
