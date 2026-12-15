@@ -75,7 +75,7 @@ pub trait Game: Send + Sync {
     fn capture_minute(&self, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_storms(&self, recording: &ee_sim::app::capture::Recording);
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording);
-    fn end_sweep(&self, arg: i32, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn end_sweep(&self, arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn close_scenario_dialog(&self);
     fn unit_sweep(
         &self,
@@ -216,8 +216,8 @@ impl Game for CppGame {
     fn capture_storms(&self, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(recording)
     }
-    fn end_sweep(&self, arg: i32, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::end_sweep(arg, shared)
+    fn end_sweep(&self, arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
+        super::sim_host::end_sweep(arg, token, shared)
     }
     fn close_scenario_dialog(&self) {
         super::sim_host::close_scenario_dialog()

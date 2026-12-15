@@ -17,22 +17,25 @@ fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 pub fn ee_gamecpp_tech_capture_sweep() {
     let players = crate::gamecpp::records::PublishedWorld::capture();
-    let classes = ee_sim::world::unit_class::with_class_table(class_technologies);
+    let mut classes = None;
     for p in 1..players.count {
         let player = players.at(p as i64);
         if player == 0 {
             continue;
         }
-        let Some((mut sweep, tech_sum)) = ee_sim::tech::store::with(|_, world| Sweep::prepare(world, player, p as i32))
-        else {
+        let Some((mut sweep, tech_sum)) = ee_sim::tech::store::with(|_, world| {
+            classes.get_or_insert_with(|| class_technologies(world.unit_classes()));
+            Sweep::prepare(world, player, p as i32)
+        }) else {
             continue;
         };
+        let classes = classes.as_deref().expect("prepared classes");
         // Verification may invoke the game error handler.
         let mut checksum = EeErrorChecksum::new(true);
         checksum.add(b"EETechTree", tech_sum.verified());
         sweep.write_header(checksum.total());
         for &id in sweep.ids() {
-            ee_sim::tech::store::with(|_, world| sweep.write_node(world, id, &classes));
+            ee_sim::tech::store::with(|_, world| sweep.write_node(world, id, classes));
         }
     }
 }

@@ -419,12 +419,6 @@ impl UnitClassTable {
     }
 }
 
-/// Read the installed classes in slot order. Release the borrow before
-/// creating objects or invoking any simulation callbacks.
-pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
-    crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
-}
-
 /// Read one result from the installed class and family tables. Results must
 /// own their data so no borrow crosses editor or localization callbacks.
 pub(crate) trait ClassQuery: Sized {
@@ -432,7 +426,7 @@ pub(crate) trait ClassQuery: Sized {
     fn read(self, classes: &UnitClassTable) -> Self::Output;
 
     fn query(self) -> Self::Output {
-        with_class_table(|classes| self.read(classes))
+        crate::world::game_hooks::with_world(|world| self.read(world.unit_classes()))
     }
 }
 

@@ -162,7 +162,8 @@ mod tests {
         assert_eq!(tile(usize::MAX, 0, 0), None);
         assert!(MapSource::Installed(u64::MAX).read(|_, m| dimensions(m)).is_none());
         let mut names = Vec::new();
-        let slots = crate::world::unit_class::with_class_table(|table| classes(table, &mut names));
+        let slots =
+            MapSource::Installed(map as u64).read(|arena, _| classes(arena.unit_classes(), &mut names)).unwrap();
         let c = slots[0].unwrap();
         assert_eq!((c.placement.is_wall, c.placement.tile_size), (1, 0));
         assert_eq!(
