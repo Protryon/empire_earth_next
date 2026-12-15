@@ -859,11 +859,6 @@ pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
 
-/// A class's `IsLandBuilding()` (the dispatch table's bodies 1 and 3, EEUnitClassKinds.cpp).
-fn land_building(category: u64) -> bool {
-    crate::units::cls_dispatch::is_land_building(category as usize)
-}
-
 /// `EEIsUnitMovable`.
 pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     u8::from(with_unit(unit, |u| {
