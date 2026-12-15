@@ -6,8 +6,9 @@
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::Game;
-use crate::astar::objects::AreaEdit;
+use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::units::player_save::SaveCtx;
+use crate::world::game_hooks::GameWorld;
 
 fn edit_herd<R>(edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> (u64, R) {
     edit.run_with(
@@ -27,12 +28,18 @@ fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
 const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
-pub fn new_default() -> u64 {
-    edit_herd(AreaEdit::Create(AREA_KIND_HERD), |x| {
-        x.reset_handles();
-        x.clear();
+pub(crate) fn new_default(owner: &dyn GameWorld) -> u64 {
+    let snapshot = owner.update(|w| {
+        let (_, handle) = w.areas_mut().alloc_herd(AREA_KIND_HERD);
+        HerdSnapshot::archive(w, handle)
+    });
+    snapshot.run(owner, |herd, fields, runtime, assets| {
+        let mut game = Game { tick: owner, herd, runtime, assets };
+        let mut h = Herd::new(&mut game, fields);
+        h.reset_handles();
+        h.clear();
+        herd
     })
-    .0
 }
 
 /// `new EEHerd(player, animal, id)`: its handle.
@@ -85,7 +92,7 @@ pub(crate) fn can_take(herd: u64, unit: u64, check_range: bool) -> bool {
 /// `Update`.
 pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    step: crate::astar::objects::ScheduledHerd,
+    step: crate::astar::objects::HerdSnapshot,
     time: u32,
 ) {
     step.run(owner, |herd, fields, runtime, assets| {
@@ -99,16 +106,25 @@ pub(crate) fn herd_create(herd: u64, tiles: &[EeHerdPoint]) {
     with_herd(herd, |h| h.create(tiles))
 }
 
-/// `Load` over the saved game's file.
-pub(crate) fn load(herd: u64, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
+/// Release the roster borrow before touching the archive or invoking game callbacks.
+pub(crate) fn transfer(
+    owner: &dyn GameWorld,
+    snapshot: HerdSnapshot,
+    major: u32,
+    minor: u32,
+    mut stream: SaveCtx,
+    save: bool,
+) -> i32 {
     let mut file = SaveFile::new(&mut stream);
-    with_herd(herd, |h| h.load(major, minor, &mut file))
-}
-
-/// `Save`.
-pub(crate) fn save(herd: u64, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
-    let mut file = SaveFile::new(&mut stream);
-    with_herd(herd, |h| h.save(major, minor, &mut file))
+    snapshot.run(owner, |herd, fields, runtime, assets| {
+        let mut game = Game { tick: owner, herd, runtime, assets };
+        let mut h = Herd::new(&mut game, fields);
+        if save {
+            h.save(major, minor, &mut file)
+        } else {
+            h.load(major, minor, &mut file)
+        }
+    })
 }
 
 /// `RepairPointers`.

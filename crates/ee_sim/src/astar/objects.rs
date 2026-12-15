@@ -832,17 +832,29 @@ impl AreaRuntime {
     }
 }
 
-/// A player tick already owns the roster read. Keep that generation through
+/// Player ticks and archives already own the roster read. Keep that generation through
 /// the callback and merge only the fields that the update itself changed.
-pub(crate) struct ScheduledHerd {
-    id: AreaId,
+pub(crate) struct HerdSnapshot {
+    id: Option<AreaId>,
     handle: u64,
     before: EeHerdFields,
     runtime: AreaRuntime,
     shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
-impl ScheduledHerd {
+impl HerdSnapshot {
+    /// Missing handles still consume a record, without committing it to the roster.
+    pub(crate) fn archive(world: &crate::World, handle: u64) -> Self {
+        let current = EeHerdFields::lookup(world, handle);
+        Self {
+            id: current.map(|(id, _)| id),
+            handle,
+            before: current.map(|(_, f)| f.clone()).unwrap_or_default(),
+            runtime: AreaRuntime::read(world, false),
+            shared: world.shared.clone(),
+        }
+    }
+
     pub(crate) fn inspect(
         world: &crate::World,
         handle: u64,
@@ -852,7 +864,7 @@ impl ScheduledHerd {
         let due = time.is_some_and(|time| fields.mNextUpdateTime <= time && fields.mIsActive);
         Some(crate::units::player_tick::HerdTick {
             due: due.then(|| Self {
-                id,
+                id: Some(id),
                 handle,
                 before: fields.clone(),
                 runtime: AreaRuntime::read(world, true),
@@ -869,16 +881,17 @@ impl ScheduledHerd {
         })
     }
 
-    pub(crate) fn run(
+    pub(crate) fn run<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
-    ) {
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+    ) -> R {
         let mut after = self.before.clone();
-        body(self.handle, &mut after, self.runtime, self.shared);
-        if after != self.before {
-            owner.update(|world| EeHerdFields::merge(world, self.id, &self.before, after));
+        let result = body(self.handle, &mut after, self.runtime, self.shared);
+        if let Some(id) = self.id.filter(|_| after != self.before) {
+            owner.update(|world| EeHerdFields::merge(world, id, &self.before, after));
         }
+        result
     }
 }
 
@@ -1067,7 +1080,7 @@ mod tests {
             herd.mIsActive = true;
             h
         });
-        let pending = |time| owner.inspect(|w| ScheduledHerd::inspect(w, h, time).unwrap().due);
+        let pending = |time| owner.inspect(|w| HerdSnapshot::inspect(w, h, time).unwrap().due);
         assert!(pending(Some(14)).is_none());
         assert!(pending(None).is_none());
         pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, assets| {
@@ -1086,6 +1099,26 @@ mod tests {
             })
         };
         assert_eq!(read(h), (4000, 1));
+        let missing = owner.inspect(|w| HerdSnapshot::archive(w, 0));
+        assert_eq!(
+            missing.run(owner, |handle, fields, _, _| {
+                assert_eq!(handle, 0);
+                fields.mBirthTimer = 77;
+                assert_eq!(read(h), (4000, 1));
+                -10
+            }),
+            -10
+        );
+        let load = owner.inspect(|w| HerdSnapshot::archive(w, h));
+        assert_eq!(
+            load.run(owner, |_, fields, _, _| {
+                fields.mBirthTimer = 111;
+                assert_eq!(read(h), (4000, 1));
+                -1
+            }),
+            -1
+        );
+        assert_eq!(read(h), (111, 1));
         let mut replacement = 0;
         pending(Some(15)).unwrap().run(owner, |_, fields, _, _| {
             fields.mBirthTimer = 999;
