@@ -404,10 +404,6 @@ impl Ask<'_> {
     pub(crate) fn with_views<R>(&self, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
         ee_sim::world::game_hooks::with_world(|world| f(EffectViews { world, source: self.unit }))
     }
-    /// The unit's complex unit's handle (`mUnit->mComplexUnit`).
-    fn complex_handle(&self) -> u64 {
-        self.view_in(self.unit, |w, u| u.complex_unit_handle_in(w))
-    }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R) -> R {
         self.view_in(self.unit, |w, u| f(u.complex_unit_in(w).expect("a live complex unit")))
@@ -625,34 +621,25 @@ impl Ask<'_> {
     /// scaled location (the orientation kept), else to its location; the record's transformation, then the host's
     /// `move_to`
     pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(Ge3DPoint)) {
-        let c = self.complex_handle();
-        let graphic = self.graphic_of(c);
-        let t = self.view(c, |c| {
-            let p = physical(&c);
-            let mut location = p.location;
-            match graphic.tag_points(animation(&c), 0x12).filter(|l| !l.is_empty()) {
-                Some(list) => {
-                    tags::scale(&mut location, p.scale);
-                    let point = tag_point(list, 0, p.frame, &location, None);
-                    set_position(&mut location, point);
-                    location
-                }
-                None => location,
-            }
-        });
-        r.transformation = t;
-        move_to(Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
+        let (handle, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)));
+        let graphic = self.graphic_of(handle);
+        let mut location = p.location;
+        if let Some(list) = graphic.tag_points(a, 0x12).filter(|l| !l.is_empty()) {
+            tags::scale(&mut location, p.scale);
+            let point = tag_point(list, 0, p.frame, &location, None);
+            set_position(&mut location, point);
+        }
+        r.transformation = location;
+        move_to(position(&location));
     }
     /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self) -> Ge3DPoint {
         let graphic = self.graphic_of(self.unit);
-        self.view_complex(|c| {
-            let p = physical(&c);
-            let mut location = p.location;
-            let list = graphic.weapon_tags(animation(&c)).expect("the beam's weapon tag points");
-            tags::scale(&mut location, p.scale);
-            tag_point(list, 0, p.frame, &location, None)
-        })
+        let (p, a) = self.view_complex(|c| (physical(&c), animation(&c)));
+        let mut location = p.location;
+        let list = graphic.weapon_tags(a).expect("the beam's weapon tag points");
+        tags::scale(&mut location, p.scale);
+        tag_point(list, 0, p.frame, &location, None)
     }
     /// The hurricane's spawn points: its graphic's tag points of kind 6 at animation 0 (0: none)
     pub fn spawn_count(&self) -> u32 {
@@ -664,11 +651,9 @@ impl Ask<'_> {
         let ge = self.graphic_effect();
         let list = ge.object().and_then(|o| o.tag_points(0, 6)).expect("the hurricane's spawn points");
         let size = ge.fields().mSize;
-        self.view_complex(|c| {
-            let mut location = physical(&c).location;
-            tags::scale(&mut location, size);
-            tag_point(list, i as usize, frame as u32, &location, None)
-        })
+        let mut location = self.view_complex(|c| physical(&c).location);
+        tags::scale(&mut location, size);
+        tag_point(list, i as usize, frame, &location, None)
     }
 
     /// The damage vent's lists: kinds 5 (the vents) and 0x38 (the aims) of the unit's graphic at its complex unit's
@@ -698,11 +683,13 @@ impl Ask<'_> {
     /// Vent `tag` and its aim at frame 0 in the unit's location scaled by its stats, and the vent's offset from the
     /// model's centre turned by that location (`EEE3DDamageVent::Step`)
     pub fn vent_points(&self, tag: i32) -> EeGfxVentPoints {
-        let (from, to) = self.vent_lists();
-        let (from, to) = (from.expect("the vents"), to.expect("the aims"));
-        let c = self.complex_handle();
+        let graphic = self.graphic_of(self.unit);
+        let (c, a, location, scale) = self.view_complex(|c| {
+            (c.handle(), animation(&c), physical(&c).location, c.stats().expect("the unit's stats").scale())
+        });
+        let from = graphic.tag_points(a, 5).expect("the vents");
+        let to = graphic.tag_points(a, 0x38).expect("the aims");
         let model = self.graphic_of(c).model(0);
-        let (location, scale) = self.view(c, |c| (physical(&c).location, c.stats().expect("the unit's stats").scale()));
         let mut t = location;
         tags::scale(&mut t, scale);
         let i = tag as usize;
@@ -720,18 +707,17 @@ impl Ask<'_> {
     /// target point on the target's location (scaled by the target's scale when the weapon tag point was used) or
     /// the fixed point
     pub fn tracer_ends(&self, weapon_tag_point: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
-        let unit_h = self.complex_handle();
         let graphic = self.graphic_of(self.unit);
         let target = self.target();
         let int1 = self.graphic_effect().fields().mIntParam1;
         let weapon = weapon_tag_point as usize;
-        let (shooter, a, destination) = self.with_views(|v| {
+        let (unit_h, shooter, a, destination) = self.with_views(|v| {
             let destination = (target != 0).then(|| {
                 let c = v.unit(target).complex_unit_in(v.world).expect("the target's complex unit");
                 physical(&c)
             });
-            let c = v.unit(unit_h);
-            (physical(&c), animation(&c), destination)
+            let c = v.unit(self.unit).complex_unit_in(v.world).expect("the shooter's complex unit");
+            (c.handle(), physical(&c), animation(&c), destination)
         });
         let (mut from, scale, frame) = (shooter.location, shooter.scale, shooter.frame);
         let (mut to, target_scale) = destination.map_or_else(|| (identity(), 1.0), |p| (p.location, p.scale));
@@ -769,11 +755,17 @@ impl Ask<'_> {
     pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
         if kind == 0x2c {
-            let (c, hp, max) = self.view_in(self.unit, |w, u| {
-                (u.complex_unit_handle_in(w), u.hit_points(), u.stats().expect("the unit's stats").max_hit_points())
+            let (hp, max, anim, location, command) = self.view_in(self.unit, |w, u| {
+                let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
+                (
+                    u.hit_points(),
+                    u.stats().expect("the unit's stats").max_hit_points(),
+                    animation(&c),
+                    physical(&c).location,
+                    c.command_type(),
+                )
             });
             let graphic = self.graphic_of(self.unit);
-            let (anim, location, command) = self.view(c, |c| (animation(&c), physical(&c).location, c.command_type()));
             let list = graphic.tag_points(anim, 0);
             facts.has_unit = true;
             facts.position = position(&location);
@@ -808,16 +800,21 @@ impl Ask<'_> {
             return facts;
         }
         facts.has_unit = true;
-        let (c, unit_hp) = self.view_in(self.unit, |w, u| (u.complex_unit_handle_in(w), u.hit_points()));
-        if c == 0 {
-            facts.hit_points = unit_hp as i32;
+        let Some((c, p, a)) = self.view_in(self.unit, |w, u| {
+            let Some(c) = u.complex_unit_in(w) else {
+                facts.hit_points = u.hit_points() as i32;
+                return None;
+            };
+            facts.complex = true;
+            facts.dead = c.command_type() == EE_GFX_ACTION_DEAD;
+            facts.hit_points = c.hit_points() as i32;
+            Some((c.handle(), physical(&c), animation(&c)))
+        }) else {
             return facts;
-        }
-        facts.complex = true;
+        };
         let ge = self.graphic_effect().fields();
         if ge.mFlag1 {
             let graphic = self.graphic_of(self.unit);
-            let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
             let mut t = p.location;
             let list = graphic.tag_points(a, ge.mTagPointKind);
             let tag = tag_point_idx as usize;
@@ -843,9 +840,6 @@ impl Ask<'_> {
             facts.location = location;
             facts.transformation = t;
         }
-        let (command, hp) = self.view(c, |c| (c.command_type(), c.hit_points()));
-        facts.dead = command == EE_GFX_ACTION_DEAD;
-        facts.hit_points = hp as i32;
         facts
     }
 
@@ -854,9 +848,8 @@ impl Ask<'_> {
     /// A random one of the unit's tag points of `kind` (the unit itself without any; `EEE2DShockwave::SetUp`,
     /// 0xe6259): the effects' random draw only when there are points
     pub fn spawn_point(&self, kind: u32) -> Ge3DPoint {
-        let c = self.complex_handle();
+        let (c, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)));
         let graphic = self.graphic_of(c);
-        let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
         let mut t = p.location;
         match graphic.tag_points(a, kind as i32).filter(|l| !l.is_empty()) {
             Some(list) => {
@@ -876,12 +869,11 @@ impl Ask<'_> {
         if self.unit == 0 {
             return -1;
         }
-        let c = self.complex_handle();
-        if c == 0 {
+        let Some((c, a)) = self.view_in(self.unit, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), animation(&c))))
+        else {
             return -1;
-        }
+        };
         let graphic = self.graphic_of(c);
-        let a = self.view(c, |c| animation(&c));
         count(graphic.tag_points(a, kind as i32)) as i32
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
@@ -889,12 +881,12 @@ impl Ask<'_> {
         if self.unit == 0 {
             return EeGfx2DPoint::default();
         }
-        let c = self.complex_handle();
-        if c == 0 {
+        let Some((c, p, a)) =
+            self.view_in(self.unit, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), physical(&c), animation(&c))))
+        else {
             return EeGfx2DPoint::default();
-        }
+        };
         let graphic = self.graphic_of(c);
-        let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
         let mut t = p.location;
         let list = graphic.tag_points(a, kind as i32).expect("the impact's tag points");
         tags::scale(&mut t, p.scale);
