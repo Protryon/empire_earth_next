@@ -66,7 +66,7 @@ impl<F: FormatError> Text for Document<'_, F> {
         element_text(slot, element, |s| s.assign_bytes(before_nul(text)));
     }
     fn players(&mut self) -> u32 {
-        world_views::with_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.num_players() as u32))
+        world_views::scenario_context().players as u32
     }
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
         world_views::player_handle(player as i64).map(crate::units::player_objects::player_name)

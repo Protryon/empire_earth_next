@@ -34,6 +34,7 @@ struct Fake {
     enabled: bool,
     names: Vec<(Option<StatsHandle>, f32)>,
 
+    next_event: Option<Vec<i32>>,
     records: Vec<Record>,
     steps: Vec<(u32, bool, i32)>,
     walks: Vec<[i32; 5]>,
@@ -197,6 +198,9 @@ impl EvHost for Fake {
     }
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
+        if let Some(row) = self.next_event.take() {
+            self.events[0] = row;
+        }
     }
     fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32) {
         self.steps.push((unit.id, applies, value));
@@ -210,14 +214,16 @@ impl EvHost for Fake {
     fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
         self.of_type.clone()
     }
-    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool) {
-        (self.effects.get(k as usize).copied(), self.enabled)
-    }
-    fn event_count(&mut self, event: i32) -> Option<usize> {
-        self.events.get(event as usize).map(Vec::len)
-    }
-    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32> {
-        self.events.get(event as usize)?.get(index).copied()
+    fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
+        let Some(row) = self.events.get(event as usize) else { return (0, None) };
+        (
+            row.len(),
+            row.get(index).map(|&id| EventStep {
+                key: id as u32,
+                effect: self.effects.get(id as u32 as usize).copied(),
+                enabled: self.enabled,
+            }),
+        )
     }
     fn set_name(&mut self, upgrade: Option<StatsHandle>, id: f32) {
         self.names.push((upgrade, id));
@@ -495,6 +501,21 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
     assert_eq!(table.effect_by_index(0).unwrap().mValue, 0.);
     assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
     assert!(table.effect_by_index(2).is_none());
+    let (count, first) = table.event_step(0, Some(0), None);
+    let mut table = table;
+    table.set_events_enabled(false);
+    let second = table.event_step(0, Some(1), None).1.unwrap();
+    assert_eq!(count, 2);
+    assert!(first.unwrap().enabled);
+    assert_eq!(first.unwrap().effect.unwrap().mValue, 1.25);
+    assert!(!second.enabled);
+    assert_eq!(second.key, u32::MAX);
+    assert!(second.effect.is_none());
+    assert!(table.event_step(0, Some(2), None).1.is_none());
+    // The tech walk's fallback only applies to an absent slot, never an invalid key.
+    assert!(table.event_step(0, Some(1), Some(1)).1.unwrap().effect.is_none());
+    assert_eq!(table.event_step(0, Some(2), Some(1)).1.unwrap().effect.unwrap().mValue, 1.25);
+    assert_eq!(table.event_step(0, None, None).0, 2);
 }
 
 #[test]
@@ -509,6 +530,19 @@ fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
     assert_eq!(h.visited_classes, [CLASS + 2, CLASS]);
     assert_eq!(h.upgrade.mAttack, 18.0);
+}
+
+#[test]
+fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_bound() {
+    let mut h = Fake::new();
+    h.capture = true;
+    h.enabled = true;
+    h.effects = vec![effect(7, 0)];
+    h.events = vec![vec![0, 0]];
+    h.next_event = Some(vec![0, -1, 0]);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
+    assert_eq!(h.records.len(), 2);
+    assert_eq!(&h.records[1].data[..4], &u32::MAX.to_le_bytes());
 }
 
 #[test]
