@@ -38,6 +38,15 @@ impl UnitStep<'_> {
         (model, unit.complex_fields().mAnimation as usize)
     }
 
+    fn begin_space_fade(mut self) {
+        use crate::units::player_rest::CloakChange;
+        // Each chain stops at its own first unchanged part.
+        self.note_action(ActionNote::CloakChain);
+        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), self.handle);
+        self.note_action(ActionNote::OpaqueChain);
+        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), self.handle);
+    }
+
     fn finish_path(mut self, hold: Option<u32>) {
         if let Some(time) = hold {
             if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
@@ -217,13 +226,14 @@ impl ActionReads<'_> {
             crate::units::uc_view::physics_random_range(0, hold) as u32
         }
     }
-    pub(super) fn cloak_chain(&mut self) {
-        self.note(ActionNote::CloakChain, 0, 0);
-        #[cfg(not(test))]
+    pub(super) fn begin_space_fade(&mut self) {
+        #[cfg(test)]
         {
-            let unit = self.host.unit;
-            crate::units::player_rest::game::CloakChange::Cloaked(true).apply(unit);
+            self.note(ActionNote::CloakChain, 0, 0);
+            self.note(ActionNote::OpaqueChain, 0, 0);
         }
+        #[cfg(not(test))]
+        UnitStep::live(self.host.unit, |step| step.begin_space_fade());
     }
     pub(super) fn move_to_tile_centre(&mut self) {
         self.note(ActionNote::MoveToTileCentre, 0, 0);
@@ -337,14 +347,6 @@ impl ActionReads<'_> {
             crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), unit);
         }
     }
-    pub(super) fn opaque_chain(&mut self) {
-        self.note(ActionNote::OpaqueChain, 0, 0);
-        #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            crate::units::uca_air::opacity_chain(unit, 1.0);
-        }
-    }
     pub(super) fn animation(&mut self, animation: i32, flag: bool) {
         self.note(ActionNote::SetAnimation, i64::from(animation), i64::from(flag));
         #[cfg(not(test))]
@@ -440,6 +442,18 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     UnitStep::new(&mut world, handle, true).capture_contact(ActionNote::ContactFollow);
     let u = world.units().get(key).unwrap();
     assert_eq!(u.complex.mInitialContactLocation.x, u.physical_model.location.x());
+    let (part, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let head = &mut world.units_mut().get_mut(key).unwrap().complex;
+    head.mNextPart = Some(part);
+    head.mIsCloaked = true;
+    head.mOpacity = 0.5;
+    let tail = &mut world.units_mut().get_mut(part).unwrap().complex;
+    tail.mIsCloaked = false;
+    tail.mOpacity = 0.0;
+    UnitStep::new(&mut world, handle, true).begin_space_fade();
+    let tail = &world.units().get(part).unwrap().complex;
+    assert!(!tail.mIsCloaked);
+    assert_eq!(tail.mOpacity, 1.0);
     world.units_mut().remove(key);
     UnitStep::new(&mut world, handle, true)
         .prepare_goal_action(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
@@ -452,6 +466,8 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         ActionNote::RandomAnimationTime,
         ActionNote::DropPath,
         ActionNote::ContactFollow,
+        ActionNote::CloakChain,
+        ActionNote::OpaqueChain,
         ActionNote::FaceYaw,
         ActionNote::ContactCheckRange,
     ] {

@@ -335,9 +335,9 @@ pub trait PmHost {
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
     /// `mPhysicalModel.SetScale(s)`
-    fn set_scale(&mut self, obj: u64, s: f32);
+    fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool);
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
-    fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation);
+    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
     fn set_orientation(&mut self, obj: u64, o: GeOrientation);
     /// `GetMaxVelocity()`, `GetAcceleration()`, `GetInverseAcceleration()`, `GetAngularAcceleration()`,
@@ -791,7 +791,25 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
-        self.h.set_angular_velocity(u.obj, GeOrientation { yaw, pitch, roll });
+        self.h.steer(u.obj, GeOrientation { yaw, pitch, roll }, None);
+    }
+
+    pub(crate) fn set_heading(&mut self, u: EeUnitsPmUnit, yaw_rate: f32, pitch_rate: f32, yaw: f32, pitch: f32) {
+        self.h.steer(
+            u.obj,
+            GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
+            Some(GeOrientation { yaw, pitch, roll: 0. }),
+        );
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn steer(self, rate: GeOrientation, facing: Option<GeOrientation>) {
+        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        u.complex.mAngularVelocity = rate;
+        if let Some(facing) = facing {
+            u.complex.mOrientation = facing;
+        }
     }
 }
 

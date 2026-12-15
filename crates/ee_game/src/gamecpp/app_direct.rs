@@ -30,7 +30,9 @@ pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
-    ee_render::gfx::ffi_manager::ee_gfx_manager_clear(*rec::at_head_mut(manager, 0));
+    crate::sim_world::WorldScope::with_current(|scope| {
+        ee_render::gfx::ffi_manager::ee_gfx_manager_clear(scope.token(), *rec::at_head_mut(manager, 0))
+    });
 }
 
 /// `&gContinentManager.mRecord` (its only member).

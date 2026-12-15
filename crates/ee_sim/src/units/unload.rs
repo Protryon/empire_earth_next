@@ -9,8 +9,9 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
-use crate::units::rust_goal::GoalAction;
+use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
+use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalUpdate};
 use crate::world::goal::GoalKind;
 
 /// `kActionPrepareToMove`, `kActionUnloadTransport`, `kActionIdle`
@@ -71,20 +72,24 @@ impl UnloadState for crate::World {
     }
 }
 
-struct GlobalUnload;
+/// Consume the state copied while resolving the caller's order. The step
+/// command callback must run before fetching the transport, so that path
+/// starts without a snapshot. Any second read after a callback is live.
+struct UnloadOrder(Option<Unload>);
 
-impl GlobalUnload {
-    fn with<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(f)
-    }
-}
-
-impl UnloadState for GlobalUnload {
+impl UnloadState for UnloadOrder {
     fn get(&mut self, goal: u64) -> Unload {
-        Self::with(|w| UnloadState::get(w, goal))
+        if let Some(state) = self.0.take() {
+            return state;
+        }
+        match GoalOrder::read(goal).body {
+            BodySnapshot::Unload(u) => u,
+            _ => EMPTY,
+        }
     }
+
     fn put(&mut self, goal: u64, state: Unload) {
-        Self::with(|w| UnloadState::put(w, goal, state));
+        GoalUpdate::Unload(state).apply(goal);
     }
     fn take(&mut self, goal: u64) -> Option<Unload> {
         match crate::units::goal_obj::detach(goal) {
@@ -519,7 +524,20 @@ fn body_with(state: &mut impl UnloadState, req: BodyReq, io: &mut EeUnitsGoalIo,
 
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn UnloadHost) -> i64 {
-    body_with(&mut GlobalUnload, BodyReq { op, goal, a, b }, io, host)
+    body_with(&mut UnloadOrder(None), BodyReq { op, goal, a, b }, io, host)
+}
+
+impl Unload {
+    pub(super) fn run(
+        self,
+        op: GoalAction,
+        goal: u64,
+        (a, b): (u64, u64),
+        io: &mut EeUnitsGoalIo,
+        host: &mut dyn UnloadHost,
+    ) -> i64 {
+        body_with(&mut UnloadOrder(Some(self)), BodyReq { op, goal, a, b }, io, host)
+    }
 }
 
 #[cfg(test)]
@@ -697,6 +715,15 @@ mod tests {
         fn complex_unit(&mut self, u: u64) -> u64 {
             u
         }
+    }
+
+    #[test]
+    fn supplied_transport_answers_queries_without_reopening_the_arena() {
+        let mut host = world();
+        let mut io = EeUnitsGoalIo::default();
+        let order = Unload { transport: Held::Object(89), destination: (-9, 18), ..EMPTY };
+        assert_eq!(order.run(GoalAction::UnloadFields, 0, (0, 0), &mut io, &mut host), 89);
+        assert_eq!(io.i[..2], [-9, 18]);
     }
 
     fn world() -> World {

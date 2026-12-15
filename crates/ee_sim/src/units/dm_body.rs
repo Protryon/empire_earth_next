@@ -147,15 +147,29 @@ fn lookup(view: &impl Records, tile: u64, unit: u64, player: Option<i64>) -> Opt
 }
 
 pub fn has_doppelganger_of<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> bool {
-    tile != 0 && h.read(|v| lookup(v, tile, unit, Some(player)).is_some())
+    tile != 0 && h.read(|v| get_doppelganger(v, tile, unit, player).is_some())
 }
 
 pub fn has_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64) -> bool {
     h.read(|v| lookup(v, tile, unit, None).is_some())
 }
 
-pub fn get_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> u64 {
-    h.read(|v| lookup(v, tile, unit, Some(player)).unwrap_or(0))
+/// Match the recorded viewer through the published player slot. A saved
+/// player ID need not equal the position of its owner in a staged roster.
+pub(super) fn get_doppelganger(view: &impl Records, tile: u64, unit: u64, player: i64) -> Option<u64> {
+    lookup(view, tile, unit, Some(player))
+}
+
+/// Farm effects use the local player's remembered built state, except
+/// while the camera or player can see everything.
+pub fn remembered_built(world: &crate::World, unit: &crate::world::Unit) -> Option<bool> {
+    let viewer = crate::world::WorldView::from_world(world)?.current_player()?;
+    if viewer.sees_all() || world.shared.camera.free() {
+        return None;
+    }
+    let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+    let handle = get_doppelganger(world, tile.as_handle(), unit.as_handle(), viewer.id().into())?;
+    Some(world.doppelganger(crate::ids::DoppelgangerId::from_raw(handle)?)?.is_built())
 }
 
 /// `AddToTiles` (`add`) / `RemoveFromTiles`: a doppelganger on (off) every tile of its unit's square, for an

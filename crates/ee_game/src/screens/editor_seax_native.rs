@@ -406,7 +406,16 @@ pub(crate) fn native(
         }
         SEA_ELEV => {
             let rust = crate::gamecpp::fx_world::current();
-            sys::ee_gfx_manager_elevation_changed(rust, l(0).into(), l(1).into(), l(2).into(), l(3).into());
+            crate::sim_world::WorldScope::with_current(|scope| {
+                sys::ee_gfx_manager_elevation_changed(
+                    scope.token(),
+                    rust,
+                    l(0).into(),
+                    l(1).into(),
+                    l(2).into(),
+                    l(3).into(),
+                )
+            });
             0
         }
         SEW_CAM => {

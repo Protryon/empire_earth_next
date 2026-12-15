@@ -23,7 +23,11 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
     }
 }
 
-struct Report {
+/// One printable unit in the world's x-sorted chain. Formatting can invoke
+/// simulation callbacks, so the next link is only read after formatting.
+pub struct UnitDump {
+    id: crate::ids::UnitId,
+    unit: u64,
     parts: [String; 2],
     goal: Option<GoalId>,
     action: u32,
@@ -46,9 +50,27 @@ fn write_location(text: &mut String, goal: u64, point: &mut [f32; 3]) {
     }
 }
 
-impl Report {
-    fn snapshot(w: &crate::World, unit: u64) -> Option<Self> {
-        let record = crate::units::rec::unit_in(w, unit)?;
+impl UnitDump {
+    pub fn first(world: &crate::World, start: &crate::world::Unit) -> Option<Self> {
+        Self::snapshot(world, start).or_else(|| Self::following(world, start))
+    }
+
+    pub fn following(world: &crate::World, previous: &crate::world::Unit) -> Option<Self> {
+        let mut next = previous.tile_node?.next;
+        loop {
+            let record = world.units().get_by_handle(next as u64)?;
+            if let Some(report) = Self::snapshot(world, record) {
+                return Some(report);
+            }
+            next = record.tile_node?.next;
+        }
+    }
+
+    pub fn id(&self) -> crate::ids::UnitId {
+        self.id
+    }
+
+    fn snapshot(w: &crate::World, record: &crate::world::Unit) -> Option<Self> {
         if record.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
@@ -66,10 +88,14 @@ impl Report {
                 &input,
             )
         });
-        Some(Report {
+        let unit = record.as_handle();
+        let id = w.units().id_of_handle(unit)?;
+        Some(Self {
+            id,
+            unit,
             parts,
             goal: record.complex.mGoalState,
-            action: crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
+            action: crate::world::UnitView::from_world_id(w, id).map_or(0, |u| u.command_type()),
             group_action: record
                 .complex
                 .mActiveGroup
@@ -78,7 +104,9 @@ impl Report {
             generated: record.complex.mAreaEffects.items().to_vec(),
         })
     }
-    fn render(self, unit: u64, format_goal: impl Fn(usize) -> String) -> String {
+    /// Call after releasing the world borrow that produced this snapshot.
+    pub fn render(self, format_goal: impl Fn(usize) -> String) -> String {
+        let unit = self.unit;
         let [mut text, tail] = self.parts;
         let action = self.action;
         text.push_str(&format!("OUT OF SYNCH DUMP:  Action:             {}({})\n", action_name(action), action as i32));
@@ -181,16 +209,6 @@ pub fn describe_text(action: Option<&str>, collision: u16, tile: (i32, i32), vel
     s
 }
 
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    /// Format one live complex unit. Release the world before formatting goals.
-    pub fn unit_dump(unit: u64, format_goal: impl Fn(usize) -> String) -> Option<String> {
-        let report = crate::world::game_hooks::with_world(|w| Report::snapshot(w, unit))?;
-        Some(report.render(unit, format_goal))
-    }
-}
-
 /// Owned fields of `EEComplexUnit::Describe(text)`. Read these alongside the
 /// caller's unit diagnostics, then release the world before formatting the goal.
 pub struct Description {
@@ -272,7 +290,9 @@ mod tests {
             let (id, unit) = w.units_mut().insert(u, false);
             (id, unit, group, a, b)
         });
-        let report = Report {
+        let report = UnitDump {
+            id,
+            unit,
             parts: ["first section\n".into(), "second section\n".into()],
             action: 0,
             group_action: Some(77),
@@ -281,7 +301,7 @@ mod tests {
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
-        let text = report.render(unit, |goal| {
+        let text = report.render(|goal| {
             calls.borrow_mut().push(goal as u64);
             if calls.borrow().len() == 1 {
                 goals::with_queue(unit, 0, |q| q.goals[0] = b.to_raw());
@@ -325,7 +345,15 @@ mod tests {
         let (id, unit) = w.units_mut().insert(record, false);
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
         assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
-        let report = Report::snapshot(&w, unit).unwrap();
+        let mut simple = Box::new(crate::world::Unit::new(false));
+        simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: unit as usize, prev: 0 });
+        let (first, _) = w.units_mut().insert(simple, false);
+        let report = UnitDump::first(&w, w.units().get(first).unwrap()).unwrap();
+        assert_eq!(report.id(), id);
+        assert!(UnitDump::following(&w, w.units().get(id).unwrap()).is_none());
+        // A callback can change the chain while the report is being rendered.
+        w.units_mut().get_mut(first).unwrap().tile_node = None;
+        assert!(UnitDump::following(&w, w.units().get(first).unwrap()).is_none());
         w.groups_mut().remove(group);
         assert_eq!(report.group_action, Some(-7));
         assert_eq!(report.action, 0);

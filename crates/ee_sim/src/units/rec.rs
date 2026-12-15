@@ -31,12 +31,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
-/// Resolves a transitional `u64` handle to a [`UnitId`](crate::ids::UnitId) via the global `Units` arena.
-#[inline]
-pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
-    with_world_unit(handle, |_, id, _| id)
-}
-
 /// Resolves `handle`'s `mComplexUnit` in one arena borrow.
 #[inline]
 pub(crate) fn complex_handle(handle: u64) -> u64 {
@@ -116,9 +110,9 @@ pub(crate) fn with_world_unit<R>(
     crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))
 }
 
-/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
+/// Resolves `unit` once by key and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
 pub(crate) fn with_unit_and_class<R>(
-    unit: u64,
+    unit: impl Into<UnitKey>,
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
     with_world_unit(unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
@@ -329,19 +323,23 @@ impl MapSource {
     }
 }
 
-/// Drawing selection outlines can cross an arbitrary number of continent
-/// queries. Complete the visibility change together with the final map edit,
-/// including when the original map has gone away.
-pub(super) enum MapWrite {
+/// Couple map access to its world-side update, even if the installed
+/// map has disappeared. No host callbacks run while selecting the map.
+pub(crate) enum MapWrite<'a> {
     Plain(MapSource),
+    BindGenerator { installed: u64, generator: &'a mut crate::rmap::object::RandomMap },
     ShowOutlines(Option<u64>),
     ClearOutlines,
 }
 
-impl MapWrite {
+impl MapWrite<'_> {
     fn target(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
         let source = match self {
             Self::Plain(source) => source,
+            Self::BindGenerator { installed, generator } => {
+                generator.bind_script_tables(world);
+                MapSource::Installed(installed)
+            }
             Self::ShowOutlines(handle) => {
                 world.groups_mut().areas_shown = true;
                 MapSource::Installed(handle?)
@@ -361,7 +359,7 @@ impl MapWrite {
         }
     }
 
-    pub(super) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
+    pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         crate::world::game_hooks::with_world_mut(|world| self.target(world).map(f))
     }
 }

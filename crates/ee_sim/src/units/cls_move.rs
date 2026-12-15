@@ -52,6 +52,33 @@ pub mod k {
 }
 use k::*;
 
+/// Motion records for one generation. Test the current tile and collision
+/// state before updating them, without retaining any fields over a callback.
+pub struct Motion<'a> {
+    pub tile: Tile,
+    pub record: &'a EeUnitsUnitFields,
+    pub cx: &'a mut EeUnitsComplexUnitFields,
+}
+
+impl Motion<'_> {
+    fn arrive(self, destination: Tile) -> bool {
+        if self.tile != destination {
+            return false;
+        }
+        self.cx.mHasArrived = true;
+        self.cx.mCollisionResolutionCount = 0.0;
+        true
+    }
+
+    fn repeated_collision(self) -> bool {
+        if self.cx.mCollisionState == 2 {
+            return true;
+        }
+        self.cx.mCollisionState = 2;
+        false
+    }
+}
+
 /// The world the movement bodies ask (the game's: cls_move_host.rs). Units, classes and goals are their objects'
 /// addresses; 0 is NULL.
 pub trait MoveHost {
@@ -59,11 +86,11 @@ pub trait MoveHost {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     /// a class object's record
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
-    /// a unit's complex fields snapshot, in-place editor, class fields, and tile
-    fn cx(&mut self, obj: u64) -> EeUnitsComplexUnitFields;
-    fn edit_motion(&mut self, obj: u64, f: impl FnOnce(&EeUnitsUnitFields, &mut EeUnitsComplexUnitFields));
+    /// The inner collision sphere only while moving in a melee class.
+    fn melee_sphere(&mut self, obj: u64) -> Option<f32>;
+    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R) -> Option<R>;
     fn edit_cx(&mut self, obj: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-        self.edit_motion(obj, |_, cx| f(cx));
+        self.motion(obj, |motion| f(motion.cx));
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields;
     fn unit_tile(&mut self, obj: u64) -> Tile;
@@ -194,13 +221,9 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if goal != 0 {
         let goal_point = h.goal_location(goal);
         located = goal_point;
-        let uc = h.unit_class_fields(unit);
-        if uc.mIsMelee
-            && h.cx(unit).mVelocity > 0.0
-            && attack != 0
-            && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT
+        if let Some(sphere) =
+            h.melee_sphere(unit).filter(|_| attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT)
         {
-            let sphere = uc.mInnerCollisionSphere;
             let range = sphere + sphere + 5.0;
             let first = if goal_point.x > 0.1 && position.distance_to_squared(goal_point) < range * range {
                 let first = h.sidestep_count(attack) < 1;
@@ -228,12 +251,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         h.position(unit)
     };
     let mut tile = floor_tile(goal_point);
-    let unit_tile = h.unit_tile(unit);
-    if tile == unit_tile {
-        h.edit_cx(unit, |cx| {
-            cx.mHasArrived = true;
-            cx.mCollisionResolutionCount = 0.0;
-        });
+    if h.motion(unit, |motion| motion.arrive(tile)).unwrap_or(tile == [0, 0]) {
         h.set_blocking_unit(unit, 0);
         set_collision_state(h, unit, 8);
         return;
@@ -326,9 +344,9 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
-    if h.cx(unit).mCollisionState == 2 {
+    if h.motion(unit, |motion| motion.repeated_collision()).unwrap_or(false) {
         h.set_blocking_unit(unit, 0);
-        h.edit_motion(unit, |record, cx| {
+        h.motion(unit, |Motion { record, cx, .. }| {
             cx.mCollisionResolutionCount = 0.0;
             crate::units::cu_inline::ee_units_cu_set_velocity(record, cx, 0.0);
             if cx.mCurrentPhysicsAction != 6 {
@@ -340,8 +358,6 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let unit_class = h.unit(unit).class_obj;
         h.action_changed(unit_class, unit);
         set_collision_state(h, unit, 0);
-    } else {
-        h.edit_cx(unit, |cx| cx.mCollisionState = 2);
     }
 }
 
@@ -555,10 +571,18 @@ fn set_first_contact(cx: &mut EeUnitsComplexUnitFields, location: &GeTransformat
     true
 }
 
+/// Only computer players run an avoidance callback. It can change the unit
+/// or recycle the goal, so defer both the tile read and attempt until it returns.
+#[derive(Debug, PartialEq)]
+pub(super) enum PathOrigin {
+    Ready((i32, i32)),
+    CheckAvoidance(u64),
+}
+
 impl crate::units::step::UnitStep<'_> {
     /// Use the originally requested goal even if destination callbacks have
     /// changed the current queue. Never follow a recycled slot.
-    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (u64, PathOptions) {
+    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
         let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
             set_first_contact(&mut unit.complex, location);
             unit.rts.mPlayer
@@ -576,7 +600,21 @@ impl crate::units::step::UnitStep<'_> {
             },
             None => PathOptions::prepare(false, b1d, false, &mut 0),
         };
-        (player, options)
+        let origin = if self
+            .world
+            .player_by_handle(player)
+            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
+        {
+            PathOrigin::CheckAvoidance(player)
+        } else {
+            PathOrigin::Ready(self.finish_path_request(goal))
+        };
+        (origin, options)
+    }
+
+    pub(super) fn finish_path_request(self, goal: u64) -> (i32, i32) {
+        crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
+        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.mTileX, unit.rts.mTileY))
     }
 }
 

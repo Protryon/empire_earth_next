@@ -1,10 +1,10 @@
 //! The effect manager as the simulation calls it: ee_sim's narrow effect interface (`ee_sim::world::effects`)
 //! over the game's current manager (`gEffectManager`, through the manager's world, ffi_manager.rs). ee_game's
-//! `ee_rust_init` registers [`RENDER_EFFECTS`]; a unit, goal or calamity body in ee_sim then makes its
+//! `ee_rust_init` registers its scoped effects adapter; a unit, goal or calamity body in ee_sim then makes its
 //! `CreateUnitEffect` .. `DestroyEffect` calls through it, as the C++ does through `EEEffectManager`'s methods
 //! (ee/EEEffectManager.h builds the same arguments).
 
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest, Effects};
+use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
@@ -60,7 +60,7 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
-fn place_decal(request: &EffectRequest) {
+fn place_decal(token: &ee_sim::world::WorldRead, request: &EffectRequest) {
     use crate::gfx::{effect_obj, effect_placement};
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     if !visibility.battlefield || request.graphic_effect == 0 {
@@ -69,10 +69,17 @@ fn place_decal(request: &EffectRequest) {
     let effect = request.graphic_effect as *mut std::ffi::c_void;
     match request.place {
         EffectPlace::ImpactDecal { at } => {
-            effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(), effect, &at)
+            effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(token), effect, &at)
         }
         EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {
-            effect_placement::ee_gfx_decal_track(&effect_obj::decal_host(), effect, &at, track_kind(unit_type), x, y);
+            effect_placement::ee_gfx_decal_track(
+                &effect_obj::decal_host(token),
+                effect,
+                &at,
+                track_kind(unit_type),
+                x,
+                y,
+            );
         }
         _ => {}
     }
@@ -89,9 +96,6 @@ pub(crate) fn track_kind(unit_type: u32) -> u32 {
 /// ee_sim's effects on the game's current manager.
 pub struct RenderEffects;
 
-/// What ee_game registers (`ee_sim::world::game_hooks::GameHooks`).
-pub static RENDER_EFFECTS: RenderEffects = RenderEffects;
-
 impl RenderEffects {
     /// The living effect's record under the handle on the current manager, changed by `f`; `None` without one.
     fn with_record<R>(
@@ -105,29 +109,27 @@ impl RenderEffects {
         // SAFETY: a living effect's record (no other reference to it is held across this call)
         Some(f(unsafe { &mut *(*e).record }))
     }
-}
 
-impl Effects for RenderEffects {
-    fn create(&self, request: &EffectRequest) -> EffectCreated {
+    pub fn create(token: &ee_sim::world::WorldRead, request: &EffectRequest) -> EffectCreated {
         let Some(args) = args_of(request) else {
-            place_decal(request);
+            place_decal(token, request);
             return EffectCreated::default();
         };
         let mut handle = 0u32;
-        let result = fm::create(fm::current(), &args, &mut handle);
+        let result = fm::create(token, fm::current(), &args, &mut handle);
         EffectCreated { result, handle: EffectHandle(handle) }
     }
 
-    fn destroy(&self, handle: EffectHandle) {
+    pub fn destroy(handle: EffectHandle) {
         fm::destroy(fm::current(), handle.0)
     }
 
-    fn kind(&self, handle: EffectHandle) -> Option<i32> {
+    pub fn kind(handle: EffectHandle) -> Option<i32> {
         Self::with_record(handle, |r| r.kind)
     }
 
     // EEEffect::SetLocalTo
-    fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool {
+    pub fn set_local_to(handle: EffectHandle, player: i32) -> bool {
         Self::with_record(handle, |r| {
             r.saved = false;
             r.local_only = true;
@@ -136,7 +138,7 @@ impl Effects for RenderEffects {
         .is_some()
     }
 
-    fn finish_damaged(&self, handle: EffectHandle) -> bool {
+    pub fn finish_damaged(handle: EffectHandle) -> bool {
         Self::with_record(handle, |r| r.damaged.finished = true).is_some()
     }
 }

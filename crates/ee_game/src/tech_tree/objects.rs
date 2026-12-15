@@ -177,7 +177,8 @@ pub(crate) fn player_tree(player: P) -> P {
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
 pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
     let tree = tree_of(node);
-    ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, unit)
+    let actor = ee_sim::tech::nodes::WalkActor { researcher: None, player: unit };
+    ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, actor)
 }
 
 /// `EETechTree::Walk`.

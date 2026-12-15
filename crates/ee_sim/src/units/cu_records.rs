@@ -5,6 +5,28 @@ use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
 use crate::World;
 
+/// A final release needs the virtual destructor after dropping the arena
+/// borrow. Only surviving units can be inspected immediately.
+#[derive(Debug, PartialEq)]
+pub(super) enum Release<R> {
+    Retained(R),
+    Last { complex: bool },
+}
+
+pub(super) fn release<R>(
+    units: &mut crate::world::unit::Units,
+    id: crate::ids::UnitId,
+    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+) -> Option<Release<R>> {
+    let holders = units.release_holder(id)?;
+    let unit = units.get(id)?;
+    Some(if holders == 0 {
+        Release::Last { complex: unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT }
+    } else {
+        Release::Retained(inspect(units, unit))
+    })
+}
+
 pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
@@ -166,6 +188,7 @@ pub enum Query {
     Locked,
     Collidable,
     Deletable,
+    #[cfg(test)]
     HeldCount,
     TargetCount,
     UnitId,
@@ -180,7 +203,7 @@ pub enum Query {
     Passenger(i64),
     PassengerIndex(i64),
     BuildTarget(usize),
-    Held(usize),
+    #[cfg(test)]
     HeldByUnit(usize),
     ContactMissing(u64),
     FindHeld(u64),
@@ -375,7 +398,7 @@ impl Query {
             }
             _ => {}
         }
-        let Some((id, x)) = rec::unit_id_in(world, handle).and_then(|id| units.get(id).map(|x| (id, x))) else {
+        let Some(x) = rec::unit_in(world, handle) else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
@@ -530,6 +553,7 @@ impl Query {
             Self::Locked => i64::from(cx.mIsLocked),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),
+            #[cfg(test)]
             Self::HeldCount => cx.mHeldUnits.len() as i64,
             Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
             Self::UnitId => i64::from(x.rts.mUnitID as i32),
@@ -544,9 +568,11 @@ impl Query {
             Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
-            Self::Held(index) => linked(cx.mHeldUnits[index]),
+            #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
-                cx.mHeldUnits[index].and_then(|id| units.get(id)).is_some_and(|held| held.complex.mHolder == Some(id)),
+                cx.mHeldUnits[index]
+                    .and_then(|id| units.get(id))
+                    .is_some_and(|held| held.complex.mHolder == rec::unit_id_in(world, handle)),
             ),
             Self::ContactMissing(other) => i64::from(!x.has_contact(other)),
             Self::FindHeld(other) => {
@@ -625,6 +651,7 @@ pub enum Field {
     CountEffect,
     ClearGarrison,
     ClearCollision,
+    #[cfg(test)]
     ClearHeld,
     ClearBuildTargets,
     ClearIgnored,
@@ -870,6 +897,7 @@ impl Field {
             Self::CountEffect => cx.mNumAreaEffects = cx.mNumAreaEffects.wrapping_add(1),
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(cx),
             Self::ClearCollision => crate::units::u12a_small::clear_collision_state(cx),
+            #[cfg(test)]
             Self::ClearHeld => cx.mHeldUnits.clear(),
             Self::ClearBuildTargets => cx.mCitizenBuildQueue.clear(),
             Self::ClearIgnored => cx.mIgnoredTargets.clear(),
@@ -1915,5 +1943,20 @@ mod tests {
         Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
+    }
+
+    #[test]
+    fn final_or_stale_release_never_projects_a_unit() {
+        use crate::world::unit::Units;
+        let mut units = Units::new();
+        let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
+        units.add_holder(id);
+        assert_eq!(
+            release(&mut units, id, |u, item| (u.holders(id), item.as_handle())),
+            Some(Release::Retained((Some(1), handle)))
+        );
+        assert_eq!(release(&mut units, id, |_, _| panic!("final")), Some(Release::<()>::Last { complex: false }));
+        units.remove(id);
+        assert_eq!(release::<()>(&mut units, id, |_, _| panic!("stale")), None);
     }
 }

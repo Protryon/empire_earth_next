@@ -352,34 +352,25 @@ pub struct EeGfxEffectRefs {
 pub struct Ask<'a> {
     pub context: *mut c_void,
     pub refs: &'a EeGfxEffectRefs,
-    pub unit: EffectUnit,
+    pub unit: EffectUnit<'a>,
 }
 
 /// Attached units and beam targets carry the arena generation obtained
 /// while retaining the unit. Marching endpoints have only a raw handle.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EffectUnit {
+#[derive(Clone, Copy)]
+pub struct EffectUnit<'a> {
+    pub token: &'a ee_sim::world::WorldRead,
     pub handle: u64,
     pub id: Option<ee_sim::ids::UnitId>,
 }
 
-impl EffectUnit {
-    fn from_view(u: &UnitView<'_>) -> Self {
-        Self { handle: u.handle(), id: u.unit_id() }
-    }
-
-    fn resolve(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
-        if self.handle == 0 {
-            return None;
-        }
-        self.id
-            .and_then(|id| UnitView::from_world_id(world, id))
-            .filter(|u| u.handle() == self.handle)
-            .or_else(|| UnitView::from_world_handle(world, self.handle))
+impl<'a> EffectUnit<'a> {
+    fn linked(self, u: &UnitView<'_>) -> Self {
+        Self { handle: u.handle(), id: u.unit_id(), ..self }
     }
 
     pub(crate) fn with_views<R>(self, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
-        ee_sim::world::game_hooks::with_world(|world| f(EffectViews { world, source: self }))
+        self.token.project_retained_unit(self.handle, self.id, |world, source| f(EffectViews { world, source }))
     }
 
     pub(crate) fn read<R>(self, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
@@ -391,11 +382,11 @@ impl EffectUnit {
 /// Resolve the current player only for visibility and ownership checks.
 pub(crate) struct EffectViews<'w> {
     pub world: &'w ee_sim::World,
-    source: EffectUnit,
+    source: Option<UnitView<'w>>,
 }
 impl<'w> EffectViews<'w> {
     pub fn source(&self) -> Option<UnitView<'w>> {
-        self.source.resolve(self.world)
+        self.source
     }
     pub fn player(&self) -> Option<PlayerView<'w>> {
         WorldView::from_world(self.world)?.current_player_in(self.world)
@@ -426,8 +417,8 @@ impl Ask<'_> {
         // SAFETY: the effect's member
         Gobj(unsafe { *self.refs.unit_model } as usize)
     }
-    fn target(&self) -> EffectUnit {
-        EffectUnit { handle: Self::member(self.refs.target), id: self.refs.target_id }
+    fn target(&self) -> EffectUnit<'_> {
+        EffectUnit { handle: Self::member(self.refs.target), id: self.refs.target_id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: u64) -> Gobj {
@@ -740,15 +731,14 @@ impl Ask<'_> {
         let weapon = weapon_tag_point as usize;
         let (unit_h, shooter, a, destination) = self.unit.with_views(|v| {
             let destination = (target.handle != 0).then(|| {
-                let c = target
-                    .resolve(v.world)
+                let c = UnitView::retained_in(v.world, target.handle, target.id)
                     .expect("a live target")
                     .complex_unit_in(v.world)
                     .expect("the target's complex unit");
                 physical(&c)
             });
             let c = v.source().expect("a live source").complex_unit_in(v.world).expect("the shooter's complex unit");
-            (EffectUnit::from_view(&c), physical(&c), animation(&c), destination)
+            (self.unit.linked(&c), physical(&c), animation(&c), destination)
         });
         let (mut from, scale, frame) = (shooter.location, shooter.scale, shooter.frame);
         let (mut to, target_scale) = destination.map_or_else(|| (identity(), 1.0), |p| (p.location, p.scale));
@@ -839,7 +829,7 @@ impl Ask<'_> {
             facts.complex = true;
             facts.dead = c.command_type() == EE_GFX_ACTION_DEAD;
             facts.hit_points = c.hit_points() as i32;
-            Some((EffectUnit::from_view(&c), physical(&c), animation(&c)))
+            Some((self.unit.linked(&c), physical(&c), animation(&c)))
         }) else {
             return facts;
         };

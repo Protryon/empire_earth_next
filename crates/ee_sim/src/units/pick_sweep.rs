@@ -148,13 +148,12 @@ impl SelectionInputs {
         Self { picks, fills }
     }
 
-    pub(crate) fn records(self, world: &mut crate::World) -> Vec<(u32, Vec<u8>)> {
-        world.with_unit_store_ctx(|store, _| {
-            let mut records = Vec::new();
-            sweep_records(Sweep::Pick, &self.picks, store, |row| records.push((PICK_TAG, row)));
-            sweep_records(Sweep::Fill, &self.fills, store, |row| records.push((FILL_TAG, row)));
-            records
-        })
+    pub(crate) fn records(self, world: &crate::World) -> Vec<(u32, Vec<u8>)> {
+        let mut rows = super::ffi::SelectionRows::new(world);
+        let mut records = Vec::new();
+        sweep_records(Sweep::Pick, &self.picks, &mut rows, |row| records.push((PICK_TAG, row)));
+        sweep_records(Sweep::Fill, &self.fills, &mut rows, |row| records.push((FILL_TAG, row)));
+        records
     }
 }
 
@@ -166,13 +165,40 @@ mod tests {
     fn a_shared_store_emits_all_picks_before_the_fill_cases() {
         let slot = || Some(List { player: 11, index: 4, ids: vec![] });
         let sample = SelectionInputs { picks: vec![slot(), None], fills: vec![slot(), None] };
-        let rows = sample.records(&mut crate::World::new());
+        let rows = sample.records(&crate::World::new());
         let picks = pick_cases(&[], &[]).len();
         let fills = fill_cases(&[]).len();
         assert_eq!(rows.len(), picks + fills);
         assert!(rows[..picks].iter().all(|(tag, _)| *tag == PICK_TAG));
         assert!(rows[picks..].iter().all(|(tag, _)| *tag == FILL_TAG));
         assert_eq!(rows[picks].1, fill_record(1, 4, 0, &[], &[]));
+    }
+
+    #[test]
+    fn live_selection_rows_match_the_refreshing_store_in_both_sweeps() {
+        use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
+        let mut world = crate::World::new();
+        let mut expected = Vec::new();
+        let list = || vec![Some(List { player: 11, index: 0, ids: vec![1, 2, 99] })];
+        world.with_unit_store_ctx(|store, _| {
+            for (id, player) in [(1, 11), (2, 22)] {
+                store.insert(EeUnitRecord {
+                    id,
+                    player,
+                    object: 100 + u64::from(id),
+                    built: 1,
+                    valid: 1,
+                    hit_points: 10,
+                    object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                    complex: EE_UNIT_COMPLEX_SELF,
+                    ..Default::default()
+                });
+            }
+            sweep_records(Sweep::Pick, &list(), store, |row| expected.push((PICK_TAG, row)));
+            sweep_records(Sweep::Fill, &list(), store, |row| expected.push((FILL_TAG, row)));
+        });
+        let sample = SelectionInputs { picks: list(), fills: list() };
+        assert_eq!(sample.records(&world), expected);
     }
 
     #[test]

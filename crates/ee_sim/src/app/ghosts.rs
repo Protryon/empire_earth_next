@@ -6,6 +6,7 @@
 
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
+use crate::units::obj_fields::{GhostKey, GhostSnapshot};
 use crate::world::game_hooks::{with_world, with_world_mut};
 
 /// [`count`] operating directly on `w`.
@@ -18,30 +19,61 @@ pub fn count() -> usize {
     status().0
 }
 
-/// Read a consecutive group of preview parts and their bounds together.
-/// A gate needs three parts, ordinary placements need one, and the renderer
-/// only needs the list size and dirty flag before running media callbacks.
-pub(crate) struct Window<const N: usize> {
-    pub count: usize,
-    pub changed: bool,
-    pub parts: [Option<GhostId>; N],
+/// The draw pass fixes the upper bound before any media callbacks. Resolve
+/// the first slot with that bound, then sample subsequent slots lazily as
+/// a callback may have replaced or removed a pending placement.
+pub fn draw_records() -> impl Iterator<Item = GhostSnapshot> {
+    let (end, first) = inspect(GhostKey::Index(0), |list| {
+        if !list.changed {
+            return (0, None);
+        }
+        (list.count, list.snapshot())
+    });
+    first.into_iter().chain((1..end).filter_map(|index| GhostKey::Index(index).snapshot()))
 }
 
-pub(crate) fn window<const N: usize>(index: usize) -> Window<N> {
+/// The ordered suffix for indexed placement, or a single handle for an
+/// unpublished ghost. Reading a slot never assumes its generation is live.
+pub(crate) struct Window<'w> {
+    world: &'w crate::World,
+    count: usize,
+    changed: bool,
+    slots: &'w [GhostId],
+}
+
+impl Window<'_> {
+    pub(crate) fn snapshot(&self) -> Option<GhostSnapshot> {
+        GhostKey::Handle(self.slots.first()?.to_raw()).snapshot_in(self.world)
+    }
+    pub(crate) fn placeable(&self) -> bool {
+        self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
+    }
+    pub(crate) fn placement(&self) -> Option<Placement> {
+        Placement::read(self.world, self.slots.first()?.to_raw())
+    }
+}
+
+pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
     with_world(|world| {
-        let tail = world.app_ghosts.get(index..).unwrap_or_default();
-        Window {
-            count: count_in(world),
-            changed: world.ghost_units_changed,
-            parts: std::array::from_fn(|offset| tail.get(offset).copied()),
-        }
+        let handle;
+        let slots = match key {
+            GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
+            GhostKey::Handle(raw) => {
+                handle = GhostId::from_raw(raw);
+                handle.as_slice()
+            }
+        };
+        read(Window { world, count: count_in(world), changed: world.ghost_units_changed, slots })
     })
 }
 
-/// Snapshot the draw flag and bounds under the same borrow.
+/// A gate needs three parts, ordinary placements need one.
+pub(crate) fn parts<const N: usize>(index: usize) -> (usize, [Option<GhostId>; N]) {
+    inspect(GhostKey::Index(index), |list| (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied())))
+}
+
 pub fn status() -> (usize, bool) {
-    let header = window::<0>(0);
-    (header.count, header.changed)
+    inspect(GhostKey::Index(0), |list| (list.count, list.changed))
 }
 
 /// Updates the draw flag separately from list membership, as in ghost placement.
@@ -56,7 +88,7 @@ pub fn at_in(w: &crate::World, i: usize) -> Option<GhostId> {
 
 /// The ghost `i` (`mGhostUnits[i]`), None past the end.
 pub fn at(i: usize) -> Option<GhostId> {
-    window::<1>(i).parts[0]
+    parts::<1>(i).1[0]
 }
 
 /// `mGhostUnits.size()`.
@@ -140,6 +172,37 @@ pub fn clear() {
 mod tests {
     use super::*;
     use crate::units::obj_fields::{with_ghost_mut, GhostEdit};
+
+    #[test]
+    fn draw_freezes_bounds_but_resolves_each_remaining_record_after_callbacks() {
+        let add = |x| {
+            let id = with_world_mut(|w| w.register_ghost(Default::default()));
+            with_ghost_mut(GhostEdit::Publish(id.to_raw()), |g| g.fields.mTileX = x).unwrap();
+            id
+        };
+        add(1);
+        let b = add(2);
+        assert!(draw_records().next().is_none());
+        set_changed(true);
+        let mut records = draw_records();
+        assert_eq!(records.next().unwrap().fields.mTileX, 1);
+        with_ghost_mut(b.to_raw(), |g| {
+            g.fields.mTileX = 7;
+            g.fields.mCanPlace = true;
+        });
+        assert!(inspect(GhostKey::Index(1), |list| list.placeable()));
+        assert_eq!(inspect(GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
+        add(3);
+        assert_eq!(records.next().unwrap().fields.mTileX, 7);
+        assert!(records.next().is_none());
+        with_world_mut(|w| {
+            let first = at_in(w, 0).unwrap();
+            w.remove_ghost(first).unwrap();
+        });
+        assert_eq!(draw_records().map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        set_changed(false);
+        clear();
+    }
 
     #[test]
     fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
@@ -230,11 +293,11 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         set_changed(true);
-        let gate = window::<3>(0);
-        assert_eq!((gate.count, gate.changed), (2, true));
-        assert_eq!(gate.parts, [Some(a), Some(b), None]);
-        assert_eq!(window::<3>(1).parts, [Some(b), None, None]);
-        assert_eq!(window::<3>(usize::MAX).parts, [None; 3]);
+        let (count_at_gate, gate) = parts::<3>(0);
+        assert_eq!(count_at_gate, 2);
+        assert_eq!(gate, [Some(a), Some(b), None]);
+        assert_eq!(parts::<3>(1).1, [Some(b), None, None]);
+        assert_eq!(parts::<3>(usize::MAX).1, [None; 3]);
         assert_eq!(status(), (2, true));
         clear();
         assert_eq!(status(), (0, true));

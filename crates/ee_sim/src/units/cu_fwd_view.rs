@@ -44,20 +44,26 @@ pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub(crate) fn release_unit_ref(unit: u64) {
-    let (remaining, complex) = with_unit_id_mut(unit, |units, id| {
-        let remaining = units.release_holder(id);
-        let complex = units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
-        (remaining, complex)
-    })
-    .unwrap_or((None, false));
-    if remaining.is_none_or(|n| n > 0) {
-        return;
+    let _ = release_and_read(unit, |_, _| ());
+}
+
+/// Copy fields from a surviving unit while releasing the creator's holder.
+/// The projection only reads the supplied records. A last dereference can
+/// reenter unit teardown, so dispatch that after releasing the world.
+pub(crate) fn release_and_read<R>(
+    unit: u64,
+    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+) -> Option<R> {
+    use super::cu_records::{release, Release};
+    let (id, released) = with_unit_id_mut(unit, |units, id| (id, release(units, id, inspect)))?;
+    match released? {
+        Release::Retained(snapshot) => return Some(snapshot),
+        Release::Last { complex: true } => {
+            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, id);
+        }
+        Release::Last { complex: false } => eu_more::last_dereference(&mut Simple, unit),
     }
-    if complex {
-        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
-    } else {
-        eu_more::last_dereference(&mut Simple, unit);
-    }
+    None
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -574,9 +580,7 @@ impl Relocation for LiveUnit {
         };
         if !same_region {
             game::region_membership(class(unit), unit, false);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, None);
-            }
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(class(unit), unit, false);
         same_region
@@ -590,9 +594,10 @@ impl Relocation for LiveUnit {
         game::tile_membership(class(unit), unit, true);
         if !same_region {
             game::region_membership(class(unit), unit, true);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, Some((to.0 as i32, to.1 as i32)));
-            }
+            crate::units::host_fwd::update_influence(
+                unit,
+                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+            );
         }
         if !origin.on_tile
             && origin.complex
@@ -664,18 +669,22 @@ impl UnitLife for LiveUnit {
             );
         }
         sight_here(unit, false);
-        if is_foundation(unit) != 0 {
-            let id = crate::units::unit_geom::with_unit(unit, |u| u.player().map_or(0, |p| p.id() as i32)).unwrap_or(0);
-            if dm_body::get_doppelganger(&mut dm_body::game::Game::default(), tile, unit, i64::from(id)) != 0 {
-                let (x, y) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-                dm_body::tile_shown(
-                    &mut dm_body::game::Game::default(),
-                    tile,
-                    i64::from(x),
-                    i64::from(y),
-                    rec::unit_player_handle(unit),
-                );
+        // Sight updates can change the image list. Keep the original tile,
+        // but resolve the dying unit and its owner again after the update.
+        use dm_body::DmHost;
+        let mut manager = dm_body::game::Game::default();
+        let reveal = manager.read(|world| {
+            let u = rec::unit_in(world, unit)?;
+            if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
+                return None;
             }
+            let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
+            let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
+            dm_body::get_doppelganger(world, tile, unit, id)?;
+            Some((u.rts.mTileX, u.rts.mTileY, owner.map_or(0, |p| p.handle())))
+        });
+        if let Some((x, y, owner)) = reveal {
+            dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), owner);
         }
     }
     fn complex(&self) -> bool {

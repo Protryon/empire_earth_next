@@ -276,7 +276,7 @@ impl Shot {
         crate::units::unit_geom::position_of(self.unit)[2]
     }
     pub(super) fn opacity(&self, opacity: f32) {
-        crate::units::uca_air::opacity_chain(self.unit, opacity);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(self.unit);
     }
     pub(super) fn set_flight(&self, time: i32) {
         write_unit(self.unit, |u| u.complex.mFlightTime = time);

@@ -48,7 +48,7 @@ impl Placement {
 
     #[cfg(not(test))]
     pub(crate) fn get(g: u64) -> Option<Self> {
-        GhostKey::Handle(g).resolve(Self::from_view)
+        crate::app::ghosts::inspect(GhostKey::Handle(g), |list| list.placement())
     }
 }
 
@@ -90,8 +90,8 @@ mod live {
             ghosts::set_changed(on);
         }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
-            let list = ghosts::window::<N>(i);
-            (list.count, list.parts.map(|id| id.map_or(0, |id| id.to_raw())))
+            let (count, parts) = ghosts::parts::<N>(i);
+            (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
             ghosts::clear();
@@ -126,6 +126,9 @@ mod live {
         }
         fn animate(&mut self, g: u64, index: i32) {
             self.pose(g, |_| index);
+        }
+        fn placeable_at(&self, index: usize) -> bool {
+            ghosts::inspect(GhostKey::Index(index), |list| list.placeable())
         }
         fn placement(&self, g: u64) -> Placement {
             Placement::get(g).unwrap_or_default()

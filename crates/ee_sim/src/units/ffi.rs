@@ -120,9 +120,15 @@ pub(super) enum Selection {
 
 /// A filter only needs a reference to the current refreshed row. Keep
 /// that row local so selecting units never writes to the shared store.
-struct SelectionRows<'a> {
+pub(super) struct SelectionRows<'a> {
     world: &'a crate::World,
     current: Option<crate::units::store::EeUnitRecord>,
+}
+
+impl<'a> SelectionRows<'a> {
+    pub(super) fn new(world: &'a crate::World) -> Self {
+        Self { world, current: None }
+    }
 }
 
 impl crate::units::store::UnitView for SelectionRows<'_> {
@@ -163,7 +169,7 @@ impl Selection {
     /// live selection records case 100, while dry fills never record.
     pub(super) fn read(self, world: &crate::World, ids: &[u32]) -> SelectedMembers {
         use crate::units::pick_sweep::{fill_record, pick_record, player_index, FILL_TAG, PICK_TAG};
-        let mut rows = SelectionRows { world, current: None };
+        let mut rows = SelectionRows::new(world);
         let mut result = SelectedMembers::unrecorded(Vec::with_capacity(ids.len()));
         let player = match self {
             Self::Pick(player) => {

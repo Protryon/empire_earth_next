@@ -10,17 +10,6 @@ pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
 
 // ---- the influence table (cp::influence; ee/EEInfluenceTable.h is its shim)
 
-/// `AddUnit` (`add`) or `RemoveUnit`: the unit's class influence for its owner at tile (x, y).
-pub fn ee_cp_influence_unit(t: &mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
-    if let Some((player, value)) = influence::unit_influence(unit) {
-        if add {
-            t.add(player, value, x, y);
-        } else {
-            t.remove(player, value, x, y);
-        }
-    }
-}
-
 /// `GetEnemyValue` (`sum` false: region (r.left, r.top)) or `SumEnemyValue` (`sum`: the regions of `r`, the start
 /// corner clipped at 0): the values of the players `player` is at war with in `world` (player 0 only if
 /// `with_first`).

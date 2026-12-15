@@ -6,6 +6,7 @@
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
+use crate::units::rec::MapSource;
 use crate::world::{MapView, TileView, WorldView};
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -150,6 +151,12 @@ pub fn whole(kind: Sight, player: u64, run: impl FnOnce()) {
     Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(run)
 }
 
+/// Captures refer to the active map only once the game publishes it.
+/// A different editor map can remain installed during game testing.
+fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {
+    (view?.rts().get().mMap.addr() as u64 == active.as_handle()).then(|| MapView::from_map(active))
+}
+
 impl Scope {
     pub(crate) fn near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) -> Self {
         let kind = if add { MapAdd } else { MapRemove };
@@ -171,13 +178,12 @@ impl Scope {
         }
         // The published map may be absent during loading. Resolve both the map
         // and its tile under one owner, then release it before calling the writer.
-        let Some((map_record, sight)) = crate::world::game_hooks::with_world(|world| {
-            let handle = WorldView::from_world(world)?.rts().get().mMap as usize as u64;
-            let map = MapView::from_world_handle(world, handle)?;
+        let Some((map_record, sight)) = MapSource::Active(0).read(|world, map| {
+            let Some(map) = published_map(WorldView::from_world(world), map) else { return (None, None) };
             let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID as u32);
             let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
             let sight = outer.is_some().then(|| self.capture_sight(map, player));
-            Some((map_record, sight))
+            (map_record, sight)
         }) else {
             return;
         };
@@ -254,6 +260,25 @@ fn capture_map(map: MapView, player: u32, [x, y, _, _, radius]: [f32; 5], shared
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sight_waits_for_publication_of_the_active_map() {
+        use crate::world::view_tests::FakeWorld;
+        let mut header = FakeWorld::default();
+        let mut world = crate::World::new();
+        let mut old = Box::new(crate::world::Map::new(1.0));
+        let mut active = Box::new(crate::world::Map::new(2.0));
+        let old_ptr = std::ptr::from_mut(old.as_mut()).cast();
+        let active_ptr = std::ptr::from_mut(active.as_mut()).cast();
+        world.install_map(old);
+        world.install_map(active);
+        assert!(published_map(None, world.map().unwrap()).is_none());
+        for (published, expect_sight) in [(std::ptr::null_mut(), false), (old_ptr, false), (active_ptr, true)] {
+            header.rts.mMap = published;
+            let map = published_map(Some(WorldView::fixture(&header)), world.map().unwrap());
+            assert_eq!(map.is_some(), expect_sight);
+        }
+    }
 
     #[test]
     fn sight_hash_only_reads_tiles_owned_by_the_map() {

@@ -1,7 +1,6 @@
 //! World-backed class operations and atomic edits to unit fields.
 
 use crate::units::actions::*;
-use crate::units::rec::with_units_mut;
 
 use crate::world::view::{UnitView, WorldView};
 
@@ -21,26 +20,16 @@ fn halt_unit(unit: &mut crate::world::unit::Unit, bc: f32, action: Option<u32>) 
     cx.mAngularVelocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
 }
 
-/// [`halt`] operating directly on `w`.
-pub fn halt_in(w: &mut crate::World, u: &UnitView<'_>, action: Option<u32>) {
-    let bc = u.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
-    let Some(id) = u.unit_id() else { return };
-    if let Some(unit) = w.units_mut().get_mut(id) {
-        halt_unit(unit, bc, action);
+impl crate::units::step::UnitStep<'_> {
+    /// Resolve the unit's stats and stop the same generation before releasing
+    /// the arena. Goal halts also set the current physics action.
+    pub(super) fn halt_goal(self, action: u32) {
+        let id = self.key.expect("a unit handle");
+        let view = UnitView::from_world_id(self.world, id).expect("a unit handle");
+        let bc = view.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
+        let unit = self.world.units_mut().get_mut(id).expect("validated unit");
+        halt_unit(unit, bc, Some(action));
     }
-}
-
-/// `mAngularVelocity = GEOrientation(0, 0, 0)` and `SetVelocity(0.0f)` (its `mF21C` the stats' `mBC` when that is
-/// not below 0: `max(0.0f, mBC)`), after `SetCurrentPhysicsAction(action)` when one is given: the unit stopped (the
-/// update host's `STOP`, the goal host's `HALT`).
-pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
-    let bc = u.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
-    let Some(id) = u.unit_id() else { return };
-    with_units_mut(|units| {
-        if let Some(unit) = units.get_mut(id) {
-            halt_unit(unit, bc, action);
-        }
-    });
 }
 
 /// The values needed for a store are resolved before writing the capture note.
@@ -210,6 +199,23 @@ impl PendingStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_halt_sets_action_and_preserves_negative_zero_without_stats() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mVelocity = -0.0;
+        unit.complex.mAngularVelocity.yaw = 1.0;
+        unit.complex.mF21C = 2.0;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        crate::units::step::UnitStep::new(&mut world, handle, false).halt_goal(u32::MAX);
+        let cx = &world.units().get(id).unwrap().complex;
+        assert_eq!(cx.mCurrentPhysicsAction, u32::MAX);
+        assert_eq!(cx.mVelocity.to_bits(), (-0.0_f32).to_bits());
+        assert_eq!(cx.mAngularVelocity.yaw, 0.0);
+        assert_eq!(cx.mF21C, 0.0);
+    }
 
     #[test]
     fn plain_stores_preserve_action_and_update_digests() {

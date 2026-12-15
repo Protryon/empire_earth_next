@@ -34,7 +34,9 @@ pub enum GoalKind {
     AttackGround(GroundGoal),
     Build(Build),
     Gather(Gather),
-    Load(Load),
+    /// Orders can retain immutable manifests across host calls. Only a
+    /// concurrent snapshot requires copying the passenger vectors on edit.
+    Load(std::sync::Arc<Load>),
     Unload(Unload),
     Patrol(Patrol),
     Explore(Explore),

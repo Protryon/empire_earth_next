@@ -28,7 +28,8 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 pub trait FlightHost {
     /// Copy the current position to the initial contact and return the flight time.
     fn begin_flight(&mut self, obj: u64) -> i32;
-    fn launch_arc(&mut self, obj: u64, time: i32) -> EeCombatArcIn;
+    /// Save the contact position before reading the launch parameters.
+    fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn;
     fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32);
     fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn;
     /// Commit the missile velocity before publishing its flight record.
@@ -81,8 +82,7 @@ fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCom
 /// `EEPMProjectile::Step0`: the launched projectile on its ballistic arc from the launch point for its flight time so
 /// far, nose along the arc (a meteor straight at its top speed, without gravity).
 pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let time = h.begin_flight(obj);
-    let input = h.launch_arc(obj, time);
+    let input = h.launch_arc(obj);
     let arc = combat_arc(h, &input);
     let (start, yaw) = h.launch_origin(obj);
     let flight =
@@ -121,6 +121,40 @@ fn advance(mut input: EeCombatFlightIn, target: Option<[f32; 3]>) -> (EeCombatFl
 }
 
 impl crate::units::step::UnitStep<'_> {
+    pub(super) fn begin_flight(&mut self) -> i32 {
+        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return 0 };
+        let m = &u.physical_model.location.m;
+        u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
+        u.complex.mFlightTime
+    }
+
+    pub(super) fn launch_arc(mut self) -> EeCombatArcIn {
+        const UNIT_TYPE_METEOR: u32 = 0x325;
+        let time = self.begin_flight();
+        let world = &*self.world;
+        let Some(u) = self.key.and_then(|id| world.units().get(id)) else { return EeCombatArcIn::default() };
+        let class = u.unit.mUnitClass.and_then(|class| world.class(class));
+        let meteor = class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_METEOR);
+        let mut input = EeCombatArcIn {
+            flight_time_ms: time,
+            gravity: class.map_or(0., |c| c.fields.mAcceleration),
+            pitch: u.complex.mOrientation.pitch,
+            meteor: meteor.into(),
+            ..Default::default()
+        };
+        if meteor {
+            input.max_velocity = rates_in(world, u).linear.max;
+        }
+        let launch_speed = |launcher: bool| {
+            let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
+            let ty = world.class(cid)?.fields.mUnitType as usize;
+            let owner = world.player(u.rts.mPlayer?)?;
+            let upgrade = *owner.objects.upgrades.get(ty)?;
+            Some(world.upgrade(upgrade)?.fields.mLaunchSpeed)
+        };
+        launch_speeds(&mut input, |launcher| launch_speed(launcher).unwrap_or(0.));
+        input
+    }
     /// Target lookup can reenter simulation. Only read the motion and commit
     /// its resulting velocity here, once the target has been resolved.
     pub(super) fn move_missile(self, seconds: f32, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
@@ -282,7 +316,8 @@ mod tests {
             self.contact = Some(position(&self.location));
             self.flight_time
         }
-        fn launch_arc(&mut self, _: u64, time: i32) -> EeCombatArcIn {
+        fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn {
+            let time = self.begin_flight(obj);
             let mut input = EeCombatArcIn {
                 flight_time_ms: time,
                 gravity: self.gravity,
@@ -469,6 +504,32 @@ mod tests {
         missile_step0(&mut u, 1);
         assert_eq!(u.log[0], "drop");
         assert_eq!(&u.log[2..], ["CBMH", "tile"]);
+    }
+
+    #[test]
+    fn launch_arc_snapshots_contact_and_launch_data_before_capture() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        let class = crate::ids::ClassId::new(3);
+        let mut record = crate::world::UnitClass::new();
+        record.fields.mAcceleration = 2.5;
+        record.fields.mUnitType = 0x325;
+        world.unit_classes_mut().insert(class, record);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = 12.;
+        u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        u.unit.mUnitClass = Some(class);
+        u.complex.mFlightTime = -7;
+        u.complex.mOrientation.pitch = -0.75;
+        u.physical_model.location.m[2][3] = 4.;
+        let (id, handle) = world.units_mut().insert(u, true);
+        let arc = UnitStep::new(&mut world, handle, false).launch_arc();
+        assert_eq!(
+            (arc.meteor, arc.max_velocity, arc.gravity, arc.pitch, arc.flight_time_ms),
+            (1, 12., 2.5, -0.75, -7)
+        );
+        assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.z, 4.);
     }
 
     #[test]

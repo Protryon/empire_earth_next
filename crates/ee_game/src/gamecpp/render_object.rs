@@ -338,7 +338,9 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 0
             }
             RoCmd::EffectQueuesFill(p, count) => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(p, count);
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(scope.token(), p, count)
+                });
                 0
             }
             RoCmd::CaptureGroundCircle(ground, x, y, r, pts, out_w) => {
@@ -1178,7 +1180,7 @@ fn fill_doppelganger_unit(
     let unit = image.object.base.mUnit.raw();
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
-    let mut t = GeTransformation::default();
+    let mut t;
     if let Some(c) = image.object.complex_fields() {
         t = c.mTransformation;
     } else {
@@ -1269,55 +1271,51 @@ fn fill_doppelganger_unit(
 fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
     let _guard = crate::sim_world::shared().ghost_units.lock();
-    let (count, changed) = ee_sim::app::ghosts::status();
-    if changed {
-        for i in 0..count {
-            let Some(obj) = ee_sim::units::obj_fields::GhostKey::Index(i).snapshot() else { continue };
-            let g = &obj.fields;
-            let class = obj.class.handle as P;
-            let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);
-            let source = super::records::stats_links(upgrade).mModel.raw();
-            record.unit.head.source = source as u64;
-            super::media_load(source, true);
-            let player_color = player_color(g.mPlayer.raw());
-            let mut t = obj.transformation;
-            t.m[2][3] += 0.001;
-            let unit_type = super::records::uc(class).mUnitType as i32 as i64;
-            if unit_type == RO_TYPE_SPACE_TURRET {
-                t.m[2][3] += super::globals::get!(gSpaceTurretHeight);
-            } else if unit_type == RO_TYPE_ORBITAL_STATION {
-                t.m[2][3] += super::globals::get!(gSpaceStationHeight);
-            }
-            let frame = (g.mFrame as i64) as u32;
-            record.unit.head.fraction = 0.0;
-            record.unit.head.current_frame = frame;
-            record.unit.head.next_frame = frame;
-            record.unit.head.animation = (g.mAnimation as i64) as i32;
-            record.unit.head.source2 = 0;
-            record.unit.head.is_fogged = false;
-            record.unit.head.scale = super::records::stats(upgrade).mScale;
-            record.unit.head.can_place = (g.mCanPlace as i64) != 0;
-            let uc = crate::gamecpp::records::uc(class);
-            record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
-            record.unit.head.player_color = player_color;
-            record.unit.head.info = class as u64;
-            record.unit.head.category = (uc.mCategory as i64) as i32;
-            record.unit.head.is_tinted = false;
-            record.unit.head.has_sub_model_offset = false;
-            record.unit.head.transformation = t;
-            record.unit.inner_collision_sphere = uc.mInnerCollisionSphere;
-            record.unit.class_scale = uc.mScale;
-            record.unit.air = (uc.mDomains & 1) != 0;
-            record.land_building = uc.mIsLandBuildingClass;
-            (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
-            for (x, row) in g.mFootprint.iter().enumerate() {
-                for (y, &cell) in row.iter().enumerate() {
-                    record.cells[x][y] = cell as u8;
-                    record.heights[x][y] = g.mHeights[x * 12 + y];
-                }
-            }
-            with_pools(|p| p.ghosts.push(record.clone()));
+    for obj in ee_sim::app::ghosts::draw_records() {
+        let g = &obj.fields;
+        let class = obj.class.handle as P;
+        let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);
+        let source = super::records::stats_links(upgrade).mModel.raw();
+        record.unit.head.source = source as u64;
+        super::media_load(source, true);
+        let player_color = player_color(g.mPlayer.raw());
+        let mut t = obj.transformation;
+        t.m[2][3] += 0.001;
+        let unit_type = super::records::uc(class).mUnitType as i32 as i64;
+        if unit_type == RO_TYPE_SPACE_TURRET {
+            t.m[2][3] += super::globals::get!(gSpaceTurretHeight);
+        } else if unit_type == RO_TYPE_ORBITAL_STATION {
+            t.m[2][3] += super::globals::get!(gSpaceStationHeight);
         }
+        let frame = (g.mFrame as i64) as u32;
+        record.unit.head.fraction = 0.0;
+        record.unit.head.current_frame = frame;
+        record.unit.head.next_frame = frame;
+        record.unit.head.animation = (g.mAnimation as i64) as i32;
+        record.unit.head.source2 = 0;
+        record.unit.head.is_fogged = false;
+        record.unit.head.scale = super::records::stats(upgrade).mScale;
+        record.unit.head.can_place = (g.mCanPlace as i64) != 0;
+        let uc = crate::gamecpp::records::uc(class);
+        record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
+        record.unit.head.player_color = player_color;
+        record.unit.head.info = class as u64;
+        record.unit.head.category = (uc.mCategory as i64) as i32;
+        record.unit.head.is_tinted = false;
+        record.unit.head.has_sub_model_offset = false;
+        record.unit.head.transformation = t;
+        record.unit.inner_collision_sphere = uc.mInnerCollisionSphere;
+        record.unit.class_scale = uc.mScale;
+        record.unit.air = (uc.mDomains & 1) != 0;
+        record.land_building = uc.mIsLandBuildingClass;
+        (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
+        for (x, row) in g.mFootprint.iter().enumerate() {
+            for (y, &cell) in row.iter().enumerate() {
+                record.cells[x][y] = cell as u8;
+                record.heights[x][y] = g.mHeights[x * 12 + y];
+            }
+        }
+        with_pools(|p| p.ghosts.push(record.clone()));
     }
 }
 

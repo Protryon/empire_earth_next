@@ -837,12 +837,4 @@ pub mod dop {
             }
         })
     }
-
-    pub fn unit(id: DoppelgangerId) -> P {
-        image(id).object.base.mUnit.raw()
-    }
-
-    pub fn is_built(id: DoppelgangerId) -> bool {
-        image(id).object.is_built()
-    }
 }

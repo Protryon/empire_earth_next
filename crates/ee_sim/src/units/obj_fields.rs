@@ -236,12 +236,12 @@ impl GhostKey {
         Some(GhostView { world, ghost, class })
     }
 
-    pub(super) fn resolve<T>(self, project: impl FnOnce(GhostView<'_>) -> T) -> Option<T> {
-        crate::world::game_hooks::with_world(|w| self.read(w).map(project))
+    pub(crate) fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
+        self.read(world).map(GhostView::snapshot)
     }
 
     pub fn snapshot(self) -> Option<GhostSnapshot> {
-        self.resolve(|view| view.snapshot())
+        crate::app::ghosts::inspect(self, |list| list.snapshot())
     }
 }
 
