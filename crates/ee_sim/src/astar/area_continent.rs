@@ -64,48 +64,50 @@ impl<'w> Pair<'w> {
     }
 }
 
-/// Both objects and the capture owner must belong to the same world. Commit
-/// only after releasing that borrow, including for a nested continent fallback.
-fn query<R: Default>(a: u64, b: u64, kind: Geometry, body: impl FnOnce(Pair<'_>, Option<&mut Record>) -> R) -> R {
-    let mut record = None;
-    let result = crate::world::game_hooks::with_world(|w| {
-        let pair = Pair::read(w, a, b)?;
+/// Build geometry records in query order against the same arena snapshot.
+/// The caller releases its borrow before flushing them to the session.
+#[derive(Default)]
+pub(crate) struct Measurements(Vec<Record>);
+
+impl Measurements {
+    fn query<R: Default>(
+        &mut self,
+        w: &crate::World,
+        a: u64,
+        b: u64,
+        kind: Geometry,
+        body: impl FnOnce(Pair<'_>, Option<&mut Record>) -> R,
+    ) -> R {
+        let Some(pair) = Pair::read(w, a, b) else { return R::default() };
         let kind = match kind {
             Geometry::ClosestPoints if pair.first.area.area_type == CONTINENT => Geometry::ContinentClosestPoints,
-            _ if pair.second.is_none() => return None,
+            _ if pair.second.is_none() => return R::default(),
             other => other,
         };
-        record = w.shared.recording.active().then(|| Record::geometry(kind, w.shared.recording.clone()));
-        Some(body(pair, record.as_mut()))
-    });
-    if let Some(record) = record {
-        record.commit();
+        let mut record = w.shared.recording.active().then(|| Record::geometry(kind, w.shared.recording.clone()));
+        let result = body(pair, record.as_mut());
+        if let Some(record) = record {
+            self.0.push(record)
+        }
+        result
     }
-    result.unwrap_or_default()
-}
 
-pub(crate) fn hull_distance_squared(a: u64, b: u64) -> f32 {
-    query(a, b, Geometry::HullDistance, |pair, record| {
-        let other = pair.second.expect("both hulls resolved");
-        area_ops::measure_hulls(&pair.first.area, &other.area, record)
-    })
-}
+    pub(crate) fn hull_distance_squared(&mut self, w: &crate::World, a: u64, b: u64) -> f32 {
+        self.query(w, a, b, Geometry::HullDistance, |pair, record| {
+            let other = pair.second.expect("both hulls resolved");
+            area_ops::measure_hulls(&pair.first.area, &other.area, record)
+        })
+    }
 
-pub fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
-    query(this, other, Geometry::ClosestPoints, |pair, record| pair.closest(record))
-}
+    pub(crate) fn closest_points(&mut self, w: &crate::World, a: u64, b: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
+        self.query(w, a, b, Geometry::ClosestPoints, |pair, record| pair.closest(record))
+    }
 
-/// `EEAIArea::GetClosestPoints` / `EEAIContinent::GetClosestPoints` for the C++ (the slot of `this`'s kind).
-pub fn ee_astar_area_closest_points_of(
-    this: u64,
-    other: u64,
-    out_this: &mut EeHullPoint,
-    out_other: &mut EeHullPoint,
-) -> bool {
-    let (r, (a, b)) = closest_points_of(this, other);
-    *out_this = a;
-    *out_other = b;
-    r
+    pub(crate) fn commit(self) {
+        for record in self.0 {
+            record.commit();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +117,18 @@ mod tests {
 
     #[test]
     fn continents_use_shore_only_when_both_shores_exist() {
+        let closest_points_of = |a, b| {
+            let mut query = Measurements::default();
+            let result = crate::world::game_hooks::with_world(|world| query.closest_points(world, a, b));
+            query.commit();
+            result
+        };
+        let hull_distance_squared = |a, b| {
+            let mut query = Measurements::default();
+            let result = crate::world::game_hooks::with_world(|world| query.hull_distance_squared(world, a, b));
+            query.commit();
+            result
+        };
         let a = objects::new_object(EeAStarCmTable::Continents);
         let b = objects::new_object(EeAStarCmTable::Continents);
         for (h, x) in [(a, 0), (b, 10)] {

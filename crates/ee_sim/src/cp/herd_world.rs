@@ -52,7 +52,8 @@ pub(crate) fn herd_filter(
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
 
-use super::{herd::HerdMembers, Change, Selection};
+use super::{Change, Selection};
+use crate::astar::area_continent::Measurements;
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
@@ -66,15 +67,36 @@ impl Selection for SavedMember {
     }
 }
 
+struct HerdMembers<'a>(&'a [u32]);
+
 impl Selection for HerdMembers<'_> {
     type Matched<'w> = Vec<u64>;
 
     fn select_in(self, w: &crate::World) -> Option<Vec<u64>> {
-        let ids = match self {
-            Self::Draft(ids) => ids,
-            Self::Prey(herd) => &w.areas().herd_fields(herd).expect("live herd fields").mLists.units,
+        Some(self.0.iter().map(|&id| SavedMember(id).select_in(w).unwrap_or(0)).collect())
+    }
+}
+
+/// Select only after release_target, measuring the surviving candidates
+/// and resolving the winner's roster from a single world generation.
+struct NearestPrey<'a> {
+    hunter: u64,
+    herds: &'a [u64],
+}
+
+impl Selection for NearestPrey<'_> {
+    type Matched<'w> = (Vec<u64>, Measurements);
+
+    fn select_in(self, w: &crate::World) -> Option<Self::Matched<'_>> {
+        let mut measurements = Measurements::default();
+        let herd = super::herd::nearest_herd(self.herds, |h| measurements.hull_distance_squared(w, h, self.hunter));
+        let prey = if herd == 0 {
+            Vec::new()
+        } else {
+            let ids = &w.areas().herd_fields(herd).expect("live herd fields").mLists.units;
+            HerdMembers(ids).select_in(w)?
         };
-        Some(ids.iter().map(|&id| SavedMember(id).select_in(w).unwrap_or(0)).collect())
+        Some((prey, measurements))
     }
 }
 
@@ -95,7 +117,7 @@ fn stand_nodes(
         return None;
     }
     let holder = units.handle_of_opt(mover.complex.mHolder);
-    let members = HerdMembers::Draft(members).select_in(w)?;
+    let members = HerdMembers(members).select_in(w)?;
     Some(
         tile.units()
             .iter()
@@ -191,7 +213,7 @@ impl Change for CirclePlacement<'_> {
         use std::ops::ControlFlow::{Break, Continue};
         let (circle, radius) = match self {
             Self::Start(plan, ids) => {
-                let members = || HerdMembers::Draft(ids).select_in(w).expect("herd roster");
+                let members = || HerdMembers(ids).select_in(w).expect("herd roster");
                 let position = |target| {
                     w.units().get_by_handle(target).map_or([0.0; 3], |u| {
                         let m = &u.physical_model.location.m;
@@ -327,8 +349,8 @@ pub mod game {
             crate::cp::read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
-            members.read(|_, handles| handles).expect("herd roster")
+        fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
+            HerdMembers(ids).read(|_, handles| handles).expect("herd roster")
         }
         fn resolve(&mut self, id: u32) -> u64 {
             SavedMember(id).read(|_, handle| handle).unwrap_or(0)
@@ -408,8 +430,10 @@ pub mod game {
             .map(|p| (p.x, p.y))
             .unwrap_or_default()
         }
-        fn hull_distance(&mut self, a: u64, b: u64) -> f32 {
-            crate::astar::area_continent::hull_distance_squared(a, b)
+        fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
+            let (members, measurements) = NearestPrey { hunter, herds }.read(|_, result| result).expect("prey roster");
+            measurements.commit();
+            members
         }
         fn tiles(&mut self) -> Vec<EeHerdPoint> {
             crate::astar::cm_io::area_tile_points(self.herd)
@@ -743,9 +767,15 @@ mod tests {
         let generations = [(42, prior), (42, current)];
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
         let ids = [0xffff_ffff, 42, 7, 42];
-        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, current, 0, current]));
+        assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, current, 0, current]));
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
-        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+        assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+        let (_, hunter) = w.areas_mut().alloc_herd(9);
+        let (_, prey) = w.areas_mut().alloc_herd(9);
+        w.areas_mut().herd_fields_mut(prey).unwrap().mLists.units = ids.to_vec();
+        let (members, measurements) = NearestPrey { hunter, herds: &[prey] }.select_in(&w).unwrap();
+        measurements.commit();
+        assert_eq!(members, [0, prior, 0, prior]);
     }
 
     #[test]
