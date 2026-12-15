@@ -13,8 +13,9 @@ use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::{player_list, PlayerList};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
@@ -55,11 +56,15 @@ pub fn players_resize(n: usize) {
 
 /// `mPlayers[i] = pl`.
 pub fn player_set(i: usize, pl: P) {
+    store_player(i, pl, None);
+}
+
+fn store_player(i: usize, pl: P, initial: Option<StartingResources>) {
     lists(|l| l.players[i] = pl);
     #[cfg(not(test))]
-    if let Some(id) = ee_sim::ids::PlayerId::from_index(i) {
-        crate::sim_world::with_world_mut(|w| w.stage_player(id, pl));
-    }
+    ee_sim::units::player_body::game::stage_player(i, pl as u64, initial);
+    #[cfg(test)]
+    let _ = initial;
 }
 
 /// `mLoadedPlayers.push_back(pl)`.
@@ -135,11 +140,6 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 fn psaved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
     // SAFETY: as prts
     crate::gamecpp::records::saved(pl)
-}
-
-fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
-    // SAFETY: as prts
-    crate::gamecpp::records::pl_fields_mut(pl)
 }
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
@@ -533,23 +533,17 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
         }
         super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
-        if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
-            let points =
-                ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32;
-            ee_sim::units::player_objects::with_player_civ_mut(pl as u64, |_, civ| {
-                civ.mMaxPoints = points;
-                civ.mAvailablePoints = points;
-            });
-        }
-        pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as i32;
-        for j in 1..6i64 {
-            let amount =
-                super::app_direct::resource_level_amount(opts(opt).mResources as i64 as i32 as usize, (j - 1) as usize);
-            psaved(pl).mResourceCaps[(j + 1) as usize] = amount as i32;
-        }
+        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode)
+            .then(|| ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32);
+        let level = opts(opt).mResources as i64 as i32 as usize;
+        let initial = StartingResources {
+            citizens: slot_fields(l.slot.0).mStartingCitizens as i32,
+            civ_points,
+            caps: std::array::from_fn(|index| super::app_direct::resource_level_amount(level, index) as i32),
+        };
         players_resize(player_id as usize + 1);
         tail(st).mNumPlayersMade = (player_id + 1) as i32;
-        player_set(player_id as usize, pl);
+        store_player(player_id as usize, pl, Some(initial));
         player_id += 1;
     }
     let mut player_id: u32 = 1;
