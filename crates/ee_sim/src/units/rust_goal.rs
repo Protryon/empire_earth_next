@@ -441,8 +441,6 @@ pub enum GoalOp {
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
     CreditGatherer,
-    /// the game variant's `mWorkTimeFactor` into `f[0]`
-    WorkTimeFactor,
     /// `a->SetWorkTimer(i[0])`
     SetWorkTimer,
     /// container `b`'s transport class's `FindBoardingLocation(a, b, GE3DPoint(f[0..3]), ` the point at `f[3..6])`
