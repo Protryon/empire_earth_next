@@ -1134,15 +1134,14 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
     sys::preview_gate_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
 }
 
-/// Use the player's current upgrade, just like the selection portrait.
+pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
+    ee_sim::scenario::store::dialog_portrait(call.o.mMessage).is_some()
+}
+
+/// Recheck the message after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
-    let unit_type = crate::screens::uit_direct::mf_info_unit_type(call);
-    let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    let button = r::stats_links(upgrade).mButton;
-    if button.is_null() {
-        return -1;
-    }
-    crate::screens::uit_direct::mg_object_id(button.raw())
+    ee_sim::scenario::store::dialog_portrait(call.o.mMessage)
+        .map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {

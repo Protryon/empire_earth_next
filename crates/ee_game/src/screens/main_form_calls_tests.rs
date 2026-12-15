@@ -86,13 +86,10 @@ fn the_form() {
         "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\npanel_group(form, 1, 1)\nmf_current_group(form)\npanel_group(form, 1, 2)"
     );
     let mut f = Fake::default();
-    f.answer("unit_class_count", &[10]).answer("unit_class_exists", &[1]);
-    f.answer("mf_info_unit_type", &[4]);
+    f.answer("mf_info_has_button", &[0, 1]);
     assert_eq!(run(&mut f, EE_SCREENS_MF_OP_INFO_HAS_BUTTON, 0, 0).0, Some(0));
-    assert_eq!(
-        f.calls(),
-        "mf_info_unit_type(form)\nunit_class_count()\nunit_class_exists(4)\nplayer_class_has_button(4)"
-    );
+    assert_eq!(run(&mut f, EE_SCREENS_MF_OP_INFO_HAS_BUTTON, 0, 0).0, Some(1));
+    assert_eq!(f.calls(), "mf_info_has_button(form)\nmf_info_has_button(form)");
     let mut f = Fake::default();
     f.answer("mf_info_portrait_id", &[31]);
     run(&mut f, EE_SCREENS_MF_OP_INFO_PORTRAIT, 0, 0);

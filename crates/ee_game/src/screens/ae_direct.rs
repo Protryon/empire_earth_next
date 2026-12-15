@@ -12,13 +12,13 @@ use core::ffi::c_void;
 use std::sync::Mutex;
 
 use super::area_effect_lists::EffectList;
+use crate::gamecpp::records::{read_unit, UnitKey};
 use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectData, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
     EeAreaEffectTemplateLinks, UnitEffectList,
 };
 use ee_sim::world::heads::AreaEffectTemplateHead;
-use ee_sim::world::{UnitView, WorldRead};
 
 use crate::screens::area_effect_obj;
 use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
@@ -202,26 +202,14 @@ pub(crate) fn aes_templates_push(m: usize, t: usize) {
 
 // ---- the units through ee_sim's views
 
-fn token() -> WorldRead {
-    // SAFETY: these calls come from the area effects' passes and hosts, on the thread that holds the world
-    crate::gamecpp::records::world_read()
-}
-
-fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    let t = token();
-    match ee_sim::world::UnitView::of(&t, handle as u64) {
-        Some(u) => f(&u),
-        None => default,
-    }
-}
-
 /// `t->IsRepairable()`: alive, below its maximum hit points, built.
 pub(crate) fn aeh_repairable(t: usize) -> bool {
-    with_unit(t, false, |u| {
-        let hp = u.hit_points() as i32;
-        let max = u.stats().map_or(0, |s| s.max_hit_points() as i32);
-        hp > 0 && hp < max && u.is_built()
+    read_unit(UnitKey::Handle(t), |world, unit| {
+        let hp = unit.unit.mHitPoints as i32;
+        let stats = world.upgrade(unit.unit.mStats?.raw_u64())?;
+        Some(hp > 0 && hp < stats.fields.mMaxHitPoints as i32 && unit.complex.mIsBuilt)
     })
+    .unwrap_or(false)
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
@@ -236,30 +224,36 @@ pub(crate) fn aes_world_unit(id: u64) -> usize {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as u32 as i64], &[]) as usize
 }
 
-/// The pass's units (`EEForEachPlayersUnit` with the pass's functor): each player's units in order, each one's
-/// complex unit.
+/// The pass may unlink a unit or recycle its slot. Remember its generation
+/// and only read the next link once the callback has finished.
+fn pass_step(
+    world: &ee_sim::World,
+    id: ee_sim::ids::UnitId,
+    unit: &ee_sim::world::unit::Unit,
+) -> (ee_sim::ids::UnitId, usize) {
+    let complex = unit.unit.mComplexUnit.and_then(|part| world.units().handle_of(part)).unwrap_or(0);
+    (id, complex as usize)
+}
+
 pub(crate) fn aem_for_each(pass: u32, arg: usize, elapsed: f32) {
     let players = super::civ_direct::aec_num_players();
-    let mut i = 1;
-    while i < players {
-        let p = super::civ_direct::aec_player(i);
-        if p != 0 {
-            let mut unit = {
-                let t = token();
-                // SAFETY: a live player
-                { ee_sim::world::PlayerView::of(&t, p as u64) }
-                    .and_then(|p| p.first_unit())
-                    .map_or(0, |u| u.handle() as usize)
-            };
-            while unit != 0 {
-                let complex = with_unit(unit, 0, |u| u.complex_unit_handle() as usize);
-                if complex != 0 {
-                    area_effect_obj::pass(&mut Ffi, pass, arg, elapsed, complex);
-                }
-                unit = with_unit(unit, 0, |u| u.next().map_or(0, |n| n.handle() as usize));
+    for i in 1..players {
+        let player = super::civ_direct::aec_player(i);
+        let Some(first) = ee_sim::units::player::with_player(player as u64, |p| p.objects.mFirstUnit.raw()) else {
+            continue;
+        };
+        let mut step = read_unit(UnitKey::Handle(first), |world, unit| {
+            Some(pass_step(world, world.units().id_of_handle(unit.as_handle())?, unit))
+        });
+        while let Some((id, complex)) = step {
+            if complex != 0 {
+                area_effect_obj::pass(&mut Ffi, pass, arg, elapsed, complex);
             }
+            step = read_unit(UnitKey::Id(id), |world, unit| {
+                let next = unit.rts.mNext?;
+                Some(pass_step(world, next, world.units().get(next)?))
+            });
         }
-        i += 1;
     }
 }
 
@@ -278,7 +272,11 @@ pub(crate) fn aem_remove_affecting(unit: usize) {
 
 /// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.
 pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
-    let at = with_unit(unit, [0.0f32; 3], |u| u.location());
+    let at = read_unit(UnitKey::Handle(unit), |_, u| {
+        let m = u.physical_model.location.m;
+        Some([m[0][3], m[1][3]])
+    })
+    .unwrap_or_default();
     let value = (elapsed as u32) as f32;
     crate::screens::area_effect_lists::move_and_update(
         &mut Ffi,
