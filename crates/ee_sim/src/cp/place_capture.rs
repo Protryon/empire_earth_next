@@ -11,7 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::app::capture::{active_recording, Recording};
+use crate::app::capture::Recording;
 use crate::cp::Selection;
 use std::collections::HashSet;
 use std::mem::offset_of;
@@ -126,13 +126,12 @@ impl EeCpPlaceScope {
 
 /// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
-pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
-    let owner = active_recording()?;
+pub fn scope_begin(owner: &Arc<Recording>, player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
     if !owner.with_placement(|scopes| scopes.enter(events, std::thread::current().id()))? {
         return None;
     }
     let player_id = with_player(player, Player::raw_id).unwrap_or(0xffff_ffff);
-    Some(EeCpPlaceScope { owner, player, events, method, player_id, words: Vec::new() })
+    Some(EeCpPlaceScope { owner: owner.clone(), player, events, method, player_id, words: Vec::new() })
 }
 
 /// Closes a scope: a recording one appends the player's state (CPEV) and commits its record.
@@ -172,8 +171,7 @@ impl EeCpPlaceScope {
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-pub fn ee_cp_capture_thread() {
-    let Some(owner) = active_recording() else { return };
+pub fn ee_cp_capture_thread(owner: &Recording) {
     owner.with_placement(|scopes| {
         scopes.event_thread.get_or_insert_with(|| std::thread::current().id());
     });

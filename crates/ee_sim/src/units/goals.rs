@@ -101,16 +101,6 @@ impl EeUnitsGoalQueue {
         self.goals.get(index).copied()
     }
 
-    /// `GetTimeLeft()` at the game time.
-    pub fn time_left_now(&self) -> u32 {
-        self.time_left(game_time_now())
-    }
-
-    /// `AddTime(inTime)` at the game time.
-    pub fn add_time_now(&mut self, time: i32) {
-        self.add_time(time, game_time_now());
-    }
-
     /// `ResetTimer()`: the timer stopped.
     pub fn reset_timer(&mut self) {
         self.timer = GoalTimer::default();
@@ -177,9 +167,16 @@ pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&EeUnitsGoalQueue) 
     crate::units::rec::with_unit(unit, |u| u.owned_goal_queue(index).map(f)).flatten()
 }
 
-pub(crate) enum TimerUpdate {
-    Restart { delay: i32, now: u32 },
-    Extend { delay: i32, now: u32 },
+pub enum TimerUpdate {
+    Restart { delay: i32 },
+    Extend { delay: i32 },
+}
+
+pub fn queue_time_left(unit: u64, index: usize) -> u32 {
+    crate::units::rec::with_world_unit(unit, |world, _, u| {
+        u.owned_goal_queue(index).map_or(0, |q| q.time_left(game_time(world)))
+    })
+    .unwrap_or(0)
 }
 
 /// Queue edits resolve the current owner on every operation. Ownership and
@@ -199,6 +196,7 @@ impl RecordUpdate for QueueChange {
                 *index
             }
         };
+        let now = if matches!(self, Self::Timer { .. }) { game_time(world) } else { 0 };
         let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
         match self {
             Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
@@ -207,11 +205,11 @@ impl RecordUpdate for QueueChange {
                 queue.timer = GoalTimer::default();
             }
             Self::Timer { update, .. } => match update {
-                TimerUpdate::Restart { delay, now } => {
+                TimerUpdate::Restart { delay } => {
                     queue.reset_timer();
                     queue.add_time(delay, now);
                 }
-                TimerUpdate::Extend { delay, now } => queue.add_time(delay, now),
+                TimerUpdate::Extend { delay } => queue.add_time(delay, now),
             },
             Self::Restore(_, loaded) => *queue = loaded,
         }
@@ -219,9 +217,8 @@ impl RecordUpdate for QueueChange {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn change_timer(unit: u64, index: usize, update: TimerUpdate) {
-    QueueChange::Timer { index, update }.commit(unit);
+pub fn change_timer(unit: u64, index: usize, update: TimerUpdate) -> bool {
+    QueueChange::Timer { index, update }.commit(unit).is_some()
 }
 
 #[cfg(test)]
@@ -238,9 +235,8 @@ pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
     Goals.set_owner(goal, owner);
 }
 
-/// The current game time (`gPhysics->mGameTime`; 0 without a world), read outside `with_queue`.
-pub fn game_time_now() -> u32 {
-    crate::units::rec::current_tick().game_time as u32
+fn game_time(world: &crate::World) -> u32 {
+    world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32)
 }
 
 /// Resizes `u`'s owned goal queues to `new_len` (deleting dropped queues' goals or allocating empty queues).
@@ -435,9 +431,16 @@ fn next_running_queue(unit: &crate::world::Unit, mut index: usize) -> Option<(us
 /// 0x605780 inlined): every started, non-empty queue in index order expires (cleared, its timer stopped) when the
 /// game time reaches its start plus its time (wrapping `unsigned long`s), then the unit's goals are refreshed. The
 /// queues are read again for each index (the refresh may change them).
-pub fn update_unit(unit: u64, now: u32, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
-    let mut index = 0usize;
-    while let Some((current, timer)) = crate::units::rec::with_unit(unit, |u| next_running_queue(u, index)).flatten() {
+fn update_unit(unit: u64, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
+    // Sample time once for the pass, then re-resolve after each callback.
+    let mut sampled = None;
+    let mut index = 0;
+    while let Some((current, timer, now)) = crate::units::rec::with_world_unit(unit, |world, _, u| {
+        let now = *sampled.get_or_insert_with(|| game_time(world));
+        next_running_queue(u, index).map(|(current, timer)| (current, timer, now))
+    })
+    .flatten()
+    {
         index = current + 1;
         if now >= timer.start.wrapping_add(timer.time) {
             clear_unit_queue(unit, current, w);
@@ -566,7 +569,7 @@ pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_vo
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
 pub fn ee_units_goal_queues_tick(unit: u64) {
-    update_unit(unit, game_time_now(), &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
+    update_unit(unit, &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -845,7 +848,9 @@ mod tests {
             assert_eq!((QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit), Some(7));
         }
         for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
-            let update = if reset { TimerUpdate::Restart { delay, now } } else { TimerUpdate::Extend { delay, now } };
+            world.shared.clock.update(|p| p.mGameTime = now as i32);
+            world.shared.clock.publish();
+            let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
             QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
             let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
             assert_eq!(current.time_left(now), remaining);
@@ -906,9 +911,10 @@ mod tests {
         assert_eq!(q.time_left(102), 3);
         q.reset_timer();
         // The runtime entry points use the zero clock until physics is installed.
-        q.add_time_now(5);
+        let world = crate::World::new();
+        q.add_time(5, game_time(&world));
         assert_eq!(q.timer, GoalTimer { start: 0, time: 5, started: true });
-        assert_eq!(q.time_left_now(), 5);
+        assert_eq!(q.time_left(game_time(&world)), 5);
         q.reset_timer();
         assert_eq!(q.timer, GoalTimer::default());
         assert!(queue(3, &[]).is_empty());
@@ -987,7 +993,16 @@ mod tests {
         });
         let mut file = File { append_on_refresh: Some(unit), ..Default::default() };
         let mut fake = Fake::default();
-        update_unit(unit, 2, &mut file, &mut fake);
+        let clock = crate::world::game_hooks::with_world(|w| w.shared.clock.clone());
+        let old = clock.saved();
+        let running = clock.snapshot().is_some();
+        clock.update(|p| p.mGameTime = 2);
+        clock.publish();
+        update_unit(unit, &mut file, &mut fake);
+        if !running {
+            clock.retire();
+        }
+        clock.update(|p| *p = old);
         assert_eq!(file.refreshes, 2);
         assert_eq!(fake.log, ["delete 42"]);
         assert_eq!(queue_len(unit, 2), Some(0));

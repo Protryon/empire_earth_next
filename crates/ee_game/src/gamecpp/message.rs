@@ -579,13 +579,10 @@ fn migration_slot_info(m: P) {
     }
 }
 
-/// `cx->mGoalQueues[i].mGoals` timer's `AddTime(ms)` (an `EEUnitVectorItem` is its Rust queue's pointer).
+/// Extend the owned goal queue at the current simulation time.
 fn queue_add_time(cx: P, i: i64, ms: i32) {
-    let q = super::records::at_head_mut::<ee_sim::units::goals::EeUnitsGoalQueue>(
-        ee_sim::units::goals::unit_queues(cx as u64)[i as usize] as P,
-        0,
-    );
-    q.add_time_now(ms);
+    use ee_sim::units::goals::{change_timer, TimerUpdate};
+    assert!(change_timer(cx as u64, i as usize, TimerUpdate::Extend { delay: ms }), "live goal queue");
 }
 
 /// An unload goal's `GetUnloadTransport()`.

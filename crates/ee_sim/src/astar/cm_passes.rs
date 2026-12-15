@@ -68,6 +68,7 @@ const CNTR: u32 = 0x5254_4e43;
 /// The caller's handle enables the callbacks. The RTS header chooses the map,
 /// which may be older than the most recently installed map during loading.
 struct Pass {
+    recording: std::sync::Arc<crate::app::capture::Recording>,
     handle: u64,
     published: u64,
     size: i32,
@@ -113,7 +114,12 @@ struct Fill {
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let cb = world_view_callbacks(EeAStarWorldView { map: p.handle, quiet: false, ..Default::default() });
+        let cb = world_view_callbacks(EeAStarWorldView {
+            map: p.handle,
+            quiet: false,
+            notes: crate::astar::search_note::Notes::new(p.recording.clone()),
+            ..Default::default()
+        });
         Fill { f, cb }
     }
     fn state_ref(&self) -> &EeAStarFloodState {
@@ -942,14 +948,14 @@ impl ChainGraph for ContinentChains {
 }
 
 impl Cm {
-    fn number_chains(&mut self) {
+    fn number_chains(&mut self, notes: &crate::astar::search_note::Notes) {
         let manager = self.rec();
         let order = manager.table(EeAStarCmTable::Continents).to_vec();
         let next_ids = manager.next_ids;
         let mut graph =
             crate::astar::world_view::read_world(|world| ContinentChains::read(world.areas(), order, next_ids));
         for kind in 1..=6 {
-            flood::number_chains(kind, &mut graph);
+            flood::number_chains(kind, &mut graph, notes);
         }
         self.rec_mut().next_ids = graph.next_ids;
         crate::astar::world_view::write_world(|world| graph.publish(world.areas_mut()));
@@ -1238,6 +1244,7 @@ fn pass(map: u64) -> Option<Pass> {
         let region = world.influence_table().map_or(0, |(_, size)| size);
         let keep_continent_ids = r.mL195610 >= 0x4b || world.num_players() >= 5 || world.population_limit() >= 1000;
         Some(Pass {
+            recording: owner.shared.recording.clone(),
             handle: map,
             published,
             size: m.size() as i32,
@@ -1292,8 +1299,8 @@ pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]
     if !scenario.is_empty() {
         cm.create_scenario_areas(scenario, scenario_ids, p.region);
     }
-    cm.number_chains();
-    cm.rec().capture(CNTB);
+    cm.number_chains(&crate::astar::search_note::Notes::new(p.recording.clone()));
+    cm.rec().capture(CNTB, &p.recording);
     let rec = cm.rec_mut();
     rec.set_grid(EeAStarCmGrid::TileValues, None);
     if !p.keep_continent_ids {
@@ -1406,7 +1413,7 @@ pub fn rebuild(map: u64) -> bool {
     let rec = cm.rec_mut();
     rec.state = 0;
     rec.checksum = 0;
-    rec.capture(CNTR);
+    rec.capture(CNTR, &p.recording);
     rec.tables().sector_tiles.is_empty()
 }
 
@@ -1459,6 +1466,7 @@ mod tests {
         let published = owner.install_map(map);
         let handle = owner.install_map(Box::new(crate::world::Map::new(1.)));
         let pass = Pass {
+            recording: owner.shared.recording.clone(),
             handle,
             published,
             size: 2,
@@ -1523,7 +1531,7 @@ mod tests {
         }
         let mut graph = ContinentChains::read(&areas, vec![0, first, second, last], [0; 7]);
         for kind in 1..=6 {
-            flood::number_chains(kind, &mut graph);
+            flood::number_chains(kind, &mut graph, &Default::default());
         }
         assert_eq!(graph.next_ids, [0, 2, 2, 2, 2, 2, 2]);
         assert!(areas.free(first_id));

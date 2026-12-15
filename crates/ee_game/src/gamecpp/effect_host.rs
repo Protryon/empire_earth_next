@@ -26,15 +26,10 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
 use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
-use ee_sim::app::capture::{
-    commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
-    ee_app_capture_only,
-};
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -791,18 +786,6 @@ pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *
 
 // ---- the world tables' other entries
 
-/// The capture's records (EESimCaptureRecord) as the manager's captures write them.
-pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp<'_>) -> u32 {
-    match op {
-        EeGfxCaptureOp::Active => return ee_app_capture_active() as u32,
-        EeGfxCaptureOp::Keeps(tag) => return ee_app_capture_keeps(tag) as u32,
-        EeGfxCaptureOp::Commit(tag, data) => ee_app_capture_commit(tag, data),
-        EeGfxCaptureOp::Only(tags) => ee_app_capture_only(tags),
-        EeGfxCaptureOp::Exclusive(on) => ee_app_capture_exclusive(on),
-    }
-    0
-}
-
 /// A sound node stopped and dereferenced.
 pub fn ee_gamecpp_fx_sound_release(node: u64) {
     ee_audio::sound::managerobj::ee_sound_manager_stop_node(
@@ -873,12 +856,6 @@ pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_capture_answers_without_a_stream() {
-        assert_eq!(ee_gamecpp_fx_capture(EeGfxCaptureOp::Exclusive(false)), 0);
-        assert_eq!(ee_gamecpp_fx_capture(EeGfxCaptureOp::Active), ee_app_capture_active() as u32);
-    }
 
     #[test]
     fn the_surface_description_is_the_cpp_one() {

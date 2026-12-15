@@ -118,7 +118,8 @@ impl Record {
         Some(Self::for_recording(tag, capture::active_recording()?))
     }
 
-    pub(crate) fn for_recording(tag: u32, owner: Arc<Recording>) -> Self {
+    /// Bind a record to its originating session before running callbacks.
+    pub fn for_recording(tag: u32, owner: Arc<Recording>) -> Self {
         Self { tag, data: Vec::new(), owner: Some(owner) }
     }
 

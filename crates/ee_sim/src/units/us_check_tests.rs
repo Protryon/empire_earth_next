@@ -63,6 +63,9 @@ impl Output for Mock {
         assert_eq!(self.records.len(), 1);
         self.stopped = true;
     }
+    fn begin(&self, tag: u32) -> Record {
+        Record::for_recording(tag, Default::default())
+    }
     fn record(&mut self, r: &Record) {
         self.records.push(r.clone());
     }

@@ -488,7 +488,7 @@ impl Relocation for LiveUnit {
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = crate::units::goals::game_time_now();
+            let time = origin.off_map_time;
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },

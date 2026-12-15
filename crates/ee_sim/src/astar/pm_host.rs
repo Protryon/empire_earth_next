@@ -132,7 +132,12 @@ impl TileWorld for PathServices {
         read_world(|w| w.map().map_or(0, |m| m.size() as i32))
     }
     fn new_view(&mut self, map: u64) -> crate::astar::ffi::EeAStarViewCallbacks {
-        let view = crate::astar::world_view::EeAStarWorldView { map, quiet: false, ..Default::default() };
+        let view = crate::astar::world_view::EeAStarWorldView {
+            map,
+            quiet: false,
+            notes: crate::astar::search_note::Notes::new(self.recording.clone()),
+            ..Default::default()
+        };
         crate::astar::world_view::world_view_callbacks(view)
     }
     fn reference(&mut self, unit: u64, add: bool) {
@@ -416,10 +421,10 @@ impl PathUnits for PathServices {
         self.map_size(map)
     }
     fn recording(&mut self) -> bool {
-        crate::app::capture_record::active()
+        self.recording.active()
     }
     fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
-        crate::app::capture_record::commit(tag, bytes);
+        self.recording.commit(tag, bytes);
     }
     fn unit_location(&mut self, unit: u64) -> (f32, f32) {
         read_world(|w| {
@@ -575,7 +580,7 @@ mod tests {
 
     #[test]
     fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
-        let mut services = PathServices { closest_tile: |_, _| unreachable!() };
+        let mut services = PathServices { recording: Default::default(), closest_tile: |_, _| unreachable!() };
         assert_eq!(services.path_budget(0, (20, 0), (0, 13)), 20 * 40);
         assert_eq!(services.path_budget(0, (20, 1), (0, 13)), 20 * 140);
         assert_eq!(services.path_budget(0, (20, 0), (1, 13)), 20 * 140);

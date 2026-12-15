@@ -5,15 +5,12 @@ use crate::units::update_views::{PendingStore, UnitStore};
 impl ActionReads<'_> {
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
         #[cfg(not(test))]
-        {
-            let note = crate::units::notes::noting().then_some((tag as i32, value, 0));
-            if edit.commit(self.host.unit, self.host.class, note) {
-                return;
-            }
-        }
+        edit.commit(self.host.unit, self.host.class, (tag as i32, value, 0));
         #[cfg(test)]
-        let _ = edit;
-        self.note(tag, value, 0);
+        {
+            let _ = edit;
+            self.note(tag, value, 0);
+        }
     }
     pub(super) fn set_physics_order(&mut self, value: u32) {
         self.store(PendingStore::Ready(UnitStore::PhysicsOrder(value)), ActionNote::SetPhysicsOrder, i64::from(value));

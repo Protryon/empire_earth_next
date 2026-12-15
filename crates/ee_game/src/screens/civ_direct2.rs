@@ -272,11 +272,6 @@ pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
     shim_out(o, &civ_name(civ));
 }
 
-/// `EEShimOutC(out, (const char*)civ->mName)`.
-pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
-    shim_out(o, &civ_name(civ));
-}
-
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
     let Some(mut name) =
@@ -481,7 +476,7 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     if p == 0 {
         return;
     }
-    let up = crate::screens::civ_direct::civc_class_upgrade(p, kind);
+    let up = ee_sim::units::player_upgrades::at(p as u64, kind as i32 as usize) as usize;
     crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
 }
 

@@ -658,10 +658,13 @@ pub mod game {
             crate::units::player_events::UnitAlert::Conversion(unit).post(target);
         }
         fn too_soon(&self, unit: u64, class: u64) -> bool {
-            let now = crate::units::goals::game_time_now();
-            let start = rec::with_unit(unit, |u| u.complex.mConversionStartTime).unwrap_or_default();
-            let min = rec::with_class(class, |c| c.unit_class().fields.mMinConversionTime as u32).unwrap_or_default();
-            now.wrapping_sub(start) < min
+            crate::units::unit_queries::UnitQueries { unit, class }.inspect_target(|target| {
+                let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+                let start = target.unit().map_or(0, |u| u.complex.mConversionStartTime);
+                let min =
+                    target.world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mMinConversionTime as u32);
+                now.wrapping_sub(start) < min
+            })
         }
         fn elapsed(&mut self, unit: u64) -> i32 {
             self.work_timer(unit)

@@ -31,16 +31,6 @@ fn enabled() -> bool {
     crate::app::capture::ee_app_capture_active()
 }
 
-#[cfg(not(test))]
-fn ticks() -> u32 {
-    crate::units::uu_cases::views::ticks()
-}
-
-#[cfg(not(test))]
-fn publish(tick: u32, calls: u32, digest: u64) {
-    crate::app::capture::commit(UUTL, &record(tick, calls, digest as u32, (digest >> 32) as u32));
-}
-
 /// The UUTL record's payload: its four words, little-endian (as `EESimCaptureRecord::U32` wrote them).
 fn record(a: u32, b: u32, c: u32, d: u32) -> Vec<u8> {
     [a, b, c, d].iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -57,23 +47,17 @@ fn the_record_is_four_little_endian_words_under_uutl() {
 #[derive(Debug, Default)]
 pub(super) struct TestHost {
     active: bool,
-    tick: u32,
     records: Vec<[u32; 4]>,
 }
 
 #[cfg(test)]
 fn enabled() -> bool {
-    notes::with(|d| d.utility_host.active)
-}
-
-#[cfg(test)]
-fn ticks() -> u32 {
-    notes::with(|d| d.utility_host.tick)
+    notes::with(|d, _| d.utility_host.active)
 }
 
 #[cfg(test)]
 fn publish(tick: u32, calls: u32, digest: u64) {
-    notes::with(|d| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
+    notes::with(|d, _| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
 }
 
 /// UUTL hashes the output point even if a failed search leaves it unchanged.
@@ -81,7 +65,7 @@ fn publish(tick: u32, calls: u32, digest: u64) {
 /// record notes, so it must run with a local point and no outstanding borrow.
 pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
     // An in-flight search belongs to the original world even if a callback clears it.
-    let history = notes::with(|d| d.gather_spot.get_or_insert_with(Default::default).clone());
+    let history = notes::with(|d, _| d.gather_spot.get_or_insert_with(Default::default).clone());
     let mut point = *history.lock().unwrap_or_else(|e| e.into_inner());
     let found = search(&mut point);
     *history.lock().unwrap_or_else(|e| e.into_inner()) = point;
@@ -91,14 +75,24 @@ pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
 /// A suppressed sound calculation still owns a scope so its nested calls stay silent.
 pub(crate) struct Note {
     on: bool,
-    scope: Option<Active<128>>,
+    scope: Option<(Active<128>, std::sync::Arc<crate::world::game_hooks::SharedWorld>)>,
 }
 
 impl Note {
     pub(crate) fn begin(kind: u32) -> Note {
+        Self::for_recording(kind, None)
+    }
+
+    /// Retain the starting simulation until the utility returns. A nested
+    /// operation can re-enter gameplay before the tick boundary is observed.
+    pub(super) fn for_recording(kind: u32, recording: Option<&crate::app::capture::Recording>) -> Self {
+        // Legacy hosts lacking a session retain their original capture gate.
+        let capturing = recording.map_or_else(enabled, crate::app::capture::Recording::active);
         let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = if enabled() {
-            notes::with(|d| d.utilities.get_or_insert_with(Default::default).enter(record))
+        let scope = if capturing {
+            notes::with(|d, shared| {
+                d.utilities.get_or_insert_with(Default::default).enter(record).map(|scope| (scope, shared.clone()))
+            })
         } else {
             None
         };
@@ -113,7 +107,7 @@ impl Note {
     /// A word (a C++ `long`'s low 32 bits).
     pub(crate) fn i(&self, value: i64) -> &Self {
         if self.on {
-            self.scope.as_ref().expect("recording utility").push(value as u32);
+            self.scope.as_ref().expect("recording utility").0.push(value as u32);
         }
         self
     }
@@ -204,10 +198,14 @@ impl Drop for Note {
         if !self.on {
             return;
         }
-        let tick = ticks();
-        let output = self.scope.take().expect("recording utility").finish(tick, &[]);
+        let (scope, owner) = self.scope.take().expect("recording utility");
+        let tick = owner.clock.snapshot().map_or(0, |clock| clock.mNumTicksDone);
+        let output = scope.finish(tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
+            #[cfg(test)]
             publish(previous, calls, digest);
+            #[cfg(not(test))]
+            owner.recording.commit(UUTL, &record(previous, calls, digest as u32, (digest >> 32) as u32));
         }
         if let Some(counts) = output.counts {
             let mut line = format!("EE-UU-COUNT {tick}");
@@ -222,7 +220,7 @@ impl Drop for Note {
 /// A write made by a utility body, in the order it occurred.
 pub(crate) fn event(a: i64, b: i64, c: i64) {
     if enabled() {
-        if let Some(stream) = notes::with(|d| d.utilities.clone()) {
+        if let Some(stream) = notes::with(|d, _| d.utilities.clone()) {
             stream.event(&[a as u32, b as u32, c as u32]);
         }
     }
@@ -298,15 +296,18 @@ mod tests {
     }
 
     fn reset(active: bool, tick: u32) {
-        notes::with(|d| d.utility_host = TestHost { active, tick, records: Vec::new() });
+        notes::with(|d, _| d.utility_host = TestHost { active, records: Vec::new() });
+        set_tick(tick);
     }
 
     fn set_tick(tick: u32) {
-        notes::with(|d| d.utility_host.tick = tick);
+        let clock = notes::with(|_, shared| shared.clock.clone());
+        clock.update(|data| data.mNumTicksDone = tick);
+        clock.publish();
     }
 
     fn records() -> Vec<[u32; 4]> {
-        notes::with(|d| d.utility_host.records.clone())
+        notes::with(|d, _| d.utility_host.records.clone())
     }
 
     #[test]
@@ -341,7 +342,7 @@ mod tests {
     fn a_search_in_flight_does_not_overwrite_a_fresh_world() {
         assert!(gather_spot(|point| {
             *point = [42.0; 3];
-            notes::with(|d| *d = Default::default());
+            notes::with(|d, _| *d = Default::default());
             true
         }));
         assert!(!gather_spot(|point| {

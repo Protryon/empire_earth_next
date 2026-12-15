@@ -1193,7 +1193,7 @@ fn load_world(f: *mut c_void) -> i32 {
     super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
     res as i32
 }
-fn load_family(f: *mut c_void) -> i32 {
+fn load_family(owner: &ee_sim::app::capture::Recording, f: *mut c_void) -> i32 {
     let percents = core::cell::RefCell::new(Vec::<i32>::new());
     let mut total_count: u32 = 0;
     let mut counted = false;
@@ -1223,6 +1223,7 @@ fn load_family(f: *mut c_void) -> i32 {
         let (rows, _) = v.as_chunks::<COLS>();
         let rows = &rows[..rows.len().min(total_count as usize)];
         let tables = ee_sim::combat::damage_table::prepare_damage_tables(
+            owner,
             rows,
             0.01f32,
             dmg_scale.mFloatValue,
@@ -1326,7 +1327,7 @@ type TableLoad = (fn(*mut c_void) -> i32, i64);
 
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
 /// (after the terrain colours) the third.
-const TABLES_1: [TableLoad; 10] = [
+const TABLES_1: [TableLoad; 7] = [
     (load_starting_resources, 909),
     (load_unit_behavior, 917),
     (crate::preload_media::load_sounds_file, 925),
@@ -1334,10 +1335,8 @@ const TABLES_1: [TableLoad; 10] = [
     (crate::preload_media::load_effects_file, 941),
     (crate::preload_media::load_music_file, 949),
     (load_world, 962),
-    (load_family, 970),
-    (super::db_media::ee_gamecpp_db_button_load, 978),
-    (load_tech_tree, 986),
 ];
+const TABLES_AFTER_FAMILY: [TableLoad; 2] = [(super::db_media::ee_gamecpp_db_button_load, 978), (load_tech_tree, 986)];
 const TABLES_2: [TableLoad; 4] = [
     (super::db_media::ee_gamecpp_db_animal_load, 1006),
     (load_color_table, 1014),
@@ -1373,6 +1372,12 @@ fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) 
     super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
+        load_table(k, load, line);
+        k += 1;
+    }
+    load_table(k, |file| load_family(&shared.recording, file), 970);
+    k += 1;
+    for (load, line) in TABLES_AFTER_FAMILY {
         load_table(k, load, line);
         k += 1;
     }
@@ -1793,6 +1798,9 @@ mod tests {
 
     #[test]
     fn the_tables_are_twenty_six() {
-        assert_eq!(TABLES_1.len() + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(), 26);
+        assert_eq!(
+            TABLES_1.len() + 1 + TABLES_AFTER_FAMILY.len() + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(),
+            26
+        );
     }
 }

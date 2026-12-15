@@ -176,6 +176,7 @@ pub trait UnitProperties {
     fn is_air_base(&mut self, unit: u64) -> bool;
     fn water_level(&mut self, unit: u64) -> Option<i8>;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
+    #[cfg(test)]
     fn game_time(&mut self, unit: u64) -> u32;
     #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
@@ -1579,13 +1580,21 @@ pub mod game {
         }
 
         fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
-            let (x, y, size) =
-                crate::units::rec::with_unit_class(unit, |u, cls| (u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                    .unwrap_or((0, 0, 0));
+            let (recording, (x, y, size)) =
+                crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+                    let bounds = target
+                        .unit()
+                        .and_then(|u| {
+                            let cls = target.world.class(u.unit.mUnitClass?)?;
+                            Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
+                        })
+                        .unwrap_or_default();
+                    (target.world.shared.recording.clone(), bounds)
+                });
             *out = if corners {
-                crate::units::uu_ffi::ring_corners(0, x, y, size, size, true)
+                crate::units::uu_ffi::ring_corners(Some(&recording), 0, x, y, size, size, true)
             } else {
-                crate::units::uu_ffi::square_ring(x, y, size, size, true)
+                crate::units::uu_ffi::square_ring(Some(&recording), x, y, size, size, true)
             };
         }
     }

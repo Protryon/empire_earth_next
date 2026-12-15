@@ -123,6 +123,7 @@ fn update_for(k: u64) -> Update {
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
 struct ClassUpdate {
+    capture: bool,
     // Keep the correct registry across host callbacks. The active flag
     // itself is sampled later at the building's camouflage step.
     calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
@@ -134,6 +135,7 @@ struct ClassUpdate {
 impl ClassUpdate {
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
+            capture: world.shared.recording.active(),
             calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
@@ -272,7 +274,7 @@ pub mod game {
         };
         let class = update.class;
         let convert = match update.update {
-            Update::Sequence(kind) => update.target.update(class, kind, &update.calamities),
+            Update::Sequence(kind) => update.target.update(class, kind, &update.calamities, update.capture),
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
             Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),

@@ -332,7 +332,10 @@ mod imp {
         point: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
         has_list: bool,
     ) -> Ge3DPoint {
-        let loc = rec::with_unit(cx, |u| u.physical_model.location);
+        let (loc, owner) = rec::read_unit(rec::UnitKey::Handle(cx), |w, u| {
+            Some((u.physical_model.location, w.shared.recording.clone()))
+        })
+        .expect("live unit");
         let mut input = EeCombatWeaponIn { list_present: 1, scale: physical_scale(cx), ..Default::default() };
         for r in 0..4 {
             for c in 0..4 {
@@ -360,7 +363,7 @@ mod imp {
             input.chain = chain.len() as i32;
         }
         let mut start = [0.0f32; 3];
-        effect_weapon_point(site, &input, &chain, &mut start);
+        effect_weapon_point(&owner, site, &input, &chain, &mut start);
         Ge3DPoint { x: start[0], y: start[1], z: start[2] }
     }
 }

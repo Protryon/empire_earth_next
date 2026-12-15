@@ -8,7 +8,7 @@
 //!
 //! The record reads only the manager's queues and the objects, so it is the same over any implementation of them.
 //! Each simulation world keeps a stack of scopes. Manager calls open theirs in `pm::call`. The two bounded
-//! searches open theirs through `capture_open` and `capture_close`. Only the outermost records.
+//! searches open theirs through `bounded`. Only the outermost records.
 
 use crate::astar::world_view::{read_world, write_world};
 
@@ -200,7 +200,7 @@ fn close(m: &PathManager, host: &mut dyn PathHost) {
 /// record does not cover.
 pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) -> bool {
     use PathCall as C;
-    if !crate::app::capture_record::active() {
+    if !host.recording() {
         return false;
     }
     let kind = match c {
@@ -306,22 +306,24 @@ pub(crate) fn close_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall,
     close(m, host);
 }
 
-/// Opens the record of a search the callers make (`kind`: 3 `FindPath`, 4 `FindBoundedPath`); whether it
-/// records.
-pub fn capture_open(kind: u32) -> bool {
-    crate::app::capture_record::active() && with_manager(|m, _| open(m, kind)).unwrap_or(false)
+/// A nested bounded search opens a suppressed scope, which still needs
+/// closing. A disabled session or unavailable manager opens none.
+#[cfg(not(test))]
+pub(super) fn bounded<R>(host: &mut dyn PathHost, kind: u32, search: impl FnOnce(&mut dyn PathHost, bool) -> R) -> R {
+    let Some(capture) = host.recording().then(|| with_manager(|m, _| open(m, kind))).flatten() else {
+        return search(host, false);
+    };
+    let result = search(host, capture);
+    with_manager(|m, host| close(m, host));
+    result
 }
 
-/// The open record's next word (a u32, i32 or f32's bits).
-pub fn capture_word(bits: u32) {
-    with_top(|r| r.u32(bits));
-}
-
-/// Closes the record `capture_open` opened.
-pub fn capture_close() {
-    if crate::app::capture_record::active() {
-        with_manager(|m, host| close(m, host));
-    }
+pub(super) fn capture_words(words: &[u32]) {
+    with_top(|r| {
+        for &word in words {
+            r.u32(word);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -344,11 +346,11 @@ mod tests {
     #[test]
     fn a_scope_without_the_capture_records_nothing_and_nests() {
         let m = PathManager::default();
-        let mut host = PathServices { closest_tile: |_, _| unreachable!() };
+        let mut host = PathServices { recording: Default::default(), closest_tile: |_, _| unreachable!() };
         assert!(!open(&m, KIND_UPDATE));
         assert!(!open(&m, KIND_RESET), "an inner scope is off");
         assert!(!top_on());
-        capture_word(1);
+        capture_words(&[1]);
         close(&m, &mut host);
         close(&m, &mut host);
         assert!(read_world(|world| world.path_scopes.is_empty()));

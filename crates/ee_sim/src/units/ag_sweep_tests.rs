@@ -35,7 +35,7 @@ fn a_record_draws_once_after_the_pending_groups() {
     player.group_lists =
         Some(crate::units::group_obj::EeUnitsPlayerGroups { pending: vec![1, 4, 9], ..Default::default() });
     world.set_player(id, player);
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, world.shared.recording.clone());
     r.i32(5);
     record_group(&mut r, &world, world.player_handle(id), 11, &[]);
     assert_eq!(&r.data[4..8], &2u32.to_le_bytes());
@@ -54,10 +54,10 @@ fn a_record_draws_once_after_the_pending_groups() {
 #[test]
 fn a_record_goal_is_its_kind_id_and_location() {
     let mut h = Calls::default();
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     record_goal(&mut h, &mut r, 0);
     assert_eq!(r.data, (-1i32).to_le_bytes());
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     record_goal(&mut h, &mut r, 0x0102);
     assert_eq!(&r.data[8..], &[3.0f32, 2.0, 1.0].map(f32::to_le_bytes).concat());
     assert_eq!(r.data.len(), 4 * 5);

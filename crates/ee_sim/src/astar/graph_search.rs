@@ -372,7 +372,7 @@ impl GraphSearch {
 
     /// `Run()` with the capture's record (ASGR); returns `mFound`.
     pub fn run(&mut self, world: &mut dyn GraphWorld) -> bool {
-        let mut cap = CaptureRun::begin();
+        let mut cap = CaptureRun::begin(&self.notes);
         let g = self.goal();
         if cap.on() {
             cap.i32(self.machine_type);
@@ -431,7 +431,7 @@ impl GraphSearch {
             cap.bool(g.flags[TOOK_NEAREST]);
             capture_graph_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_GRAPH_RUN);
+        cap.commit(TAG_GRAPH_RUN, &self.notes);
         self.m.found
     }
 
@@ -690,8 +690,11 @@ pub trait GraphMachines {
 }
 impl<T: GraphWorld> GraphMachines for T {
     fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
-        let search = GraphSearch::new(kind, count);
-        write_world(|w| w.graph_searches.insert(search))
+        let mut search = GraphSearch::new(kind, count);
+        write_world(|w| {
+            search.notes = Notes::new(w.shared.recording.clone());
+            w.graph_searches.insert(search)
+        })
     }
     fn delete_graph(&mut self, h: u64) {
         if let Some(s) = write_world(|w| w.graph_searches.machines.remove(&h)) {

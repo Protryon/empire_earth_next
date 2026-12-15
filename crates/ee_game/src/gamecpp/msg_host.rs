@@ -47,6 +47,9 @@ pub struct Network<'a> {
 }
 impl MsgHost for Network<'_> {
     type Server = P;
+    fn decision(&mut self, kind: ee_sim::netmsg::decisions::DecisionKind, values: &[i64]) {
+        ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind, values);
+    }
     fn loading_server(&mut self) -> P {
         super::globals::get!(gCommunications) as P
     }

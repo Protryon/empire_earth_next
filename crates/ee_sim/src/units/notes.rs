@@ -149,77 +149,36 @@ impl Diagnostics {
     }
 }
 
-pub(super) fn with<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics))
-}
-
-/// Whether the notes are taken (the simulation capture runs: `EEUnitStepNoting`).
-pub fn noting() -> bool {
-    crate::app::capture::ee_app_capture_active()
-}
-
-/// A step leaf's note (nothing while no capture runs).
-pub fn step(kind: u32, id: u32, words: &[u32]) {
-    if noting() {
-        with(|d| d.notes.step(kind, id, words));
-    }
-}
-
-/// A state note (nothing while no capture runs).
-pub fn state(kind: u32, id: u32, words: &[u32]) {
-    if noting() {
-        with(|d| d.notes.state(kind, id, words));
-    }
-}
-
-/// An update host operation's note.
-pub fn update(op: i32, a: i64, b: i64) {
-    if noting() {
-        with(|d| d.notes.update(op, a, b));
-    }
-}
-
-/// An `ActionChanged` host operation's note.
-pub fn action(op: i32, a: i64, b: i64) {
-    if noting() {
-        with(|d| d.notes.action(op, a, b));
-    }
+pub(super) fn with<R>(
+    f: impl FnOnce(&mut Diagnostics, &std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics, &w.shared))
 }
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
-pub fn ee_units_note_update_commit(id: u32) {
-    if noting() {
-        with(|d| d.notes.update_commit(id));
+pub fn ee_units_note_update_commit(id: u32, recording: &crate::app::capture::Recording) {
+    if recording.active() {
+        with(|d, _| d.notes.update_commit(id));
     }
-}
-
-/// `EEUnitActionScope(id)`: an `ActionChanged` begins
-pub fn ee_units_note_action_begin(id: u32) {
-    with(|d| d.notes.action_begin(id));
-}
-
-/// `~EEUnitActionScope`: the `ActionChanged` returns
-pub fn ee_units_note_action_end() {
-    with(|d| d.notes.action_end());
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done). A leaf's store read
 /// that differed from the members stops EE-SIM (exit 3).
-pub fn ee_units_note_step_commit(ticks: u32) {
-    if !noting() {
+pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Recording) {
+    if !recording.active() {
         return;
     }
-    let (mismatches, (ustm, usst)) = with(|d| (d.reads.mismatches, d.notes.commit(ticks)));
+    let (mismatches, (ustm, usst)) = with(|d, _| (d.reads.mismatches, d.notes.commit(ticks)));
     if mismatches != 0 {
         eprintln!(
             "EE-UNIT-STEP: a store read (records differing from the members) of unit 0x00000000: Rust {mismatches}, \
              the original 0"
         );
-        crate::app::capture::ee_app_capture_flush();
+        recording.flush();
         std::process::exit(3);
     }
-    crate::app::capture::commit(0x4d54_5355, &ustm); // "USTM"
-    crate::app::capture::commit(0x5453_5355, &usst); // "USST"
+    recording.commit(0x4d54_5355, &ustm); // "USTM"
+    recording.commit(0x5453_5355, &usst); // "USST"
 }
 
 #[cfg(test)]

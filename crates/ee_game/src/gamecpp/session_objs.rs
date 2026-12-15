@@ -148,9 +148,9 @@ fn sessions() -> MutexGuard<'static, Sessions> {
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn create_session(comms: usize, role: Role) -> P {
+fn create_session(comms: usize, role: Role) -> (P, Arc<ee_sim::app::capture::Recording>) {
     let shared = crate::sim_world::shared();
-    sessions().insert(comms, role, &shared)
+    (sessions().insert(comms, role, &shared), shared.recording.clone())
 }
 
 impl Sessions {
@@ -314,7 +314,7 @@ fn client_drop(c: P) {
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
-    let id = create_session(comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
+    let (id, recording) = create_session(comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
         (
             p.mMaxPTsPerSecond as u32,
@@ -336,7 +336,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
         },
         server_mm_host,
         crate::lle::nemsg::queue_host,
-        &crate::lle::nemsg::MESSAGE_IO,
+        crate::lle::nemsg::message_io(recording),
         comms,
         16,
         0x15e,
@@ -365,12 +365,12 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new() {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
-    let id = create_session(comms, Role::Client(client_record()));
+    let (id, recording) = create_session(comms, Role::Client(client_record()));
     let client = ee_net::net::ffi_client::ee_net_cl_new(
         id,
         client_game_host,
         crate::lle::nemsg::queue_host,
-        &crate::lle::nemsg::MESSAGE_IO,
+        crate::lle::nemsg::message_io(recording),
         comms,
         true,
     );
@@ -773,8 +773,8 @@ mod tests {
 
     #[test]
     fn communications_callbacks_start_with_only_the_comms_handle() {
-        let server = create_session(41, Role::Server(Box::new(server_record()), LoadingReplies::default()));
-        let client = create_session(43, Role::Client(client_record()));
+        let (server, _) = create_session(41, Role::Server(Box::new(server_record()), LoadingReplies::default()));
+        let (client, _) = create_session(43, Role::Client(client_record()));
         for (id, expected) in [(server, 41), (client, 43)] {
             let net = handles(id);
             assert_eq!(net.comms, expected);
@@ -811,14 +811,35 @@ mod tests {
     }
 
     #[test]
+    fn an_in_flight_message_keeps_its_world_across_transport_replacement() {
+        let first = Arc::new(SharedWorld::default());
+        let weak = Arc::downgrade(&first);
+        let id = sessions().insert(42, Role::Client(client_record()), &first);
+        let frame = Frame::new(id, false);
+        let live = frame.message_world().unwrap();
+        assert!(Arc::ptr_eq(&first, &live));
+        sessions().live.remove(&id);
+        drop(first);
+
+        let second = Arc::new(SharedWorld::default());
+        let replacement = sessions().insert(42, Role::Client(client_record()), &second);
+        assert!(frame.message_world().is_none());
+        assert!(Arc::ptr_eq(&second, &Frame::new(replacement, false).message_world().unwrap()));
+        assert!(Arc::ptr_eq(&live, &weak.upgrade().unwrap()));
+        drop(live);
+        assert!(weak.upgrade().is_none());
+        sessions().live.remove(&replacement);
+    }
+
+    #[test]
     fn closing_sessions_stay_visible_during_callbacks_and_cannot_close_twice() {
-        let first = create_session(42, Role::Client(client_record()));
+        let (first, _) = create_session(42, Role::Client(client_record()));
         assert_eq!(begin_close(first).map(|(net, _)| net.comms), Some(42));
         assert!(begin_close(first).is_none());
         std::thread::spawn(move || with_client_tail(first, |t| t.mHasLeftGame = true)).join().unwrap();
         assert!(with_client_tail(first, |t| t.mHasLeftGame));
         sessions().live.remove(&first);
-        let next = create_session(42, Role::Client(client_record()));
+        let (next, _) = create_session(42, Role::Client(client_record()));
         assert_ne!(first, next);
         assert!(begin_close(first).is_none());
         assert_eq!(handles(first).comms, 0);

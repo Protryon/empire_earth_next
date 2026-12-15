@@ -14,7 +14,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::tech::civ::{self, find_power_rule, EeTechCivPower, EeTechCivUpgrade, LevelEffect, LEVEL_MASK, POWER_FIRST};
+use crate::tech::civ::{self, find_power_rule, EeTechCivPower, LevelEffect, POWER_FIRST};
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -273,15 +273,16 @@ fn share_f32_at_least_one(base: f32, value: f32) -> f32 {
 
 /// `EECivilizationManager::ApplyUpgrade`: the upgrade's level for the player on every unit class of its category's
 /// unit set; false without a level value.
-pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i32) -> bool {
-    let index = upgrade & LEVEL_MASK;
-    let Some(targets) = civ::upgrade_targets(upgrade) else {
-        return false;
-    };
-    for unit_type in targets.unit_types {
-        process_upgrade(h, player, index, targets.value, i64::from(unit_type), &targets.effect);
+impl civ::UpgradePlan {
+    pub fn apply<H: CivHost>(&self, h: &mut H, player: i32) -> bool {
+        let Some(targets) = &self.targets else {
+            return false;
+        };
+        for &unit_type in &targets.unit_types {
+            process_upgrade(h, player, self.index, targets.value, i64::from(unit_type), &targets.effect);
+        }
+        true
     }
-    true
 }
 
 /// `EECBProcessUpgrade::Execute`: the level on the player's upgrade of one unit class (hit points scaled by the game

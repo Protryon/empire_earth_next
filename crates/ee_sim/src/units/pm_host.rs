@@ -60,7 +60,7 @@ pub(crate) fn model_parts(obj: u64) -> i32 {
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
 pub fn has_swim_animation(obj: u64) -> bool {
-    if !Game.can_move_on_terrain(obj, 1) {
+    if !Game(None).can_move_on_terrain(obj, 1) {
         return false;
     }
     let model = crate::units::host_fwd::unit_model_state(obj);
@@ -131,9 +131,9 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 }
 
 /// The game's host: the C++ functions.
-pub struct Game;
+pub struct Game<'a>(pub(super) Option<&'a std::sync::Arc<crate::app::capture::Recording>>);
 
-impl PmHost for Game {
+impl PmHost for Game<'_> {
     fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
         let (original, kind, gate, random) = crate::units::unit_queries::UnitQueries { unit: obj, class: 0 }
             .inspect_link(|world, unit| {
@@ -148,10 +148,10 @@ impl PmHost for Game {
         (super::pm_ground::collapse_pose(original, kind, step, epsilon, || random.generate()), gate)
     }
     fn noting(&mut self) -> bool {
-        crate::units::notes::noting()
+        self.0.is_some()
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        crate::units::notes::state(kind, id, words)
+        crate::units::notes::with(|d, _| d.notes.state(kind, id, words))
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
         EeUnitsPmUnit { obj }
@@ -685,7 +685,7 @@ fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Opt
 }
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
-impl FlightHost for Game {
+impl FlightHost for Game<'_> {
     fn begin_flight(&mut self, obj: u64) -> i32 {
         super::step::UnitStep::live(obj, |mut step| step.begin_flight())
     }
@@ -700,14 +700,18 @@ impl FlightHost for Game {
         .unwrap_or_default()
     }
     fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn {
-        with_unit_and_class(obj, |world, u, class| EeCombatFlightIn {
-            location: flat(&u.physical_model.location),
-            gravity: class.map_or(0., |c| c.fields.mAcceleration),
-            step: EeUnitsPmTick::from_world(world).tick_seconds,
-            speed: u.complex.mVelocity,
-            ..Default::default()
+        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link(|world, unit| {
+            let step = EeUnitsPmTick::from_world(world).tick_seconds;
+            let Some(u) = unit else { return EeCombatFlightIn { step, ..Default::default() } };
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            EeCombatFlightIn {
+                location: flat(&u.physical_model.location),
+                gravity: class.map_or(0., |c| c.fields.mAcceleration),
+                step,
+                speed: u.complex.mVelocity,
+                ..Default::default()
+            }
         })
-        .unwrap_or_else(|| EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() })
     }
     fn move_missile(
         &mut self,
@@ -735,10 +739,8 @@ impl FlightHost for Game {
         crate::units::uu_body::game::update_tile(obj, &matrix);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
-        if !capture_record::active() {
-            return;
-        }
-        let mut r = capture_record::Record::new(tag);
+        let Some(owner) = self.0 else { return };
+        let mut r = capture_record::Record::for_recording(tag, owner.clone());
         r.bytes(input);
         r.bytes(output);
         r.commit();
