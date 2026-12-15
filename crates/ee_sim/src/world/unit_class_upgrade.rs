@@ -112,15 +112,6 @@ impl UnitClassUpgrade {
     }
 }
 
-/// Resolve the class against the same table that will own the upgrade.
-/// An absent or stale class still creates a classless upgrade.
-pub fn new_upgrade(class: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let id = world.unit_classes().id_of_handle(class);
-        world.register_upgrade(UnitClassUpgrade::new(id))
-    })
-}
-
 /// Resolve the upgrade and any referenced records inside the same shared borrow.
 #[track_caller]
 pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade, &crate::World) -> R) -> Option<R> {

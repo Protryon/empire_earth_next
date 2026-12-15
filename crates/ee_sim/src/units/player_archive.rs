@@ -4,14 +4,16 @@ use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
 
-struct StandInClass;
-impl PlayerQuery for StandInClass {
-    type Output = Option<u64>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        first_class(|index| {
+struct StandInUpgrade;
+impl PlayerMutation for StandInUpgrade {
+    type Output = u64;
+    fn apply_in(self, w: &mut crate::World) -> u64 {
+        let class = first_class(|index| {
             let slot = upgrades::SlotAt(index).read(w, 0);
             (index < slot.count).then_some(slot.handle)
-        })
+        });
+        let Some(id) = class.and_then(|h| w.unit_classes().id_of_handle(h)) else { return 0 };
+        crate::units::uc_rest::create_upgrade(w, id)
     }
 }
 use crate::tech::tree_objects as tree;
@@ -138,7 +140,7 @@ impl PlayerArchive for PlayerFile<'_> {
         self.save_off_map(index)
     }
     fn begin_upgrades(&mut self, line: u32) {
-        self.dummy = StandInClass.query(self.player).map_or(0, upgrade_media::game::create_upgrade);
+        self.dummy = StandInUpgrade.apply();
         if self.dummy == 0 {
             verify(line);
         }

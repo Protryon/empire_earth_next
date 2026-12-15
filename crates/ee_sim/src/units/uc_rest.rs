@@ -512,48 +512,77 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h.block_ring(corners, [x, y, size, size], tiles, append);
 }
 
+fn initial_media(
+    u: &mut crate::world::UnitClassUpgrade,
+    base: &crate::world::UnitClass,
+) -> [(crate::units::upgrade_media::MediaSlot, usize); 7] {
+    use crate::units::upgrade_media::MediaSlot;
+    let links = &base.links;
+    u.links.mButton = links.mButton;
+    [
+        (MediaSlot::Model, links.mModel.raw()),
+        (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
+        (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
+        (MediaSlot::Creation, links.mCreationSound.raw()),
+        (MediaSlot::Death, links.mDeathSound.raw()),
+        (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
+        (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
+    ]
+}
+
+fn reset_stats(
+    u: &mut crate::world::UnitClassUpgrade,
+    base: &crate::world::UnitClass,
+    projectile: Option<&crate::world::UnitClass>,
+) {
+    let class = &base.fields;
+    crate::units::improve::ee_units_upgrade_set_range(
+        &mut u.fields,
+        class,
+        projectile.map(|p| &p.fields),
+        class.mRange,
+    );
+    crate::units::stats::init(&mut u.fields, class);
+    crate::units::improvement::reapply(&mut crate::units::improvement::Record {
+        upgrade: u,
+        classes: (Some(base), projectile),
+        file: (),
+    });
+    crate::units::stats::init_finish(&mut u.fields, class);
+}
+
+/// A new upgrade is private until registration. Its load counts are zero,
+/// so setting media just copies links and cannot call a loader. Existing
+/// upgrades, in contrast, must refresh each slot through the host.
+pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
+    let Some(base) = world.class(id) else { return 0 };
+    let mut upgrade = crate::world::UnitClassUpgrade::new(Some(id));
+    for (slot, value) in initial_media(&mut upgrade, base) {
+        upgrade.links.set_media_slot(slot, value as u64);
+    }
+    let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
+    reset_stats(&mut upgrade, base, projectile);
+    world.register_upgrade(upgrade)
+}
+
 /// `EEUnitClassUpgrade::Init()`: the copy reset to its class (media, button, stats), then its improvements
 /// reapplied.
 pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
-    use crate::units::upgrade_media::*;
     use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
-
     let Some(handle) = crate::ids::StatsHandle::from_u64(upgrade) else { return };
-    // The class's media handles are stable across the load/release callbacks.
-    // Copy them in constructor order, then release the borrow before calling the host.
-    let media = with_upgrade_and_classes_mut(upgrade, |u, (base, _)| {
-        let links = &base?.links;
-        u.links.mButton = links.mButton;
-        Some([
-            (MediaSlot::Model, links.mModel.raw()),
-            (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
-            (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
-            (MediaSlot::Creation, links.mCreationSound.raw()),
-            (MediaSlot::Death, links.mDeathSound.raw()),
-            (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
-            (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
-        ])
-    })
-    .flatten();
-    let Some(media) = media else { return };
+    // The host can re-enter the simulation while swapping live media.
+    let Some(media) =
+        with_upgrade_and_classes_mut(upgrade, |u, (base, _)| base.map(|base| initial_media(u, base))).flatten()
+    else {
+        return;
+    };
     for (slot, value) in media {
         h.set_upgrade_media(handle, slot, value as u64);
     }
     with_upgrade_and_classes_mut(upgrade, |u, (base, projectile)| {
-        let Some(class) = base.map(|b| &b.fields) else { return };
-        crate::units::improve::ee_units_upgrade_set_range(
-            &mut u.fields,
-            class,
-            projectile.map(|p| &p.fields),
-            class.mRange,
-        );
-        crate::units::stats::init(&mut u.fields, class);
-        crate::units::improvement::reapply(&mut crate::units::improvement::Record {
-            upgrade: u,
-            classes: (base, projectile),
-            file: (),
-        });
-        crate::units::stats::init_finish(&mut u.fields, class);
+        if let Some(base) = base {
+            reset_stats(u, base, projectile);
+        }
     });
 }
 
