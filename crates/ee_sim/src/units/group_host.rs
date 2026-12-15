@@ -94,6 +94,26 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 }
 
 impl go::GroupRecords for crate::World {
+    fn member_by_id(&self, id: u32) -> u64 {
+        crate::units::uu_cases::world_unit_in(self, id)
+    }
+
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units()
+            .get_by_handle(unit)
+            .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    }
+
+    fn path_member(&self, id: u32) -> Option<u64> {
+        let handle = self.member_by_id(id);
+        let unit = UnitView::from_world_handle(self, handle)?;
+        (unit.is_complex()
+            && unit.hit_points() > 0
+            && !unit.complex_fields().mIsDisabled
+            && unit.tile_in(self).is_some())
+        .then_some(handle)
+    }
+
     fn snapshot(&self, unit: u64) -> GroupUnit {
         UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
@@ -157,12 +177,6 @@ impl GroupHost for GameGroups {
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as i32 as u32)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         with_formation_fields(formation, |f| f.mCenter = center)

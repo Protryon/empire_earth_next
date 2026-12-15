@@ -106,6 +106,12 @@ impl GroupRecords for World {
     fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
         self.upgrade_values
     }
+    fn member_by_id(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
+    }
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units.contains_key(&unit)
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
     }
@@ -130,12 +136,6 @@ impl GroupHost for World {
         if let Some(u) = self.units.get_mut(&unit) {
             u.active_group = group;
         }
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        self.units.iter().find(|(_, u)| u.id as i64 == id).map_or(0, |(&h, _)| h)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        self.units.contains_key(&unit)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
@@ -685,7 +685,7 @@ fn the_players_groups_finish_release_and_validate() {
 
 impl crate::units::selection::SelectionHost for World {
     fn player_unit(&mut self, _player: u64, id: i64) -> u64 {
-        self.world_unit(id)
+        self.member_by_id(id as u32)
     }
     fn selectable(&mut self, _unit: u64) -> bool {
         true
@@ -1717,5 +1717,30 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     show_selection_areas(&mut w, g);
     show_selection_areas(&mut w, g);
     assert_eq!(&w.log[1..], ["clear outlines"]);
+    dereference(&mut w, g);
+}
+
+#[test]
+fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_departed_units() {
+    let mut w = World::default();
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    for index in 1..=6 {
+        let u = w.unit(index, if index == 1 { 0x8000_0001 } else { index as u32 }, 7, 0);
+        if index != 5 {
+            add(&mut w, g, u);
+        }
+    }
+    w.u(2).hit_points = 0;
+    w.u(3).disabled = true;
+    w.u(4).has_tile = false;
+    let request =
+        PathRequest { path: 13, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
+    w.paths.insert(13, Path { done: true, refs: 1, ..Default::default() });
+    crate::world::game_hooks::with_world_mut(|world| {
+        world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(1, request);
+    });
+    move_along_found_paths(&mut w, g);
+    assert_eq!(w.paths[&13].refs, 0);
+    assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
 }
