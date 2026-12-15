@@ -519,24 +519,18 @@ pub trait UcHost {
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            use crate::units::uc_anim::BreathWeather;
-            let weather = crate::units::step::UnitStep::live(unit, |step| {
-                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-                step.breath_weather(time)
-            });
-            match weather {
-                BreathWeather::Cold => true,
-                BreathWeather::CheckStorm(tile) => {
-                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
-                }
-                BreathWeather::MissingUnit => false,
-            }
+    #[cfg(not(test))]
+    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
+        use crate::units::uc_anim::BreathWeather;
+        let weather = crate::units::step::UnitStep::live(unit, |step| {
+            let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+            step.breath_weather(time)
+        });
+        match weather {
+            BreathWeather::Cold => true,
+            BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
+            BreathWeather::MissingUnit => false,
         }
-        #[cfg(test)]
-        panic!("unexpected horse weather check {unit}")
     }
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
@@ -552,7 +546,7 @@ pub trait UcHost {
                 )
                 .tag_count
                 .is_none()
-                || !self.cold_enough_for_breath(unit)
+                || !self.cold_enough_for_breath(unit, &model.assets.environment)
                 || !self.seen_by_current(unit)
             {
                 return;
@@ -886,8 +880,7 @@ pub trait UcHost {
         {
             use crate::units::uc_host_fwd::{class_links, unit_effect};
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            let fx = class_links(class)?.mTrailEffect.raw() as u64;
-            Some(crate::units::uc_view::effect_fields(fx).mTime1 as i32)
+            Some(crate::units::uc_view::ClassEffect::trail(class)?.fields().mTime1 as i32)
         }
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
@@ -895,8 +888,8 @@ pub trait UcHost {
     fn ripple_times(&mut self, class: u64) -> [u32; 2] {
         #[cfg(not(test))]
         {
-            let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return [0; 2] };
-            let fx = crate::units::uc_view::effect_fields(links.mRippleEffect.raw() as u64);
+            let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) else { return [0; 2] };
+            let fx = ripple.fields();
             [fx.mTime1, fx.mTime2 as u32]
         }
         #[cfg(test)]

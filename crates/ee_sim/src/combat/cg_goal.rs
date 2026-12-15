@@ -202,8 +202,8 @@ pub(crate) mod game {
             cu_fwd_view::attack_frame_set(self.unit)
         }
         fn sound_frame(&mut self, set: i32) -> i32 {
-            let model = crate::units::host_fwd::unit_model(self.unit);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[set as usize] as i32).unwrap_or(0)
+            let model = crate::units::host_fwd::unit_model_state(self.unit);
+            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32)
         }
         fn frame(&mut self) -> i32 {
             read_world(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.model_frame_in(w) as i32))

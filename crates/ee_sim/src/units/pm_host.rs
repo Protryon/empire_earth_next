@@ -60,18 +60,13 @@ pub(crate) fn model_parts(obj: u64) -> i32 {
     model.assets.graphics.turret_count(model.handle) as i32
 }
 
-/// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
-fn model_of(obj: u64) -> u64 {
-    crate::units::host_fwd::unit_model(obj)
-}
-
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
 pub fn has_swim_animation(obj: u64) -> bool {
     if !Game.can_move_on_terrain(obj, 1) {
         return false;
     }
-    let model = model_of(obj);
-    crate::units::rec::with_graphic_fields(model, |g| g.mFrameCounts[2] > 1).unwrap_or(false)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
 }
 
 /// `kTerrainDeepWater`
@@ -360,8 +355,8 @@ impl PmHost for Game {
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = model_of(obj);
-        crate::units::rec::with_graphic_fields(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
+        let model = crate::units::host_fwd::unit_model_state(obj);
+        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
@@ -655,9 +650,20 @@ impl PmHost for Game {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(obj, p)
     }
-    fn land_ripple(&mut self, p: Ge3DPoint) {
-        let graphic_effect = crate::units::host_fwd::graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        let (previous, placement) = super::player_units::UnitQuery::Unit(obj)
+            .read(|world, handle| {
+                let flag = crate::units::rec::unit_in(world, handle).is_some_and(|u| u.complex.mHasArrived);
+                (flag, ripple.map(|at| (at, world.shared.graphic_effects.clone())))
+            })
+            .expect("physics step on a registered game");
+        if previous != arrived {
+            super::rec::write_complex(obj, |u| u.mHasArrived = arrived);
+        }
+        if let Some((at, catalog)) = placement {
+            let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+            effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+        }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list

@@ -49,6 +49,10 @@ impl Window<'_> {
     pub(crate) fn placeable(&self) -> bool {
         self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
     }
+    #[cfg(not(test))]
+    pub(crate) fn pose_source(&self) -> Option<(Placement, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
+        Some((self.placement()?, self.world.shared.graphics.clone()))
+    }
     pub(crate) fn placement(&self) -> Option<Placement> {
         Placement::read(self.world, self.slots.first()?.to_raw())
     }

@@ -365,9 +365,8 @@ mod live {
     }
 
     pub(super) fn weapon_tag_count(_: &Host<'_>, object: u64) -> u32 {
-        let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-        let model = crate::units::host_fwd::unit_model(object);
-        let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
+        let model = crate::units::host_fwd::unit_model_state(object);
+        let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.unwrap_or(0) as u32
     }
 
@@ -466,8 +465,8 @@ mod live {
     }
 
     pub(super) fn turret_parts(_: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model(object);
-        crate::world::game_hooks::shared().graphics.turret_count(model) as u32
+        let model = crate::units::host_fwd::unit_model_state(object);
+        model.assets.graphics.turret_count(model.handle) as u32
     }
 
     pub(super) fn high_tech_tools(_: &Host<'_>, object: u64) -> bool {

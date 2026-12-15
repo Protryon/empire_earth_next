@@ -460,8 +460,6 @@ pub enum GoalOp {
     LookupResourceOfKind,
     /// Append this unit's surrounding tiles to the caller's tile list.
     SurroundingFill,
-    /// Create the mining beam from `a` to `f[0..3]` and return its handle (zero if none).
-    MiningBeamEffect,
     /// Assign the caller's handle `b` to `a->mFireEffect`.
     SetFireEffect,
 }

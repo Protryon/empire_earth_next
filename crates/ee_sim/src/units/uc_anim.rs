@@ -58,6 +58,7 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
     foundation: bool,
@@ -91,6 +92,7 @@ impl AnimationSnapshot {
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
         });
         Self {
+            graphics: w.shared.graphics.clone(),
             model,
             fallback_model,
             foundation,
@@ -115,11 +117,13 @@ impl AnimationSnapshot {
         if let Some(model) = before.model {
             // The normal case freezes the entire clock before looking up the graphic.
             // A missing graphic still enters the legacy retry after any reentrant edits.
-            return crate::units::rec::with_graphic_fields(model, |g| before.input(g));
+            return before.graphics.fields(model).map(|g| before.input(&g));
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        crate::units::rec::with_graphic_fields(before.fallback_model, |g| apply_animation_model(&mut input, g));
+        if let Some(graphic) = before.graphics.fields(before.fallback_model) {
+            apply_animation_model(&mut input, &graphic);
+        }
         // Keep the state and pause decision, but read the clock after the lookup.
         let after = Self::sample(class, unit);
         after.complete_late(&mut input);
@@ -189,11 +193,15 @@ fn animation_graphic(
 
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let model = crate::units::rec::with_unit_and_class(unit, |world, u, _| {
-        animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-    })
-    .unwrap_or(0);
-    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+    let Some((graphics, model)) = crate::units::rec::with_world_unit(unit, |world, _, u| {
+        let model = animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        (world.shared.graphics.clone(), model)
+    }) else {
+        return;
+    };
+    if let Some(graphic) = graphics.fields(model) {
+        apply_animation_model(input, &graphic);
+    }
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {

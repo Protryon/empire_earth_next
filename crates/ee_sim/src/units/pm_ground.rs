@@ -980,10 +980,8 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let roll = compute_roll(c, k, u, yaw_rate);
     ypr(&mut t, yaw, bank, roll);
     c.h.update_tile(u.obj, &t);
-    c.set_has_arrived(u, distance);
-    if old_z > 0.0 && l.z <= 0.0 {
-        c.h.land_ripple(Ge3DPoint { x: l.x, y: l.y, z: 0.0 });
-    }
+    let ripple = (old_z > 0.0 && l.z <= 0.0).then_some(Ge3DPoint { x: l.x, y: l.y, z: 0.0 });
+    c.finish_motion(u, distance, ripple);
 }
 
 /// `EEPMSeaAnimal::TurnToward` (the air animal's is the same body): toward the point in physics order 5; else

@@ -119,6 +119,13 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
 
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
+    /// Create at the resource position and return the fire slot value.
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
+    #[cfg(test)]
+    fn beam_effect(&mut self, _: u64, _: u64) -> u32 {
+        panic!("unexpected mining beam")
+    }
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
     #[cfg(test)]
@@ -539,6 +546,22 @@ impl GoalSplitHost for FfiSplit<'_> {
         class.handle as i64
     }
 
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
+        use crate::world::effects::{effects, EffectPlace, EffectRequest};
+        let ([x, y, z], catalog) = super::unit_geom::geometry(resource, |world, source| {
+            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
+        })
+        .expect("a live unit");
+        let graphic_effect =
+            catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
+        effects().create(&EffectRequest {
+            graphic_effect,
+            place: EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint { x, y, z }, goal_index: 0 },
+        });
+        // The original beam request always stored zero, even after successful creation.
+        0
+    }
     #[cfg(not(test))]
     fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
         use super::cu_records::RecordQuery;
