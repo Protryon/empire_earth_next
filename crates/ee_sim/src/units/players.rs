@@ -43,6 +43,10 @@ impl Players {
         self.players.remove(&object).is_some()
     }
 
+    pub(super) fn hostile_to(&self, owner: u64, player: u64) -> bool {
+        hostile_to(&self.players, owner, player)
+    }
+
     pub fn get(&self, object: u64) -> Option<&PlayerRecord> {
         self.players.get(&object)
     }
