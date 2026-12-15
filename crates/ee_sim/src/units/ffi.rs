@@ -105,14 +105,6 @@ impl UnitLookup {
     }
 }
 
-/// Read both parts before any per-unit checksum can call back into the game.
-pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
-    if flags & (3 | 8 | 0x20) == 0 {
-        return (0, 0);
-    }
-    crate::world::game_hooks::with_world(|world| world.checksum_inputs(flags))
-}
-
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
 pub(super) enum Selection {
     Pick(u64),
