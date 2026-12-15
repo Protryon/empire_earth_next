@@ -628,6 +628,7 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
 /// Resolve the header slot or staged player, then follow generational links
 /// in the same world. No borrowed unit escapes into the next callback.
 pub enum Roster {
+    Current,
     Player(u64),
     Slot(usize),
 }
@@ -641,6 +642,7 @@ impl super::player::PlayerQuery for UnitList {
     type Output = Vec<u64>;
     fn read(self, w: &crate::World, _: u64) -> Self::Output {
         let player = match self.source {
+            Roster::Current => crate::world::WorldView::from_world(w).and_then(|w| w.current_player()),
             Roster::Player(handle) => w.player_by_handle(handle).map(crate::world::PlayerView::from_player),
             Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
         };
@@ -664,6 +666,9 @@ impl Roster {
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
         match self {
+            Self::Current => {
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
+            }
             Self::Player(handle) => handle,
             Self::Slot(index) => crate::world::WorldView::from_world(world)
                 .and_then(|header| header.player(index))
