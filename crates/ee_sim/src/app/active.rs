@@ -221,14 +221,7 @@ impl<'a> Lists<'a> {
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
             Lists::World => with_world_mut(|world| world.with_active_lists(f)),
-            Lists::Session(owner) => {
-                let mut edit = Some(f);
-                let mut result = None;
-                owner.write(std::panic::Location::caller(), &mut |world| {
-                    result = Some(world.with_active_lists(edit.take().expect("one active list operation")));
-                });
-                result.expect("game world supplied the lists")
-            }
+            Lists::Session(owner) => owner.update(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }

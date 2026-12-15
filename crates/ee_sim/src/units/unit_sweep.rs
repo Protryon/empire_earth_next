@@ -433,7 +433,8 @@ impl UnitSweep {
     pub fn run(&mut self, owner: &dyn GameWorld, world: Option<WorldView<'_>>, finish: impl FnMut(u64)) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, owner, world, finish);
+        let (made, failed) =
+            self.sweep(&mut crate::units::sweep_game::UnitSweepHost(owner), call, owner, world, finish);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 

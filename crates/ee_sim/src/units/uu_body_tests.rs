@@ -368,7 +368,10 @@ impl UbHost for Mock {
         self.created.push(request);
         self.spawned.get(&request.class).copied().unwrap_or_default()
     }
-    fn swap_queues(&mut self, _old: u64, _new: u64) {}
+    fn swap_queues(&mut self, unit: u64, _new: u64) -> (u64, bool) {
+        let old = self.placement(unit).complex;
+        (old, self.placement(old).previous == 0)
+    }
     fn reset_production(&mut self, _unit: u64) {}
     fn remove(&mut self, unit: u64, reason: Removal) {
         self.log.push(Event::Remove(unit, reason))
