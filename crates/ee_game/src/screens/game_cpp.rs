@@ -1839,9 +1839,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
-    fn civh_set_exists(set: i64) -> bool = civ_direct::civh_set_exists;
-    fn civh_class_count() -> i64 = civ_direct::civh_class_count;
-    fn civh_set_contains(set: i64, kind: i64) -> bool = civ_direct::civh_set_contains;
     fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
     fn civh_upgrade(player: i32, kind: i64) -> usize = civ_direct::civh_upgrade;
     fn civh_put_range(up: usize, v: f32) = civ_direct2::civh_put_range;
@@ -2127,10 +2124,6 @@ shims! {
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
-    fn civc_types_clear() = civ_direct::civc_types_clear;
-    fn civc_collect(set: i64) = civ_direct::civc_collect;
-    fn civc_types_count() -> usize = civ_direct::civc_types_count;
-    fn civc_type_at(index: usize) -> i64 = civ_direct::civc_type_at;
     fn civc_class_upgrade(player: usize, kind: i64) -> usize = civ_direct::civc_class_upgrade;
     fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
