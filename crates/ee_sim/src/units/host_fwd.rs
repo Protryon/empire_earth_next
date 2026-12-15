@@ -174,8 +174,8 @@ pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
-#[derive(Default)]
 pub(super) struct UnitModel {
+    pub assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
@@ -183,17 +183,26 @@ pub(super) struct UnitModel {
 }
 
 pub(super) fn unit_model_state(unit: u64) -> UnitModel {
-    with_unit_and_class(unit, |w, u, class| UnitModel {
-        handle: crate::units::uu_body::linked_graphic(w, u, class).raw() as u64,
-        animation: u.complex.mAnimation as usize,
-        weapon_tag: u.complex.mWeaponTagPoint as usize,
-        frame: u.physical_model.frame,
-    })
-    .unwrap_or_default()
+    super::player_units::UnitQuery::Unit(unit)
+        .read(|world, handle| {
+            let record = world.units().get_by_handle(handle);
+            UnitModel {
+                assets: world.shared.clone(),
+                handle: record.map_or(0, |u| {
+                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                    crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
+                }),
+                animation: record.map_or(0, |u| u.complex.mAnimation as usize),
+                weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
+                frame: record.map_or(0, |u| u.physical_model.frame),
+            }
+        })
+        .expect("model query on a registered game")
 }
 
 pub(crate) fn unit_model(unit: u64) -> u64 {
-    unit_model_state(unit).handle
+    with_unit_and_class(unit, |w, u, class| crate::units::uu_body::linked_graphic(w, u, class).raw() as u64)
+        .unwrap_or_default()
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
