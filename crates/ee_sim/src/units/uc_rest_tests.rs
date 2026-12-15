@@ -494,3 +494,23 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
     let angles: Vec<_> = world.units().get(id).unwrap().complex.mOrbitals.iter().map(|o| o.angle).collect();
     assert_eq!(angles, [4.0 - TWO_PI, -4.0 + TWO_PI, PI, 1.0]);
 }
+
+#[test]
+fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
+    let mut world = crate::World::new();
+    let table = world.unit_classes_mut();
+    for (index, unit_type, domains, selectable) in [(1, 99, 0x81, true), (2, 12, 1, false), (3, 17, 4, true)] {
+        let mut c = crate::world::UnitClass::new();
+        c.fields.mUnitType = unit_type;
+        c.fields.mDomains = domains;
+        c.fields.mIsScenarioSelectable = selectable;
+        table.insert(crate::ids::ClassId::new(index), c);
+    }
+    for index in [3, 2, 4, 1] {
+        table.push_sorted_type(crate::ids::ClassId::new(index));
+    }
+    assert_eq!(
+        selectable_types(table),
+        [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
+    );
+}

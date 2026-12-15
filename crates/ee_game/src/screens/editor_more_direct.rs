@@ -28,7 +28,6 @@ pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
     Some(match op {
         EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
         EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
-        EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT => ee_sim::units::uc_rest::ee_units_unit_type_count() as i32,
         EE_SCREENS_SEET_OP_TECH => crate::screens::editor_sorted::tech_at(i[2]),
         _ => return None,
     })

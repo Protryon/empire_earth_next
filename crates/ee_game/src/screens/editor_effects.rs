@@ -54,10 +54,6 @@ pub const EE_SCREENS_SEET_OP_GRAPHIC: u32 = 70;
 /// -> the computer player behaviours' count / the behaviour i2's value i3 (`EE_SCREENS_SEET_B_*`).
 pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
 pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;
-/// -> the unit types' count / the type i2's: -1 not scenario selectable, else its domain (`EE_SCREENS_SEET_D_*`),
-/// its unit type into i2 and its name string into i3.
-pub const EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: u32 = 73;
-pub const EE_SCREENS_SEET_OP_UNIT_TYPE: u32 = 74;
 /// -> the unit type i2's name string.
 pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
 /// The editor's technologies kept by the host (the tree's nodes shown in the editor and the epochs, sorted by
@@ -104,10 +100,25 @@ pub const EE_SCREENS_SEET_B_FLOAT_MIN: i32 = 5;
 pub const EE_SCREENS_SEET_B_FLOAT_MAX: i32 = 6;
 pub const EE_SCREENS_SEET_B_FLOAT_SCALE: i32 = 7;
 
-/// A unit type's domain: air, sea, land.
-pub const EE_SCREENS_SEET_D_AIR: i32 = 0;
-pub const EE_SCREENS_SEET_D_SEA: i32 = 1;
-pub const EE_SCREENS_SEET_D_LAND: i32 = 2;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FavoriteDomain {
+    Air,
+    Sea,
+    Land,
+}
+
+impl FavoriteDomain {
+    pub(crate) fn of(domains: u8) -> Self {
+        use ee_sim::unit_ids::EEUnitMovementFlag;
+        if domains & EEUnitMovementFlag::kMovementAir as u8 != 0 {
+            Self::Air
+        } else if domains & EEUnitMovementFlag::kMovementSea as u8 != 0 {
+            Self::Sea
+        } else {
+            Self::Land
+        }
+    }
+}
 
 /// The type slots (`EESETSEffectType`'s virtuals): ChangeAction, Store, VirtualC (hide), Load, Show, UpdateName.
 pub const EE_SCREENS_SEET_CHANGE_ACTION: u32 = 1;
@@ -558,11 +569,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn behavior(&mut self, k: u32, what: i32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what)
-    }
-    /// The unit type list's entry `k`: (its domain or -1 when it is not scenario selectable, its unit type).
-    pub(crate) fn unit_type(&mut self, k: u32) -> (i32, i32) {
-        let (r, i, _) = self.call(EE_SCREENS_SEET_OP_UNIT_TYPE, 0, [0, 0, k as i32, 0], [0.0; 4]);
-        (r, i[2])
     }
     /// The editor's technologies (the host's sorted list).
     pub(crate) fn techs(&mut self) -> Vec<i32> {

@@ -67,12 +67,6 @@ pub const EE_SCREENS_SEETX_GRAPHIC_ID: u32 = 38;
 pub const EE_SCREENS_SEETX_GRAPHIC_NAME: u32 = 39;
 /// `gCPBehaviors[i0]`'s field `EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_*`.
 pub const EE_SCREENS_SEETX_BEHAVIOR: u32 = 40;
-/// `gUnitClassTable[GetUnitTypes()[i0]]` (found); a class p0's `mIsScenarioSelectable == true`, `mUnitType`,
-/// `mDomains`.
-pub const EE_SCREENS_SEETX_UNIT_TYPE_CLASS: u32 = 48;
-pub const EE_SCREENS_SEETX_CLASS_SELECTABLE: u32 = 49;
-pub const EE_SCREENS_SEETX_CLASS_TYPE: u32 = 50;
-pub const EE_SCREENS_SEETX_CLASS_DOMAINS: u32 = 51;
 /// The kept technologies (`sSeetTechs`): cleared, `gTechTree.GetNodeIDs` into them, `EEEpochCount()`, i0 pushed,
 /// their count, technology i0, node i0's `mShowInEditor == true`, its `mMakesUnit == false`, entry i0 erased,
 /// sorted by name (`SeetTechNameLess`).
@@ -245,9 +239,6 @@ pub const EE_SCREENS_TRGX_R_SETS_SUB_SELECT: u32 = 916;
 pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
 
 // ---- numbers of the C++
-/// `kMovementAir`, `kMovementSea`.
-const MOVEMENT_AIR: i32 = 1;
-const MOVEMENT_SEA: i32 = 4;
 /// `kUnitCategoryProjectile`, `kUnitCategoryMissile`.
 const CATEGORY_PROJECTILE: i32 = 9;
 const CATEGORY_MISSILE: i32 = 0xc;
@@ -460,21 +451,6 @@ pub fn seet(
                 EE_SCREENS_SEET_B_FLOAT_SCALE
             };
             st(x, EE_SCREENS_SEETX_BEHAVIOR + field as u32, [0; 3], [i[2], 0, 0, 0])
-        }
-        EE_SCREENS_SEET_OP_UNIT_TYPE => {
-            let class = find(x, EE_SCREENS_SEETX_UNIT_TYPE_CLASS, 0, 0, [i[2], 0, 0, 0]);
-            if st(x, EE_SCREENS_SEETX_CLASS_SELECTABLE, [class, 0, 0], [0; 4]) == 0 {
-                return Some(-1);
-            }
-            i[2] = st(x, EE_SCREENS_SEETX_CLASS_TYPE, [class, 0, 0], [0; 4]);
-            let domains = st(x, EE_SCREENS_SEETX_CLASS_DOMAINS, [class, 0, 0], [0; 4]);
-            if domains & MOVEMENT_AIR == MOVEMENT_AIR {
-                EE_SCREENS_SEET_D_AIR
-            } else if domains & MOVEMENT_SEA == MOVEMENT_SEA {
-                EE_SCREENS_SEET_D_SEA
-            } else {
-                EE_SCREENS_SEET_D_LAND
-            }
         }
         EE_SCREENS_SEET_OP_TECHS => {
             // the tree's nodes and the epochs, those shown in the editor (i2: and making no unit, the condition

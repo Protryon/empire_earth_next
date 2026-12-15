@@ -16,6 +16,7 @@ struct Mock {
     model: crate::screens::editor_form::SharedEditorModel,
     log: Vec<(u32, [i32; 4], Vec<u8>)>,
     requested_names: Vec<NameList>,
+    unit_types: Vec<ee_sim::units::uc_rest::ScenarioUnitType>,
     name_count: Option<usize>,
     effect_texts: HashMap<i32, Vec<u8>>,
     objects: Vec<u32>,
@@ -23,6 +24,10 @@ struct Mock {
 }
 
 impl SeplHost for Mock {
+    fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
+        self.unit_types.clone()
+    }
+
     fn target_names(&mut self, kind: NameList) -> Vec<Vec<u8>> {
         self.requested_names.push(kind);
         (0..self.name_count.unwrap_or(4)).map(|i| format!("Target {i}").into_bytes()).collect()
@@ -394,4 +399,25 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
         assert_eq!(c.text_int(3), -423);
         assert!(!c.model.lock().trigger_draft.effect_captions[3].visible);
     });
+}
+
+#[test]
+fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
+    use ee_sim::units::uc_rest::ScenarioUnitType;
+    let mut m = Mock {
+        unit_types: [(17, 5), (13, 2), (8, 4), (9, 0x81)]
+            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains })
+            .to_vec(),
+        ..Default::default()
+    };
+    let mut e =
+        EeScenarioEffectFields { mAIAction: 6, mObject: 9, mIntValue1: 13, mIntValue2: 8, ..Default::default() };
+    let ai = AiTypes::default();
+    run(&mut m, &mut e, |c| ai.call(c, EE_SCREENS_SEET_LOAD));
+    let names = ops(&m, EE_SCREENS_SEET_OP_UNIT_NAME);
+    assert_eq!(names.iter().map(|i| i[2]).collect::<Vec<_>>(), [17, 9, 13, 8]);
+    let draft = &m.model.lock().trigger_draft;
+    assert_eq!(draft.effect_choices[1].selected, Some(1));
+    assert_eq!(draft.effect_choices[2].selected, Some(0));
+    assert_eq!(draft.effect_choices[3].selected, Some(0));
 }
