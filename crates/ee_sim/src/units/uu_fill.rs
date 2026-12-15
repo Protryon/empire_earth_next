@@ -99,8 +99,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
         (input, h.active_capture(w))
     });
     let out: EeCombatBallisticOut = ballistic(&i);
-    if let Some(owner) = recording {
-        let mut r = Record::for_recording(TAG_CBBP, owner);
+    if let Some(mut r) = recording.record(TAG_CBBP) {
         write_ballistic_in(&mut r, &i);
         write_ballistic_out(&mut r, &out);
         h.commit(&r);
@@ -138,8 +137,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
         (input, h.active_capture(w))
     });
     let result = can_heal(&i);
-    if let Some(owner) = recording {
-        let mut r = Record::for_recording(TAG_CBCH, owner);
+    if let Some(mut r) = recording.record(TAG_CBCH) {
         write_can_heal_in(&mut r, &i);
         r.i32(result);
         h.commit(&r);
@@ -181,8 +179,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
         }
     }
     let out: EeCombatLaunchOut = launch(&i, &chain);
-    if let Some(owner) = recording {
-        let mut r = Record::for_recording(TAG_CBAP, owner);
+    if let Some(mut r) = recording.record(TAG_CBAP) {
         write_launch_in(&mut r, &i);
         for step in &chain {
             step.iter().for_each(|&v| r.f32(v));

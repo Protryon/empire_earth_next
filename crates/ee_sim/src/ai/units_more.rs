@@ -1722,7 +1722,7 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = fill_tiles(s, ends, host_ops::wall_line);
+    let n = fill_tiles(s, ends, |t| host_ops::wall_line(t, &crate::ai::lua_host::session(l).shared.recording));
     charge(l, s, COST_CALL + n * COST_FIELD * 2);
     push_tiles(l, s);
     1
@@ -1740,7 +1740,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         return 2;
     }
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = fill_tiles(s, ends, host_ops::wall_line);
+    let n = fill_tiles(s, ends, |t| host_ops::wall_line(t, &crate::ai::lua_host::session(l).shared.recording));
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
     let blocked = host_ops::wall_blocked(me_ptr, s, input.map().map_or(0, |m| m.handle()));
     l.push_boolean(blocked);

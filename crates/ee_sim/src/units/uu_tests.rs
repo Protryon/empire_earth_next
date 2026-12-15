@@ -310,7 +310,14 @@ impl UuHost for Mock {
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
-    fn tile_line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, _ends: bool, _thin: bool) -> Vec<Tile> {
+    fn tile_line(
+        &mut self,
+        _: &crate::units::uu_line::CombatCapture,
+        [x1, y1]: Tile,
+        [x2, y2]: Tile,
+        _ends: bool,
+        _thin: bool,
+    ) -> Vec<Tile> {
         self.lines.push((x1, y1, x2, y2));
         // a straight horizontal line, enough for the tests
         let step = if x2 >= x1 { 1 } else { -1 };
@@ -394,8 +401,11 @@ impl UuHost for Mock {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
-        crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
+    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
+        (
+            crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry)))),
+            Default::default(),
+        )
     }
     fn goal_kind(&mut self, _unit: u64) -> i32 {
         -1
@@ -521,15 +531,15 @@ fn a_wall_line_extends_along_the_players_walls() {
     extend_wall(&mut m, [4, 5], [5, 5], 1, 9, &mut out);
     assert_eq!(out, vec![[8, 5], [7, 5], [6, 5]]);
     let mut out = Vec::new();
-    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], 1, 9, &mut out), 0);
+    assert_eq!(extend_wall_line(&mut m, &Default::default(), &[[3, 5], [5, 5]], 1, 9, &mut out), 0);
     // nothing before (3, 5); after (5, 5) the line's steps of two: (7, 5), then (9, 5) holds no wall
     assert_eq!(out, vec![[3, 5], [5, 5], [7, 5]]);
     // a single tile beside one wall: extended to it
     let mut out = Vec::new();
-    extend_wall_line(&mut m, &[[9, 5]], 1, 9, &mut out);
+    extend_wall_line(&mut m, &Default::default(), &[[9, 5]], 1, 9, &mut out);
     assert_eq!(out, vec![[6, 5], [7, 5], [8, 5], [9, 5]]);
-    assert_eq!(wall_line(&mut m, [2, 2], [2, 2]), vec![[2, 2]]);
-    assert_eq!(wall_line(&mut m, [2, 2], [5, 2]), vec![[2, 2], [3, 2], [4, 2], [5, 2]]);
+    assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [2, 2]), vec![[2, 2]]);
+    assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [5, 2]), vec![[2, 2], [3, 2], [4, 2], [5, 2]]);
     assert_eq!(m.lines, vec![(2, 2, 5, 2)]);
 }
 
@@ -718,7 +728,7 @@ fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
 fn a_fan_of_lines_is_sorted_by_row_and_unique() {
     use crate::units::uu_place::fan_tiles;
     let mut m = Mock::with_tiles(16, 16);
-    let tiles = fan_tiles(&mut m, [4.5, 4.5], 3.0, 0.0, 0.0, 2);
+    let tiles = fan_tiles(&mut m, &Default::default(), [4.5, 4.5], 3.0, 0.0, 0.0, 2);
     // three rays at angle 0: one line (the later rays end where the first did)
     assert_eq!(tiles, vec![[7, 4], [6, 4], [5, 4], [4, 4]]);
     assert_eq!(m.lines.len(), 1);

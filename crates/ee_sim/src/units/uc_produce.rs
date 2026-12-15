@@ -456,8 +456,18 @@ pub(crate) mod game {
             crate::units::uca_air::carrier_aircraft(self, carrier, -1);
         }
         fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
-            let [tx, ty] = self.tile_coords(created);
-            crate::units::uu_line::tile_line_recorded(&mut crate::units::uu_line::game_host(), tx, ty, x, y, true, true)
+            let (from, capture) = crate::units::uu_cases::read_records(|view| {
+                let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+                (from, crate::units::uu_line::CombatCapture::new(&view.0.shared.recording))
+            });
+            crate::units::uu_line::tile_line_recorded(
+                &mut crate::units::uu_line::game_host(),
+                &capture,
+                from,
+                [x, y],
+                true,
+                true,
+            )
         }
     }
     impl UcRust for Game {

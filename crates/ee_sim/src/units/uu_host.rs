@@ -174,14 +174,19 @@ impl UuHost for Game {
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
         crate::units::uu_world::line_blocked(self, x1, y1, x2, y2).0
     }
-    fn tile_line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, ends: bool, thin: bool) -> Vec<Tile> {
-        // `EEGetTileLine` (uu_line.rs: one call, its CBTL record written once)
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile> {
         let tiles = crate::units::uu_line::tile_line_recorded(
             &mut crate::units::uu_line::game_host(),
-            x1,
-            y1,
-            x2,
-            y2,
+            capture,
+            from,
+            to,
             ends,
             thin,
         );
@@ -258,13 +263,14 @@ impl UuHost for Game {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
         crate::astar::cm_queries::are_connected(first, second, flags)
     }
-    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
+    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
         super::rec::MapSource::Published
-            .read(|_, map| {
+            .read(|w, map| {
                 let regions = map.unit_regions_ref().expect("published unit regions");
-                super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
+                let occupied = super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
                     regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
-                })
+                });
+                (occupied, crate::units::uu_line::CombatCapture::new(&w.shared.recording))
             })
             .expect("naval path requires a published region table")
     }
@@ -485,7 +491,7 @@ impl UuWorld for Game {
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
         super::rec::MapSource::Published
-            .read(|_, map| {
+            .read(|w, map| {
                 let regions = map.unit_regions_ref().expect("published unit regions");
                 super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
                     if let Some(region) = regions.region(rx as u32, ry as u32) {

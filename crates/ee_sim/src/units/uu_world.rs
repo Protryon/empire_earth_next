@@ -254,7 +254,7 @@ pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]
 /// `EEGetUnitTiles` (0x248fe4): the tiles a unit covers widened by `margin`: a building's footprint, a ship's line
 /// along its heading (`EEGetTileLine` with both ends), else the disc around its position (appended).
 pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>, margin: f32) {
-    let u = view(h, unit);
+    let (u, capture) = h.read_placement(|r| (r.record(unit), r.capture()));
     if u.tile_x() == -10000 || u.tile_y() == -10000 {
         return;
     }
@@ -269,7 +269,7 @@ pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>,
         let p = h.position(unit);
         let front = [direction.x * 0.5 + p[0], direction.y * 0.5 + p[1]];
         let back = [direction.x * -0.5 + p[0], direction.y * -0.5 + p[1]];
-        *out = h.tile_line(floor(front[0]), floor(front[1]), floor(back[0]), floor(back[1]), true, false);
+        *out = h.tile_line(&capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
     } else {
         let p = h.position(unit);
         tiles_near_point(p[0], p[1], margin + class.inner(), out);
@@ -760,8 +760,10 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
-    let unit_type = UuClassView(h.class(class).fields, class).unit_type();
-    let line = wall_line(h, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
+    let (unit_type, capture) =
+        h.read_placement(|r| (UuClassView(r.class_record_for(class).fields, class).unit_type(), r.capture()));
+    let line =
+        wall_line(h, &capture, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
     let mut tiles = Vec::new();
     extend_wall_line(h, &line, player, unit_type, &mut tiles);
     let map = h.map();
@@ -937,7 +939,7 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     x2: i32,
     y2: i32,
 ) -> (bool, Option<u64>, i32, i32) {
-    let map = h.map();
+    let (map, capture) = h.read_placement(|r| (r.map_handle(), r.capture()));
     let from = h.map_tile(map, x1, y1);
     let to = h.map_tile(map, x2, y2);
     let mut last_y = 0;
@@ -947,7 +949,7 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     if from == 0 || to == 0 {
         return (blocked, blocker, last_x, last_y);
     }
-    let line = h.tile_line(x1, y1, x2, y2, false, true);
+    let line = h.tile_line(&capture, [x1, y1], [x2, y2], false, true);
     last_y = y1;
     let height = h.tile_height(from);
     let mut above = |h: &mut H, x: i32, y: i32| {

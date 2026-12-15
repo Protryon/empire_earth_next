@@ -82,11 +82,16 @@ pub(super) fn forest_at(x: i32, y: i32) -> bool {
     record().is_some_and(|cm| cm.area_at(crate::astar::cm_queries::CmArea::Forest, x, y) != 0)
 }
 
-pub(super) fn wall_line(t: &mut EeAiUnitsTiles) -> i64 {
+pub(super) fn wall_line(t: &mut EeAiUnitsTiles, recording: &std::sync::Arc<crate::app::capture::Recording>) -> i64 {
     let (from, to) = ([t.from[0] as i32, t.from[1] as i32], [t.to[0] as i32, t.to[1] as i32]);
-    let n = crate::units::uu_note::Note::begin(37);
+    let n = crate::units::uu_note::Note::for_recording(37, Some(recording));
     n.i(from[0].into()).i(from[1].into()).i(to[0].into()).i(to[1].into());
-    let tiles = crate::units::uu::wall_line(&mut crate::units::uu_host::Game, from, to);
+    let tiles = crate::units::uu::wall_line(
+        &mut crate::units::uu_host::Game,
+        &crate::units::uu_line::CombatCapture::new(recording),
+        from,
+        to,
+    );
     n.t(&tiles);
     drop(n);
     tiles_out(t, tiles.iter().map(|p| (p[0] as i32, p[1] as i32)).collect())
