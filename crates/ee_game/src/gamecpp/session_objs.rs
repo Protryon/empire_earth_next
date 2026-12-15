@@ -421,8 +421,9 @@ pub(super) struct Frame {
 impl Frame {
     /// Retain the transport's world for one message, without holding the
     /// session table across dispatch or a reentrant disconnect.
-    pub(super) fn message_world(&self) -> Option<Arc<SharedWorld>> {
-        sessions().live.get(&self.comms)?.world.upgrade()
+    pub(super) fn message_world(&self, active: &Arc<SharedWorld>) -> Option<Arc<SharedWorld>> {
+        let world = sessions().live.get(&self.comms)?.world.upgrade()?;
+        Arc::ptr_eq(&world, active).then_some(world)
     }
 
     /// Draw only from the game that registered this transport. A trace
@@ -816,15 +817,16 @@ mod tests {
         let weak = Arc::downgrade(&first);
         let id = sessions().insert(42, Role::Client(client_record()), &first);
         let frame = Frame::new(id, false);
-        let live = frame.message_world().unwrap();
+        let second = Arc::new(SharedWorld::default());
+        assert!(frame.message_world(&second).is_none());
+        let live = frame.message_world(&first).unwrap();
         assert!(Arc::ptr_eq(&first, &live));
         sessions().live.remove(&id);
         drop(first);
 
-        let second = Arc::new(SharedWorld::default());
         let replacement = sessions().insert(42, Role::Client(client_record()), &second);
-        assert!(frame.message_world().is_none());
-        assert!(Arc::ptr_eq(&second, &Frame::new(replacement, false).message_world().unwrap()));
+        assert!(frame.message_world(&live).is_none());
+        assert!(Arc::ptr_eq(&second, &Frame::new(replacement, false).message_world(&second).unwrap()));
         assert!(Arc::ptr_eq(&live, &weak.upgrade().unwrap()));
         drop(live);
         assert!(weak.upgrade().is_none());
