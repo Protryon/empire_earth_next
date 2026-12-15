@@ -440,23 +440,36 @@ fn the_host_protocol_carries_long_lists_whole() {
 }
 
 #[test]
+fn ghost_creation_requires_a_live_class_and_player() {
+    let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
+    assert!(GhostInit::new(record, 0, 7).is_none());
+    assert!(GhostInit::new(record, 12, 0).is_none());
+    let init = GhostInit::new(record, 12, 7).unwrap();
+    assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+}
+
+#[test]
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.unit.mResourceAmount = 128;
     let (_, h) = world.units_mut().insert(u, false);
     let mut g =
         EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
     g.placement[1][3] = 42.0;
-    restore_ghost(&mut world, h, &g);
-    assert_eq!(made_ghost(&world, 42), Some(h));
-    assert_eq!(made_ghost(&world, 41), None);
+    let restored = g.apply(&mut world, h);
+    assert_eq!(restored, GhostHandle { unit: h, complex: h });
+    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost == restored));
+    assert!(matches!(request_ghost(&world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
     assert_eq!(u.as_handle(), h);
     assert!(!u.rts.mIsValid);
     assert!(u.complex.mIsBuilt);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
+    world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0));
 }
 
 #[test]
