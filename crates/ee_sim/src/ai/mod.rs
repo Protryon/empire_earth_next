@@ -23,6 +23,8 @@
 
 pub mod binding_trace;
 pub mod chat;
+mod inputs;
+pub use inputs::Inputs;
 pub mod json;
 pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
@@ -65,6 +67,8 @@ mod golden_lua;
 /// is already borrowed, so these short operations use their own locks.
 #[derive(Debug, Default)]
 pub struct Session {
+    inputs: std::sync::OnceLock<Inputs>,
+    switches: std::sync::OnceLock<switches::Switches>,
     pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
     reflexes: reflex_times::ReflexTimes,

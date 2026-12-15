@@ -82,6 +82,11 @@ impl Default for Player {
 }
 
 impl Player {
+    /// The configured AI switches used by this registered player's decisions and game log.
+    pub fn ai_switches(&self) -> &crate::ai::switches::Switches {
+        self.ai_session().switches()
+    }
+
     pub(crate) fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
         self.ai_session.as_ref().expect("AI callback on unregistered player")
     }

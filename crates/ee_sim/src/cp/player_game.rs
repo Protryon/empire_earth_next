@@ -91,13 +91,13 @@ impl Cp {
         pw::is_epoch(id as i32)
     }
     fn cheat_on(&self, cheat: i64) -> bool {
-        crate::ai::personality::cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
+        self.session().switches().cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
     }
     fn id(&self) -> u64 {
         self.ctx.player_id as u64
     }
     fn experiment(&self, name: &str) -> bool {
-        crate::ai::personality::experiment(self.id(), name)
+        self.session().switches().experiment(self.id(), name)
     }
     fn next_state(&self) -> *mut c_void {
         self.cp_objects().mNextState.cast()
@@ -265,7 +265,7 @@ fn ee_cp_pl_init(player: u64) {
         .get(difficulty as usize)
         .map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(&ctx.session);
-    let cheat = crate::ai::personality::cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat = ctx.session.switches().cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     // The settings and cheat lookups above may access the World.
     crate::units::player::with_player_mut(player, |pl| {
         let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
@@ -512,18 +512,18 @@ fn tech_id(node: u64) -> i64 {
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
 pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
-    let (player_id, has_tree, difficulty) = super::Owner::Player(player)
+    let (player_id, has_tree, difficulty, session) = super::Owner::Player(player)
         .read(|world, p| {
             let difficulty =
                 crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
-            (p.raw_id() as u64, p.objects.mTechnologies.is_some(), difficulty)
+            (p.raw_id() as u64, p.objects.mTechnologies.is_some(), difficulty, p.ai_session().clone())
         })
         .expect("ee_sim::cp: null player handle");
     let epoch = node != 0 && {
         let id = tech_id(node);
         id >= 0 && id < crate::tech::tech_ids::ee_tech_epoch_count() as i64
     };
-    if epoch && has_tree && crate::ai::personality::cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
+    if epoch && has_tree && session.switches().cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
         return true;
     }
     let Some(refs) = crate::units::player::refs_of(player) else { return false };
@@ -702,7 +702,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
         cp.ctx.edit_fields(|f| f.mBuildingDamaged = true);
     }
     let complex = uid.and_then(|id| read_unit(id, |w, u| u.complex_unit_handle_in(w))).unwrap_or(0);
-    if attacker > 0 && crate::ai::personality::naval_flee_on(cp.id()) && !building && complex != 0 {
+    if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
         let last = cp
             .enemy_damage(attacker, |world, _| {
                 if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
@@ -729,7 +729,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
                 (human, cp.cp_handle().danger_response(world, id))
             });
             if let Some((human, Some(militia))) = response {
-                if human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()) {
+                if human || cp.experiment("flee") || cp.session().switches().militia_on(cp.id()) {
                     crate::ai::next_game::reflex::ee_ai_next_note_danger(
                         cp.cp_handle(),
                         unit,
@@ -1139,7 +1139,7 @@ fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     let (difficulty, cheating, cost100, aggression, extra) = cp.ctx.read_fields(|f| {
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     });
-    let cheats = crate::ai::personality::cheats(id, cp.ctx.lobby_options().mDifficulty);
+    let cheats = cp.session().switches().cheats(id, cp.ctx.lobby_options().mDifficulty);
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
@@ -1148,13 +1148,12 @@ fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
-    // SAFETY: Rust's static experiment text
-    let exp = crate::ai::personality::experiment_names(id);
+    let exp = cp.session().switches().experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
-        String::from_utf8_lossy(&crate::ai::personality::rule(id).id),
+        String::from_utf8_lossy(&cp.session().switches().rule(id).id),
         crate::ai::switches::cheat_names(cheats),
-        i32::from(crate::ai::personality::demand_split_on(id)),
+        i32::from(cp.session().switches().demand_split_on(id)),
         exp.to_string_lossy(),
     )
     .into_bytes();

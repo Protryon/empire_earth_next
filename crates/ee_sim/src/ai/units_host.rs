@@ -11,7 +11,6 @@ use std::ffi::c_void;
 
 use super::more::{EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
 use super::*;
-use crate::ai::personality;
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::continent::EeAStarContinentList;
 use crate::world::UnitView;
@@ -206,11 +205,12 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         .wrapping_add(fields.mShareBonus)
         .wrapping_add(g.world.player_population_limit() as i32);
     let id = g.me.id() as u64;
-    let cheats = personality::cheats(id, g.world.lobby_options().get().mDifficulty);
+    let settings = g.me.player().ai_session().switches();
+    let cheats = settings.cheats(id, g.world.lobby_options().get().mDifficulty);
     for k in 0..7 {
         t.cheats[k] = cheats & (1 << k) != 0;
     }
-    let p = personality::rule(id);
+    let p = settings.rule(id);
     let n = p.id.len().min(127);
     for (slot, &c) in t.id.iter_mut().zip(&p.id[..n]) {
         *slot = c as _;
@@ -218,8 +218,8 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     t.id[n] = 0;
     t.epoch_pressure_start = p.epoch_pressure_start;
     t.epoch_pressure_full = p.epoch_pressure_full;
-    t.stone_span = personality::stone_span(id);
-    t.safe_bonus = personality::safe_bonus(id);
+    t.stone_span = settings.stone_span(id);
+    t.safe_bonus = settings.safe_bonus(id);
     t.surplus = p.surplus as i32;
     t.surplus_cut = p.surplus_cut;
     t.low_stock = p.low_stock as i32;
@@ -227,22 +227,22 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     t.max_citizen_share = p.max_citizen_share;
     t.wood_slots = p.wood_slots as i32;
     t.moves_per_cycle = p.moves_per_cycle as i32;
-    t.demand_split = personality::demand_split_on(id);
-    t.coast_fishing = personality::coast_fishing_on(id);
-    t.forage_patches = personality::forage_patches_on(id);
-    t.claim_range = personality::claim_range_on(id);
-    t.claim_needed = personality::claim_needed_on(id);
-    t.early_town_centers = personality::early_town_centers(id);
-    t.early_trainers = personality::early_trainers(id);
-    t.patch_expand = personality::patch_expand_on(id);
+    t.demand_split = settings.demand_split_on(id);
+    t.coast_fishing = settings.coast_fishing_on(id);
+    t.forage_patches = settings.forage_patches_on(id);
+    t.claim_range = settings.claim_range_on(id);
+    t.claim_needed = settings.claim_needed_on(id);
+    t.early_town_centers = settings.early_town_centers(id);
+    t.early_trainers = settings.early_trainers(id);
+    t.patch_expand = settings.patch_expand_on(id);
     t.standing_army = p.standing_army;
     t.army_floor = p.army_floor;
-    t.militia = personality::militia_on(id);
-    t.militia_towers = personality::militia_towers_on(id);
-    t.prehistoric_army = personality::prehistoric_army(id);
-    t.prehistoric_peace = personality::prehistoric_peace_on(id);
-    t.stone_peace = personality::stone_peace_on(id);
-    t.naval_flee = personality::naval_flee_on(id);
+    t.militia = settings.militia_on(id);
+    t.militia_towers = settings.militia_towers_on(id);
+    t.prehistoric_army = settings.prehistoric_army(id);
+    t.prehistoric_peace = settings.prehistoric_peace_on(id);
+    t.stone_peace = settings.stone_peace_on(id);
+    t.naval_flee = settings.naval_flee_on(id);
     let row = |i: usize| ee_data::tables::cp_behavior(i);
     t.epoch_advance_time_scale = row(94).mFloatValue;
     let (f, d) = (row(124), row(125));

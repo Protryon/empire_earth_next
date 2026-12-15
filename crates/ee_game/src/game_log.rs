@@ -154,9 +154,10 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
         // the computer player's personality and cheats (ee_sim ai personality.rs)
         let (personality, cheats) = if ai != 0 {
             let id = u64::from(p.id());
-            let rule = ee_sim::ai::personality::rule(id);
+            let settings = p.player().ai_switches();
+            let rule = settings.rule(id);
             let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
-            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id, o.mDifficulty))
+            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
         } else {
             ("-".to_string(), "-".to_string())
         };

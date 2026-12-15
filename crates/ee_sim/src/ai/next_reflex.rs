@@ -166,7 +166,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
     // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
     let mut tower: Option<UnitView<'_>> = None;
-    if super::super::personality::militia_towers_on(player_id(me) as u64) {
+    if g.session.switches().militia_towers_on(player_id(me) as u64) {
         let mut best: i32 = -1;
         let mut cursor = Scan::new(g.t, &g.me);
         while let Some(u) = cursor.next_matching(|world, u| {
@@ -296,11 +296,11 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, 
             return;
         }
         let Some(foe) = g.world.player(attacker as usize) else { return };
-        if super::super::personality::militia_on(player_id(me) as u64) && militia_enabled {
+        if g.session.switches().militia_on(player_id(me) as u64) && militia_enabled {
             militia(&g, &citizen, &foe); // (ai.reflex{militia = false}: a script's own militia instead)
             return;
         }
-        if foe.player().objects.mHumanPlayer.is_null() && !experiment(me, c"flee") {
+        if foe.player().objects.mHumanPlayer.is_null() && !experiment(&g.session, me, c"flee") {
             return;
         }
         let (cx, cy) = xy(&citizen);

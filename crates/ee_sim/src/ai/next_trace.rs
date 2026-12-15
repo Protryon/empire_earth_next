@@ -607,7 +607,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
         );
-        if experiment(me, c"spending") {
+        if experiment(session, me, c"spending") {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
