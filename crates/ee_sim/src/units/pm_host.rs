@@ -13,7 +13,9 @@ use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
-use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
+use crate::units::pm::{
+    EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
+};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::pm_note;
 use crate::units::rec::with_unit_class;
@@ -162,13 +164,12 @@ fn game_tick(world: &crate::World) -> EeUnitsPmTick {
     out
 }
 
-pub(super) fn tick_snapshot(step: Option<u64>) -> (EeUnitsPmTick, crate::units::pm::StepInputs) {
-    use crate::units::pm::StepInputs;
+/// Resolve the caller's selected class independently of the unit's own
+/// class. The model, clock and the step inputs belong to one simulation read.
+pub(super) fn tick_snapshot(step: Option<(u64, u64)>) -> (EeUnitsPmTick, Option<(Kind, StepInputs)>) {
     let (mut out, inputs) = crate::world::game_hooks::with_world(|world| {
-        let tick = game_tick(world);
-        let inputs =
-            step.and_then(|obj| crate::units::rec::unit_in(world, obj)).map(StepInputs::from_unit).unwrap_or_default();
-        (tick, inputs)
+        let inputs = step.and_then(|(class, unit)| StepInputs::for_class(world, class, unit));
+        (game_tick(world), inputs)
     });
     out.trample_min = pm_flight::trample_min();
     (out, inputs)

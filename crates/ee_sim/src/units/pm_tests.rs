@@ -872,3 +872,22 @@ fn collision_rest_threshold_is_strict_for_mobile_units() {
     cx.mVelocity = 0.5;
     assert!(!linear_rest(&cx, 0.));
 }
+
+#[test]
+fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
+    use crate::world::unit_class_fields::PhysicsModelHandle;
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(ee_units_pm_model(Kind::Naval as i32) as usize);
+    let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCurrentPhysicsAction = 3;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let (kind, input) = StepInputs::for_class(&world, selected, handle).unwrap();
+    assert_eq!(kind, Kind::Naval);
+    assert_eq!(input.action, 3);
+    assert!(input.stationary);
+    assert!(StepInputs::for_class(&world, 0, handle).is_none());
+    world.units_mut().remove(id);
+    assert_eq!(StepInputs::for_class(&world, selected, handle).unwrap().1.action, 0);
+}
