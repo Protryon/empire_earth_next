@@ -191,6 +191,32 @@ returned zero for the epoch bound. The composition fixture supplied 15.
 separately. Changing the bound would change which technologies are
 researched, so compare gameplay against a reference before changing it.
 
+## Indirect World access after WorldOp removal
+
+The pass based on `0ed3adaaa` threads physics timing into player updates
+and shares a World borrow across related reads of units, players, groups,
+scenario events, AI schedules and map regions. Release the borrow before
+calling Lua, emitting events, or making other calls that can change the
+World. After a callback, resolve the next ID against the current arena.
+
+| Production static sites | Before | After |
+| --- | ---: | ---: |
+| ee_sim hooks | 272 | 267 |
+| ee_sim tokens | 93 | 67 |
+| ee_sim calls through thin wrappers | 393 | 339 |
+| ee_sim total | 758 | 673 |
+| ee_game | 144 | 140 |
+| ee_render | 11 | 11 |
+| Workspace | 913 | 824 |
+
+Run `python3 -I tools/port/unsafe_census.py --world-sites ee_sim` for
+locations and `python3 -I tools/port/unsafe_census.py --ratchet 0ed3adaaa`
+for a comparison. The census estimates indirect access from source.
+Wrapper detection depends on function names and body length. For example,
+merging the reload range cache read and write removes a hook and also
+moves two callers outside the thin-wrapper count. Runtime access frequency
+is unmeasured. Unit code still accounts for 455 of the 673 simulation sites.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop
