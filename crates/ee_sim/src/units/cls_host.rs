@@ -282,7 +282,7 @@ impl FlightHost for ClsGame {
     }
     fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
         UnitQueries { unit, class: 0 }
-            .inspect_link(|world, u| air::flight_target(world, u?, goal_obj::registered().is_some()))
+            .inspect_link(|world, u| air::flight_target(world, u?, world.goals().service.is_some()))
             .map(point)
     }
     fn drop_path(&mut self, unit: u64) {

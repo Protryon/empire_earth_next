@@ -79,6 +79,7 @@ impl Default for Goal {
 /// Arena of live simulation goals and the monotonic `sGoalCounter` (H7).
 #[derive(Debug)]
 pub struct Goals {
+    pub(crate) service: Option<crate::units::goal_obj::GoalServiceFn>,
     arena: Arena<GoalId, Goal>,
     counter: u32,
     /// Unit-test fallback for synthetic non-arena `u64` goal handles passed directly to kind-table helpers.
@@ -93,9 +94,15 @@ impl Default for Goals {
 }
 
 impl Goals {
+    /// Attach this session's game operations. Standalone worlds have no game callbacks.
+    pub fn set_service(&mut self, service: crate::units::goal_obj::GoalServiceFn) {
+        self.service = Some(service);
+    }
+
     /// Creates an empty goal arena with `sGoalCounter = 0`.
     pub fn new() -> Self {
         Self {
+            service: None,
             arena: Arena::new(),
             counter: 0,
             #[cfg(test)]

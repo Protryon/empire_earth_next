@@ -22,6 +22,7 @@ type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
 fn owned_world() -> WorldStore {
     let mut world = World::new();
+    world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
     // The cache may contain assets loaded before the game hooks were registered.
     // Bind this session to its existing slots before the first shared borrow.
     std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
