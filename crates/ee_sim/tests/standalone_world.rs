@@ -69,3 +69,48 @@ fn recording_access_is_independent_of_a_state_borrow() {
     });
     assert!(Arc::ptr_eq(&recording, &owner.recording()));
 }
+
+/// A restore callback is an input to one world. Scheduling another world's
+/// restore and random draws between ticks must not alter any later observation.
+#[test]
+fn interleaving_a_second_session_preserves_the_entire_input_trace() {
+    fn start(seed: u32) -> WorldAccess {
+        let owner = WorldAccess::new(World::new());
+        owner.shared().clock.publish();
+        owner.shared().fixups.after_load_world(Box::new(move |world| {
+            world.shared.random.set_seed(seed);
+            world.shared.clock.update(|clock| clock.mCurrentTick = 7);
+        }));
+        owner
+    }
+
+    fn step(owner: &WorldAccess, elapsed: i32) -> (u64, u32, i32, i32, u32) {
+        owner.shared().fixups.run(|task| assert!(owner.update(|world| task.apply(world)).is_none()));
+        owner.update(|world| {
+            world.note_tick();
+            world.shared.clock.update(|clock| {
+                clock.mCurrentTick += 1;
+                clock.mGameTime += elapsed;
+            });
+            let clock = world.shared.clock.snapshot().unwrap();
+            let draw = world.shared.random.generate_int(0, 1000);
+            (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.shared.random.seed())
+        })
+    }
+
+    let input = [62, 63, 62, 63, 125, 250];
+    let baseline = start(123);
+    let expected = input.map(|elapsed| step(&baseline, elapsed));
+    assert_eq!((expected[0].0, expected[0].1, expected[0].2), (1, 8, 62));
+    let replay = start(123);
+    let other = start(456);
+    for (elapsed, expected_tick) in input.into_iter().zip(expected) {
+        other.update(|world| {
+            world.shared.random.generate();
+            assert_eq!(step(&replay, elapsed), expected_tick);
+        });
+        step(&other, elapsed * 2);
+    }
+    assert_eq!(other.shared().clock.saved().mGameTime, 1250);
+    assert!(!game_hooks::is_installed());
+}

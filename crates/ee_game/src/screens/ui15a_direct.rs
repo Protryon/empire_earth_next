@@ -936,8 +936,12 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 
 pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
     let rect = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
-    let unit_type = r::uc(r::unit_class(unit)).mUnitType as u32;
-    let unit_id = r::rts(unit).mUnitID as i32;
+    let Some((unit_type, unit_id)) = r::read_unit(r::UnitKey::Handle(unit), |world, unit| {
+        let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+        Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
+    }) else {
+        return;
+    };
     crate::screens::game_actions_ffi::ee_screens_ga_select_units(lasso, &rect, mode as i32, unit_type, unit_id);
 }
 

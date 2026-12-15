@@ -30,7 +30,10 @@ pub(crate) fn square_ring(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = Note::for_session(if square { 20 } else { 19 }, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(if square { 20 } else { 19 }, source),
+        None => Note::begin(if square { 20 } else { 19 }),
+    };
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -47,7 +50,10 @@ pub(crate) fn square_ring_tiles(
     y: i32,
     radius: i32,
 ) -> Vec<Tile> {
-    let n = Note::for_session(33, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(33, source),
+        None => Note::begin(33),
+    };
     n.i(x.into()).i(y.into()).i(radius.into());
     let tiles = uu_tiles::square_ring_tiles(x, y, radius);
     n.t(&tiles);
@@ -63,7 +69,10 @@ pub fn tiles_in_radius(
     inclusive: bool,
     tiles: &mut Vec<Tile>,
 ) {
-    let n = Note::for_session(35, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(35, source),
+        None => Note::begin(35),
+    };
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
     uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
     n.t(tiles);
@@ -94,7 +103,7 @@ pub fn move_in_direction(
     direction: i32,
     distance: i32,
 ) -> [f32; 2] {
-    let n = Note::for_session(31, Session::current(Some(recording)));
+    let n = Note::for_recording(31, recording);
     n.f(x).f(y).i(direction.into()).i(distance.into());
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
@@ -110,7 +119,10 @@ pub(super) fn tile_direction(
     (x1, y1): (i32, i32),
     (x2, y2): (i32, i32),
 ) -> i32 {
-    let n = Note::for_session(14, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(14, source),
+        None => Note::begin(14),
+    };
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu_tiles::tile_direction(x1, y1, x2, y2);
     n.i(r.into());
@@ -160,7 +172,10 @@ pub fn block_ring(
     append: bool,
     square: bool,
 ) {
-    let n = Note::for_session(if square { 22 } else { 21 }, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(if square { 22 } else { 21 }, source),
+        None => Note::begin(if square { 22 } else { 21 }),
+    };
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -183,7 +198,10 @@ pub(crate) fn ring_corners(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = Note::for_session(if square { 25 } else { 24 }, Session::current(recording));
+    let n = match recording {
+        Some(source) => Note::for_recording(if square { 25 } else { 24 }, source),
+        None => Note::begin(if square { 25 } else { 24 }),
+    };
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -237,7 +255,7 @@ pub fn units_in_rectangle(
     bottom: f32,
     units: &mut Vec<u64>,
 ) -> i32 {
-    let n = Note::for_session(38, Session::current(Some(recording)));
+    let n = Note::for_recording(38, recording);
     n.f(left).f(top).f(right).f(bottom).us(units);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
@@ -566,7 +584,7 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 
 /// `EETurnAway` (32).
 pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
-    let n = Note::for_session(32, Session::current(Some(&shared.recording)));
+    let n = Note::for_recording(32, &shared.recording);
     n.i(direction.into()).i(spread.into());
     let r = uu::turn_away(&shared.random, direction, spread);
     n.i(r.into());
@@ -594,7 +612,10 @@ pub(crate) struct PlaceTileCheck {
 
 /// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
 pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>) {
-    let n = Note::begin(49);
+    let (site, session) = super::uu_cases::read_records(|reader| {
+        (uu_place::PlacementSite::read(reader, req.unit_type, req.tile), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(49, Some(session));
     n.pl(req.player)
         .u(req.unit)
         .i(req.unit_type.into())
@@ -603,17 +624,8 @@ pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>
         .i(u8::from(req.skip_player_checks).into());
     n.i(i64::from(req.ignore_owner));
     let mut f = None;
-    let ok = uu_place::can_place_unit_on_tile(
-        &mut Game,
-        req.player,
-        req.unit,
-        req.unit_type,
-        req.tile[0],
-        req.tile[1],
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-    );
+    let ok =
+        uu_place::check_site(&mut Game, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
     n.b(ok);
     (ok, f)
 }
@@ -711,10 +723,14 @@ pub fn dock_ship_placement(
     facing_only: bool,
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    let n = Note::begin(9);
-    n.p(point).c(unit_class).u(unit).i(i64::from(face_point)).i(i64::from(facing_only));
+    let (site, session) = super::uu_cases::read_records(|reader| {
+        (uu_place::DockSite::read(reader, unit_class, unit), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(9, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
+    n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
-    let found = uu_place::dock_ship_placement(&mut Game, point, unit_class, unit, face_point, facing_only, &mut t);
+    let found = uu_place::dock_ship_placement(&mut Game, point, site, face_point, facing_only, &mut t);
     *m = t.m;
     if n.on() {
         let yaw: f32 = with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| c.complex_fields().mLaunchYaw));
@@ -1018,7 +1034,7 @@ pub fn doppler_pitch_unnoted(volume: f32, velocity: f32, location: &[[f32; 4]; 4
 /// `EEEditorCanPlace` (72).
 pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
     let (site, session) = super::uu_cases::read_records(|reader| {
-        (uu_world::EditorSite::read(reader, unit_type, [x, y]), Session::from_world(reader.0))
+        (uu_place::PlacementSite::read(reader, unit_type, [x, y]), Session::from_world(reader.0))
     });
     let n = Note::for_session(72, Some(session));
     n.pl(player).i(unit_type.into()).p(at).i(x.into()).i(y.into());

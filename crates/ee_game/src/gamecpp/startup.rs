@@ -622,7 +622,7 @@ pub fn ee_gamecpp_startup_threads(
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
     super::app_direct_ops::new_graphics();
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
-    super::app_direct_ops::new_data_preloading();
+    super::app_direct_ops::new_data_preloading(owner, &shared);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
     let physics = crate::physics::new_physics(
         owner,
@@ -711,7 +711,7 @@ pub fn ee_gamecpp_startup_stop_sounds() {
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared under the world lock.
-pub fn ee_gamecpp_startup_clear_game() {
+pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
@@ -722,7 +722,7 @@ pub fn ee_gamecpp_startup_clear_game() {
     }
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     crate::gamecpp::app_direct::world_write_lock(w, true);
-    super::world::clear_g_world();
+    super::world::clear_g_world(owner);
     crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
@@ -1516,14 +1516,17 @@ pub fn ee_gamecpp_startup_game_objects(
     GAME_TIMER.store(timer, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let areas = session.shared.areas.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(&areas));
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
     verify(r == KESE_OK, 0x51f);
     generators
 }
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
-fn ee_gamecpp_startup_delete_game_objects(areas: &ee_sim::tech::area_records::AreaRecords) {
+fn ee_gamecpp_startup_delete_game_objects(
+    owner: &crate::sim_world::WorldCell,
+    areas: &ee_sim::tech::area_records::AreaRecords,
+) {
     ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
     super::app_direct::continents_shutdown();
     super::delete_cheat_codes();
@@ -1531,7 +1534,7 @@ fn ee_gamecpp_startup_delete_game_objects(areas: &ee_sim::tech::area_records::Ar
     super::delete_ui_manager();
     mouse_release_current();
     super::mouse_delete();
-    super::world::clear_g_world();
+    super::world::clear_g_world(owner);
     crate::rts::minimap::remove();
     crate::gamecpp::sim_calls::ae_clear(areas, false);
     crate::gamecpp::sim_calls::game_state_clear();

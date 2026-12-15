@@ -506,7 +506,7 @@ fn save_to_file(spec: &mut ee_base::fs::spec::EeFsSpec, time: u32) -> i64 {
 
 /// LoadGameState: a saved game file loaded into a game state; 9 when it failed.
 fn load_game_state(state: P, file: P) -> i64 {
-    if loader_load(state, file) {
+    if loader_load(state, file).is_some() {
         PF_OK
     } else {
         PS_NOT_LOADED
@@ -518,21 +518,22 @@ fn load_game_state(state: P, file: P) -> i64 {
 fn reload_saved_game(file: P) -> i64 {
     let st = game_state();
     super::state::ee_gamecpp_state_clear(st as *mut c_void);
-    let r = load_game_state(st, file);
-    if tail(st).mIsLoadedGame && r == PF_OK {
+    let Some(owner) = loader_load(st, file) else { return PS_NOT_LOADED };
+    if tail(st).mIsLoadedGame {
         if !crate::screens::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection();
         }
         crate::preload::ee_preload_wait_for_queue(super::globals::get!(gDataPreLoading));
-        super::world::clear_g_world();
+        super::world::clear_g_world(owner);
         super::world::ee_gamecpp_world_start_game(
+            owner,
             crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as *mut c_void,
             st as *mut c_void,
             true,
         );
         super::state::ee_gamecpp_state_reset(st as *mut c_void);
     }
-    r
+    PF_OK
 }
 
 /// The problems the lobby's last saved-game check found (the screens' `kScratchLLMissing`, a C++
@@ -730,13 +731,13 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: *mut c_void, other
 // ---------------------------------------------------------------------------------------------- the loader
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
-fn loader_load(state: P, file: P) -> bool {
+fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let source = ee_base::fs::CppFile(file as *mut c_void);
     let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
     ee_sim::scenario::store::during_load(scenario, || {
         if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
-            return false;
+            return None;
         }
         Pf(file).close();
         let result = load_game(state, memory.0, memory.0);
@@ -747,12 +748,12 @@ fn loader_load(state: P, file: P) -> bool {
 
 /// `EEGameStateLoader::Load`'s C++ entry.
 pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
-    loader_load(state as P, file as P)
+    loader_load(state as P, file as P).is_some()
 }
 
-fn load_game(st: P, header_file: P, file: P) -> bool {
+fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let header = super::persist_parts::Header::new();
-    let mut result = false;
+    let mut result = None;
     super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() {
@@ -770,19 +771,22 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
         let tags = header_tags(header.0);
         // port (decision D6): the chunks of a save older than 0.255 hold Windows-1252 text, converted as it loads
         ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin));
-        if restore_persistents(st, &tags, file) == PF_OK {
-            result = true;
+        // The destination owns every restored chunk and, on a reload,
+        // the subsequent teardown and installation of the new game.
+        let owner = crate::sim_world::cell();
+        if restore_persistents(owner, st, &tags, file) == PF_OK {
+            result = Some(owner);
         }
         // (EEGameState::FinishLoad(hmaj, hmin): empty)
         ee_base::ustring::ee_ustring_set_legacy_text_load(false);
     }
-    if !result {
+    if result.is_none() {
         super::utilities::ee_gamecpp_report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
         super::state::ee_gamecpp_state_clear(st as *mut c_void);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
-    tail(st).mIsLoadedGame = result;
+    tail(st).mIsLoadedGame = result.is_some();
     super::ts_lock(tail(st).mLock as P).write_unlock(&ee_base::ts::PlatHost);
     result
 }
@@ -800,10 +804,16 @@ fn read_persistent(file: P, out: &mut P, session: &std::sync::Arc<ee_sim::world:
 
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
-fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
+fn restore_persistents(owner: &crate::sim_world::WorldCell, st: P, tags: &[i32], file: P) -> i64 {
     use ee_sim::world::restore::Restorable;
     // Keep the destination queue stable while each chunk loads and posts UI progress.
-    let session = crate::sim_world::shared();
+    #[cfg(not(test))]
+    let session = owner.shared.clone();
+    #[cfg(test)]
+    let session = {
+        let _ = owner;
+        ee_sim::world::game_hooks::test_shared()
+    };
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;

@@ -26,6 +26,23 @@ const HALF_PI: f32 = 1.570_796_4;
 
 // ---- the site test ----
 
+pub(super) struct PlacementSite {
+    pub(super) position: Tile,
+    pub(super) unit_type: i32,
+    pub(super) class: crate::units::uu::EeUnitsUuClass,
+    pub(super) map: u64,
+    pub(super) tile: u64,
+}
+
+impl PlacementSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
+        let map = reader.map_handle();
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        let tile = reader.tile_handle(map, position);
+        Self { position, unit_type, class, map, tile }
+    }
+}
+
 /// `EECanPlaceUnitOnTile` (0x24f264): whether a unit of `unit_type` may be placed at (`x`, `y`): on the map; for a
 /// land class, reachable from `unit`'s continent, or (unless `skip_player_checks`) the player's selection's; seen by
 /// a player that keeps a visibility map; four neighbours on the map; a terrain the class takes, flat unless it builds
@@ -43,12 +60,21 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     ignore_owner: bool,
     flag: &mut Option<bool>,
 ) -> bool {
-    let (map, tile, cls) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let tile = reader.tile_handle(map, [x, y]);
-        let class = reader.class_at(unit_type as usize).unwrap_or_default();
-        (map, tile, UuClassView(class.fields, 0))
-    });
+    let site = h.read_placement(|reader| PlacementSite::read(reader, unit_type, [x, y]));
+    check_site(h, player, unit, site, skip_player_checks, ignore_owner, flag)
+}
+
+pub(super) fn check_site<H: UuHost + ?Sized>(
+    h: &mut H,
+    player: u64,
+    unit: u64,
+    site: PlacementSite,
+    skip_player_checks: bool,
+    ignore_owner: bool,
+    flag: &mut Option<bool>,
+) -> bool {
+    let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
+    let cls = UuClassView(class.fields, 0);
     let mut result = tile != 0;
     if tile == 0 {
         return result;
@@ -266,25 +292,42 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
     out
 }
 
+/// The producer's complex body may be distinct from the original unit that
+/// receives the launch yaw. Read both from one generation of the arena.
+pub(super) struct DockSite {
+    unit: u64,
+    pub actor: UuView,
+    pub class: UuClassView,
+    producer: UuView,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl DockSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, class: u64, unit: u64) -> Self {
+        let class = UuClassView(reader.class_record_for(class).fields, class);
+        let actor = reader.record(unit);
+        let capture = reader.capture();
+        let producer = if actor.0.complex == unit { actor } else { reader.record(actor.0.complex) };
+        Self { unit, actor, class, producer, capture }
+    }
+}
+
 /// `EEGetDockShipPlacement` (0x24286a): the launch place and facing of a unit of the class leaving the unit (a dock or
 /// carrier): unless `facing_only`, first a free space tile off shore within six rings around its exit point, in
 /// fifteen-degree steps both ways off its facing; then from the facing toward `point` (`face_point`) or past its last
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
 /// most, each a degree further on). `m` gets the place and yaw; the unit's next launch yaw is written.
-#[allow(clippy::too_many_arguments)]
-pub fn dock_ship_placement<H: UuHost + ?Sized>(
+pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     h: &mut H,
     point: [f32; 3],
-    class_obj: u64,
-    unit: u64,
+    site: DockSite,
     face_point: bool,
     facing_only: bool,
     m: &mut GeTransformation,
 ) -> bool {
-    let cls = UuClassView(h.class(class_obj).fields, class_obj);
-    let (complex, capture) = h.read_placement(|r| (r.record(unit).0.complex, r.capture()));
-    let me = UuView(h.unit(complex));
+    let DockSite { unit, actor, class: cls, producer: me, capture } = site;
+    let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
     let kind = if facing_only { 1 } else { 3 };

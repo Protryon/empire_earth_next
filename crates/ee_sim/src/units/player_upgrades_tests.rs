@@ -190,6 +190,20 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
 }
 
 #[test]
+fn research_skips_holes_but_visits_classes_without_an_upgrade() {
+    let mut world = crate::World::new();
+    let owner = world.register_unplaced_player(player(NEW_UPGRADE));
+    let first = world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
+    let second = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
+    assert_eq!(
+        NextResearch(0).read(&world, owner),
+        Some(ResearchClass { index: 2, class: first, upgrade: NEW_UPGRADE })
+    );
+    assert_eq!(NextResearch(3).read(&world, owner), Some(ResearchClass { index: 4, class: second, upgrade: 0 }));
+    assert_eq!(NextResearch(5).read(&world, owner), None);
+}
+
+#[test]
 fn table_bounds_and_class_presence_are_distinct_during_load() {
     let owner = with_world_mut(|w| {
         let mut class = UnitClass::new();

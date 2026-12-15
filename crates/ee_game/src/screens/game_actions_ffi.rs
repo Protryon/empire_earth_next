@@ -359,8 +359,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             crate::gamecpp::minimap::ee_gamecpp_minimap_refresh();
             0
         }
-        // the class table's size; the world's unit i0; a unit referenced, released (the game's shared cases)
-        _ if key == EE_SCREENS_GA_OP_CLASS_COUNT => ee_sim::world::unit_class::class_table_len() as i64,
+        // The world's unit i0, references and releases.
         _ if key == EE_SCREENS_GA_OP_WORLD_UNIT => {
             crate::gamecpp::gameops_direct::world_unit(0, &[i[0] as u32 as i64], &[])
         }
@@ -539,7 +538,7 @@ pub fn ee_screens_ga_select_units(
     r: &mut EeScreensGaFields,
     rect: &ee_base::math::types::GeRectangle,
     flags: i32,
-    unit_type: u32,
+    unit_type: Option<u32>,
     patrol_group: i32,
 ) {
     dispatch(|h| Ga::new(r, h).lasso_select(*rect, flags, unit_type, patrol_group))

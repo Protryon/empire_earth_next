@@ -229,12 +229,6 @@ mod rts {
 use rts::release_pending as rts_release_pending;
 pub(crate) use rts::remove_killed as rts_remove_killed;
 
-/// EEWorld::RemovePlayerFromTeams.
-fn remove_from_teams(w: P, id: u32) {
-    // SAFETY: the live world
-    super::teams::ee_gamecpp_world_teams_remove(w as *mut c_void, id as u32);
-}
-
 fn progress(step: usize) {
     crate::screens::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);
 }
@@ -332,16 +326,17 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
-pub fn clear_g_world() {
-    world_clear(super::global_objects::gWorld.as_mut_ptr() as P);
+pub fn clear_g_world(owner: &crate::sim_world::WorldCell) {
+    world_clear(owner, super::global_objects::gWorld.as_mut_ptr() as P);
 }
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
-fn world_clear(w: P) {
+fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let session = ee_sim::units::ffi::ee_units_world_clearing(true);
+    let (session, class_count) =
+        owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
@@ -380,14 +375,14 @@ fn world_clear(w: P) {
     crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
-    ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+    owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
     if session.environment.calamities.loaded() {
         super::calamity_objects::calamity_destroy_all(&session.environment);
     }
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
-        if pi == 0 || !((pfields(pi).mHackUnitClass as u64) < crate::tech_tree::objects::class_count() as u64) {
+        if pi == 0 || pfields(pi).mHackUnitClass as usize >= class_count {
             continue;
         }
         for j in 1..n {
@@ -424,7 +419,7 @@ fn world_clear(w: P) {
         ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
     }
     crate::screens::civ_whole::free_editable();
-    ee_sim::units::ffi::ee_units_world_clearing(false);
+    owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, false));
     wf(w).mClearing = false;
 }
 
@@ -708,23 +703,26 @@ pub(crate) fn apply_engines(w: P) {
 }
 
 /// The teams of the state (StartGame's), or the teams rebuilt.
-fn start_teams(w: P) {
-    if super::teams::state_to_world() > 0 {
+fn start_teams(owner: &crate::sim_world::WorldCell, w: P) {
+    if super::teams::state_to_world(owner) > 0 {
         let mut i = num_players(w);
         while i <= 16 {
             if player(w, i) == 0 {
-                remove_from_teams(w, i);
+                owner
+                    .update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::remove_player_in(world, i));
             }
             i += 1;
         }
     } else {
-        super::teams::ee_gamecpp_world_teams_rebuild(w as *mut c_void, num_players(w) as u32);
+        let players = num_players(w);
+        owner.update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::rebuild_in(world, players));
+        ee_gamecpp_world_gaia_stances(w as *mut c_void);
     }
 }
 
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
-pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
+pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut c_void, st: *mut c_void, locked: bool) {
     let (w, st) = (w as P, st as P);
     let mut local: u32 = 0;
     let loaded = sf(st).mIsLoadedGame;
@@ -809,7 +807,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     apply_engines(w);
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
-    start_teams(w);
+    start_teams(owner, w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);

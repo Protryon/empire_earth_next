@@ -13,8 +13,8 @@
 //! nested calls stay unnoted, as before.
 
 use super::notes::{self, Active, NoteStream};
-use crate::world::game_hooks::SharedWorld;
-use std::sync::{Arc, OnceLock};
+use crate::app::capture::Recording;
+use std::sync::{Arc, Mutex};
 
 use crate::units::uu_tiles::Tile;
 
@@ -28,51 +28,45 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// "UUTL", the record's tag (the first letter in the low byte)
 const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 
-/// The clock and output survive game resets. The utility digest, like the
-/// other unit diagnostics, belongs to one run of that world.
+/// Only the digest is per game. The output and clock survive a reset.
+/// Cloning a stream pins the old game for in-flight calls, without holding
+/// the stream-selection lock while a callback or output operation runs.
+#[derive(Default)]
+pub(crate) struct Utilities(Mutex<Option<NoteStream<128>>>);
+
+impl Utilities {
+    pub(crate) fn reset(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    pub(super) fn stream(&self) -> NoteStream<128> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).clone()
+    }
+
+    pub(super) fn existing(&self) -> Option<NoteStream<128>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 pub(crate) struct Session {
-    owner: Arc<SharedWorld>,
-    utilities: Arc<OnceLock<NoteStream<128>>>,
-    #[cfg(test)]
-    active: bool,
+    owner: Arc<Recording>,
+    stream: Option<NoteStream<128>>,
 }
 
 impl Session {
     pub(crate) fn from_world(world: &crate::World) -> Self {
-        Self {
-            owner: world.shared.clone(),
-            utilities: world.unit_diagnostics.utilities.clone(),
-            #[cfg(test)]
-            active: world.unit_diagnostics.utility_host.active,
-        }
-    }
-
-    /// A geometry-only call may have a recorder but no borrowed unit records.
-    /// Skip diagnostics in that case if the caller isn't recording. Never
-    /// attach an event from an old game to a different session.
-    pub(crate) fn current(recording: Option<&crate::app::capture::Recording>) -> Option<Self> {
-        if recording.is_some_and(|source| !source.active()) {
-            return None;
-        }
-        // Pure geometry is also available before the game installs its world.
-        #[cfg(not(any(test, feature = "test-world")))]
-        if !crate::world::game_hooks::is_installed() {
-            return None;
-        }
-        let session = super::uu_cases::read_records(|view| Self::from_world(view.0));
-        recording.is_none_or(|source| std::ptr::eq(source, session.owner.recording.as_ref())).then_some(session)
-    }
-
-    fn active(&self) -> bool {
-        #[cfg(not(test))]
-        {
-            self.owner.recording.active()
-        }
+        let owner = &world.shared.recording;
         #[cfg(test)]
-        {
-            self.active
-        }
+        let active = world.unit_diagnostics.utility_host.active;
+        #[cfg(not(test))]
+        let active = owner.active();
+        Self { owner: owner.clone(), stream: active.then(|| owner.utilities.stream()) }
     }
+}
+
+enum Output<'a> {
+    Owned(Arc<Recording>),
+    Borrowed(&'a Recording),
 }
 
 /// The UUTL record's payload: its four words, little-endian (as `EESimCaptureRecord::U32` wrote them).
@@ -112,23 +106,34 @@ pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
 }
 
 /// A suppressed sound calculation still owns a scope so its nested calls stay silent.
-pub(crate) struct Note {
+pub(crate) struct Note<'a> {
     on: bool,
-    scope: Option<(Active<128>, Arc<SharedWorld>)>,
+    scope: Option<(Active<128>, Output<'a>)>,
 }
 
-impl Note {
-    pub(crate) fn begin(kind: u32) -> Note {
-        Self::for_session(kind, Session::current(None))
+impl Note<'static> {
+    pub(crate) fn begin(kind: u32) -> Self {
+        #[cfg(not(any(test, feature = "test-world")))]
+        if !crate::world::game_hooks::is_installed() {
+            return Self::for_session(kind, None);
+        }
+        Self::for_session(kind, Some(super::uu_cases::read_records(|view| Session::from_world(view.0))))
     }
 
-    /// Retain the starting simulation until the utility returns. A nested
-    /// operation can re-enter gameplay before the tick boundary is observed.
     pub(crate) fn for_session(kind: u32, session: Option<Session>) -> Self {
+        Self::open(kind, session.and_then(|s| Some((s.stream?, Output::Owned(s.owner)))))
+    }
+}
+
+impl<'a> Note<'a> {
+    /// Geometry can be recorded without any registered world.
+    pub(crate) fn for_recording(kind: u32, recording: &'a Recording) -> Self {
+        Self::open(kind, recording.active().then(|| (recording.utilities.stream(), Output::Borrowed(recording))))
+    }
+
+    fn open(kind: u32, source: Option<(NoteStream<128>, Output<'a>)>) -> Self {
         let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = session.filter(Session::active).and_then(|source| {
-            source.utilities.get_or_init(Default::default).enter(record).map(|scope| (scope, source.owner))
-        });
+        let scope = source.and_then(|(stream, owner)| stream.enter(record).map(|scope| (scope, owner)));
         let note = Note { on: record && scope.is_some(), scope };
         note.i(i64::from(kind));
         note
@@ -263,19 +268,23 @@ impl Note {
     }
 }
 
-impl Drop for Note {
+impl Drop for Note<'_> {
     fn drop(&mut self) {
         if !self.on {
             return;
         }
         let (scope, owner) = self.scope.take().expect("recording utility");
+        let owner = match &owner {
+            Output::Owned(owned) => owned.as_ref(),
+            Output::Borrowed(borrowed) => *borrowed,
+        };
         let tick = owner.clock.snapshot().map_or(0, |clock| clock.mNumTicksDone);
         let output = scope.finish(tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
             #[cfg(test)]
             publish(previous, calls, digest);
             #[cfg(not(test))]
-            owner.recording.commit(UUTL, &record(previous, calls, digest as u32, (digest >> 32) as u32));
+            owner.commit(UUTL, &record(previous, calls, digest as u32, (digest >> 32) as u32));
         }
         if let Some(counts) = output.counts {
             let mut line = format!("EE-UU-COUNT {tick}");
@@ -287,12 +296,11 @@ impl Drop for Note {
     }
 }
 
-/// A write made by a utility body, in the order it occurred.
-pub(crate) fn event(a: i64, b: i64, c: i64) {
-    if let Some(source) = Session::current(None).filter(Session::active) {
-        if let Some(stream) = source.utilities.get() {
-            stream.event(&[a as u32, b as u32, c as u32]);
-        }
+/// A utility write only appends to an already open call on this thread.
+/// Grab its stream alongside the operands and release the world first.
+pub(super) fn event(stream: Option<NoteStream<128>>, words: [i32; 3]) {
+    if let Some(stream) = stream {
+        stream.event(&words.map(|word| word as u32));
     }
 }
 
@@ -355,26 +363,30 @@ fn class_type(class: u64) -> i64 {
     unit_id(class)
 }
 
-/// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
-pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
-    event(i64::from(a), i64::from(b), i64::from(c));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn geometry_uses_the_recorders_clock_without_installing_a_world() {
+        let world = crate::World::new();
+        let recording = &world.shared.recording;
+        assert!(Arc::ptr_eq(&recording.clock, &world.shared.clock));
+        assert!(!Note::for_recording(31, recording).on());
+        assert!(recording.utilities.existing().is_none());
+    }
+
+    #[test]
     fn sessions_keep_their_digest_across_nested_calls_and_detach_on_reset() {
         let mut world = crate::World::new();
         assert!(!Note::for_session(8, Some(Session::from_world(&world))).on());
-        assert!(world.unit_diagnostics.utilities.get().is_none());
+        assert!(world.shared.recording.utilities.existing().is_none());
         world.unit_diagnostics.utility_host.active = true;
         let outer = Note::for_session(8, Some(Session::from_world(&world)));
         assert!(outer.on());
         assert!(!Note::for_session(8, Some(Session::from_world(&world))).on());
         world.clear();
-        assert!(world.unit_diagnostics.utilities.get().is_none());
+        assert!(world.shared.recording.utilities.existing().is_none());
         world.unit_diagnostics.utility_host.active = true;
         let next = Note::for_session(8, Some(Session::from_world(&world)));
         assert!(next.on());
@@ -404,6 +416,10 @@ mod tests {
         let clock = notes::with(|_, shared| shared.clock.clone());
         clock.update(|data| data.mNumTicksDone = tick);
         clock.publish();
+    }
+
+    fn utilities() -> Option<NoteStream<128>> {
+        notes::with(|_, owner| owner.recording.utilities.existing())
     }
 
     fn records() -> Vec<[u32; 4]> {
@@ -479,7 +495,7 @@ mod tests {
                 assert!(!inner.on(), "a nested note never records");
                 inner.i(1);
             }
-            event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
             n.b(true);
         }
         {
@@ -534,7 +550,7 @@ mod tests {
             n.i(4);
             let inner = Note::begin(8);
             assert!(!inner.on());
-            ee_units_uu_note_event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
         }
         set_tick(10);
         drop(Note::begin(1));
