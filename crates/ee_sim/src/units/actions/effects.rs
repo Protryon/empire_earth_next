@@ -196,21 +196,23 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            if let Some(request) = crate::units::rec::with_unit_class(unit, |u, c| {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            let decal = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+                let c = class?;
                 let t = &u.physical_model.location;
-                EffectRequest {
+                let request = EffectRequest {
                     graphic_effect: c.links.mBloodStainEffect.raw() as u64,
                     place: EffectPlace::TrackDecal {
                         at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
                         unit_type: c.fields.mUnitType,
                         heading: [t.m[0][0], t.m[1][0]],
                     },
-                }
+                };
+                (request.graphic_effect != 0).then_some((world.shared.effects, request))
             })
-            .filter(|r| r.graphic_effect != 0)
-            {
-                effects().create(&request);
+            .flatten();
+            if let Some((effects, request)) = decal {
+                effects.create(&request);
             }
         }
     }
