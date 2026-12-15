@@ -2250,11 +2250,14 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
-pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
-    let Some((state, session)) = crate::units::player::with_player(me.0, |p| {
-        Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone()))
-    })
-    .flatten() else {
+pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
+    let mut snapshot = None;
+    owner.read(std::panic::Location::caller(), &mut |world| {
+        snapshot = world
+            .player_by_handle(me.0)
+            .and_then(|p| Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone())));
+    });
+    let Some((state, session)) = snapshot else {
         return true;
     };
     state.apply(|s| {
@@ -2289,12 +2292,17 @@ pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
 }
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
-pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
+pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
-    with_next_mut(me, |s| {
+    let mut state = None;
+    owner.write(std::panic::Location::caller(), &mut |world| {
+        let player = world.player_by_handle_mut(me.0).expect("registered player");
+        state = Some(LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects));
+    });
+    state.expect("loaded Next AI").apply(|s| {
         s.lua = None;
         s.from_save(d);
         trace(

@@ -48,17 +48,19 @@ pub(super) struct PlayerChunk {
     tag: i32,
     players: Vec<P>,
     fields: EePPlayerHelperFields,
+    source: Option<&'static crate::sim_world::WorldCell>,
 }
 
-/// A new players chunk: for saving, the world's players (`from_world`), else for loading (three slots, local
+/// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
 /// player 0).
-pub(super) fn new_players(from_world: bool) -> P {
+pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
     let p = Box::into_raw(Box::new(PlayerChunk {
         tag: super::persist_save::PS_TAG_PLAYERS as i32,
         players: Vec::new(),
+        source,
         fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
     })) as P;
-    if from_world {
+    if source.is_some() {
         pph_from_world(p, super::records::g_world());
     }
     p
@@ -153,7 +155,13 @@ fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>
 
 /// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
 /// player's ally list filled with the allies that share line of sight; the first read error.
-pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
+pub(super) fn ee_gamecpp_pph_load(
+    owner: &crate::sim_world::WorldCell,
+    helper: *mut c_void,
+    major: u32,
+    minor: u32,
+    file: *mut c_void,
+) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     let mut r = PF_OK;
     if fields(helper).mIsForLoading {
@@ -166,7 +174,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
                 if r == PF_OK {
                     let mut i = 0;
                     while i < count && r == PF_OK {
-                        r = load_player(helper, file, major, minor);
+                        r = load_player(owner, helper, file, major, minor);
                         fields(helper).mLoaded = true;
                         i += 1;
                     }
@@ -180,7 +188,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
 /// next engine's state (0.252) and the per-unit Lua state (0.280).
-fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
+fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -199,8 +207,14 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     r = if pl == 0 {
         PF_FAILED
     } else if ee_sim::units::player_kind::is_computer(pl as u64) {
-        ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64, crate::tech_tree::host::Game)
-            as i64
+        ee_sim::cp::player_game::ee_cp_pl_load(
+            owner,
+            pl as u64,
+            major,
+            minor,
+            file.0 as u64,
+            crate::tech_tree::host::Game,
+        ) as i64
     } else {
         ee_sim::units::player_save::player_load(
             pl as u64,
@@ -244,7 +258,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
         r = rr;
         if r == PF_OK
             && !bytes.is_empty()
-            && !ee_sim::ai::next_game::next_load(ee_sim::ai::CpHandle::from(cp as u64), &bytes)
+            && !ee_sim::ai::next_game::next_load(owner, ee_sim::ai::CpHandle::from(cp as u64), &bytes)
         {
             r = PF_FAILED;
         }
@@ -255,7 +269,9 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
         r = rr;
         if r == PF_OK
             && !bytes.is_empty()
-            && !ee_sim::ai::units_bind::units_load(ee_sim::ai::CpHandle::from(cp as u64), &bytes)
+            && !owner.update(std::panic::Location::caller(), |world| {
+                ee_sim::ai::units_bind::units_load(world, ee_sim::ai::CpHandle::from(cp as u64), &bytes)
+            })
         {
             r = PF_FAILED;
         }
@@ -290,6 +306,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
     if f.mIsForLoading || count == 0 {
         return PF_FAILED as i32;
     }
+    let owner = chunk(helper).source.expect("player save owner");
     let mut r = file.write_ulong(count);
     if r != PF_OK {
         return r as i32;
@@ -309,7 +326,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         r = file.write_long(kind);
         if r == PF_OK {
             r = if ee_sim::units::player_kind::is_computer(pl as u64) {
-                ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64
+                ee_sim::cp::player_game::ee_cp_pl_save(owner, pl as u64, major, minor, file.0 as u64) as i64
             } else {
                 ee_sim::units::player_save::player_save(
                     pl as u64,
@@ -333,13 +350,13 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         if r == PF_OK && kind == 1 {
             // port: the next engine's state (Load: from 0.252); a script's failure is logged, its state goes
             let mut bytes = Vec::new();
-            ee_sim::ai::next_game::next_save(ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
+            ee_sim::ai::next_game::next_save(owner, ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
             r = write_block(file, &bytes);
         }
         if r == PF_OK && kind == 1 {
             // port: the per-unit Lua interface's state (Load: from 0.280)
             let mut bytes = Vec::new();
-            ee_sim::ai::units_bind::units_save(ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
+            ee_sim::ai::units_bind::units_save(owner, ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
             r = write_block(file, &bytes);
         }
         i += 1;
