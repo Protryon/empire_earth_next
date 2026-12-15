@@ -23,6 +23,11 @@ impl<'w> Target<'w> {
         self.world.units().get(self.unit?)
     }
 
+    pub(super) fn owner(&self) -> Option<&'w crate::world::Player> {
+        let id = self.unit()?.rts.mPlayer?;
+        self.world.player(id).or_else(|| self.world.player_by_handle(self.world.player_handle(id)))
+    }
+
     pub(super) fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
         Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
     }
@@ -74,18 +79,14 @@ impl UnitQueries {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
     }
     pub(crate) fn attack_frame_set(&self) -> u32 {
-        self.inspect(|_, u, class, _| {
-            Some({
-                let c = u.complex_fields();
-                crate::units::cu_wheel::attack_frame_set(
-                    c.mIsSpecialAttack,
-                    class.unit_class().fields.mUnitType,
-                    u.stats()?.upgrade().fields.mCanFireOverWalls,
-                    c.mIsFiringHigh,
-                ) as u32
-            })
+        self.inspect_target(|target| {
+            let Some(unit) =
+                target.unit().filter(|unit| unit.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+            else {
+                return 0;
+            };
+            super::uc_anim::UnitGraphic::read(target.world, unit).attack_state()
         })
-        .unwrap_or_default()
     }
     pub(crate) fn swimming(&self) -> bool {
         crate::units::pm_host::is_swimming(self.unit)

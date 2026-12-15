@@ -52,9 +52,6 @@ mod stubs {
     pub(crate) fn load_texture(_: P, _: &CStr) -> Result<i32, i32> {
         Ok(0)
     }
-    pub(crate) fn area_effect(_: P, _: i32, _: u32, _: f32, _: f32) -> bool {
-        false
-    }
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
         0
     }
@@ -210,17 +207,6 @@ mod imp {
     pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name).0?;
         Ok(ge::surf_load_png(surface, &file))
-    }
-
-    pub(crate) fn area_effect(cx: P, kind: i32, player: u32, x: f32, y: f32) -> bool {
-        ee_sim::world::game_hooks::area_records()
-            .find(
-                ee_sim::tech::area_records::Search::Effect(kind),
-                ee_base::math::types::Ge2DPoint { x, y },
-                player,
-                ee_sim::ids::AreaOwnerHandle::from_raw(cx),
-            )
-            .is_some()
     }
 
     /// Unified GE/DX7 call bridge for the graphics thread's live render objects.

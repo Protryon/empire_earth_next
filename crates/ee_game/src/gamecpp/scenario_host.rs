@@ -88,12 +88,13 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
 
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
+    const GROUP_MARKER: ee_sim::units::ag::MarkerSender = super::message::group_marker;
     fn seed() -> u32 {
         let physics = g::get!(gPhysics);
         if physics.is_null() {
             return 0;
         }
-        crate::gamecpp::records::physics_obj(physics as P).random.seed
+        crate::gamecpp::records::physics_obj(physics as P).shared.random.seed()
     }
     fn last_checksum() -> u32 {
         let physics = g::get!(gPhysics);

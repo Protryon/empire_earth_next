@@ -51,10 +51,13 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
 }
 
 /// `player->mTechnologies->mCurrentEpoch`.
-pub(crate) fn player_epoch(player: u64) -> i32 {
-    crate::world::RecordRead::scope(|t| {
-        player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32)
-    })
+pub(crate) fn unit_epoch(unit: u64) -> i32 {
+    super::unit_queries::UnitQueries { unit, class: 0 }
+        .inspect_target(|target| {
+            let tree = target.view()?.player_in(target.world)?.player().objects.mTechnologies?;
+            Some(target.world.tech().tree_fields(tree).mCurrentEpoch as i32)
+        })
+        .unwrap_or_default()
 }
 
 /// `EEGetRules().Epoch(epoch).mHighTechTools`
@@ -263,8 +266,7 @@ const POWER_PARATROOPERS: i32 = 52;
 
 /// `gCivPowersManager.HasPower(unit's player, id)`
 pub(crate) fn has_power(unit: u64, id: i32) -> bool {
-    let player = crate::units::rec::unit_player_handle(unit) as usize;
-    crate::units::player_civ::has_power(player, id)
+    super::player_civ::power_in(super::player_units::Roster::OwnerOf(unit), id)
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
@@ -594,8 +596,10 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
 
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
     crate::units::uu_note::ee_units_uu_note_event(amount, i32::from(near), 3);
-    let player = crate::units::rec::unit_player_handle(container);
-    let res_type = with_unit(carrier, |u| u.unit.mResourceType).unwrap_or(0);
+    let (player, res_type) = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
+        let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
+        (player, target.unit().map_or(0, |u| u.unit.mResourceType))
+    });
     crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, amount);
     let traced = crate::units::player::with_player(player, |pl| {
         (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())
@@ -681,10 +685,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         destroy_effect(effect);
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series as i32).raise(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32).raise(1);
     }
     fn unit_stats_lower(&mut self, other: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series).lower(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series).lower(1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(unit, other);
@@ -783,9 +787,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
-        use crate::units::unit_geom::{line_of_sight, with_unit};
-        let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
-        let player = crate::units::rec::unit_player_handle(unit);
+        let (player, radius) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let Some(view) = target.view() else { return (0, 0.0) };
+            let player = view.player_in(target.world).map_or(0, |p| p.handle());
+            (player, crate::units::unit_geom::line_of_sight(&view))
+        });
         use crate::units::tile_sight_host as ts;
         ts::with_player(player, |game| {
             ts::circle(
@@ -924,10 +930,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         world_long(W::kWorldCamouflageTiming as u32)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).raise(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32).raise(1);
     }
     fn lower_statistics(&mut self, unit: u64, series: i32) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series).lower(1);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series).lower(1);
     }
     fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
         if let Some(owner) = super::player_units::UnitQuery::Unit(unit).selected_panel_for(passenger) {

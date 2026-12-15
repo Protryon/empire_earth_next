@@ -31,7 +31,7 @@ pub(crate) mod game {
         store,
         world_views::{read_world, stats_in, write_unit},
     };
-    use crate::units::{cu_body::game::Game, cu_fwd_view, ucn_noted};
+    use crate::units::{cu_body::game::Game, ucn_noted};
     use crate::world::view::UnitView;
 
     struct Context {
@@ -199,7 +199,7 @@ pub(crate) mod game {
             crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
         }
         fn attack_frame_set(&mut self) -> i32 {
-            cu_fwd_view::attack_frame_set(self.unit)
+            crate::units::unit_queries::UnitQueries { unit: self.unit, class: self.class }.attack_frame_set() as i32
         }
         fn sound_frame(&mut self, set: i32) -> i32 {
             let model = crate::units::host_fwd::unit_model_state(self.unit);
@@ -240,8 +240,14 @@ pub(crate) mod game {
                 UnitView::from_world_handle(w, target).map_or(0, |u| u.complex_unit_handle_in(w))
             };
             store::fill_condition(w, &mut record, kind as i32, unit, event, target, complex);
+            record.human = i32::from(
+                w.units()
+                    .get_by_handle(unit)
+                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
+                    .is_some_and(|p| p.player().is_human()),
+            );
         });
-        record.human = i32::from(cu_fwd_view::human(cu_fwd_view::owner(unit)) != 0);
         if kind == CombatGoal::AttackUnit {
             let attack = crate::combat::goal_attack::ee_combat_attack_of(goal);
             record.goal_tile = attack.tile;

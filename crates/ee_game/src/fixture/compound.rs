@@ -239,33 +239,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
                 }
             }
         }
-        Op::CalamityClass => {
-            let class = go(Op::FxCalamityClassAt, 0, &[i[0]]) as u64;
-            if class == 0 {
-                0
-            } else {
-                c.i[1] = go(Op::FxCalamityClassEnum, class, &[]);
-                c.i[2] = go(Op::FxCalamityClassTarget, class, &[]);
-                1
-            }
-        }
-        Op::CalamityCast => {
-            let kind = match i[3] {
-                0 => Op::FxCastAtUnit,
-                1 => Op::FxCastAtLocation,
-                _ => Op::FxCastGlobal,
-            };
-            go(kind, 0, &[i[0], i[1], i[2], i[4], i[5]])
-        }
-        Op::CalamityAlive => {
-            let mut alive = -1;
-            for k in 0..go(Op::FxCalamityCount, 0, &[]) {
-                if go(Op::FxCalamityEnumAt, 0, &[k]) as u32 == i[0] as u32 {
-                    alive = go(Op::FxCalamityTimeAlive, 0, &[k]);
-                }
-            }
-            alive
-        }
         Op::BuildQueue => {
             for k in 0..go(Op::FxBuildQueueSize, c.h, &[]) {
                 sink.ids.push(go(Op::FxBuildQueueAt, c.h, &[k]));

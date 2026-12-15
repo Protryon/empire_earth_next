@@ -1443,7 +1443,8 @@ pub mod game {
             crate::units::ag_host::ee_units_ag_keep_mobile(group);
         }
         fn plan_patrol(&mut self, group: u64) {
-            crate::units::ag_host::ee_units_ag_plan(group);
+            // Restoring a patrol enqueues patrol goals, never local order markers.
+            crate::units::ag::plan(&mut crate::units::ag_host::AgGame(None), group);
         }
         fn kill_stranded(&mut self, unit: u64) {
             vc::game::kill(unit, false, false, false);

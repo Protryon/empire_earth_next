@@ -35,17 +35,20 @@ pub fn picker_reset() {
 }
 
 /// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
-pub fn ae_clear(effects: bool) {
+pub fn ae_clear(areas: &ee_sim::tech::area_records::AreaRecords, effects: bool) {
     #[cfg(not(test))]
-    let m = crate::screens::ae_direct::aem_manager();
+    let m = crate::screens::ae_direct::aem_manager(areas);
     #[cfg(not(test))]
     if effects {
-        crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(m)
+        crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(areas, m)
     } else {
-        crate::screens::area_effect_ffi::ee_screens_aem_clear(m)
+        crate::screens::area_effect_ffi::ee_screens_aem_clear(areas, m)
     }
     #[cfg(test)]
-    panic!("no area effects in the tests ({effects})")
+    {
+        let _ = areas;
+        panic!("no area effects in the tests ({effects})")
+    }
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`

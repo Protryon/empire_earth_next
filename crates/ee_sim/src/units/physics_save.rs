@@ -72,7 +72,7 @@ impl SessionClock {
         *self.saved.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+    pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
         self.running.load(std::sync::atomic::Ordering::Acquire).then(|| self.saved())
     }
 

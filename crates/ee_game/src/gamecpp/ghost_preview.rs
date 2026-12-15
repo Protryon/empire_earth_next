@@ -40,13 +40,13 @@ impl PlacementQueries for Cursor {
     }
 
     #[cfg(test)]
-    fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
+    fn volcano_blocked(&self, _: &ee_sim::tech::area_records::AreaRecords, _: u32, _: [i32; 2]) -> bool {
         false
     }
 
     #[cfg(not(test))]
-    fn volcano_blocked(&self, player: u32, [x, y]: [i32; 2]) -> bool {
-        ee_sim::world::game_hooks::area_records()
+    fn volcano_blocked(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: u32, [x, y]: [i32; 2]) -> bool {
+        areas
             .find(
                 ee_sim::tech::area_records::Search::Immunity(
                     ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
@@ -60,29 +60,29 @@ impl PlacementQueries for Cursor {
 }
 
 #[cfg(not(test))]
-pub(crate) fn preview_at(session: Option<&ee_sim::world::game_hooks::SharedWorld>, screen: Ge2DPoint) {
-    preview_placement(&mut Preview::new(Cursor(screen), session));
+pub(crate) fn preview_at(session: &ee_sim::world::game_hooks::SharedWorld, screen: Ge2DPoint) {
+    preview_placement(&mut Preview::new(Cursor(screen), &session.ghost_units));
 }
 
 #[cfg(not(test))]
 pub(crate) fn preview_gate_at(
-    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    session: &ee_sim::world::game_hooks::SharedWorld,
     screen: Ge2DPoint,
     direction: &mut i32,
 ) {
     let mut d = i64::from(*direction);
-    preview_gate(&mut Preview::new(Cursor(screen), session), &mut d);
+    preview_gate(&mut Preview::new(Cursor(screen), &session.ghost_units), &mut d);
     *direction = d as i32;
 }
 
 /// Wall construction and the headless editor only require footprint queries.
 /// Building this host must not read the viewport or the mouse.
 pub(crate) fn footprint(
-    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    section: &std::sync::Arc<ee_base::ts::safe::OwnedSection>,
 ) -> impl ee_sim::units::ghost_body::GhostHost + '_ {
-    Preview::new(Cursor(Ge2DPoint::default()), session)
+    Preview::new(Cursor(Ge2DPoint::default()), section)
 }
 
-pub(crate) fn fill_ghost_square(ghost: u64) {
-    fill_square(&mut footprint(None), ghost);
+pub(crate) fn fill_ghost_square(session: &ee_sim::world::game_hooks::SharedWorld, ghost: u64) {
+    fill_square(&mut footprint(&session.ghost_units), ghost);
 }

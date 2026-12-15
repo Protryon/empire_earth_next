@@ -77,7 +77,8 @@ impl AnimationSnapshot {
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
         let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
-        let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let graphic = unit.map(|u| UnitGraphic::read(w, u));
+        let stats = graphic.as_ref().and_then(|g| g.stats);
         // Foundations use player-specific graphics. Keep their clock
         // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
@@ -86,7 +87,7 @@ impl AnimationSnapshot {
             }
             _ => None,
         };
-        let fallback_model = model.unwrap_or_else(|| unit.map_or(0, |u| animation_graphic(w, u, stats)));
+        let fallback_model = model.unwrap_or_else(|| graphic.as_ref().map_or(0, UnitGraphic::model));
         let foundation = unit.is_some_and(|u| {
             use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
@@ -176,26 +177,62 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
     input.sound2_frame = graphic.mSound2Frames[i];
 }
 
-/// Foundation graphics use the actual unit class even when a different
-/// class dispatched Animate. The clock still uses the dispatching class.
-fn animation_graphic(
-    world: &crate::World,
-    u: &crate::world::Unit,
-    stats: Option<&crate::world::UnitClassUpgrade>,
-) -> u64 {
-    if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
-        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-        crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class).raw() as u64
-    } else {
-        stats.map_or(0, |s| s.model_handle())
+/// Resolve the unit's own graphic and scale from the same borrowed upgrade.
+/// No renderer calls occur while these records are borrowed.
+pub struct UnitGraphic<'w> {
+    world: &'w crate::World,
+    unit: &'w crate::world::Unit,
+    stats: Option<&'w crate::world::UnitClassUpgrade>,
+}
+
+impl<'w> UnitGraphic<'w> {
+    pub fn read(world: &'w crate::World, unit: &'w crate::world::Unit) -> Self {
+        let stats = unit.unit.mStats.and_then(|id| world.upgrade(id.raw_u64()));
+        Self { world, unit, stats }
+    }
+
+    pub fn scale(&self) -> Option<f32> {
+        self.stats.map(|stats| stats.fields.mScale)
+    }
+
+    /// Foundation graphics use the actual unit class even when a different
+    /// class dispatched Animate. The clock still uses the dispatching class.
+    pub fn model(&self) -> u64 {
+        let u = self.unit;
+        if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
+            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+            crate::units::uu_body::foundation_graphic(self.world, u.rts.mPlayer, class).raw() as u64
+        } else {
+            self.stats.map_or(0, |s| s.model_handle())
+        }
+    }
+
+    pub(super) fn attack_state(&self) -> u32 {
+        let Some(class) = self.unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return 0 };
+        let Some(stats) = self.stats else { return 0 };
+        let cx = &self.unit.complex;
+        crate::units::cu_wheel::attack_frame_set(
+            cx.mIsSpecialAttack,
+            class.fields.mUnitType,
+            stats.fields.mCanFireOverWalls,
+            cx.mIsFiringHigh,
+        ) as u32
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let Some((graphics, model)) = crate::units::rec::with_world_unit(unit, |world, _, u| {
-        let model = animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-        (world.shared.graphics.clone(), model)
+pub(super) enum FrameSet {
+    Current,
+    Attack,
+}
+
+pub(super) fn animation_model(unit: u64, frames: FrameSet, input: &mut EeUnitsAnimateIn) {
+    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let Some((graphics, model)) = query.inspect_target(|target| {
+        let graphic = UnitGraphic::read(target.world, target.unit()?);
+        if matches!(frames, FrameSet::Attack) {
+            input.state = graphic.attack_state();
+        }
+        Some((target.world.shared.graphics.clone(), graphic.model()))
     }) else {
         return;
     };
@@ -273,9 +310,8 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
 /// `FireOnAttackFrame(unit, steps, frame)`: a shot fired when an attacking unit's animation steps across one of its
 /// attack set's sound frames.
 pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, steps: u32, frame: u32) {
-    let index = h.attack_frame_set(unit);
-    let mut frames = EeUnitsAnimateIn { state: index, ..Default::default() };
-    h.animation_model(unit, &mut frames);
+    let frames = h.attack_animation(unit);
+    let index = frames.state;
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
     let Some(old) = h.advancing_attack_frame(unit, index, steps != 0) else { return };
     if (first > frame && (old >= first || old <= frame))

@@ -361,7 +361,7 @@ fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32
             }
         }
         hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
-        h(O::GhostFillSquare, ghost, &[]);
+        gc::ghost_preview::fill_ghost_square(session, ghost as u64);
         hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
         let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
         if h(O::MapGetTile, 0, &[gx, gy]) == 0 {
@@ -608,7 +608,7 @@ fn with_command(
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32);
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, owner());
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -673,7 +673,17 @@ fn with_command(
         }),
         "ghost" => Box::new(|out: &mut Vec<String>| {
             // ghost PLAYER TYPE X Y YAW
-            hf(O::GhostCreate, 0, &[l(2) as i64, l(1) as i64], &[l(3) as f32 + 0.5, l(4) as f32 + 0.5, f(5)]);
+            let slot = l(1);
+            if (0..17).contains(&slot) {
+                let player = gc::records::g_player(slot as usize);
+                ee_sim::units::ghost_make::create(
+                    &mut gc::ghost_preview::footprint(&owner().ghost_units),
+                    i64::from(l(2) as i32),
+                    player as u64,
+                    f(5),
+                    false,
+                );
+            }
             put_ghosts(owner(), l(3), l(4));
             out.push(ghost_text(owner()));
         }),

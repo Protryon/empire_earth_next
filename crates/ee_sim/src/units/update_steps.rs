@@ -182,7 +182,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn saved_groups_reset(&mut self) {
         notes::update(56, 0, 0);
-        let player = crate::units::rec::unit_player_handle(self.queries.unit);
+        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
         crate::units::player_stats::series(player, 7).raise(1);
     }
 

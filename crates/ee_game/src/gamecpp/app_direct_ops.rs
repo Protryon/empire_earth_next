@@ -50,7 +50,11 @@ mod stubs {
     }
     pub(crate) fn new_data_preloading() {}
     pub(crate) fn preload_delete() {}
-    pub(crate) fn new_user_interface(_: ee_sim::rmap::object::GeneratorCatalog) {}
+    pub(crate) fn new_user_interface(
+        _: ee_sim::rmap::object::GeneratorCatalog,
+        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+    }
     pub(crate) fn user_interface_delete() {}
     pub(crate) fn w_delete_influence(_: P) {}
     pub(crate) fn w_create_influence_table(_: P, _: P) {}
@@ -68,9 +72,6 @@ mod stubs {
         0
     }
     pub(crate) fn screen_release_window() {}
-    pub(crate) fn st_new_environment_manager() -> P {
-        0
-    }
     pub(crate) fn st_delete_scenario(_: P) {}
     pub(crate) fn w_delete_scenario(_: P) {}
     pub(crate) fn w_create_minimap(_: P) {}
@@ -155,8 +156,6 @@ mod imp {
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         NewDataPreLoading,
         PreloadDelete,
-        NewUserInterface(ee_sim::rmap::object::GeneratorCatalog),
-        UserInterfaceDelete,
         WDeleteInfluence(P),
         WCreateInfluenceTable(P, P),
         StDeleteEffects(P),
@@ -167,7 +166,6 @@ mod imp {
         RastActivateScreen(bool, u32),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        StNewEnvironmentManager,
         StDeleteScenario(P),
         WDeleteScenario(P),
         WCreateMiniMap(P),
@@ -276,18 +274,6 @@ mod imp {
                     crate::preload::ee_preload_destruct(ptr);
                     0
                 }
-                AppCmd::NewUserInterface(generators) => {
-                    let ptr = sys::ee_screens_ui_construct(generators);
-                    g::set!(gUserInterface, ptr.cast());
-                    0
-                }
-                AppCmd::UserInterfaceDelete => {
-                    let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
-                    if !ptr.is_null() {
-                        sys::ee_screens_ui_destroy(ptr.cast());
-                    }
-                    0
-                }
                 AppCmd::WDeleteInfluence(w) => {
                     let tbl = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
                     if !tbl.is_null() {
@@ -335,14 +321,7 @@ mod imp {
                     0
                 }
                 AppCmd::TechApplySaved(p) => {
-                    ee_sim::tech::nodes::ee_tech_walk_tree(
-                        &crate::tech_tree::host::Game,
-                        ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                        crate::tech_tree::objects::live_tree(p),
-                        i32::from(rec::g_fields().mLoadingSavedGame),
-                        1,
-                        None,
-                    );
+                    crate::tech_tree::host::Game.tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
@@ -414,11 +393,6 @@ mod imp {
                         );
                     });
                     0
-                }
-                AppCmd::StNewEnvironmentManager => {
-                    let obj = Box::into_raw(Box::new(core::mem::zeroed::<ee_sim::records::EeEnvironmentFields>()));
-                    super::super::weather::ee_gamecpp_env_init(obj.cast());
-                    obj as usize as i64
                 }
                 AppCmd::StDeleteScenario(p) | AppCmd::WDeleteScenario(p) => {
                     let target =
@@ -560,11 +534,18 @@ mod imp {
     pub(crate) fn preload_delete() {
         exec(AppCmd::PreloadDelete);
     }
-    pub(crate) fn new_user_interface(generators: ee_sim::rmap::object::GeneratorCatalog) {
-        exec(AppCmd::NewUserInterface(generators));
+    pub(crate) fn new_user_interface(
+        generators: ee_sim::rmap::object::GeneratorCatalog,
+        session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        let ptr = sys::ee_screens_ui_construct(generators, session);
+        g::set!(gUserInterface, ptr.cast());
     }
     pub(crate) fn user_interface_delete() {
-        exec(AppCmd::UserInterfaceDelete);
+        let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
+        if !ptr.is_null() {
+            sys::ee_screens_ui_destroy(ptr.cast());
+        }
     }
     pub(crate) fn w_delete_influence(w: P) {
         exec(AppCmd::WDeleteInfluence(w));
@@ -598,9 +579,6 @@ mod imp {
     }
     pub(crate) fn release_window_on(screen: u32) {
         exec(AppCmd::ScreenReleaseWindow(screen));
-    }
-    pub(crate) fn st_new_environment_manager() -> P {
-        exec(AppCmd::StNewEnvironmentManager) as P
     }
     pub(crate) fn st_delete_scenario(p: P) {
         exec(AppCmd::StDeleteScenario(p));

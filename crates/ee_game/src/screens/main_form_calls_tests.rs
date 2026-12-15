@@ -56,7 +56,7 @@ fn the_mouse_modes() {
         f.out("gate_preview", 3);
         run(&mut f, EE_SCREENS_MF_OP_MD_GATE_PREVIEW, 0, 0)
     };
-    assert_eq!(f.calls(), "mf_gate_create_ghost(form)\ngate_preview(1.0, 2.0, out)");
+    assert_eq!(f.calls(), "mf_gate_create_ghost(form)\ngate_preview(form, 1.0, 2.0, out)");
     assert_eq!(io.n[0], 3);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]).answer("mf_mouse_mode", &[4]);

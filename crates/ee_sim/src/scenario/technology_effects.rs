@@ -20,28 +20,26 @@ pub trait TechnologyEffects {
 // Keep that comparison separate from the real obsolete epoch stored on a node.
 const ADD_EPOCH_BOUND: i32 = 0;
 
-fn unlock_epoch(
+fn unlock_epoch<T>(
     tech: i32,
     epoch_bound: i32,
-    tree: impl FnOnce() -> usize,
-    reset: impl FnOnce(usize, i32, i32),
+    range: impl FnOnce() -> (T, i32, i32),
+    reset: impl FnOnce(T, i32, i32),
 ) -> bool {
-    use crate::tech::tree_objects as trees;
     if tech >= epoch_bound {
         return false;
     }
-    let tree = tree();
-    let (start, end) = trees::with_tree(tree, |t| (t.mStartEpoch, t.mEndEpoch));
+    let (tree, start, end) = range();
     if end < tech {
         reset(tree, start, tech);
     }
     true
 }
 
-fn allow_wonders(tree: usize, data: &crate::tech::nodes::EeTechNodeDataFields) {
+fn allow_wonders(tree: &mut crate::tech::nodes::EeTechTreeFields, kind: i32) {
     const NODE_WONDER: i32 = 4;
-    if data.mKind == NODE_WONDER {
-        crate::tech::tree_objects::with_tree_mut(tree, |t| t.mEpochsBeforeWonders = 0);
+    if kind == NODE_WONDER {
+        tree.mEpochsBeforeWonders = 0;
     }
 }
 
@@ -104,9 +102,10 @@ mod live {
     use crate::ids::TechNodeId;
     use crate::scenario::{effect_bindings, entry, host::EeScenarioHost, world_views};
     use crate::tech::{
-        nodes::{EeTechNodeOp, EeTechTreeOp},
+        nodes::{active_tree, ActiveTree, BoundTree, PlayerTechnology},
         store, tree_objects as trees,
     };
+    use crate::units::player::PlayerQuery;
     use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
 
     // A tree walk or media load can call into the game. Resolve the current
@@ -122,30 +121,49 @@ mod live {
             effect_bindings::effect_technology(self.source).unwrap_or_default()
         }
 
-        fn tree(&self) -> usize {
-            trees::player_tree(self.scene.player(self.player as usize).unwrap_or_default() as usize)
+        fn player_handle(&self) -> u64 {
+            self.scene.player(self.player as usize).unwrap_or_default()
         }
 
         fn node(&self) -> TechNodeId {
-            trees::tree_get(self.tree(), self.technology()).expect("the tree's tech node")
+            PlayerTechnology(self.technology()).query(self.player_handle()).expect("the tree's tech node")
         }
 
         fn media_node(&self) -> TechNodeId {
             let tech = effect_bindings::effect_technology(self.source).expect("the running effect");
-            trees::tree_get(self.tree(), tech).expect("the tree's tech node")
+            PlayerTechnology(tech).query(self.player_handle()).expect("the tree's tech node")
         }
 
+        fn action_node(&self) -> Option<(BoundTree, TechNodeId)> {
+            let player = self.player_handle();
+            let tech = self.technology();
+            world_views::read_world(|world| {
+                let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
+                Some((BoundTree::of_node(world.tech(), node)?, node))
+            })
+        }
         fn make_available(&self) {
-            trees::walk_node(self.node(), EeTechNodeOp::MakeAvailable, 0, false, 0);
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().make_available(node);
+            }
         }
 
         fn add<G: entry::ScenarioGame>(&self) {
             if unlock_epoch(
                 self.technology(),
                 ADD_EPOCH_BOUND,
-                || self.tree(),
+                || {
+                    let player = self.player_handle();
+                    world_views::read_world(|world| {
+                        let id = active_tree(world, player).expect("the player's technology tree");
+                        let tree = world.tech().tree_fields(id);
+                        (BoundTree::resolve(world.tech(), id), tree.mStartEpoch, tree.mEndEpoch)
+                    })
+                },
                 |tree, start, tech| {
-                    trees::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, tech, None);
+                    if let Some(tree) = tree {
+                        tree.walk().reset_epoch_range(start, tech);
+                    }
                 },
             ) {
                 self.make_available();
@@ -157,8 +175,12 @@ mod live {
                 node.mEpoch = 0;
                 node.mObsoleteEpoch = count;
             });
-            trees::walk_node(self.node(), EeTechNodeOp::SetEditorObsoleted, 0, false, 0);
-            trees::walk_node(self.node(), EeTechNodeOp::SetObsolete, 0, false, 0);
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().set_editor_obsoleted(node, false, false);
+            }
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().set_obsolete(node, false);
+            }
             let node = self.media_node();
             if G::needs_media(node) && !store::fields(node).mIsUnitMediaLoaded {
                 let class = store::data_fields(self.media_node()).expect("a loaded tech node").mUnitClass;
@@ -169,10 +191,19 @@ mod live {
                 );
                 trees::with_node_mut(self.node(), |nd| nd.mIsUnitMediaLoaded = true);
             }
-            let data = store::data_fields(self.node()).expect("live node data");
-            let tree = self.tree();
-            allow_wonders(tree, &data);
-            trees::walk_tree(tree, EeTechTreeOp::Research, self.technology(), 0, None);
+            let player = self.player_handle();
+            let technology = self.technology();
+            let tree = world_views::write_world(|world| {
+                let id = active_tree(world, player).expect("the player's technology tree");
+                let store = world.tech_mut();
+                let node = store.tree_get(id, technology).expect("the tree's tech node");
+                let kind = store.node_data(node).expect("live node data").fields.mKind;
+                allow_wonders(store.tree_fields_mut(id), kind);
+                BoundTree::resolve(store, id)
+            });
+            if let Some(tree) = tree {
+                tree.walk().research(technology, None);
+            }
         }
 
         fn remove(&self) {
@@ -196,7 +227,9 @@ mod live {
                     100000,
                 );
             }
-            trees::walk_tree(self.tree(), EeTechTreeOp::MakeObsolete, self.technology(), 0, None);
+            if let Some(tree) = ActiveTree.query(self.player_handle()) {
+                tree.walk().make_obsolete(self.technology());
+            }
         }
     }
 
@@ -299,25 +332,20 @@ mod tests {
 
     #[test]
     fn epochs_and_wonders_use_separate_unlock_rules() {
-        use crate::tech::{store as tech, tree_objects as trees};
-        let id = tech::new_tree();
-        let tree = trees::tree_raw(Some(id));
-        trees::with_tree_mut(tree, |t| {
-            t.mEndEpoch = 1;
-            t.mEpochsBeforeWonders = 4;
-        });
-        let no_reset = |_, _, _| panic!("unexpected epoch range change");
+        let mut tree =
+            crate::tech::nodes::EeTechTreeFields { mEndEpoch: 1, mEpochsBeforeWonders: 4, ..Default::default() };
+        let range = || (42, tree.mStartEpoch, tree.mEndEpoch);
+        let no_reset = |_: i32, _, _| panic!("unexpected epoch range change");
         assert!(!unlock_epoch(3, ADD_EPOCH_BOUND, || panic!("non-epoch read"), no_reset));
         let mut reset = None;
-        assert!(unlock_epoch(3, 15, || tree, |handle, start, end| reset = Some((handle, start, end))));
-        assert_eq!(reset, Some((tree, 0, 3)));
-        assert!(unlock_epoch(1, 15, || tree, no_reset));
+        assert!(unlock_epoch(3, 15, range, |handle, start, end| reset = Some((handle, start, end))));
+        assert_eq!(reset, Some((42, 0, 3)));
+        assert!(unlock_epoch(1, 15, range, no_reset));
         assert!(!unlock_epoch(300, 15, || panic!("non-epoch read"), no_reset));
-        allow_wonders(tree, &Default::default());
-        assert_eq!(trees::with_tree(tree, |t| t.mEpochsBeforeWonders), 4);
-        allow_wonders(tree, &crate::tech::nodes::EeTechNodeDataFields { mKind: 4, ..Default::default() });
-        assert_eq!(trees::with_tree(tree, |t| t.mEpochsBeforeWonders), 0);
-        tech::remove_tree(id);
+        allow_wonders(&mut tree, 0);
+        assert_eq!(tree.mEpochsBeforeWonders, 4);
+        allow_wonders(&mut tree, 4);
+        assert_eq!(tree.mEpochsBeforeWonders, 0);
     }
 
     #[test]

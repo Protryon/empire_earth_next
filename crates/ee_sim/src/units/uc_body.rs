@@ -800,13 +800,10 @@ pub trait UcHost {
         let frame = self.animation_frame(unit);
         (self.animation_state(unit) == index && advanced && !self.animation_paused(unit)).then_some(frame)
     }
-    fn attack_frame_set(&mut self, unit: u64) -> u32 {
-        #[cfg(not(test))]
-        {
-            crate::units::cu_fwd_view::attack_frame_set(unit) as u32
-        }
-        #[cfg(test)]
-        panic!("unexpected attack frame read for unit {unit}")
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
+        let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
+        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Attack, &mut frames);
+        frames
     }
     fn fire_shot(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -1312,8 +1309,8 @@ pub trait UcHost {
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(crate::world::Player::is_human))
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
@@ -1388,8 +1385,8 @@ pub trait UcHost {
     }
 
     fn instant_build(&self, unit: u64) -> bool {
-        let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::rec::with_player(player, |p| p.player().fields.mInstantBuild).unwrap_or(false)
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
     }
 
     fn play_animation(&mut self, unit: u64, animation: u32) {
@@ -1578,10 +1575,7 @@ pub trait UcHost {
 
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        #[cfg(not(test))]
-        crate::units::uc_anim::animation_model(unit, input);
-        #[cfg(test)]
-        let _ = (unit, input);
+        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Current, input);
     }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()

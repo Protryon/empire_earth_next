@@ -502,8 +502,10 @@ impl UcHost for Mock {
             .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
             .collect()
     }
-    fn attack_frame_set(&mut self, _: u64) -> u32 {
-        self.attack_frame
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
+        let mut frames = crate::units::animate::EeUnitsAnimateIn { state: self.attack_frame, ..Default::default() };
+        self.animation_model(unit, &mut frames);
+        frames
     }
     fn fire_shot(&mut self, class: u64, unit: u64) {
         self.fired_shots.push((class, unit));

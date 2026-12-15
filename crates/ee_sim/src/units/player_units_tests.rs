@@ -1073,3 +1073,35 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     w.units_mut().get_mut(unit).unwrap().unit.mHitPoints = 0;
     assert_eq!(CountHeroes.read(&w, player), HeroCounts::default());
 }
+
+#[test]
+fn deferred_owner_follows_staged_installed_and_removed_players() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mPlayer = Some(slot);
+    let (_, handle) = world.units_mut().insert(u, false);
+    let source = || Roster::OwnerOf(handle);
+    let query = super::super::unit_queries::UnitQueries { unit: handle, class: 0 };
+
+    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);
+    assert!(!world.units().get_by_handle(handle).unwrap().rts.mIsQueuedForDelete);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    player.lists = Some(Box::<EeUnitsPlayerLists>::default());
+    let staged = world.register_unplaced_player(player);
+    world.stage_player(slot, staged as usize);
+    assert_eq!(source().resolve(&world), staged);
+    assert_eq!(query.resolve(&world).owner().unwrap().raw_id(), 7);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
+    world.install_player_from_handle(slot, staged);
+    assert_eq!(source().resolve(&world), staged);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
+    assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [handle]);
+    world.take_player(slot);
+    assert_eq!(source().resolve(&world), 0);
+    assert!(query.resolve(&world).owner().is_none());
+    assert_eq!(queue_kill_in(&mut world, source(), handle, true), None);
+}

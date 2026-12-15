@@ -16,16 +16,6 @@ fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R
     crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
-fn with_patrol_groups_mut<T, R>(
-    select: impl FnOnce(&crate::World) -> T,
-    f: impl FnOnce(&mut PatrolGroups, T) -> R,
-) -> R {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let input = select(w);
-        f(w.patrol_groups_mut(), input)
-    })
-}
-
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GroupFields {
@@ -528,8 +518,9 @@ fn edit_route<R>(
     select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
     edit: impl FnOnce(PatrolGroupId, &mut RouteEdit<'_>) -> R,
 ) -> Option<R> {
-    with_patrol_groups_mut(select, |pg, id| {
-        let id = id?;
+    crate::world::game_hooks::with_world_mut(|world| {
+        let id = select(world)?;
+        let pg = world.patrol_groups_mut();
         let route = pg.arena.get_mut(id).expect("live patrol group handle");
         let mut entry = RouteEdit { route, counter: &mut pg.next_id, retire: false };
         let result = edit(id, &mut entry);
@@ -555,7 +546,7 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 #[cfg(test)]
 fn new_group() -> u64 {
-    with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
+    crate::world::game_hooks::with_world_mut(|world| new_group_in(world.patrol_groups_mut()))
 }
 
 /// New lone patrols create their first path point using the player ID
@@ -801,12 +792,15 @@ impl PatrolGroupHost for Ffi {
             // SAFETY: a live unit's `Kill(true)`
             crate::units::unit_calls::game::kill(unit, true, false, false);
         }
-        let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::player_units::kill_unit(player, unit, false);
+        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(unit), unit, false);
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
-        let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::player_rest::remove_patrol_group(&mut crate::units::player_rest::game::Game, player, group);
+        use super::player_lists::{with_lists_mut, PlayerList};
+        with_lists_mut(super::player_units::Roster::OwnerOf(unit), |lists| {
+            lists.remove(PlayerList::Patrols, group);
+        });
+        // Removing a route releases its reference even if it was already absent.
+        game_dereference(group);
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)

@@ -16,6 +16,9 @@ use super::{
 };
 
 impl TriggerHost for Host<'_> {
+    fn set_view(&mut self, editor: usize, enter: bool) {
+        super::editor_trigx_ffi::sets_view(editor, enter, &self.0.camera);
+    }
     fn entry_names(&mut self, page: i32) -> Vec<String> {
         use ee_sim::scenario::lists::*;
         let list = match page as usize {
@@ -29,7 +32,7 @@ impl TriggerHost for Host<'_> {
         super::editor_trigx_ffi::display_names(list)
     }
 
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         match op {
             EE_SCREENS_SETS_OP_SCREEN => {
                 self.0.route(i[0], i[1], f[0], f[1]);
@@ -47,7 +50,7 @@ impl TriggerHost for Host<'_> {
                 .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
                 .unwrap_or(0);
             }
-            _ => return crate::screens::editor_trigx_ffi::sets(op, p, i, f).unwrap_or(0),
+            _ => {}
         }
         0
     }
@@ -55,6 +58,7 @@ impl TriggerHost for Host<'_> {
 
 /// All five detail pages live until the last dispatch has returned.
 pub(crate) struct TriggerPages {
+    camera: std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
     // Fields drop in declaration order. The object page releases its selection
     // actions while the area page and the parent tab are still alive.
     trigger: TriggerPage,
@@ -100,12 +104,13 @@ pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
     pub(crate) fn new(form: *mut c_void, index: &mut u32) -> Self {
-        let model = crate::screens::editor_form_ffi::building_model(form as usize);
+        let (model, session) = crate::screens::editor_form_ffi::building_tab(form as usize);
         let tab = TriggerTab::new(form as usize, index, model.clone());
         let pages = Self {
+            camera: session.camera.clone(),
             trigger: TriggerPage::new(index, model.clone()),
-            condition: ConditionPage::new(index, model.clone()),
-            effect: EffectPage::new(index, model.clone()),
+            condition: ConditionPage::new(index, model.clone(), session.graphic_effects.clone()),
+            effect: EffectPage::new(index, model.clone(), session.graphic_effects.clone()),
             object: ObjectPage::new(index, model.clone()),
             area: AreaPage::new(index, model),
             tab,

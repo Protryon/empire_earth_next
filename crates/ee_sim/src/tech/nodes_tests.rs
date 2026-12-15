@@ -44,6 +44,7 @@ pub(in crate::tech) struct World {
     pub(in crate::tech) log: Vec<String>,
     file: VecDeque<i32>,
     fail_read: Option<usize>,
+    unresearch_after_count: Option<i32>,
     reads: usize,
     effects: BTreeMap<i32, Vec<[i32; 3]>>,
     local: bool,
@@ -66,6 +67,7 @@ impl World {
             log: Vec::new(),
             file: VecDeque::new(),
             fail_read: None,
+            unresearch_after_count: None,
             reads: 0,
             effects: BTreeMap::new(),
             local: false,
@@ -95,17 +97,18 @@ impl World {
         }
         w
     }
-    fn checksum(&self) -> TreeChecksum {
+    fn publish(&self) {
         // Publish the same epoch and node IDs used by this fixture's walk host.
         for (epoch, nodes) in self.nodes.iter().enumerate() {
             for &id in nodes.keys() {
                 tech_ids::ee_tech_register_node(id, epoch as i32);
             }
         }
-        store::with_mut(|s| {
-            s.tree_fields_mut(self.tree).epochs_mut().clone_from(&self.epochs);
-            s.tree_checksum(self.tree)
-        })
+        store::with_tree_mut(self.tree, |t| t.epochs_mut().clone_from(&self.epochs));
+    }
+    fn checksum(&self) -> TreeChecksum {
+        self.publish();
+        store::with(|s, _| s.tree_checksum(self.tree))
     }
     fn t(&self) -> Tree {
         Tree(self.tree)
@@ -261,7 +264,7 @@ impl TechHost for World {
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         data(node).mUnitClass == 77
     }
-    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
+    fn media(&mut self, _: &crate::tech::area_records::AreaRecords, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
     }
 }
@@ -283,6 +286,10 @@ impl TechFile for World {
     }
     fn write_long(&mut self, value: i32) -> i32 {
         self.file.push_back(value);
+        if let (3, Some(id)) = (self.file.len(), self.unresearch_after_count) {
+            self.unresearch_after_count = None;
+            self.rec(id).f.mIsResearched = false;
+        }
         0
     }
     fn write_bool(&mut self, value: bool) -> i32 {
@@ -365,15 +372,15 @@ fn availability_and_obsolescence_by_kind() {
     let t = w.t();
     let n = w.epochs[0];
     w.rec(0).f.mIsAvailable = true;
-    assert!(is_available(&mut w, t, n));
+    assert!(store::with(|s, _| available_in(s, t, n, s.epochs.count)));
     w.rec(0).f.mObsoleteEpoch = -5;
     // an epoch's obsolescence is its flag alone
-    assert!(!is_obsolete(&mut w, t, n));
+    assert!(!store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
     let n = w.nodes[0][&1000];
     w.rec(1000).f.mObsoleteEpoch = -1;
-    assert!(is_obsolete(&mut w, t, n));
+    assert!(store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
     w.rec(1000).f.mIsAvailable = true;
-    assert!(!is_available(&mut w, t, n));
+    assert!(!store::with(|s, _| available_in(s, t, n, s.epochs.count)));
 }
 
 #[test]
@@ -429,8 +436,11 @@ fn the_editor_flag_recurses_both_ways() {
     // without recursion only the node
     node_set_editor_obsoleted(&mut w, a, true, false);
     assert!(w.rec(1000).f.mScenEditorObsoleted && !w.rec(1001).f.mScenEditorObsoleted);
-    assert!(node_depends_on(&mut w, c, 1000));
-    assert!(!node_depends_on(&mut w, c, 2000));
+    w.publish();
+    store::with(|store, _| {
+        assert!(store.node_depends_on(w.tree, c, 1000));
+        assert!(!store.node_depends_on(w.tree, c, 2000));
+    });
 }
 
 #[test]
@@ -442,6 +452,7 @@ fn a_saved_tree_loads_and_applies_back() {
     w.rec(2000).f.mScenEditorObsoleted = true;
     w.rec(1001).f.mIsObsolete = true;
     w.rec(1).f.mCurrentSOL = 1;
+    w.publish();
     assert_eq!(tree_save(&mut w, t), 0);
     // epochs, wonders, 4 ids (1000 researched, 1001 obsolete, 2000 editor, epoch 0 researched)
     let words: Vec<i32> = w.file.iter().copied().collect();
@@ -470,6 +481,19 @@ fn a_saved_tree_loads_and_applies_back() {
     assert!(b.rec(1).f.mIsCountingSOL && b.rec(1).f.mIsAvailable);
     assert_eq!(b.log.last().unwrap(), "ui 1");
     assert_eq!(b.checksum().verified(), w.checksum().verified());
+}
+
+#[test]
+fn saving_keeps_selected_ids_but_rereads_flags_after_file_callbacks() {
+    let mut w = game();
+    let tree = w.t();
+    w.rec(1000).f.mIsResearched = true;
+    w.unresearch_after_count = Some(1000);
+    w.publish();
+    assert_eq!(tree_save(&mut w, tree), 0);
+    let header: Vec<_> = w.file.iter().take(7).copied().collect();
+    assert_eq!(header, [3, 1, 1, 1000, 0, 0, 0]);
+    assert!(!w.rec(1000).f.mIsResearched);
 }
 
 #[test]

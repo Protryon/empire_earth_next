@@ -11,17 +11,6 @@ use crate::screens::mouse_modes::{
     EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement,
 };
 
-/// cbindgen:ignore
-mod sys {
-
-    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-}
-
-#[inline]
-fn ptr<T>(h: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h)
-}
-
 /// `EESEOut`: stores a handle in `i[0]` (low 32 bits) and `i[1]` (high 32 bits).
 fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
     let v = v as u64;
@@ -126,7 +115,7 @@ pub(crate) fn new_editor_quick_load() -> usize {
 /// The form's statements (were `ee_screenscpp_sefmx` cases: p0 the statement's object); None for the C++ host's.
 pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_sefmx::*;
-    use crate::screens::editor_selt_direct::{new, post};
+    use crate::screens::editor_selt_direct::post;
     use crate::screens::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
     match op {
         EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
@@ -162,10 +151,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
         EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
             return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
         }
-        EE_SCREENS_SEFMX_NEW_LOAD_THREAD => {
-            // `Start the editor load worker`: the handle into i0 (low 32 bits) and i1 (high)
-            return Some(out_i(i, new()));
-        }
         // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
         EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
         EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
@@ -200,20 +185,6 @@ pub(crate) fn seltx(
         EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
             let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
             crate::preload::set_unit_class_media(p[1], a[0]);
-            0
-        }
-        EE_SCREENS_SELTX_GHOST => {
-            let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
-            let rot = if a[1] != 0 {
-                let group = super::editor_form_ffi::active_handle(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
-                        + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                );
-                crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
-            } else {
-                0.0
-            };
-            sys::ee_units_ghost_create(a[0], ptr::<c_void>(p[1] as usize), rot, 0);
             0
         }
         EE_SCREENS_SELTX_FGETS => {

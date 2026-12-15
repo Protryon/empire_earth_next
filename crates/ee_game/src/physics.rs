@@ -18,7 +18,6 @@
 )]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 /// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
@@ -41,7 +40,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::view::WorldView;
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
-/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
 #[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Default)]
@@ -54,6 +53,8 @@ pub struct EePhysicsMembers {
     pub mLastOutOfSynchChecksum: u32,
     /// the queued save and load requests (Rust's: [`Lists`]; were two `std::vector`s)
     mLists: Box<Lists>,
+    /// Restored after load fixups and before processing the first tick.
+    loaded_seed: Option<u32>,
 }
 
 /// The RTS fields remain the prefix. The worker shares its saved record with its own session.
@@ -63,8 +64,6 @@ pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
     pub shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     pub members: EePhysicsMembers,
-    /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
-    pub random: ee_base::random::EeURandom,
 }
 
 /// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`).
@@ -92,6 +91,8 @@ impl EePhysicsObject {
         self.members.mSaveGameLock = None;
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
+        // Keep the original allocation alive through the native teardown call.
+        drop(self);
     }
 }
 
@@ -101,12 +102,7 @@ pub(crate) fn new_physics(
     graphics: usize,
     timer: usize,
 ) -> *mut EePhysicsObject {
-    let p = Box::into_raw(Box::new(EePhysicsObject {
-        shared,
-        rts: Default::default(),
-        members: Default::default(),
-        random: Default::default(),
-    }));
+    let p = Box::into_raw(Box::new(EePhysicsObject { shared, rts: Default::default(), members: Default::default() }));
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
@@ -279,7 +275,7 @@ mod sys {
     pub fn update_after_ai(_: u64) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: f32) {
+    pub fn ee_screens_aem_tick(_: &ee_sim::tech::area_records::AreaRecords, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
@@ -304,7 +300,7 @@ pub(crate) fn random_generate() -> f32 {
 
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
-    object(p).random.seed
+    object(p).shared.random.seed()
 }
 
 /// A live player's pointer members (`EeUnitsPlayerObjects`).
@@ -480,7 +476,7 @@ fn cstr(text: &str) -> Vec<u8> {
 
 /// `physics->mRandom.SetSeed(seed)` (no 0 -> 1 fix-up; a seed is taken as its low 32 bits).
 pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
-    object(physics as P).random.seed = seed;
+    object(physics as P).shared.random.set_seed(seed);
 }
 
 macro_rules! get {
@@ -700,7 +696,7 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     object(p).shared.clock.update(|s| *s = saved);
     HUD_CLOCK.store(saved.mGameClock);
     if result == 0 {
-        ee_physics_loaded_seed(random_seed(p));
+        object(p).members.loaded_seed = Some(random_seed(p));
     }
     result as i32
 }
@@ -712,13 +708,10 @@ pub fn physics_save(p: usize, file: usize) -> i32 {
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
-static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
-static LOADED_SEED_PENDING: AtomicBool = AtomicBool::new(false);
-
-/// A loaded game's seed, put back at its first tick.
-pub fn ee_physics_loaded_seed(seed: u32) {
-    LOADED_SEED.store(seed, Ordering::Relaxed);
-    LOADED_SEED_PENDING.store(true, Ordering::Relaxed);
+fn restore_loaded_seed(physics: &mut EePhysicsObject) {
+    if let Some(seed) = physics.members.loaded_seed.take() {
+        physics.shared.random.set_seed(seed);
+    }
 }
 
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
@@ -942,7 +935,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
-        crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
+        crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
             .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
@@ -1045,7 +1038,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if flags & 0x10 != 0 {
         add(
             &mut sum,
-            crate::gamecpp::calamity_objects::calamity_checksum_all(crate::gamecpp::calamity_objects::calamity_manager())
+            crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities.clone())
                 as i64,
         );
     }
@@ -1130,14 +1123,18 @@ fn idle(p: P) {
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
-fn update_units(view: WorldView<'_>, tick: ee_sim::units::player_tick::PlayerTick) {
+fn update_units(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    view: WorldView<'_>,
+    tick: ee_sim::units::player_tick::PlayerTick,
+) {
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
     tick.update_units(view, detection_unit, &mut |id, unit| {
-        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
+        shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
         unit_step(unit);
         ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
     });
-    crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
+    shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
 }
@@ -1176,10 +1173,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(0, Some(ticks));
     }
-    if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
-        // a loaded game goes on from the saved seed
-        set_random_seed(p as *mut c_void, LOADED_SEED.load(Ordering::Relaxed) as u32);
-    }
+    restore_loaded_seed(object(p));
     run_after_load();
     report_statistics(frame);
     let r = p;
@@ -1237,6 +1231,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     update_area_effects_clock(p);
     check_shift_mode(p, view);
     update_units(
+        &object(p).shared.clone(),
         view,
         ee_sim::units::player_tick::PlayerTick {
             game_time: get!(r, mGameTime) as u32,
@@ -1248,7 +1243,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(scope.token(), effect_manager())
     });
     crate::gamecpp::calamity_objects::calamity_update_all(
-        crate::gamecpp::calamity_objects::calamity_manager(),
+        &object(p).shared.environment.calamities.clone(),
         get!(r, mTickTime),
     );
     finish_tick(p, frame);
@@ -1266,12 +1261,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let ai_tick = {
         let log = crate::game_log::ee_game_log_on();
         let physics = object(p);
-        ee_sim::ai::next_game::schedule::Tick::begin(
-            ai_time,
-            log,
-            &physics.random.seed,
-            &physics.members.mInputMessagesProcessed,
-        )
+        ee_sim::ai::next_game::schedule::Tick::begin(ai_time, log, &physics.members.mInputMessagesProcessed)
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
@@ -1608,7 +1598,8 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        sys::ee_screens_aem_tick(AREA_EFFECT_INTERVAL);
+        let areas = object(p).shared.areas.clone();
+        sys::ee_screens_aem_tick(&areas, AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }
@@ -1791,26 +1782,27 @@ fn game_clock_keeps_hours_past_two_digits() {
 
 #[test]
 fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
-    use ee_base::random::{set_trace_hook, EeURandom};
-    thread_local! {
-        static DRAWS: std::cell::RefCell<Vec<(usize,u32)>> = const {std::cell::RefCell::new(Vec::new())};
-    }
-    fn record(r: &EeURandom) {
-        DRAWS.with_borrow_mut(|draws| draws.push((std::ptr::from_ref(r) as usize, r.seed)));
-    }
+    use std::sync::{Arc, Mutex};
+    let draws = Arc::new(Mutex::new(Vec::new()));
+    let recorded = draws.clone();
     let mut physics = Box::<EePhysicsObject>::default();
     let handle = std::ptr::from_mut(&mut *physics) as usize;
-    let stream = std::ptr::from_ref(&physics.random) as usize;
-    set_trace_hook(Some(record));
+    let stream = Arc::as_ptr(&physics.shared.random) as usize;
+    physics.shared.random.set_trace(Some(Arc::new(move |r, seed| {
+        recorded.lock().unwrap().push((std::ptr::from_ref(r) as usize, seed));
+    })));
     let first = random(handle);
     let second = crate::rts::physics::random(handle);
-    set_trace_hook(None);
-    let mut expected = EeURandom::default();
+    let third = physics.shared.random.generate();
+    physics.shared.random.set_trace(None);
+    let mut expected = ee_base::random::EeURandom::default();
     assert_eq!(first.to_bits(), expected.generate().to_bits());
     let first_seed = expected.seed;
     assert_eq!(second.to_bits(), expected.generate().to_bits());
-    assert_eq!(physics.random.seed, expected.seed);
-    assert_eq!(DRAWS.take(), [(stream, first_seed), (stream, expected.seed)]);
+    let second_seed = expected.seed;
+    assert_eq!(third.to_bits(), expected.generate().to_bits());
+    assert_eq!(physics.shared.random.seed(), expected.seed);
+    assert_eq!(*draws.lock().unwrap(), [(stream, first_seed), (stream, second_seed), (stream, expected.seed)]);
     physics.destroy();
 }
 
@@ -1820,10 +1812,12 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     let b = Box::<EePhysicsObject>::default();
     a.members.mLists.load_save.push(17);
     assert!(b.members.mLists.load_save.is_empty());
-    assert_eq!(
-        a.random,
-        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 }
-    );
+    let mut expected =
+        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+    assert_eq!(a.shared.random.seed(), expected.seed);
+    assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(a.shared.random.seed(), expected.seed);
+    assert_eq!(b.shared.random.seed(), 1);
     assert_eq!(core::mem::offset_of!(EePhysicsObject, rts), 0);
     assert_eq!(core::mem::offset_of!(EePhysicsMembers, mLists), core::mem::size_of::<usize>() + 8);
     a.destroy();
@@ -1894,10 +1888,20 @@ mod tests {
 
     #[test]
     fn a_loaded_seed_is_pending_until_spent() {
-        ee_physics_loaded_seed(77);
-        assert!(LOADED_SEED_PENDING.load(Ordering::Relaxed));
-        assert_eq!(LOADED_SEED.load(Ordering::Relaxed), 77);
-        LOADED_SEED_PENDING.store(false, Ordering::Relaxed);
+        let mut physics = EePhysicsObject::default();
+        let mut other = EePhysicsObject::default();
+        physics.members.loaded_seed = Some(77);
+        physics.shared.random.generate();
+        restore_loaded_seed(&mut other);
+        assert_eq!(other.shared.random.seed(), 1);
+        assert_eq!(physics.members.loaded_seed, Some(77));
+        restore_loaded_seed(&mut physics);
+        assert_eq!(physics.shared.random.seed(), 77);
+        physics.shared.random.generate();
+        let advanced = physics.shared.random.seed();
+        restore_loaded_seed(&mut physics);
+        assert_eq!(physics.shared.random.seed(), advanced);
+        assert_ne!(advanced, 77);
     }
 
     #[test]

@@ -115,8 +115,8 @@ pub struct Tick {
 impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
-    pub fn begin(time: u32, log: bool, seed: &u32, inputs: &i32) -> Option<Self> {
-        trace::SyncRequest::Tick { time, log, seed, inputs }.sample().tick
+    pub fn begin(time: u32, log: bool, inputs: &i32) -> Option<Self> {
+        trace::SyncRequest::Tick { time, log, inputs }.sample().tick
     }
 
     /// A scheduled player can be temporarily absent from the live slots.

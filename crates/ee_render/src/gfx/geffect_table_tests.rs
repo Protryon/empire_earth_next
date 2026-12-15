@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 #[test]
 fn media_are_filed_by_kind_in_table_order() {
-    let world = shared();
+    let world = test_shared();
     let table = &world.graphic_effects;
     table.file_media(&[(10, Some(3)), (0, None), (11, Some(0x48)), (12, Some(3)), (13, Some(0)), (14, Some(u32::MAX))]);
     assert_eq!(table.kind_list(GraphicKind(3)), vec![10, 12]);
@@ -20,7 +20,7 @@ struct Media(usize, Calls);
 impl GraphicMedia for Media {
     fn load_media(&self, load: bool) -> i32 {
         // Re-enter the registry during each synchronous load and unload.
-        let _ = shared().graphic_effects.count();
+        let _ = test_shared().graphic_effects.count();
         self.1.lock().unwrap().push((load, self.0));
         0
     }
@@ -51,7 +51,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
         });
         address
     });
-    let world = shared();
+    let world = test_shared();
     let table = &world.graphic_effects;
     drop(world.graphics.replace(graphics, |_| {}));
     table.file_media(&[(c, Some(5)), (0, None), (d, Some(5))]);

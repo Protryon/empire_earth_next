@@ -486,7 +486,8 @@ impl UuWorld for Game {
         crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);
     }
     fn statistic(&mut self, container: u64, series: i32, amount: i32) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(container), series).raise(amount);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series)
+            .raise(amount);
     }
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
         uu_world_ops::editor_transport_takes(&mut Ops, player, unit_type)

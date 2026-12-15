@@ -139,7 +139,7 @@ fn handle(op: u32) -> usize {
 #[test]
 fn unknown_and_inapplicable_operations_are_ignored() {
     let (r, fake) = with(&[], |x| {
-        seet(x, false, i32::MAX, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
+        seet(x, false, u32::MAX, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
@@ -417,22 +417,30 @@ fn a_trigger_jump_selects_the_target_before_switching_pages() {
 
 #[test]
 fn the_views_leave_and_enter() {
-    let (_, fake) = with(&[], |x| sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
+    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_following(true);
+    let (_, fake) = with(&[], |x| {
+        sets_view(x, 1, false, &camera);
+        None
+    });
+    assert!(!camera.following());
     assert_eq!(
         fake.ops(),
         [
             EE_SCREENS_SETSX_SET_GAME_VIEW,
             EE_SCREENS_SETSX_CLEAR_529066,
-            EE_SCREENS_SETSX_CLEAR_FOLLOWING,
             EE_SCREENS_SETSX_CLEAR_529068,
             EE_SCREENS_SETSX_MINIMAP,
             EE_SCREENS_SETSX_REDRAW_ALL,
         ]
     );
     assert_eq!(fake.seen[0].f[3], 606.0);
+    camera.set_following(true);
     let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
-        sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [1, 0, 0, 0], &mut [0.0; 4])
+        sets_view(x, 1, true, &camera);
+        None
     });
+    assert!(!camera.following());
     let ops = fake.ops();
     assert_eq!(
         ops[..3],

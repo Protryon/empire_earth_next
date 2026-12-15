@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct EeScreensUiManagerFields {
     /// `EEUIFMainGame*`: `GetFormByID(11)` in the constructor
     mMainGameForm: AtomicPtr<c_void>,
@@ -25,6 +25,8 @@ pub struct EeScreensUiManagerFields {
     mB13D: AtomicBool,
     /// Set by StartScenarioEditor, cleared by the main menu and shared with the simulation.
     mInScenarioEditor: Arc<AtomicBool>,
+    /// Session that owns this manager's editor flag and the HUD opened during construction.
+    pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
 }
 
 impl EeScreensUiManagerFields {
@@ -283,18 +285,42 @@ pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
 }
 
+impl EeScreensUiManagerFields {
+    fn new(session: Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
+        Self {
+            mMainGameForm: Default::default(),
+            mScenarioEditorForm: Default::default(),
+            mU134: 0,
+            mU138: 0,
+            _reserved_editor: 0,
+            mB13D: Default::default(),
+            mInScenarioEditor: Default::default(),
+            session,
+        }
+    }
+}
+impl UiRegistry<EeScreensUiManagerFields> {
+    fn install_manager(&self, manager: EeScreensUiManagerFields) -> *mut EeScreensUiManagerFields {
+        let owner = Arc::new(manager);
+        let ptr = Arc::as_ptr(&owner).cast_mut();
+        let old = {
+            let mut manager = self.0.write().unwrap_or_else(|e| e.into_inner());
+            owner.session.editor.mode.register(&owner.mInScenarioEditor);
+            manager.replace(owner)
+        };
+        drop(old);
+        ptr
+    }
+
+    fn detach_manager(&self, rec: &EeScreensUiManagerFields) {
+        rec.session.editor.mode.unregister(&rec.mInScenarioEditor);
+        self.forget(core::ptr::from_ref(rec).cast_mut());
+    }
+}
+
 #[cfg(not(test))]
-pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
-    let shared = crate::sim_world::shared();
-    let owner = Arc::new(EeScreensUiManagerFields::default());
-    let ptr = Arc::as_ptr(&owner).cast_mut();
-    let old = {
-        let mut manager = MANAGER.0.write().unwrap_or_else(|e| e.into_inner());
-        shared.editor.mode.register(&owner.mInScenarioEditor);
-        manager.replace(owner)
-    };
-    drop(old);
-    ptr
+pub(super) fn new_manager(session: Arc<ee_sim::world::game_hooks::SharedWorld>) -> *mut EeScreensUiManagerFields {
+    MANAGER.install_manager(EeScreensUiManagerFields::new(session))
 }
 
 /// The game keeps its own reference until form teardown returns. Reentrant
@@ -303,8 +329,7 @@ pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
     rec.mMainGameForm.store(core::ptr::null_mut(), Ordering::Release);
     crate::iced_ui::drop_form_managers();
-    crate::sim_world::shared().editor.mode.unregister(&rec.mInScenarioEditor);
-    MANAGER.forget(core::ptr::from_ref(rec).cast_mut());
+    MANAGER.detach_manager(rec);
 }
 
 pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: *mut c_void) {
@@ -471,7 +496,10 @@ mod tests {
     #[test]
     fn manager_forms_and_registry() {
         let registry = UiRegistry(RwLock::new(None));
-        let first = registry.register(EeScreensUiManagerFields { mU138: 7, ..Default::default() });
+        let first = registry.install_manager(EeScreensUiManagerFields {
+            mU138: 7,
+            ..EeScreensUiManagerFields::new(Default::default())
+        });
         let m = registry.matching(first).unwrap();
         m.set_in_editor(true);
         m.set_editor_form(0x30 as *mut c_void);
@@ -481,8 +509,14 @@ mod tests {
         assert!(!m.mInScenarioEditor.load(Ordering::Acquire));
         assert!(!m.mB13D.load(Ordering::Acquire));
         assert!(m.editor_form().is_null());
-        let next = registry.register(EeScreensUiManagerFields::default());
-        registry.forget(first);
+        m.set_in_editor(true);
+        assert!(m.session.editor.in_editor());
+        let next = registry.install_manager(EeScreensUiManagerFields::new(Default::default()));
+        let replacement = registry.matching(next).unwrap();
+        replacement.set_in_editor(true);
+        registry.detach_manager(&m);
+        assert!(!m.session.editor.in_editor());
+        assert!(replacement.session.editor.in_editor());
         assert!(registry.matching(first).is_none());
         assert!(registry.matching(next).is_some());
         assert_eq!(m.mU138, 7);

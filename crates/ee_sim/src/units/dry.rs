@@ -1,5 +1,5 @@
 //! TEST ONLY: the dry host (the units' lane, round 2; it was C++, `EEUnitHost.cpp`'s `sDry` branches). Each
-//! sweep case owns a fresh dry host. Every group command body (`ee_units_explore` ... `ee_units_cast_calamity`)
+//! sweep case owns a fresh dry host. Every group command body used by `ffi::unit_order`
 //! runs over `DryHost` instead of the game's host: every call logs what it would do and answers without changing the
 //! world (no group, goal, draw, order or effect: groups are plain unit lists, a goal a record of its arguments, a draw a
 //! counter), so a body's decisions over the live world can be recorded at any point of a game without changing it. The
