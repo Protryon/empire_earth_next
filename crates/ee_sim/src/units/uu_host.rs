@@ -477,19 +477,15 @@ impl UuWorld for Game {
     fn deposit_factor(&mut self) -> f32 {
         crate::units::host_fwd::game_variant_fields().mDepositFactor
     }
-    fn last_resource(&mut self, unit: u64) -> u64 {
+    type DepositTarget = crate::units::uu_cases::Attachment;
+    fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget) {
         crate::units::uu_cases::last_resource(unit)
     }
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of(complex, other)
     }
-    fn deposit_effect(&mut self, unit: u64) {
-        use crate::units::host_fwd::{create_unit_effect, graphic_effect};
-        create_unit_effect(
-            unit,
-            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
-            true,
-        );
+    fn deposit_effect(&mut self, target: Self::DepositTarget) {
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
         crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);

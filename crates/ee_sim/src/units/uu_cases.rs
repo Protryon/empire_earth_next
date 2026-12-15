@@ -336,8 +336,41 @@ impl UnitStep<'_> {
     }
 }
 
-pub(super) fn last_resource(unit: u64) -> u64 {
-    read_records(|v| unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource)))
+/// Resolve the generation and its graphic library together. An effect
+/// callback may retire a unit and reuse its address before returning.
+pub struct Attachment {
+    unit: u64,
+    generation: Option<crate::ids::UnitId>,
+    effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
+}
+
+impl Attachment {
+    pub(super) fn capture(world: &World, unit: u64) -> Self {
+        Self { unit, generation: world.units().id_of_handle(unit), effects: world.shared.graphic_effects.clone() }
+    }
+    #[cfg(not(test))]
+    pub(super) fn create(
+        &self,
+        id: crate::game_ids::EEGraphicEffectID,
+        keep: bool,
+    ) -> crate::world::effects::EffectCreated {
+        super::host_fwd::create_unit_effect(self.unit, self.effects.get(id as u32) as u64, keep)
+    }
+
+    pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
+        records.records(|world| {
+            if let Some(unit) = self.generation.and_then(|id| world.units().handle_of(id)) {
+                change.apply_in(world, unit);
+            }
+        });
+    }
+}
+
+pub(super) fn last_resource(unit: u64) -> (u64, Attachment) {
+    read_records(|v| {
+        let resource = unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource));
+        (resource, Attachment::capture(v.0, unit))
+    })
 }
 
 #[cfg(not(test))]
@@ -569,6 +602,21 @@ mod tests {
         w.units_mut().insert(Box::new(Unit::new(true)), true);
         assert_eq!(View(&w).gate_positions(tail), [[0.; 3], [8., 4., 0.]]);
         assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), tail), [(0, 80.), (0, 80.)]);
+    }
+
+    #[test]
+    fn attachment_callback_cannot_write_into_a_reused_unit_address() {
+        use crate::units::uc_body::UnitEdit;
+        let mut world = World::new();
+        let (first, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        Attachment::capture(&world, unit).commit(&mut world, UnitEdit::Cloaked(14));
+        let target = Attachment::capture(&world, unit);
+        let retired = world.units_mut().remove(first).unwrap();
+        let (second, address) = world.units_mut().insert(retired.unit, true);
+        assert_eq!(address, unit);
+        assert_ne!(first, second);
+        target.commit(&mut world, UnitEdit::Cloaked(31));
+        assert_eq!(world.units().get(second).unwrap().complex.mCloaked, 14);
     }
 
     #[test]
