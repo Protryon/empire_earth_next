@@ -233,10 +233,6 @@ pub fn path_area_id<H: UuOps + ?Sized>(h: &mut H, x: i32, y: i32) -> u16 {
     }
 }
 
-pub fn gate_ends<H: UuOps + ?Sized>(h: &mut H, gate: u64) -> [[f32; 3]; 2] {
-    h.read(|r| r.gate_positions(gate))
-}
-
 #[cfg(test)]
 #[path = "uu_world_ops_tests.rs"]
 mod tests;

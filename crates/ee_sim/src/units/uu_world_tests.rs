@@ -36,6 +36,7 @@ struct World {
     group: Vec<u64>,
     path: Option<Tile>,
     map_reads: u32,
+    placement_reads: u32,
     sight: f32,
 }
 
@@ -95,6 +96,7 @@ fn tile_of(tile: u64) -> (i32, i32) {
 
 impl UuHost for World {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        self.placement_reads += 1;
         read(self)
     }
     fn published_map(&mut self) -> PublishedMap {
@@ -489,6 +491,7 @@ fn the_selection_bounds_follow_the_terrain_filter() {
     selection_bounds(&mut w, &[], &mut r, 0);
     assert_eq!(r, [9.0; 4]);
     selection_bounds(&mut w, &[a, b, c], &mut r, 0);
+    assert_eq!(w.placement_reads, 1);
     assert_eq!(r, [1.0, 2.0, 6.0, 6.0]);
     // filter 2: only the units that move on terrain 1 (the even ones: c) beside the first
     selection_bounds(&mut w, &[a, b, c], &mut r, 2);

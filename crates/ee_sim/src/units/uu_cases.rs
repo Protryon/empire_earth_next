@@ -11,8 +11,8 @@ use crate::World;
 
 use super::uu_world_ops::Records;
 
-struct View<'w>(&'w World);
-fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
+pub(super) struct View<'w>(pub(super) &'w World);
+pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
 
