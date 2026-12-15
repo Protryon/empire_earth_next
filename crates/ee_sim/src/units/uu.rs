@@ -1358,8 +1358,12 @@ pub fn is_tile_unblocked<H: UuHost + ?Sized>(h: &mut H, player: u64, unit_class:
 /// unit may; a sea unit needs the tile's water side; and no unit on the tile may block it.
 pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
     let unit = UuView(h.unit(obj));
-    let cls = unit.class();
     let t = tile(h, at[0], at[1]);
+    stand_on_tile(h, at, obj, unit, t)
+}
+
+pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
+    let cls = unit.class();
     if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
         return true;
     }
