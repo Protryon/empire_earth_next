@@ -35,7 +35,7 @@ pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -
     use ScenarioRead::*;
     match op {
         ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
-        | ClassAiKind(_) | ClassType(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
+        | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
             world_views::read_world(|world| class_read(world, op))
         }
         _ => None,
@@ -53,6 +53,7 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
     match op {
         ScenarioRead::ClassCount => Some(world.unit_classes().len() as i64),
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
+        ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.mTileSize)).unwrap_or_default()),
         ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
         ScenarioRead::ClassCategory(a) => class(a, |k| i64::from(k.mCategory)),
         ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.mEpoch)),
@@ -83,6 +84,7 @@ mod tests {
         let mut row = crate::world::UnitClass::new();
         row.fields.mUnitType = u32::MAX;
         row.fields.mEpoch = -2;
+        row.fields.mTileSize = 4;
         row.fields.mIsScenarioSelectable = true;
         let (_guard, _) = crate::world::unit_class::install_test_classes(vec![None, Some(row)]);
         use ScenarioRead::*;
@@ -92,6 +94,8 @@ mod tests {
         assert_eq!(query(ClassSelectable(0)), Some(0));
         assert_eq!(query(ClassSelectable(1)), Some(1));
         assert_eq!(query(ClassType(1)), Some(-1));
+        assert_eq!(query(ClassTileSize(1)), Some(4));
+        assert_eq!(query(ClassTileSize(-1)), Some(0));
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);

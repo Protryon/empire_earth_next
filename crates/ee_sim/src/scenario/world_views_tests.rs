@@ -258,7 +258,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
     assert_eq!(unit_tile(soldier as u64), (1, 1));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
-    assert_eq!(read_world(|world| unit_range(world, soldier as u64)), 5.5);
+    read_world(|arena| {
+        use crate::scenario::placement::PlacementSource;
+        assert_eq!(placement_source(arena, w, SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
+        assert_eq!(placement_source(arena, w, u32::MAX, 1), PlacementSource::Reuse);
+        assert_eq!(placement_source(arena, w, SOLDIER as u32, 9), PlacementSource::Clear);
+    });
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
     assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
     assert_eq!(rd(ScenarioRead::Random(0, 9)), None);

@@ -68,7 +68,6 @@ pub enum ScenarioRead {
     ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
     ObjectSelectedByCheck(i32),
-    UnitTileSize(i32),
     ClassTileSize(i32),
     BlockTakes(i32, i32, i32, i32),
     MapTileDry(i32, i32),
@@ -159,8 +158,8 @@ pub trait Host {
     fn line_of_sight(&mut self, _id: i32) -> f32 {
         panic!("unexpected line_of_sight query")
     }
-    fn unit_range(&mut self, _id: i32) -> f32 {
-        panic!("unexpected unit_range query")
+    fn placement_sources(&mut self, _object: i32, _mode: u32) -> Vec<super::placement::PlacementSource> {
+        panic!("unexpected placement query")
     }
     fn footprint_distance(&mut self, _id: i32, _tile: (i32, i32)) -> f32 {
         panic!("unexpected footprint_distance query")
@@ -356,8 +355,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::line_of_sight)
     }
 
-    fn unit_range(&mut self, id: i32) -> f32 {
-        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::unit_range)
+    fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
+        use super::lists::ScenarioElementKind;
+        let view = self.scene.view.expect("placement world");
+        let manager = self.scene.manager().expect("placement manager");
+        super::world_views::read_world(|world| {
+            let store = world.scenario();
+            let id =
+                store.manager(manager).expect("live manager").lists.list(ScenarioElementKind::Objects)[object as usize];
+            let units = &store.element(id).and_then(|e| e.as_object()).expect("live object").mUnits.items;
+            units.iter().map(|&id| super::world_views::placement_source(world, view, id, mode)).collect()
+        })
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
@@ -380,6 +388,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
         use crate::scenario::{entry, object_reads, read_compose, unit_views, world_views};
+        if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
+            return 0;
+        }
         if let Some(value) = unit_views::read(&mut |op| self.call_read(op), op) {
             return value;
         }

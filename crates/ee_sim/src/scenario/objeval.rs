@@ -222,9 +222,6 @@ impl<H: Host> Host for ObjectTable<H> {
     fn line_of_sight(&mut self, id: i32) -> f32 {
         self.host.line_of_sight(id)
     }
-    fn unit_range(&mut self, id: i32) -> f32 {
-        self.host.unit_range(id)
-    }
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
         self.host.footprint_distance(id, (x, y))
     }
