@@ -4,7 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
-use crate::world::unit_class::{ClassQuery, UnitClassTable};
+use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
 use std::collections::BTreeSet;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -188,8 +188,11 @@ pub fn clear_in(w: &mut crate::World) {
 }
 
 fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
-    let families = w.unit_classes().damage.rows() as u32;
-    let t = &mut w.unit_classes_mut().unit_sets;
+    let classes = w.unit_classes_mut();
+    append(&mut classes.unit_sets, r, classes.damage.rows() as u32);
+}
+
+fn append(t: &mut UnitSetTable, r: &DbUnitSet, families: u32) {
     if r.mID > 0 {
         let mut set = EeUnitSet::from_record(r, families);
         set.index = t.sets.len();
@@ -213,15 +216,28 @@ pub fn link_in(w: &mut crate::World) {
     link(&mut table.sets, &links);
 }
 
+struct ReplaceSets<'a>(&'a [DbUnitSet]);
+
+impl CatalogUpdate for ReplaceSets<'_> {
+    type Output = UnitSetTable;
+
+    fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
+        let classes = world.unit_classes_mut();
+        let families = classes.damage.rows() as u32;
+        let mut table = UnitSetTable::default();
+        table.sets.reserve(self.0.len());
+        table.links.reserve(self.0.len());
+        for record in self.0 {
+            append(&mut table, record, families);
+        }
+        link(&mut table.sets, &std::mem::take(&mut table.links));
+        std::mem::replace(&mut classes.unit_sets, table)
+    }
+}
+
 /// Publish a complete table in a single borrow. File reads have already finished.
 pub fn replace_records(records: &[DbUnitSet]) {
-    crate::world::game_hooks::with_world_mut(|world| {
-        clear_in(world);
-        for record in records {
-            load_db_record_in(world, record);
-        }
-        link_in(world);
-    });
+    drop(ReplaceSets(records).apply());
 }
 
 /// Number of slots in the supplied world, including unused records.
@@ -297,6 +313,14 @@ fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
     w.unit_classes().unit_sets.sets.get(index).and_then(|s| s.as_deref())
 }
 
+/// Class creation derives several flags from the same class family.
+impl UnitClassTable {
+    pub(crate) fn set_membership(&self, unit_type: u32) -> impl Fn(usize) -> bool + '_ {
+        let family = family_of_in(self, unit_type);
+        move |index| contains(&self.unit_sets.sets, index, unit_type, &|_| family)
+    }
+}
+
 /// Each linked set tests the same family. Resolve it once per queried type.
 struct Membership {
     index: usize,
@@ -306,8 +330,7 @@ struct Membership {
 impl ClassQuery for Membership {
     type Output = bool;
     fn read(self, classes: &UnitClassTable) -> bool {
-        let family = family_of_in(classes, self.unit_type);
-        contains(&classes.unit_sets.sets, self.index, self.unit_type, &|_| family)
+        classes.set_membership(self.unit_type)(self.index)
     }
 }
 
@@ -319,10 +342,8 @@ struct Variant<'a> {
 impl ClassQuery for Variant<'_> {
     type Output = Option<usize>;
     fn read(self, classes: &UnitClassTable) -> Self::Output {
-        let family = family_of_in(classes, self.unit_type);
-        self.sets.iter().position(|&index| {
-            index > 0 && contains(&classes.unit_sets.sets, index as usize, self.unit_type, &|_| family)
-        })
+        let member = classes.set_membership(self.unit_type);
+        self.sets.iter().position(|&index| index > 0 && member(index as usize))
     }
 }
 
@@ -417,6 +438,28 @@ mod tests {
         let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
         clear_in(&mut world);
         assert!(!contains_in(&world, 0, 12));
+        assert_eq!(world.class(id).unwrap().as_handle(), handle);
+    }
+
+    #[test]
+    fn replacing_linked_sets_does_not_reset_the_damage_table_or_class_slots() {
+        use crate::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(12);
+        let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+        let rows = [[100; DAMAGE_COLUMNS]; 2];
+        DamageTables::build(&rows, 0.01, 0.5, 2.0).apply_in(&mut world);
+        let records = [record(1, &[], &[], 1, 0), record(2, &[], &[12], 0, 0)];
+        ReplaceSets(&records).apply_in(&mut world);
+        assert!(contains_in(&world, 0, 12));
+        assert_eq!(world.unit_classes().damage_factor(1, 0), 1.0);
+        assert!(!contains_in(&world, 0, 14));
+        DamageTables::default().apply_in(&mut world);
+        assert!(contains_in(&world, 0, 12));
+        let old = ReplaceSets(&[]).apply_in(&mut world);
+        assert_eq!(old.sets.len(), 2);
+        assert!(old.links.is_empty());
+        assert_eq!(count_in(&world), 0);
         assert_eq!(world.class(id).unwrap().as_handle(), handle);
     }
 

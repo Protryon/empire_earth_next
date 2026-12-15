@@ -839,13 +839,22 @@ pub mod game {
     pub fn fourth_part(gate: u64) -> u64 {
         super::fourth_part(&mut Game::default(), gate)
     }
-    /// The three consecutive database teardown operations share one World.
-    pub fn release_unit_database() {
-        crate::world::game_hooks::with_world_mut(|world| {
+    struct ReleaseDatabase;
+
+    impl crate::world::unit_class::CatalogUpdate for ReleaseDatabase {
+        type Output = ();
+
+        fn apply_in(self, world: &mut crate::World) {
             world.units_mut().clear_pooled_holders();
             crate::units::script::delete_all(&mut world.scripts);
             super::release_classes(world.unit_classes_mut());
-        });
+        }
+    }
+
+    /// The three consecutive database teardown operations share one World.
+    pub fn release_unit_database() {
+        use crate::world::unit_class::CatalogUpdate;
+        ReleaseDatabase.apply();
     }
 }
 
