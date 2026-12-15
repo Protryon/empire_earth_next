@@ -1,6 +1,7 @@
 //! Visibility and image snapshots from a single borrowed world.
 use super::{
     dm_body::{Image, Records, Source, Viewer},
+    dm_dop::{SaveRecord, SaveView},
     obj_fields::doppelganger_id,
     rec,
 };
@@ -9,6 +10,18 @@ use crate::world::{view::WorldView, UnitView};
 fn tile(w: &crate::World, handle: u64) -> Option<&crate::world::Tile> {
     let map = w.map()?;
     map.tile_by_array_index(map.array_index_of_handle(handle)? as usize)
+}
+
+impl SaveView for crate::World {
+    fn save_record(&self, handle: u64) -> SaveRecord {
+        let Some(image) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else {
+            return SaveRecord::default();
+        };
+        let ids = rec::unit_in(self, image.base.mUnit.raw() as u64)
+            .filter(|unit| unit.rts.mIsValid)
+            .map(|unit| (unit.rts.mUnitID, self.viewer(image.base.mPlayer.raw() as u64).id as u32));
+        SaveRecord { ids, tail: image.base.mIsComplex.then_some(image.complex) }
+    }
 }
 
 impl Records for crate::World {
@@ -28,7 +41,6 @@ impl Records for crate::World {
             kind: class.map_or(0, |c| c.fields.mUnitType as i64),
             owner: u.and_then(|u| u.rts.mPlayer).map_or(0, |p| self.player_handle(p)),
             facing: u.and_then(|u| self.units().get(u.unit.mComplexUnit?)).map_or(0, |c| c.complex.mFacing as i64),
-            valid_id: u.filter(|u| u.rts.mIsValid).map(|u| u.rts.mUnitID),
         }
     }
     fn source(&self, handle: u64) -> Source {
@@ -100,12 +112,19 @@ fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
     assert!(!info.cloaked);
     let mut image = DoppelgangerObj::default();
     image.base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+    image.base.mIsComplex = true;
+    image.complex.mFrame = 73;
     let key = world.register_doppelganger(image);
-    assert_eq!(world.image(key.to_raw()).valid_id, Some(47));
+    let live = world.save_record(key.to_raw());
+    assert_eq!(live.ids, Some((47, 0)));
+    assert_eq!(live.tail.unwrap().mFrame, 73);
     world.units_mut().remove(id);
     let orphan = world.image(key.to_raw());
-    assert_eq!(orphan.valid_id, None);
+    let record = world.save_record(key.to_raw());
+    assert_eq!(record.ids, None);
+    assert_eq!(record.tail.unwrap().mFrame, 73);
     assert_eq!(orphan.unit, handle);
     world.remove_doppelganger(key);
     assert_eq!(world.image(key.to_raw()).unit, 0);
+    assert!(world.save_record(key.to_raw()).tail.is_none());
 }

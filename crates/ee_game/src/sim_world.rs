@@ -143,7 +143,7 @@ thread_local! {
     static TEST_ENFORCE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-fn cell() -> &'static WorldCell {
+pub(crate) fn cell() -> &'static WorldCell {
     WORLD.get_or_init(WorldCell::new)
 }
 
@@ -175,12 +175,12 @@ pub fn set_enforce_guard(enforce: bool) {
     cell().enforce_guard.store(enforce, Ordering::Release);
 }
 
-fn guard_enforced() -> bool {
+fn guard_enforced(owner: &WorldCell) -> bool {
     #[cfg(test)]
     if let Some(override_val) = TEST_ENFORCE_OVERRIDE.with(Cell::get) {
         return override_val;
     }
-    cell().enforce_guard.load(Ordering::Acquire)
+    owner.enforce_guard.load(Ordering::Acquire)
 }
 
 /// Acquires a shared read guard on [`WorldCell`] for the calling thread.
@@ -370,95 +370,73 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-/// State requests retain all draw-pass and guard checks. Other requests
-/// clone only the independent session handle while under the reentrant lock.
-#[cfg(not(test))]
-pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::world::game_hooks::ReadRequest<'_>) {
-    use ee_sim::world::game_hooks::ReadRequest;
-    match request {
-        ReadRequest::State(f) => with_world_at(caller, f),
-        ReadRequest::Shared(slot) => *slot = Some(shared()),
-        ReadRequest::Recording(slot) => *slot = Some(cell().world.lock().recording()),
+impl WorldCell {
+    fn check_access(&self, caller: &'static Location<'static>) {
+        debug_assert!(
+            !in_render_draw_pass(),
+            "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+        );
+        debug_assert!(
+            !guard_enforced(self) || is_locked_on_current_thread(),
+            "entered World hook without holding WorldCell read or write guard at {caller}"
+        );
+    }
+
+    fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+        self.check_access(caller);
+        #[cfg(not(test))]
+        {
+            self.world.lock().read(caller, f)
+        }
+        #[cfg(test)]
+        {
+            ee_sim::world::game_hooks::with_world_at(caller, f)
+        }
+    }
+
+    fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+        self.check_access(caller);
+        #[cfg(not(test))]
+        {
+            self.world.lock().write(caller, |world| {
+                let out = f(world);
+                self.has_teams.store(world.has_teams(), Ordering::Release);
+                out
+            })
+        }
+        #[cfg(test)]
+        {
+            ee_sim::world::game_hooks::with_world_mut_at(caller, f)
+        }
     }
 }
 
-/// Runs `f` with shared read access to the game's [`World`], tracking `caller` for nesting checks.
 #[cfg(not(test))]
-pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
-    debug_assert!(
-        !in_render_draw_pass(),
-        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
-    );
-    debug_assert!(
-        !guard_enforced() || is_locked_on_current_thread(),
-        "entered World hook without holding WorldCell read or write guard at {caller}"
-    );
-    cell().world.lock().read(caller, f)
-}
-
-/// Runs `f` with exclusive mutable access to the game's [`World`], tracking `caller` for nesting checks.
-#[cfg(not(test))]
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-    debug_assert!(
-        !in_render_draw_pass(),
-        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
-    );
-    debug_assert!(
-        !guard_enforced() || is_locked_on_current_thread(),
-        "entered World hook without holding WorldCell read or write guard at {caller}"
-    );
-    let c = cell();
-    c.world.lock().write(caller, |world| {
-        let out = f(world);
-        c.has_teams.store(world.has_teams(), Ordering::Release);
-        out
-    })
-}
-
-/// The unit tests (no hooks registered): ee_sim's own fallback World, so that ee_game's accesses and ee_sim's reach
-/// one World as in the game, with the same nesting and [`WorldCell`] guard checks.
-#[cfg(test)]
-pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
-    debug_assert!(
-        !in_render_draw_pass(),
-        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
-    );
-    debug_assert!(
-        !guard_enforced() || is_locked_on_current_thread(),
-        "entered World hook without holding WorldCell read or write guard at {caller}"
-    );
-    ee_sim::world::game_hooks::with_world_at(caller, f)
-}
-
-/// As [`with_world_at`] (the unit tests).
-#[cfg(test)]
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-    debug_assert!(
-        !in_render_draw_pass(),
-        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
-    );
-    debug_assert!(
-        !guard_enforced() || is_locked_on_current_thread(),
-        "entered World hook without holding WorldCell read or write guard at {caller}"
-    );
-    ee_sim::world::game_hooks::with_world_mut_at(caller, f)
+impl ee_sim::world::game_hooks::GameWorld for WorldCell {
+    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
+        self.inspect(caller, f);
+    }
+    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut World)) {
+        self.update(caller, f);
+    }
+    fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        std::sync::Arc::clone(&self.shared)
+    }
+    fn recording(&self) -> std::sync::Arc<ee_sim::app::capture::Recording> {
+        self.world.lock().recording()
+    }
 }
 
 /// Runs `f` with shared read access to the game's [`World`].
 #[track_caller]
 pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
-    with_world_at(Location::caller(), f)
+    cell().inspect(Location::caller(), f)
 }
 
 /// Runs `f` with exclusive mutable access to the game's [`World`].
 #[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
-    with_world_mut_at(Location::caller(), f)
-}
-
-/// Resets the game's [`World`] state between games.
-pub fn reset_world() {
-    with_world_mut(World::clear);
+    cell().update(Location::caller(), f)
 }
 
 #[cfg(test)]
@@ -497,7 +475,7 @@ mod tests {
     #[test]
     fn world_persists_wp_d_arenas_and_resets() {
         let _w = WorldScope::write_if(true);
-        reset_world();
+        with_world_mut(World::clear);
         let (goal_id, group_id) = with_world_mut(|w| {
             let gid = w.goals_mut().alloc(6, true, 500);
             let grid = w.groups_mut().alloc(ee_sim::world::Group { units: vec![42, 99], ..Default::default() });
@@ -507,7 +485,7 @@ mod tests {
             assert_eq!(w.goal_kind(goal_id), Some(6));
             assert_eq!(w.group_len(group_id), Some(2));
         });
-        reset_world();
+        with_world_mut(World::clear);
         with_world(|w| {
             assert!(w.goals().is_empty());
             assert!(w.groups().is_empty());

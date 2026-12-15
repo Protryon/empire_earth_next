@@ -29,7 +29,6 @@ pub struct Image {
     pub kind: i64,
     pub facing: i64,
     pub owner: u64,
-    pub valid_id: Option<u32>,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Source {

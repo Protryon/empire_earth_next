@@ -9,7 +9,6 @@
 
 use ee_base::math::types::GeVector;
 use ee_render::gfx::ffi::ee_gfx_minimap_view;
-use ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy;
 
 use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -22,10 +21,19 @@ use super::P;
 
 use super::records::PublishedWorld;
 
-fn item(handle: P, dot: Dot) -> EeAppMiniMapItem {
-    super::records::read_unit(super::records::UnitKey::Handle(handle), |world, unit| Snapshot::read(world, unit, dot))
-        .expect("live mini map item")
-        .finish()
+fn item(handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<EeAppMiniMapItem> {
+    super::records::read_unit(super::records::UnitKey::Handle(handle), |world, unit| {
+        if matches!(dot, Dot::Unit)
+            && (unit.unit.mHitPoints == 0
+                || [unit.rts.mTileX, unit.rts.mTileY] != cell
+                || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player as u64))
+        {
+            return Some(None);
+        }
+        Snapshot::read(world, unit, dot).map(Some)
+    })
+    .expect("live mini map item")
+    .map(Snapshot::finish)
 }
 
 fn tile_sight(visibility: u32, all: bool) -> TileSight {
@@ -82,15 +90,11 @@ impl MiniMapHost for MiniMapIoHost {
             })
             .flatten();
             if let Some(unit) = unit {
-                out.push(item(unit, Dot::Building(None)));
+                out.extend(item(unit, Dot::Building(None), player, [x, y]));
             }
         }
         for unit in super::map::tile_units(tile) {
-            let (hit_points, tx, ty) =
-                crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY));
-            if hit_points != 0 && tx == x && ty == y && ee_units_uu_cloaked_enemy(unit as u64, player as u64) == 0 {
-                out.push(item(unit, Dot::Unit));
-            }
+            out.extend(item(unit, Dot::Unit, player, [x, y]));
         }
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {

@@ -496,6 +496,26 @@ pub fn new_group() -> u64 {
     with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
 }
 
+/// New lone patrols create their first path point using the player ID
+/// from the same roster that owns the new route.
+pub(super) struct NewLone(pub u64);
+
+impl NewLone {
+    fn allocate(self, world: &mut crate::World) -> (u64, u32) {
+        let route = new_group_in(world.patrol_groups_mut());
+        let owner = world.player_by_handle(self.0).map_or(0, crate::world::Player::raw_id);
+        (route, owner)
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for NewLone {
+    type Output = (u64, u32);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.allocate(world)
+    }
+}
+
 pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
     let g = EeUnitsPatrolGroup {
         refs: 1,
@@ -513,7 +533,7 @@ pub fn reference(group: u64) {
 /// Retain the first matching patrol before releasing its world.
 pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
     with_group(select, |id, g, _| {
-        g.refs = g.refs.wrapping_add(1);
+        g.retain();
         id
     })
 }
@@ -536,6 +556,10 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
 }
 
 impl EeUnitsPatrolGroup {
+    pub(super) fn retain(&mut self) {
+        self.refs = self.refs.wrapping_add(1);
+    }
+
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     fn snapshot(&self, world: &crate::World) -> PatrolSave {
         let units = world.units();

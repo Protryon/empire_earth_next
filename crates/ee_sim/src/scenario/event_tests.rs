@@ -433,6 +433,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     let class_id = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     unit.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: 0, unit, set: 0 };

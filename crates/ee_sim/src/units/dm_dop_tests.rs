@@ -22,12 +22,23 @@ struct Rec {
     log: Vec<Event>,
     unit: u64,
     player: u64,
+    valid_id: Option<u32>,
+    fail_id: Option<u32>,
     flag_status: i64,
 }
 impl Rec {
     fn repair(&mut self, d: u64) -> i64 {
         let image = self.image(d);
         repair_pointers(self, d, SavedImage { unit: image.unit as u32, player: image.player as i32, model: None })
+    }
+}
+impl SaveView for Rec {
+    fn save_record(&self, d: u64) -> SaveRecord {
+        let image = self.image(d);
+        SaveRecord {
+            ids: self.valid_id.map(|id| (id, self.viewer(image.player).id as u32)),
+            tail: image.complex.then(Default::default),
+        }
     }
 }
 impl Records for Rec {
@@ -122,7 +133,11 @@ impl ImageRecord for Rec {
     }
     fn write_id(&mut self, id: u32) -> i64 {
         self.log.push(Id(id));
-        0
+        if Some(id) == self.fail_id {
+            4
+        } else {
+            0
+        }
     }
 }
 
@@ -222,21 +237,24 @@ fn missing_viewer_balances_media_and_reference_before_disposal() {
 }
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
-    let mut r = Rec::default();
-    r.image.valid_id = Some(42);
-    r.image.complex = true;
-    assert_eq!(save(&mut r, D, 0x900), Ok(true));
+    let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
+    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
     r.flag_status = 3;
     r.log.clear();
     assert_eq!(save(&mut r, D, 0x900), Err(3));
     assert_eq!(r.log, [Bind(0x900), Flag(true)]);
-    r.image.valid_id = None;
+    r.flag_status = 0;
+    r.fail_id = Some(42);
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Ok(true));
+    assert_eq!(save(&mut r, D, 0x900), Err(4));
+    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42)]);
+    r.valid_id = None;
+    r.log.clear();
+    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900)]);
     r.image.complex = false;
-    assert_eq!(save(&mut r, D, 0x900), Ok(false));
+    assert_eq!(save(&mut r, D, 0x900), Ok(None));
 }
 #[test]
 fn failed_file_binding_propagates_without_touching_the_record() {

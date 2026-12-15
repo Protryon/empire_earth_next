@@ -103,8 +103,8 @@ pub trait UnitProperties {
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
-    fn patrol_remove(&mut self, unit: u64);
-    fn patrol_dereference(&mut self, unit: u64);
+    fn patrol_remove(&mut self, unit: u64, group: u64);
+    fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64);
@@ -118,7 +118,6 @@ pub trait UnitProperties {
     fn location_y(&mut self, unit: u64) -> f32;
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
-    fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
     fn current_player_handle(&mut self, unit: u64) -> u64;
@@ -491,8 +490,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
+        use crate::units::cu_records::Trace;
         let (key, a, b, c) = change.trace(None);
-        self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0
+        let result = self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0;
+        if matches!(key, Trace::SetPatrolGroup) && a != 0 {
+            self.record(Trace::PatrolReference, unit, a, 0, 0, &mut [0.0; 4]);
+        }
+        result
     }
 
     #[cfg(not(test))]
@@ -882,11 +886,14 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.write_record(unit, Change::Field(Field::ClearBuildTargets));
     release(h, unit, Query::Owner, Link::Owner);
     release(h, unit, Query::LastAttacker, Link::LastAttacker);
-    if h.read_record(unit, Query::PatrolGroup) != 0 {
-        h.patrol_remove(unit);
-        if h.read_record(unit, Query::PatrolGroup) != 0 {
-            h.patrol_dereference(unit);
-            h.write_record(unit, Change::Field(Field::PatrolGroup(None)));
+    let group = h.read_record(unit, Query::PatrolGroup) as u64;
+    if group != 0 {
+        h.patrol_remove(unit, group);
+        // Removal may have changed the unit's route through a callback.
+        let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
+        if remaining != 0 {
+            h.patrol_dereference(unit, remaining);
+            h.write_record(unit, Change::PatrolGroup(0));
         }
     }
     release_set(h, unit, Query::PreviousPart, Link::PreviousPart);
