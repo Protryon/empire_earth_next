@@ -434,7 +434,6 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
     use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
-    use crate::world::unit_class_upgrade::remove_upgrade;
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -466,7 +465,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         h.args(-6),
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
     );
-    let u = remove_upgrade(upgrade).unwrap();
+    let u = crate::world::game_hooks::with_world_mut(|w| w.remove_upgrade(upgrade)).unwrap();
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
