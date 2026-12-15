@@ -26,8 +26,8 @@ pub(crate) struct Building {
     rings: Vec<(i32, [i32; 4], bool)>,
 }
 impl UcbRust for Mock {
-    fn passenger_at(&self, _: u64, index: usize) -> u64 {
-        self.building.passengers[index].0
+    fn passenger_at(&self, _: u64, index: usize) -> (u64, Passenger) {
+        self.building.passengers[index]
     }
     fn passenger(&self, cargo: u64) -> Passenger {
         self.building.passengers.iter().find(|p| p.0 == cargo).unwrap().1
