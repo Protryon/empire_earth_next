@@ -52,6 +52,7 @@ pub struct EePWorldHelperFields {
 /// The host's context: the file and its version (null at the first tick's restore).
 #[derive(Default)]
 struct PwCtx {
+    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: P,
     major: u32,
     minor: u32,
@@ -140,7 +141,13 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
-pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_pwh_load(
+    helper: *mut c_void,
+    major: u32,
+    minor: u32,
+    file: *mut c_void,
+    areas: std::sync::Arc<ee_sim::tech::area_records::AreaRecords>,
+) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
@@ -162,7 +169,7 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
         file.read_bool(&mut f.mUsingCarbon);
     }
     if EESaveHasLiveState(major, minor) {
-        let mut ctx = PwCtx { file: file.0, major, minor };
+        let mut ctx = PwCtx { file: file.0, major, minor, areas: Some(areas) };
         load_live(&mut ctx);
     }
     chat_log_io(file, false);
@@ -207,7 +214,13 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
 
 /// `EEPWorldHelper::Save`: as Load's order (the Carbon flag always), the running state, the chat log and the main game
 /// form; only the form's error.
-pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_pwh_save(
+    helper: *mut c_void,
+    major: u32,
+    minor: u32,
+    file: *mut c_void,
+    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
+) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_save(helper, file);
     let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
@@ -225,7 +238,10 @@ pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *m
     file.write_u16(f.mHerdIDCounter);
     file.write_bool(f.mUsingCarbon);
     if EESaveHasLiveState(major, minor) {
-        let mut ctx = PwCtx { file: file.0, major, minor };
+        if areas.is_none() {
+            return super::persistent::PF_FAILED as i32;
+        }
+        let mut ctx = PwCtx { file: file.0, major, minor, areas };
         save_live(&mut ctx);
     }
     chat_log_io(file, true);
@@ -285,19 +301,23 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
 /// another part. A save's result is 0.
-fn area_effects_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+fn area_effects_part(ctx: &PwCtx, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
         return None;
     }
     #[cfg(not(test))]
     {
         if load {
-            return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(file) as i64);
+            return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(
+                ctx.areas.clone().expect("loaded world owner"),
+                file,
+            ) as i64);
         }
-        crate::screens::civ_whole_ffi::ee_screens_aes_save(file);
+        let areas = ctx.areas.as_ref().expect("live save owner");
+        crate::screens::civ_whole_ffi::ee_screens_aes_save(areas, file);
     }
     #[cfg(test)]
-    let _ = (file, load);
+    let _ = (ctx.areas.as_ref(), file, load);
     Some(0)
 }
 
@@ -420,7 +440,7 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
             0
         }
         _ => rust_part(file.0 as *mut c_void, load, which)
-            .or_else(|| area_effects_part(file.0 as *mut c_void, load, which))
+            .or_else(|| area_effects_part(ctx, file.0 as *mut c_void, load, which))
             .unwrap_or(0),
     }
 }
@@ -829,7 +849,10 @@ mod tests {
             TechAllowed,
             TileTypes,
         ] {
-            assert_eq!(area_effects_part(std::ptr::null_mut(), true, part).is_some(), part == AreaEffects);
+            assert_eq!(
+                area_effects_part(&PwCtx::default(), std::ptr::null_mut(), true, part).is_some(),
+                part == AreaEffects
+            );
         }
     }
 }

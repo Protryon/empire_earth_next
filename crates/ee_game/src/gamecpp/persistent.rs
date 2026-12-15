@@ -166,6 +166,8 @@ struct WorldChunk {
     tag: i32,
     scenario: P,
     fields: super::persist_world::EePWorldHelperFields,
+    // Runtime owner, after the complete legacy payload. Never serialized.
+    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
 }
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
@@ -177,8 +179,13 @@ pub fn new_seed(value: u32) -> P {
 pub fn new_camera(value: Ge3DPoint) -> P {
     Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
 }
-pub fn new_world(from_world: bool) -> P {
-    let p = Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as i32, scenario: 0, fields: Default::default() }));
+pub fn new_world(from_world: bool, areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>) -> P {
+    let p = Box::into_raw(Box::new(WorldChunk {
+        tag: PS_TAG_WORLD as i32,
+        scenario: 0,
+        fields: Default::default(),
+        areas,
+    }));
     if from_world {
         super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void);
     } else {
@@ -259,7 +266,7 @@ pub(super) fn register_type(tag: i64) {
     let create: fn() -> P = match tag {
         PS_TAG_SEED => || new_seed(0),
         PS_TAG_CAMERA => || new_camera(Ge3DPoint::default()),
-        PS_TAG_WORLD => || new_world(false),
+        PS_TAG_WORLD => || new_world(false, None),
         PS_TAG_PLAYERS => || super::persist_parts::new_players(false),
         PS_TAG_CALAMITIES => super::persist_parts::new_calamities,
         PS_TAG_CHECKSUM => || new_checksum(true),
@@ -345,7 +352,14 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
 }
 
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
-fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save: bool) -> i32 {
+fn persistent_io(
+    p: *mut c_void,
+    major: u32,
+    minor: u32,
+    file: *mut c_void,
+    destination: Option<&ee_sim::world::game_hooks::SharedWorld>,
+) -> i32 {
+    let save = destination.is_none();
     use super::fx_world::{ee_gamecpp_fw_load, ee_gamecpp_fw_save};
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
@@ -373,12 +387,23 @@ fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save
         PS_TAG_ENVIRONMENT => ee_gamecpp_env_load(object(p), file),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
-        PS_TAG_WORLD if save => ee_gamecpp_pwh_save(p, major, minor, file),
-        PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file),
+        PS_TAG_WORLD if save => {
+            let areas = super::records::ref_of(p.cast::<WorldChunk>()).areas.clone();
+            ee_gamecpp_pwh_save(p, major, minor, file, areas)
+        }
+        PS_TAG_WORLD => {
+            ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination").areas.clone())
+        }
         PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file as P)),
         PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file as P)),
         PS_TAG_CALAMITIES if save => pch_save(major, minor, Pf(file as P)),
-        PS_TAG_CALAMITIES => pch_load(p as P, major, minor, Pf(file as P)),
+        PS_TAG_CALAMITIES => pch_load(
+            &destination.expect("load destination").environment.calamities,
+            p as P,
+            major,
+            minor,
+            Pf(file as P),
+        ),
         _ => 0,
     }
 }
@@ -501,7 +526,7 @@ impl Drop for ChunkFile<'_> {
 pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
     chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
-        let status = persistent_io(item as *mut c_void, major, minor, file.as_ptr(), true);
+        let status = persistent_io(item as *mut c_void, major, minor, file.as_ptr(), None);
         if status == 0 {
             Ok(tag_of(item))
         } else {
@@ -510,11 +535,15 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
     })
 }
 
-pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P) -> i32 {
+pub(super) fn load_chunk(
+    chunk: &mut ee_base::fs::EeFsChunk,
+    out: &mut P,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> i32 {
     let mut object = None;
     let result = chunk.load_persistent(&TYPES, &mut object, |item, major, minor, payload| {
         let mut file = ChunkFile::new(payload);
-        persistent_io(*item as *mut c_void, major, minor, file.as_ptr(), false)
+        persistent_io(*item as *mut c_void, major, minor, file.as_ptr(), Some(session))
     });
     *out = object.unwrap_or_default();
     result
