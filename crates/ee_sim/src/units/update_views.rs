@@ -48,6 +48,7 @@ pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
 #[derive(Clone, Copy)]
 pub(super) enum UnitStore {
     Halt(f32),
+    Gate(f32),
     PartsRotting(i32),
     HealDelay(f32),
     Ammunition(u32),
@@ -100,6 +101,30 @@ impl UnitStore {
         let c = &mut entry.complex;
         match self {
             Self::Halt(bc) => halt_unit(entry, bc, None),
+            Self::Gate(fraction) => {
+                use super::update::GatePart;
+                let units = world.units_mut();
+                let mut tail = id;
+                while let Some(next) = units.get(tail).and_then(|u| u.complex.mNextPart) {
+                    if units.get(next).is_none() {
+                        break;
+                    }
+                    tail = next;
+                }
+                let carrier = units.get(tail).and_then(|u| u.complex.mPreviousPart);
+                super::update::open_gate(fraction, |part, value| {
+                    let target = match part {
+                        GatePart::Gate => Some(id),
+                        GatePart::Carrier => carrier,
+                        GatePart::Linked => Some(tail),
+                    };
+                    if let Some(unit) = target.and_then(|id| units.get_mut(id)) {
+                        if unit.complex.mOpenFraction != value {
+                            unit.complex.mOpenFraction = value;
+                        }
+                    }
+                });
+            }
             Self::PartsRotting(time) => {
                 let mut next = c.mNextPart;
                 while let Some(part) = next.and_then(|id| world.units_mut().get_mut(id)) {
@@ -257,6 +282,32 @@ mod tests {
         assert_eq!(cx.mRottingAwayTime, 11);
         for part in [first, last] {
             assert_eq!(world.units().get(part).unwrap().complex.mRottingAwayTime, -42);
+        }
+    }
+
+    #[test]
+    fn gate_updates_revalidate_generations_and_preserve_signed_zero() {
+        let mut world = crate::World::new();
+        let mut root = Box::new(crate::world::Unit::new(true));
+        root.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        root.complex.mOpenFraction = -0.0;
+        let (root, handle) = world.units_mut().insert(root, true);
+        let mut part = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
+        let (skipped, carrier, last, stale) = (part(), part(), part(), part());
+        for (prev, next) in [(root, skipped), (skipped, carrier), (carrier, last), (last, stale)] {
+            world.units_mut().get_mut(prev).unwrap().complex.mNextPart = Some(next);
+            world.units_mut().get_mut(next).unwrap().complex.mPreviousPart = Some(prev);
+        }
+        world.units_mut().remove(stale);
+        let replacement = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
+        assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle, None));
+        assert!(world.units().get(root).unwrap().complex.mOpenFraction.is_sign_negative());
+        assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle, None));
+        for id in [root, carrier, last] {
+            assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.5);
+        }
+        for id in [skipped, replacement] {
+            assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.0);
         }
     }
 
