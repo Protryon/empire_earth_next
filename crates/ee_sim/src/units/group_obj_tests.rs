@@ -150,10 +150,13 @@ impl GroupHost for World {
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
     }
-    fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        if let Some(u) = self.units.get_mut(&unit) {
-            u.active_group = group;
-        }
+    fn change_membership(&mut self, unit: u64, change: Membership) -> u32 {
+        let id = self.units.get_mut(&unit).map_or(0, |u| {
+            u.active_group = change.link();
+            u.id
+        });
+        crate::world::game_hooks::with_world_mut(|w| change.update_group(w.groups_mut(), id));
+        id
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -832,14 +835,13 @@ impl crate::units::selection::UpgradesHost for World {
     fn init_upgrade(&mut self, _upgrade: u64) {
         self.upgrade_values = (20, 30, 0, 7);
     }
-    fn flight_time(&mut self, _complex: u64) -> i32 {
-        5
-    }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.log.push(format!("hp {unit:#x} {value}"));
     }
-    fn set_flight_time(&mut self, complex: u64, value: i32) {
-        self.log.push(format!("flight {complex:#x} {value}"));
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
+        if let Some(value) = crate::units::selection::scaled_flight(5, old, new) {
+            self.log.push(format!("flight {complex:#x} {value}"));
+        }
     }
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
