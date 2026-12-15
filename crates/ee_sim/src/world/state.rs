@@ -173,8 +173,15 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
-        let shared = ai_session.shared.clone();
+        Self::with_models(Default::default())
+    }
+}
+
+impl World {
+    /// Connect the renderer's existing model table before sharing the session with AI players.
+    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
+        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
+        let ai_session = std::sync::Arc::new(crate::ai::Session::with_shared(shared.clone()));
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),

@@ -238,6 +238,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn world_startup_binds_the_render_table_before_sharing_it_with_ai() {
+        let models = ModelLibrary::new();
+        let mut world = crate::World::with_models(models.reader());
+        assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
+        assert!(Arc::ptr_eq(&world.shared, &world.ai_session().shared));
+        world.clear();
+        assert!(Arc::ptr_eq(&models.owner().0, &world.ai_session().shared.models.0));
+    }
+
+    #[test]
     fn release_runs_on_the_callers_thread_after_unlocking_the_table() {
         struct Probe(std::sync::Weak<RwLock<ModelTable>>, std::thread::ThreadId, Arc<std::sync::atomic::AtomicBool>);
         impl Drop for Probe {
