@@ -915,3 +915,55 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
     assert_eq!(loaded.queue_in(&mut w, 0, false), None);
     assert_eq!(&w.active_lists.placements[3..], &[(a, 0), (b, 0), (c, 0)]);
 }
+
+#[test]
+fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
+    use super::super::player::PlayerQuery;
+    use crate::units::player_objects::UnitPtrHandle;
+    let mut w = crate::World::new();
+    let class = crate::ids::ClassId::new(5);
+    let mut cls = crate::world::unit_class::UnitClass::new();
+    cls.fields.mWeight = 7;
+    w.unit_classes_mut().insert(class, cls);
+    let (first, head) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (second, tail) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    w.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    w.units_mut().get_mut(first).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    let u = w.units_mut().get_mut(second).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(second);
+    u.unit.mUnitClass = Some(class);
+    u.unit.mHitPoints = 1;
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    p.objects.mLastUnit = UnitPtrHandle::from_raw(tail as usize);
+    let player = w.register_unplaced_player(p);
+    let mut observer = Box::new(crate::world::Player::new());
+    observer.rts.mObserverMode = true;
+    let observer = w.register_unplaced_player(observer);
+    let roster = ActivePopulation(&[0, player, observer]);
+    assert_eq!(roster.read(&w, 0), 1);
+    w.player_by_handle_mut(observer).unwrap().saved.mGameResult = 1;
+    assert_eq!(ActivePopulation(&[0, player, observer]).read(&w, 0), 2);
+    assert_eq!(CountPopulation.read(&w, player).units, 7);
+
+    let fortress = crate::ids::ClassId::new(8);
+    let mut cls = crate::world::unit_class::UnitClass::new();
+    cls.fields.mCategory = CATEGORY_FORTRESS as _;
+    w.unit_classes_mut().insert(fortress, cls);
+    w.units_mut().get_mut(first).unwrap().unit.mUnitClass = Some(fortress);
+    w.units_mut().get_mut(second).unwrap().complex.mContainer = Some(first);
+    assert_eq!(CountPopulation.read(&w, player).units, 0);
+    let mut lists = Box::<super::super::player_lists::EeUnitsPlayerLists>::default();
+    lists[super::super::player_lists::PlayerList::Pending].push(tail);
+    w.player_by_handle_mut(player).unwrap().lists = Some(lists);
+    use super::super::player_views::TotalPopulation;
+    let total = |w: &crate::World, pending, garrisoned| TotalPopulation { pending, garrisoned }.read(w, player);
+    assert_eq!(total(&w, true, true), 7, "pending uses an installed slot only");
+    w.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
+    assert_eq!(total(&w, true, true), 14);
+    assert_eq!(total(&w, true, false), 7);
+    w.units_mut().get_mut(second).unwrap().complex.mContainer = None;
+    w.units_mut().get_mut(second).unwrap().unit.mHitPoints = 0;
+    assert_eq!(CountPopulation.read(&w, player).units, 0);
+}
