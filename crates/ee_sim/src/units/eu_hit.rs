@@ -30,7 +30,7 @@ const RESOURCE: u32 = 1;
 const GATE: u32 = 0x19;
 const CP_ICBM: u32 = 0x2ee;
 
-fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
+pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
 }
 
@@ -258,22 +258,7 @@ pub mod game {
             crate::ai::units_bind::on_dealt(pid, damage, self.0);
         }
         fn attack_event(&mut self, attacker: u64) {
-            let Some((player, (x, y), from)) = rec::with_world_unit(self.0, |w, u| {
-                let here = (u.rts.mTileX, u.rts.mTileY);
-                let other = rec::unit_in(w, attacker);
-                let owner = other
-                    .filter(|o| o.rts.mTileNode.is_some())
-                    .and_then(|o| w.units().get(o.unit.mComplexUnit?))
-                    .and_then(|cx| w.units().get(cx.complex.mOwner?));
-                let source = owner.and_then(|o| w.units().get(o.complex.mContainer?)).or(owner).or(other);
-                let from = event_origin(here, source.map(|o| (o.rts.mTileX, o.rts.mTileY)));
-                (rec::player_handle_in(w, u.rts.mPlayer), here, from)
-            }) else {
-                return;
-            };
-            if i64::from(x) != crate::units::eu_body::OFF_MAP {
-                host_fwd::add_event(player, x, y, from, 1, -1);
-            }
+            crate::units::player_events::UnitAlert::Attack(attacker).post(self.0);
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((effect, gate, input)) = rec::with_unit_and_class(self.0, |w, u, c| {
