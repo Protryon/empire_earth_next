@@ -176,8 +176,7 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64) {
-        let complex = rec::complex_handle(unit);
+    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
         if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
             return;
         }

@@ -84,7 +84,7 @@ pub trait ImageManager: DmHost {
     fn allocate(&mut self, complex: bool) -> u64;
     fn queue_repair(&mut self, image: u64, tile: u64);
     fn map_tile(&mut self, x: i32, y: i32) -> u64;
-    fn initialize(&mut self, image: u64, source: ImageSource);
+    fn create_image(&mut self, source: ImageSource) -> u64;
     fn load_image(&mut self, image: u64, version: (i64, i64));
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
@@ -254,9 +254,7 @@ fn next(v: &impl Records, unit: u64) -> u64 {
 }
 
 fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) {
-    let info = h.read(|v| v.source(unit));
-    let d = h.allocate(info.complex != 0 || info.size > 1);
-    h.initialize(d, ImageSource { unit, player });
+    let d = h.create_image(ImageSource { unit, player });
     if current {
         h.add_marker(d, unit, wall);
     }
@@ -408,9 +406,10 @@ pub mod game {
         fn map_tile(&mut self, x: i32, y: i32) -> u64 {
             crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64
         }
-        fn initialize(&mut self, image: u64, ImageSource { unit, player }: ImageSource) {
-            let tile = crate::units::rec::unit_tile_handle(unit);
-            crate::units::dop_calls::initialize(image, unit, player, tile);
+        fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
+            let created = NewImage::Live.commit(unit);
+            crate::units::dop_calls::initialize(created.id, unit, player, created.tile, created.complex);
+            created.id
         }
         fn load_image(&mut self, image: u64, (major, minor): (i64, i64)) {
             // A nested load advances the same file but has separate scratch values.
@@ -436,7 +435,7 @@ pub mod game {
             (i64::from(s.read_flag()), s.flag != 0)
         }
         fn allocate(&mut self, complex: bool) -> u64 {
-            crate::units::obj_fields::new_doppelganger(complex)
+            NewImage::Saved(complex).commit(0).id
         }
         fn queue_repair(&mut self, image: u64, tile: u64) {
             if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
@@ -496,12 +495,18 @@ pub mod game {
             if image != 0 {
                 // The original manager cleared before returning the image to its pool,
                 // whose destructor cleared again before releasing the slot.
-                crate::units::dop_calls::clear(image);
-                crate::units::obj_fields::remove_doppelganger(image);
+                crate::units::dm_dop::release_references(self, image);
+                if let Some(model) = RetireImage::Unlink.commit(image) {
+                    crate::units::upgrade_media::object_media(model.raw(), false);
+                    RetireImage::AfterUnload.commit(image);
+                }
             }
         }
     }
-    use crate::units::dm_dop::{ImageRecord, LinkedImage, Links};
+    use crate::units::{
+        dm_dop::{ImageRecord, LinkedImage, Links},
+        dop_records::{NewImage, RecordUpdate, RetireImage},
+    };
     impl ImageRecord for Game {
         fn write_flag(&mut self, flag: bool) -> i64 {
             i64::from(self.saved.as_mut().unwrap().write_flag(flag))
@@ -523,22 +528,7 @@ pub mod game {
             crate::units::upgrade_media::object_media(model as usize, load);
         }
         fn update(&mut self, image: u64, links: Links) -> LinkedImage {
-            use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
-            let Some(id) = crate::units::obj_fields::doppelganger_id(image) else { return LinkedImage::default() };
-            crate::world::game_hooks::with_world_mut(|w| {
-                let tile = links.tile.map(|t| if t == 0 { None } else { w.map()?.array_index_of_handle(t) });
-                let Some(d) = w.doppelganger_mut(id) else { return LinkedImage::default() };
-                if let Some(unit) = links.unit {
-                    d.base.mUnit = UnitPtrHandle::from_raw(unit as usize)
-                }
-                if let Some(player) = links.player {
-                    d.base.mPlayer = HumanPlayerHandle::from_raw(player as usize)
-                }
-                if let Some(tile) = tile {
-                    d.base.mTile = tile
-                }
-                LinkedImage { unit: d.base.mUnit.raw() as u64, complex: d.base.mIsComplex.then_some(d.complex) }
-            })
+            links.commit(image)
         }
     }
 }
