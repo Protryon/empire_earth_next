@@ -5,9 +5,9 @@
 
 use super::*;
 use crate::cp::player_game::ScheduledPlayer;
-use crate::cp::Change;
 use crate::units::player_native::PlayerMutation;
 use crate::units::world_save::SavedSchedule;
+use std::panic::Location;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 #[derive(Debug)]
@@ -23,39 +23,15 @@ impl Schedule {
     }
 }
 
-/// Setup rebuilds the roster. A saved cursor is validated later, at the
-/// original first-tick position, against that rebuilt roster.
-enum ScheduleChange {
-    Collect,
-    Restore(SavedSchedule),
-}
-
-impl Change for ScheduleChange {
-    type Output = Result<(), &'static str>;
-
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        match self {
-            Self::Collect => {
-                let players = crate::ai::next_sync::computer_players(WorldView::from_world(world));
-                let schedule = &mut world.ai_schedule;
-                if !players.is_empty() {
-                    schedule.interval = 1000 / players.len() as u32;
-                }
-                schedule.players = players;
-                schedule.cursor = SavedSchedule::default();
-                Ok(())
-            }
-            Self::Restore(saved) => {
-                let schedule = &mut world.ai_schedule;
-                schedule.cursor.restore(saved, schedule.players.len())
-            }
-        }
+/// Collect computer players in slot order after the game is set up.
+pub fn collect_computer_players(world: &mut crate::World) {
+    let players = crate::ai::next_sync::computer_players(WorldView::from_world(world));
+    let schedule = &mut world.ai_schedule;
+    if !players.is_empty() {
+        schedule.interval = 1000 / players.len() as u32;
     }
-}
-
-/// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
-pub fn ee_ai_collect_computer_players() {
-    ScheduleChange::Collect.apply().expect("collecting seats always resets the cursor");
+    schedule.players = players;
+    schedule.cursor = SavedSchedule::default();
 }
 
 enum Work {
@@ -115,8 +91,14 @@ pub struct Tick {
 impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
-    pub fn begin(time: u32, log: bool, inputs: &i32) -> Option<Self> {
-        trace::SyncRequest::Tick { time, log, inputs }.sample().tick
+    pub fn begin(owner: &dyn crate::world::game_hooks::GameWorld, time: u32, log: bool, inputs: &i32) -> Option<Self> {
+        let mut sample = None;
+        owner.read(Location::caller(), &mut |world| sample = trace::tick_in(world, time, log, inputs));
+        let (tick, line) = sample?;
+        if let Some(line) = line {
+            debug_out(&cstr(line.as_bytes()));
+        }
+        Some(tick)
     }
 
     /// A scheduled player can be temporarily absent from the live slots.
@@ -140,8 +122,11 @@ impl Tick {
         let mut scan = crate::ai::units_bind::MicroScan::new();
         let mut pending = None;
         let (player, seat) = loop {
-            let work = NextSeat { time, scan: &mut scan, pending }.apply()?;
-            pending = match work {
+            let mut work = None;
+            scripts.owner.write(Location::caller(), &mut |world| {
+                work = NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world);
+            });
+            pending = match work? {
                 Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
                 Work::Run(cp, lua) => micro_script(&session, time, cp, lua),
                 Work::Strategy(player, seat) => break (player, seat),
@@ -196,7 +181,9 @@ impl Turn<'_> {
             let microseconds = start.elapsed().as_micros() as i64;
             trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
         }
-        FinishSeat { clear_kills: None, time }.apply();
+        scripts.owner.write(Location::caller(), &mut |world| {
+            FinishSeat { clear_kills: None, time }.apply_in(world);
+        });
     }
 }
 
@@ -209,7 +196,8 @@ pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
 /// World edit, leaving any diagnostic output until after that edit ends.
 pub fn queue_restore(saved: SavedSchedule, fixups: &crate::world::game_hooks::LoadQueue) {
     fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
-        let warning = ScheduleChange::Restore(saved).apply_in(world).err()?;
+        let schedule = &mut world.ai_schedule;
+        let warning = schedule.cursor.restore(saved, schedule.players.len()).err()?;
         Some(Box::new(move || {
             ee_base::error::debug_out(warning.as_bytes());
             None

@@ -55,6 +55,12 @@ impl ui_game::UiQueue for GameHost<'_> {
 
 impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+        if op == ui_game::EE_SCREENS_UG_OP_COLLECT_COMPUTERS {
+            self.0
+                .owner
+                .update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_LAND_CONTINENTS {
             crate::gamecpp::world::update_land_continents(self.0.owner);
             return 0;

@@ -64,9 +64,6 @@ pub(crate) fn md_order_at_none(x: f32, y: f32) {
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
     (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(get!(gPhysics), time);
 }
-pub(crate) fn ug_collect_computers() {
-    ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players()
-}
 pub(crate) fn civ_builder_button_blinking(blinking: bool) {
     crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(blinking);
 }

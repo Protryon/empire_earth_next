@@ -804,7 +804,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(w);
-    ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
+    owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
     progress(22);
     start_teams(owner, w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;

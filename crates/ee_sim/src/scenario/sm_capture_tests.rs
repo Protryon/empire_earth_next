@@ -90,11 +90,11 @@ impl CaptureWorld for Table {
         self.checksums.push(sum);
         self.last = sum;
     }
-    fn cp_checksum(&mut self) -> u32 {
-        0
-    }
-    fn placed_after(&mut self, previous: Option<u64>) -> u64 {
-        previous.map_or(self.first, |unit| self.links[&unit].1)
+    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
+        match previous.map_or(self.first, |unit| self.links[&unit].1) {
+            0 => std::ops::ControlFlow::Break(0),
+            next => std::ops::ControlFlow::Continue(next),
+        }
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
         self.links[&unit].0

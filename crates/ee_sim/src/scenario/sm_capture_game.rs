@@ -155,10 +155,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn restore_checksum(&mut self, sum: u32) {
         T::physics(Physics::RestoreChecksum(sum));
     }
-    fn cp_checksum(&mut self) -> u32 {
-        crate::ai::next_game::trace::ee_ai_out_of_synch_checksum()
-    }
-    fn placed_after(&mut self, previous: Option<u64>) -> u64 {
+    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
         // Only effect_world walks placements, after resolving the live manager.
         super::world_views::capture_placed_after(previous)
     }

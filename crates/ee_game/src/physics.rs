@@ -976,7 +976,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
             .wrapping_add(random_seed(p) as u32)
             .wrapping_add(h(O::InputMessages, p, &[]) as u32);
     sum = sum.wrapping_add(tick_sum);
-    add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
+    add(&mut sum, i64::from(object(p).owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum)));
     if flags & 4 != 0 {
         let map = frame.world.rts().get().mMap as usize;
         let recording = object(p).shared.recording.clone();
@@ -1212,11 +1212,17 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let ai_tick = {
         let log = game_log.is_open();
         let physics = object(p);
-        ee_sim::ai::next_game::schedule::Tick::begin(ai_time, log, &physics.members.mInputMessagesProcessed)
+        ee_sim::ai::next_game::schedule::Tick::begin(
+            physics.owner,
+            ai_time,
+            log,
+            &physics.members.mInputMessagesProcessed,
+        )
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
         let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+            object(p).owner,
             frame.token,
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),

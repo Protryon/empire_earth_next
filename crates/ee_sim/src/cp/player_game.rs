@@ -1246,7 +1246,11 @@ impl Update {
                 crate::units::tile_sight_host::explore_unseen(player);
             }
             trace_start(&cp, scripts.catalog);
-            if PlayerTimers::StartIslandExpansion(player).apply() {
+            let mut regroup_islands = false;
+            scripts.owner.write(std::panic::Location::caller(), &mut |world| {
+                regroup_islands = PlayerTimers::StartIslandExpansion(player).apply_in(world);
+            });
+            if regroup_islands {
                 regroup(&cp);
             }
             if cp.ctx.lobby_options().mLoadType == 0 {
@@ -1302,7 +1306,9 @@ impl Update {
             // until the caller has restored the trace and emitted the line.
             cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
         } else {
-            crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply();
+            scripts.owner.write(std::panic::Location::caller(), &mut |world| {
+                crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
+            });
         }
         trace_manager(&cp, saved);
     }

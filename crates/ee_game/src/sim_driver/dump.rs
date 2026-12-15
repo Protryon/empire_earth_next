@@ -58,6 +58,7 @@ pub fn hexf(v: f64) -> String {
 }
 
 pub(super) struct Checksum {
+    owner: &'static crate::sim_world::WorldCell,
     pub text: String,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 }
@@ -75,9 +76,9 @@ pub(super) fn checksum() -> Option<Checksum> {
     }
     // The driver holds the game lock. Retain the session, but never hold a
     // physics object borrow across any of the engine checksum callbacks.
-    let (session, saved) = {
+    let (owner, session, saved) = {
         let object = gc::records::physics_obj(handle as usize);
-        (object.shared.clone(), object.members.mLastOutOfSynchChecksum)
+        (object.owner, object.shared.clone(), object.members.mLastOutOfSynchChecksum)
     };
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
     gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
@@ -100,10 +101,10 @@ pub(super) fn checksum() -> Option<Checksum> {
         count,
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
-        x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
+        x8(i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum))),
         gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
     );
-    Some(Checksum { text, session })
+    Some(Checksum { owner, text, session })
 }
 
 /// Preserve the C text stream's platform line endings while writing records in order.
@@ -349,7 +350,7 @@ fn f(op: O, p: usize, a: &[i64]) -> String {
 pub fn dump_state(path: &str) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
-    let Some(Checksum { text, session }) = checksum() else { return };
+    let Some(Checksum { owner, text, session }) = checksum() else { return };
     o.push("STATE ");
     o.push(&text);
     let physics = session.clock.saved();
@@ -372,7 +373,7 @@ pub fn dump_state(path: &str) {
     dump_players(&mut o);
     // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
     // SAFETY: the simulation thread's dump, the world live
-    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump()));
+    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(owner)));
     o.push(&ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {

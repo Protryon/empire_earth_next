@@ -813,3 +813,19 @@ fn weather_uses_only_the_manager_installed_on_each_world() {
     assert!(!WorldView::fixture(&second).weather_enabled());
     assert!(WorldView::fixture(&first).weather_enabled());
 }
+
+#[test]
+fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
+    let mut record = FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    player.saved.mResourceCaps[2..7].copy_from_slice(&[0, 0, 0, 0, 5]);
+    let handle = world.register_unplaced_player(player);
+    record.rts.mNumPlayers = 2;
+    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(handle).unwrap()).cast_mut().cast();
+    assert_eq!(crate::ai::checksum(&world), 0);
+    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    assert_eq!(crate::ai::checksum(&world), 15);
+    assert_eq!(crate::ai::checksum(&crate::World::new()), 0);
+}
