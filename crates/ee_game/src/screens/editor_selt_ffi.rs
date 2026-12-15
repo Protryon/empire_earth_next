@@ -240,21 +240,15 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let manager = records::g_fields().mScenarioManager as *mut c_void;
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
-            return Some(if op == EE_SCREENS_SELTX_EXPORT_TEXT {
-                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                    manager, spec, true, 0, false,
-                )
-            } else {
-                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                    manager,
-                    spec,
-                    false,
-                    a[0] as u32,
-                    a[1] != 0,
-                )
-            } as i64);
+            let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
+            return Some(ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                None,
+                spec,
+                export,
+                if export { 0 } else { a[0] as u32 },
+                !export && a[1] != 0,
+            ) as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {
             use crate::screens::editor_form::{EE_SCREENS_SEFM_RESUME_GROUP, EE_SCREENS_SEFM_STORE_GROUP};

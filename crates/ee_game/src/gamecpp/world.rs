@@ -537,12 +537,9 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     set_player(w, index as i32, new);
     let tech = crate::tech_tree::objects::player_tree(new);
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
-    let mut k: i64 = 0;
-    while k < super::app_direct::num_pending(new) {
-        let u = direct::pending_unit(new, k);
-        direct::update_tile(u, m as P);
-        ee_sim::units::placement::queue(u as u64, 0);
-        k += 1;
+    let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
+    while let Some(next) = pending.next_on(m as u64) {
+        ee_sim::units::placement::queue(next.unit, 0);
     }
     rts_release_pending(new);
     super::app_direct_ops::tech_apply_saved(tech);
@@ -649,14 +646,16 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     let pl = player(w, id);
     world_mark_out(w, id);
     remove_from_teams(w, id);
-    if !options(w).mIsScenarioGame || won == true {
-        prts(pl).mSeesAll = true;
-    }
-    // the statistics' end time (`mSavedGroups.mEndTime = gPhysics->mGameTime`: its record at its address)
-    let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
-    let t = ee_sim::world::WorldRead::begin();
-    let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
-    super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
+    let reveal = !options(w).mIsScenarioGame || won;
+    let now =
+        if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
+    ee_sim::units::player::with_player_mut(pl as u64, |player| {
+        if reveal {
+            player.rts.mSeesAll = true;
+        }
+        player.statistics.mEndTime = now;
+    })
+    .expect("live departing player");
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -818,7 +817,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct::continents_clear(map(w));
     // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
     // below)
-    let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
+    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
@@ -914,8 +913,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::minimap::ee_gamecpp_minimap_redraw();
     super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
-    if saved_regions {
-        super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+    if let Some(block) = saved_regions {
+        super::app_direct::continents_restore(&block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
         super::app_direct::continents_build_regions(map(w));
     }
@@ -1068,18 +1067,15 @@ fn world_create_players(w: P, st: P) {
                 end as i32,
             );
         }
-        let mut j: i64 = 0;
-        while j < super::app_direct::num_pending(pl) {
-            let u = direct::pending_unit(pl, j);
-            direct::update_tile(u, sf(st).mMap as P);
-            if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+        let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
+        while let Some(next) = placements.next_on(sf(st).mMap as u64) {
+            if !sf(st).mIsLoadedGame && next.linked {
                 ee_sim::units::cu_world::make_area_effects(
                     &mut ee_sim::units::cu_body::game::Game::default(),
-                    u as u64,
+                    next.unit,
                 );
             }
-            ee_sim::units::placement::queue(u as u64, 0);
-            j += 1;
+            ee_sim::units::placement::queue(next.unit, 0);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);
@@ -1097,17 +1093,12 @@ fn world_create_players(w: P, st: P) {
             super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut k: i64 = 0;
-        while k < crate::tech_tree::objects::class_count() {
-            let upgrade = ee_sim::units::player_upgrades::at(pl as u64, k as usize) as P;
-            if upgrade == 0 {
-                k += 1;
-                continue;
-            }
-            let unit_type = super::app_direct::upgrade_unit_type(upgrade);
+        let mut start = 0;
+        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
             let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
-            k += 1;
+            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
+            start = index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);
@@ -1542,40 +1533,19 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    use super::P;
-    #[cfg(not(test))]
-    use std::ffi::c_void;
-
-    /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
-    pub fn pending_unit(player: P, index: i64) -> P {
-        #[cfg(not(test))]
-        return ee_sim::units::player_units::pending_unit(player as u64, index as u32 as usize).unwrap_or(0) as P;
-        #[cfg(test)]
-        panic!("no C++ in the tests (the pending unit {player:#x} {index})")
-    }
-
-    /// `unit->RTSUnit::UpdateTile(map)`.
-    pub fn update_tile(unit: P, map: P) {
-        #[cfg(not(test))]
-        crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn scenario_host() -> ee_sim::scenario::round::EeScenarioRoundHost<crate::gamecpp::scenario_host::Game> {
-        let m = crate::gamecpp::records::g_fields().mScenarioManager;
-        ee_sim::scenario::entry::round_host(ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager"))
-    }
     pub fn apply_pending() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::apply_pending(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::apply_pending(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::end_cinematic(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::end_cinematic(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }

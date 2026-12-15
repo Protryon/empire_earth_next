@@ -62,8 +62,9 @@ impl ImageManager for World {
         self.dops.insert(d, Image { complex, ..Default::default() });
         d
     }
-    fn queue_repair(&mut self, d: u64) {
-        self.log.push(Event::Repair(d))
+    fn queue_repair(&mut self, d: u64, tile: u64) {
+        self.log.push(Event::Repair(d));
+        self.dops.get_mut(&d).unwrap().tile = tile;
     }
     fn land_building(&self, _: u64) -> bool {
         false
@@ -253,7 +254,7 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
     use Event::*;
     for minor in [0x18, 0x20, 0x26, 0x27, 0x64, 0x65, 0x80, 0xbc] {
         let mut w = World::default();
-        assert_eq!(load(&mut w, 9, 0, minor), 0);
+        assert_eq!(load(&mut w, 9, 0, minor, 44), 0);
         let mut expected = vec![Bind(9), Value, Coordinate, Coordinate, Coordinate, Value];
         if minor <= 0x64 {
             expected.push(Flag)
@@ -264,7 +265,8 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
         assert_eq!(w.log, expected);
     }
     let mut w = World::default();
-    let d = load(&mut w, 9, 0, 0x118);
+    let d = load(&mut w, 9, 0, 0x118, 44);
+    assert_eq!(w.dops[&d].tile, 44);
     assert_eq!(d, 501);
     assert_eq!(w.log, [Bind(9), Flag, New(true), Loaded(d, (0, 0x118)), Repair(d)]);
 }
@@ -313,6 +315,6 @@ fn save_fields_use_one_byte_for_the_flag_and_four_for_each_id() {
 #[test]
 fn failed_file_binding_stops_before_reading_or_allocating() {
     let mut w = World::default();
-    assert_eq!(load(&mut w, 0, 1, 0), 0);
+    assert_eq!(load(&mut w, 0, 1, 0, 44), 0);
     assert_eq!(w.log, [Event::Bind(0)]);
 }

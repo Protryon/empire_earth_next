@@ -136,7 +136,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
 
     fn new_task_group(&mut self, player: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        let owner = || views::player_handle(i64::from(player)).unwrap_or(0);
+        let owner = || self.scene.player(player as usize).unwrap_or(0);
         state.mGroup = group_obj::new(&mut go::GameGroups, crate::world::group::GroupKind::Active, owner(), 0);
         go::with_lists(owner(), |lists| lists.pending.push(state.mGroup as u64));
     }
@@ -215,7 +215,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let first = group_obj::unit_at(group, 0);
         let Some(stats) = views::read_unit(first, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)) else { return };
         let sound = crate::units::upgrade_media::game::sound(stats, false, -1);
-        G::acknowledge(views::player_handle(i64::from(player)).unwrap_or(0), sound);
+        G::acknowledge(self.scene.player(player as usize).unwrap_or(0), sound);
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();

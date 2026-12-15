@@ -39,8 +39,6 @@ pub struct ClassInfo {
 
 pub trait UnitOrders: PlacementHost {
     fn is_building(&mut self, class: u64) -> bool;
-    /// Building, land building, aircraft, and the physics model index.
-    fn class_info(&mut self, class: u64) -> ClassInfo;
     fn produce(&mut self, from: u64, class: u64) -> bool;
     fn order(&mut self, unit: u64, target: u64, attack: bool);
 }
@@ -254,6 +252,66 @@ fn make_producers(
     }
 }
 
+/// Do not retain class or unit references across ProduceUnit or the
+/// following placement and order callbacks.
+#[derive(Debug, PartialEq)]
+struct Production {
+    class: u64,
+    index: usize,
+    domains: u8,
+    from: u64,
+    before: u32,
+}
+
+fn producer_in(world: &crate::World, id: u32) -> u64 {
+    if id == 0 {
+        return 0;
+    }
+    UnitView::from_world_saved_id(world, id)
+        .or_else(|| UnitView::from_world_handle(world, world.unit_store.object_of(id)?))
+        .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().0 != -10000)
+        .and_then(|u| u.complex_unit_in(world))
+        .map_or(0, |u| u.handle())
+}
+
+/// Scan in table order until the first request that needs a host call. The
+/// next scan starts after this request and observes any changes it made.
+fn next_production(
+    world: &crate::World,
+    player: PlayerView<'_>,
+    anchor: u64,
+    producers: &[u32; 5],
+    classes: &mut impl Iterator<Item = usize>,
+    failed: &mut i64,
+) -> Option<Production> {
+    use crate::units::cls_dispatch;
+    for index in classes {
+        let Some(class) = world.unit_classes().at(index) else { continue };
+        let f = &class.fields;
+        let info = ClassInfo {
+            building: cls_dispatch::is_building(f.mCategory as usize),
+            land_building: cls_dispatch::is_land_building(f.mCategory as usize),
+            aircraft: cls_dispatch::is_aircraft(class),
+            model: crate::units::pm::model_kind_of_raw(class.links.mPhysicsModel.raw()).map(|k| k as u8),
+        };
+        if !swept(info, u64::from(f.mCategory)) {
+            continue;
+        }
+        let from = match producer_for(info.aircraft, i64::from(f.mAirTrafficType), f.mDomains) {
+            None => anchor,
+            Some(Some(i)) => producer_in(world, producers[i]),
+            Some(None) => 0,
+        };
+        if from == 0 {
+            *failed += 1;
+            continue;
+        }
+        let before = player.units_in(world).map(|u| u.id()).max().unwrap_or(0);
+        return Some(Production { class: class.as_handle(), index, domains: f.mDomains, from, before });
+    }
+    None
+}
+
 /// Production may have inserted several units or changed the list head. The sweep
 /// picks the last matching new complex unit in list order, not the highest ID.
 fn produced_unit(world: &crate::World, player: PlayerView<'_>, class: u64, before: u32) -> Option<(u64, bool)> {
@@ -328,29 +386,12 @@ impl UnitSweep {
             let carrier = producer(&t, producers[q][CARRIER]);
             let dock = producer(&t, producers[q][DOCK]);
             let space = producer(&t, producers[q][SPACE_CARRIER]);
-            for c in 0..classes {
-                let Some(class) = ClassView::by_index(&t, c) else { continue };
-                let f = &class.unit_class().fields;
-                let info = h.class_info(class.handle());
-                if !swept(info, class.category()) || (c + p + call as usize) & 1 != 0 {
-                    continue;
-                }
-                let traffic: i32 = f.mAirTrafficType;
-                let domains: u8 = f.mDomains;
-                let from = match producer_for(info.aircraft, i64::from(traffic), domains) {
-                    None => anchors[p],
-                    Some(Some(i)) => producer(&t, producers[p][i]),
-                    Some(None) => 0,
-                };
-                if from == 0 {
-                    failed += 1;
-                    continue;
-                }
-                // Read each list in a single borrow. Production and placement may mutate both
-                // the list and the arena, so only a copied ID crosses the host calls.
-                let before =
-                    crate::world::game_hooks::with_world(|w| player.units_in(w).map(|u| u.id()).max().unwrap_or(0));
-                let handle = class.handle();
+            let mut candidates = (((p + call as usize) & 1)..classes).step_by(2);
+            while let Some(Production { class: handle, index: c, domains, from, before }) =
+                crate::world::game_hooks::with_world(|w| {
+                    next_production(w, player, anchors[p], &producers[p], &mut candidates, &mut failed)
+                })
+            {
                 if !produce(h, from, handle) {
                     failed += 1;
                     continue;

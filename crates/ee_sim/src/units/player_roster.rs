@@ -80,7 +80,6 @@ use super::player_lists::PlayerList::Killed;
 enum Action {
     Add { unit: u64, keep_id: bool },
     SightOn(u64),
-    Reference { unit: u64, id: SavedUnitId },
     Next(usize),
     Removing { unit: u64, id: SavedUnitId, index: usize, sight: bool },
     Removed { unit: u64, index: usize },
@@ -91,7 +90,38 @@ enum Action {
     Done,
 }
 
+#[cfg(not(test))]
+struct RosterStep {
+    action: Action,
+    player: u64,
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for RosterStep {
+    type Output = Action;
+    fn apply_in(self, w: &mut World) -> Action {
+        self.action.advance(w, self.player)
+    }
+}
+
 impl Action {
+    // Sight callbacks can change the saved ID. Read it here, after the
+    // callback, and retain the arena generation before publishing its links.
+    fn attach(w: &mut World, player: u64, unit: u64) -> Self {
+        let owner = w.player_by_handle(player).expect("unit owner").rts.mPlayerID;
+        let id = w.units().id_of_handle(unit).expect("new unit");
+        w.units_mut().add_holder(id);
+        let u = &mut w.units_mut().get_mut(id).expect("retained unit").rts;
+        let registered = u.mUnitID;
+        u.mPlayer = crate::ids::PlayerId::new(owner as u8);
+        if registered != u32::MAX {
+            w.unit_ids.register(registered, unit as usize);
+        }
+        super::us_fill::insert(w, unit, Some((owner, player)));
+        insert(w, player, unit, SavedUnitId::new(registered));
+        Self::Done
+    }
+
     fn advance(self, w: &mut World, player: u64) -> Self {
         match self {
             Self::Add { unit, keep_id: false } => {
@@ -103,26 +133,10 @@ impl Action {
                 if u.mTileNode.is_some() {
                     Self::SightOn(unit)
                 } else {
-                    Self::Reference { unit, id: SavedUnitId::new(id) }
+                    Self::attach(w, player, unit)
                 }
             }
-            Self::SightOn(unit) | Self::Add { unit, keep_id: true } => {
-                let id = w.units().get_by_handle(unit).expect("new unit").rts.mUnitID;
-                Self::Reference { unit, id: SavedUnitId::new(id) }
-            }
-            Self::Reference { unit, id } => {
-                let owner = w.player_by_handle(player).expect("unit owner").rts.mPlayerID;
-                let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
-                let registered = u.mUnitID;
-                u.mPlayer = crate::ids::PlayerId::new(owner as u8);
-                if registered != u32::MAX {
-                    w.unit_ids.register(registered, unit as usize);
-                }
-                // No callback separates registration, the store mirror and owner links.
-                super::us_fill::insert(w, unit, Some((owner, player)));
-                insert(w, player, unit, id);
-                Self::Done
-            }
+            Self::SightOn(unit) | Self::Add { unit, keep_id: true } => Self::attach(w, player, unit),
             Self::Next(index) | Self::Release { index, .. } => {
                 // Re-read the queue after dereference: callbacks can append kills.
                 let pl = w.player_by_handle(player).expect("unit owner");
@@ -170,10 +184,10 @@ impl Action {
     fn run(mut self, player: u64) {
         use super::{cu_fwd_view, player_rest, unit_calls::shims};
         loop {
-            self = crate::world::game_hooks::with_world_mut(|world| self.advance(world, player));
+            use super::player_native::PlayerMutation;
+            self = RosterStep { action: self, player }.apply();
             match self {
                 Self::SightOn(unit) => shims::sight_on_here(unit as usize),
-                Self::Reference { unit, .. } => cu_fwd_view::add_unit_ref(unit),
                 Self::Removing { unit, sight, .. } => {
                     if sight {
                         shims::sight_off_here(unit as usize);
@@ -230,10 +244,10 @@ mod tests {
             [0, 1, 2].map(|_| w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false).1);
         w.units_mut().get_by_handle_mut(c).unwrap().rts.mUnitID = 0x0200_00ff;
         for (unit, id) in [(a, 0x0200_007f), (b, 0x0200_0080), (c, 0x0200_00ff)] {
-            let mut action = Add { unit, keep_id: unit == c }.advance(&mut w, p);
-            assert_eq!(action, Reference { unit, id: SavedUnitId::new(id) });
-            action = action.advance(&mut w, p);
-            assert_eq!(action, Done);
+            let key = w.units().id_of_handle(unit).unwrap();
+            let holders = w.units().holders(key).unwrap();
+            assert_eq!(Add { unit, keep_id: unit == c }.advance(&mut w, p), Done);
+            assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
             assert_eq!(w.unit_ids.resolve(id, false), unit as usize);

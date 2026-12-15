@@ -189,8 +189,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             let mut extension = Vec::new();
             c.scenario_extension(Out::of(&mut extension));
             let name = [&b"ScenDefault"[..], &extension].concat();
-            c.world_options_set_load_type(1);
-            c.world_options_set_map_type(Text::of(&name));
+            c.select_default_scenario(Text::of(&name));
             0
         }
         EE_SCREENS_UG_OP_LOAD_HEADER => {

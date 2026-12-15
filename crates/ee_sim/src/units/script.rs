@@ -333,13 +333,16 @@ pub fn link(script: &mut Script) {
     }
 }
 
-/// `EEUnitAction::GetScript`: the named script, loaded, linked and kept on first use (an idle action added when it
-/// has none). The handle is the script's address.
-pub fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64 {
-    if let Some(handle) = crate::world::game_hooks::with_world(|w| {
-        w.scripts.by_name.get(name).map(|s| std::ptr::from_ref(s.as_ref()) as u64)
-    }) {
-        return handle;
+/// A cache hit or a newly linked script awaiting publication with its class.
+/// File and departure callbacks run before borrowing the class table.
+pub(super) struct PreparedScript<'a> {
+    name: &'a [u8],
+    loaded: Option<Box<Script>>,
+}
+
+pub(super) fn prepare_script<'a>(name: &'a [u8], source: &mut (impl ScriptSource + ?Sized)) -> PreparedScript<'a> {
+    if crate::world::game_hooks::with_world(|world| world.scripts.by_name.contains_key(name)) {
+        return PreparedScript { name, loaded: None };
     }
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
@@ -349,33 +352,51 @@ pub fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64
         action.departure = Some(Box::new(source.departure()));
     }
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(s) = w.scripts.by_name.get(name) {
-            return std::ptr::from_ref(s.as_ref()) as u64;
-        }
-        let handle = std::ptr::from_ref(script.as_ref()) as u64;
-        let key = name.to_vec();
-        for (&id, act) in &script.actions {
-            w.scripts.by_action.insert(action_addr(act), (key.clone(), id));
-        }
-        w.scripts.by_name.insert(key, script);
-        handle
-    })
+    PreparedScript { name, loaded: Some(script) }
 }
 
-/// `EEUnitClass::FindAction`'s lookup: the script's action of an id (0: none).
-pub fn find_action(script: u64, id: i32) -> u64 {
+impl PreparedScript<'_> {
+    /// A recursive load may have registered this name during file access.
+    /// Keep the first script and its action addresses in that case.
+    pub(super) fn publish(self, scripts: &mut Scripts) -> &Script {
+        if let Some(script) = self.loaded {
+            scripts.by_name.entry(self.name.to_vec()).or_insert_with(|| {
+                for (&id, act) in &script.actions {
+                    scripts.by_action.insert(action_addr(act), (self.name.to_vec(), id));
+                }
+                script
+            });
+        }
+        &scripts.by_name[self.name]
+    }
+}
+
+#[cfg(test)]
+pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64 {
+    let prepared = prepare_script(name, source);
+    crate::world::game_hooks::with_world_mut(|w| std::ptr::from_ref(prepared.publish(&mut w.scripts)) as u64)
+}
+
+/// Read the script of a class already resolved in this world.
+pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i32) -> u64 {
+    find_action_in(&world.scripts, class.links.mAIScript.raw() as u64, id)
+}
+
+#[cfg(test)]
+pub(super) fn find_action(script: u64, id: i32) -> u64 {
+    crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
+}
+
+fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
-    crate::world::game_hooks::with_world(|w| {
-        w.scripts
-            .by_name
-            .values()
-            .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
-            .and_then(|s| s.actions.get(&id))
-            .map_or(0, |a| action_addr(a))
-    })
+    scripts
+        .by_name
+        .values()
+        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
+        .and_then(|s| s.actions.get(&id))
+        .map_or(0, |a| action_addr(a))
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
@@ -427,11 +448,9 @@ pub fn trigger_view(world: &crate::World, action: u64, index: u32) -> Option<(Ee
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
-pub fn delete_all() {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.scripts.by_name.clear();
-        w.scripts.by_action.clear();
-    });
+pub(crate) fn delete_all(scripts: &mut Scripts) {
+    scripts.by_name.clear();
+    scripts.by_action.clear();
 }
 
 /// One script lookup owns its file until close, including on failed opens.
@@ -456,16 +475,6 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
     };
     file.close();
     bytes
-}
-
-/// The script's action of an id (0: none).
-pub fn ee_units_script_find(script: u64, id: i32) -> u64 {
-    find_action(script, id)
-}
-
-/// Every script freed (the game's end).
-pub fn ee_units_script_delete_all() {
-    delete_all()
 }
 
 #[cfg(test)]
@@ -593,6 +602,47 @@ mod tests {
         assert_eq!(instruction.distance, 120.);
         assert_eq!(instruction.flight_time_ms, 800);
         assert_eq!((instruction.transfer_to_neutral)(8), 25);
+    }
+
+    #[test]
+    fn publishing_after_a_recursive_load_keeps_the_original_indexes() {
+        let mut scripts = Scripts::default();
+        let name = b"recursive script";
+        let first = prepare_script(name, &mut Files(vec![]));
+        let second = prepare_script(name, &mut Files(vec![("recursive script", "GetNextPatrolPoint\n{\n}\n")]));
+        let registered = std::ptr::from_ref(first.publish(&mut scripts));
+        assert_eq!(std::ptr::from_ref(second.publish(&mut scripts)), registered);
+        assert_eq!(scripts.by_action.len(), 1);
+        assert_ne!(find_action_in(&scripts, registered as u64, ACTION_IDLE), 0);
+    }
+
+    #[test]
+    fn class_script_is_resolved_only_in_the_supplied_world() {
+        use crate::world::unit_class_fields::AiScriptHandle;
+        let mut owner = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        assert_eq!(class_action(&owner, &class, ACTION_IDLE), 0);
+        let script = prepare_script(b"world-owned action", &mut Files(vec![])).publish(&mut owner.scripts);
+        class.links.mAIScript = AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+        let idle = action_addr(&script.actions[&ACTION_IDLE]);
+        assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
+        assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), 0);
+    }
+
+    #[test]
+    fn release_drops_both_script_indexes() {
+        let mut scripts = Scripts::default();
+        let name = b"worker".to_vec();
+        let mut script = Box::new(Script::default());
+        ensure_action(&mut script, ACTION_IDLE);
+        let handle = std::ptr::from_ref(script.as_ref()) as u64;
+        let action = action_addr(&script.actions[&ACTION_IDLE]);
+        scripts.by_action.insert(action, (name.clone(), ACTION_IDLE));
+        scripts.by_name.insert(name, script);
+        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), action);
+        delete_all(&mut scripts);
+        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), 0);
+        assert_eq!(action_kind_in(&scripts, action), None);
     }
 
     #[test]

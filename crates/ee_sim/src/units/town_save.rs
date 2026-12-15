@@ -248,11 +248,11 @@ pub fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u3
 /// `EESaveTowns` on the saved game's `FSFile` (`file`).
 #[cfg(not(test))]
 pub fn save_file(file: usize) -> i32 {
-    save(&mut crate::units::town_split::game::host(file, 0))
+    save(&mut crate::units::town_split::game::writer(file))
 }
 
 /// `EELoadTowns` from the saved game's `FSFile` (`file`): on success the towns are pending (true when they are;
-/// the caller drops them at the loaded game's first tick: [`ee_units_towns_clear`]), and the read result.
+/// the caller drops them at the loaded game's first tick: [`clear_pending`]), and the read result.
 #[cfg(not(test))]
 pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
     let (r, towns) = load(&mut crate::units::town_split::game::host(file, 0), areas);
@@ -264,16 +264,20 @@ pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
 }
 
 /// The loaded game's own towns from here on (the pending towns dropped).
-pub fn ee_units_towns_clear() {
-    crate::world::game_hooks::with_world_mut(|w| w.pending_towns = None);
+pub fn clear_pending(world: &mut crate::World) {
+    world.pending_towns = None;
 }
 
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
 #[cfg(not(test))]
-pub fn repair(p: u64, player: u32, apply: bool) -> bool {
+pub fn repair(p: u64, apply: bool) -> bool {
     // Keep the immutable save alive without holding an arena borrow during repair.
-    let towns = crate::world::game_hooks::with_world(|w| w.pending_towns.clone());
+    let Some((player, towns)) = crate::world::game_hooks::with_world(|w| {
+        w.player_by_handle(p).map(|player| (player.raw_id(), w.pending_towns.clone()))
+    }) else {
+        return false;
+    };
     let mut host = crate::units::town_split::game::host(0, p);
     if apply {
         self::apply(&mut host, towns.as_deref(), player);

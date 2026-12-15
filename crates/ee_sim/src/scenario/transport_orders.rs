@@ -216,8 +216,7 @@ mod live {
             }
             let container = complex_unit(target);
             let mut load = std::mem::take(&mut self.ctx.run_state_mut().expect("effect run").lists().load);
-            goal_calls::sort_load_units(&mut load);
-            let goal = goal_calls::new_load(load_kind(kind), true, container, &load);
+            let goal = goal_calls::new_load(load_kind(kind), true, container, &mut load);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load;
             state.mGoal = goal;

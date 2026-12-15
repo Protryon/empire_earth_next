@@ -53,7 +53,7 @@ mod upgrade_level_tests {
             MediaSlot,
         };
         use ee_sim::world::unit_class_upgrade::{new_upgrade, with_upgrade, with_upgrade_mut};
-        let handle = new_upgrade(None);
+        let handle = new_upgrade(0);
         with_upgrade_mut(handle, |u| u.links.set_media_slot(MediaSlot::SelectionFirst, 123)).unwrap();
         let read = || sound(handle, true, 0);
         assert_eq!(read(), 123);
@@ -82,7 +82,7 @@ mod upgrade_level_tests {
             shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_ptr(table.cast());
             (t.insert(ClassId::new(0), shooter), t.insert(ClassId::new(1), UnitClass::new()))
         });
-        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(Some(ClassId::new(0)));
+        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(cls);
         let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels).unwrap();
         let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
             change_level_with_classes(u, c, p, 9, 1);

@@ -416,6 +416,17 @@ impl EeAStarFlood {
 // ---- the continental chains (`EEAIContinentManager::NumberContinentChains` with
 // `EEAIAStarGraphMachine<EEAIAStarGraphTerrainStorage, EEAIAStarGraphContinentalChainGoal, EEAIContinent>`)
 
+/// A validated slot in each continent's chain counters. Unknown chain
+/// kinds can still run a search but must never index a counter array.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChainSlot(usize);
+
+impl ChainSlot {
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
 /// The continents as the chain search reads and numbers them (each continent identified by its `Obj` handle,
 /// 0 for none).
 pub trait ChainGraph {
@@ -428,9 +439,9 @@ pub trait ChainGraph {
     /// `GetID()`
     fn id(&self, object: Obj) -> i32;
     /// `GetCount(chain_kind)`
-    fn chain_id(&self, object: Obj, chain_kind: u32) -> u16;
+    fn chain_id(&self, object: Obj, chain_kind: ChainSlot) -> u16;
     /// `SetCount(chain_kind, id)`
-    fn set_chain_id(&mut self, object: Obj, chain_kind: u32, id: u16);
+    fn set_chain_id(&mut self, object: Obj, chain_kind: ChainSlot, id: u16);
     /// `GetHullCenter()` (the graph location)
     fn center(&self, object: Obj) -> EePoint;
     /// `GetNumNeighbors()`
@@ -438,7 +449,7 @@ pub trait ChainGraph {
     /// `GetNeighbors()[i]`
     fn neighbor(&self, object: Obj, i: u32) -> Obj;
     /// the manager's `NextChainID(chain_kind)`
-    fn next_chain_id(&mut self, chain_kind: u32) -> u16;
+    fn next_chain_id(&mut self, chain_kind: ChainSlot) -> u16;
 }
 
 const CHAIN_MACHINE_TYPE: i32 = 7;
@@ -544,6 +555,7 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
 /// `NumberContinentChains(kind)`: one search from every land continent (the last first) without a chain id of that
 /// kind yet; the continents it reaches (closed, then open) get the kind's next id.
 pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
+    let slot = (kind < CHAIN_KINDS).then_some(ChainSlot(kind as usize));
     let node_count = graph.count();
     let mut st = GraphStorage::new(GraphKind::Terrain);
     st.init(node_count);
@@ -564,8 +576,7 @@ pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
         if continent == 0 || graph.category(continent) != CATEGORY_LAND {
             continue;
         }
-        let chained = if kind < CHAIN_KINDS { graph.chain_id(continent, kind) } else { 0 };
-        if chained != 0 {
+        if slot.is_some_and(|slot| graph.chain_id(continent, slot) != 0) {
             continue;
         }
         let id = graph.id(continent);
@@ -574,12 +585,11 @@ pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
         goal.start = continent;
         chain_run(&mut st, &mut m, &mut goal, id, node_count, graph);
         // NumberChain
-        let chain = if kind < CHAIN_KINDS { graph.next_chain_id(kind) } else { 0 };
+        let Some(slot) = slot else { continue };
+        let chain = graph.next_chain_id(slot);
         for list in [GraphList::Closed, GraphList::FastOpen] {
             for node in st.list(list) {
-                if kind < CHAIN_KINDS {
-                    graph.set_chain_id(st.node(node).object, kind, chain);
-                }
+                graph.set_chain_id(st.node(node).object, slot, chain);
             }
         }
     }
@@ -911,10 +921,10 @@ mod tests {
         fn id(&self, o: Obj) -> i32 {
             o as i32
         }
-        fn chain_id(&self, o: Obj, _chain_kind: u32) -> u16 {
+        fn chain_id(&self, o: Obj, _chain_kind: ChainSlot) -> u16 {
             self.ids[o - 1]
         }
-        fn set_chain_id(&mut self, o: Obj, _chain_kind: u32, id: u16) {
+        fn set_chain_id(&mut self, o: Obj, _chain_kind: ChainSlot, id: u16) {
             self.ids[o - 1] = id;
         }
         fn center(&self, o: Obj) -> EePoint {
@@ -926,7 +936,7 @@ mod tests {
         fn neighbor(&self, o: Obj, i: u32) -> Obj {
             self.neighbors[o - 1][i as usize] + 1
         }
-        fn next_chain_id(&mut self, _chain_kind: u32) -> u16 {
+        fn next_chain_id(&mut self, _chain_kind: ChainSlot) -> u16 {
             self.next += 1;
             self.next
         }
@@ -941,6 +951,9 @@ mod tests {
             ids: vec![0; 4],
             next: 0,
         };
+        number_chains(u32::MAX, &mut chains);
+        assert_eq!(chains.ids, [0; 4]);
+        assert_eq!(chains.next, 0);
         number_chains(CHAIN_LAND_CLIFF, &mut chains);
         // the last land continent first: 4 alone gets 1, then 3 (water not allowed) 2, then 1 gets 3
         assert_eq!(chains.ids, vec![3, 0, 2, 1]);

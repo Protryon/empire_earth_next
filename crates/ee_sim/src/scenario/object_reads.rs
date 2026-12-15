@@ -38,11 +38,14 @@ fn area_contains_unit(
 }
 
 #[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(op: ScenarioRead) -> Option<i64> {
+pub(super) fn compose<G: super::entry::ScenarioGame>(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: ScenarioRead,
+) -> Option<i64> {
     use super::{entry, lists::ScenarioElementKind, world_views};
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
-            let player = world_views::player_handle(i64::from(slot)).unwrap_or_default();
+            let player = scene.player(slot as usize).unwrap_or_default();
             let handle = entry::unit_by_id(i64::from(unit));
             i64::from(world_views::read_world(|w| selected_by(w, player, handle)))
         }
@@ -51,6 +54,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(op: ScenarioRead) -> Option
             area_contains_unit(area, |id| {
                 let handle = entry::unit_by_id(i64::from(unit));
                 entry::ee_scenario_en_area_contains_unit::<G>(
+                    scene,
                     entry::elem_ptr(id),
                     core::ptr::with_exposed_provenance_mut(handle as usize),
                 )
@@ -92,10 +96,11 @@ pub(super) fn tiles(op: TileQuery) -> Vec<(i32, i32)> {
             list
         }
         TileQuery::Town(a, b) => {
-            let Some(player) = crate::scenario::world_views::player_handle(a as i64) else { return Vec::new() };
-            let points = crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| {
-                crate::astar::area_ops::area_get_tiles(town, 0)
-            })
+            let points = crate::units::player_lists::with_player_town(
+                crate::units::player_units::Roster::Slot(a as usize),
+                b as u32 as usize,
+                |town| crate::astar::area_ops::area_get_tiles(town, 0),
+            )
             .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }

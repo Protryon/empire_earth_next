@@ -179,7 +179,7 @@ const CAMERA_UPDATES: u32 = 100;
 /// until it has settled there (and at the zoom set before).
 #[cfg(not(test))]
 pub fn camera(x: f32, y: f32) {
-    let _ = super::host::with_read_lock(|| {
+    let _ = super::host::with_read_lock(|_| {
         let point = ee_base::math::types::Ge3DPoint { x, y, z: 0.0 };
         crate::gamecpp::camera_io::set_location(&point, true, true);
         for _ in 0..CAMERA_UPDATES {

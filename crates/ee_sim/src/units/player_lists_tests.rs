@@ -173,6 +173,30 @@ fn an_off_map_record_saves_and_loads_its_words() {
 }
 
 #[test]
+fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut unit = Box::new(crate::world::unit::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    let (_, unit) = world.units_mut().insert(unit, false);
+    let mut p = Box::new(crate::world::Player::new());
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    for time in [10, 11] {
+        lists.off_map_add(&mut Vec::new(), unit, 7, 3, time);
+    }
+    p.lists = Some(lists);
+    let handle = world.register_unplaced_player(p);
+    assert_eq!(set_reason_in(&mut world, unit, -7), None);
+    world.stage_player(slot, handle as usize);
+    assert_eq!(set_reason_in(&mut world, unit, -7), Some(()));
+    let records = &world.player_by_handle(handle).unwrap().lists.as_deref().unwrap().off_map;
+    assert_eq!((records[0].mReason, records[1].mReason), (0, -7));
+    // No published player table: no saved IDs can be linked.
+    repair_off_map(&mut world, handle).unwrap();
+    assert!(world.player_by_handle(handle).unwrap().lists.as_deref().unwrap().off_map.is_empty());
+}
+
+#[test]
 fn scenario_towns_require_a_live_player_list_entry_and_town() {
     use crate::world::game_hooks::with_world_mut;
     let vertex = crate::astar::hull::EeHullPoint::new(27, -4);
@@ -189,7 +213,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         assert_eq!(view.list(PlayerList::Towns), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
-    let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);
+    let center_x = |index| with_player_town(Roster::Player(player), index, |area| area.hull_center.x);
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);

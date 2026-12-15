@@ -77,11 +77,11 @@ impl Combatant for Mock {
     fn update_timers(&mut self, _: i32) {
         self.events.push(Timers)
     }
-    fn loss(&self) -> super::Loss {
-        self.loss
+    fn loss(&self, attacker: u32) -> super::Loss {
+        super::Loss { credited_player: u64::from(attacker), ..self.loss }
     }
-    fn record_loss(&mut self, player: u32, series: i32) {
-        self.events.push(Event::Loss(player, series))
+    fn record_loss(&mut self, player: u64, series: i32) {
+        self.events.push(Event::Loss(player as u32, series))
     }
     fn kill(&mut self) {
         self.events.push(Kill)
@@ -161,7 +161,7 @@ fn a_killing_hit_kills_and_counts_the_loss() {
     let mut h = alive();
     h.icbm = true;
     h.local = true;
-    h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0 };
+    h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0, ..Default::default() };
     take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 });
     assert_eq!(
         h.events,

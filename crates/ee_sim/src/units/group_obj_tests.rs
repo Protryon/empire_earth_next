@@ -106,6 +106,12 @@ impl GroupRecords for World {
     fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
         self.upgrade_values
     }
+    fn member_by_id(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
+    }
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units.contains_key(&unit)
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
     }
@@ -130,12 +136,6 @@ impl GroupHost for World {
         if let Some(u) = self.units.get_mut(&unit) {
             u.active_group = group;
         }
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        self.units.iter().find(|(_, u)| u.id as i64 == id).map_or(0, |(&h, _)| h)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        self.units.contains_key(&unit)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
@@ -685,7 +685,7 @@ fn the_players_groups_finish_release_and_validate() {
 
 impl crate::units::selection::SelectionHost for World {
     fn player_unit(&mut self, _player: u64, id: i64) -> u64 {
-        self.world_unit(id)
+        self.member_by_id(id as u32)
     }
     fn selectable(&mut self, _unit: u64) -> bool {
         true
@@ -905,21 +905,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn clear_statistics(&mut self, _player: u64) {
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-    }
-    fn copy_statistics_name(&mut self, _player: u64) {
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-    }
-    fn store_player_table(&mut self, _player: u64) {
-        self.log.push("body store_table 0x0 0 0".to_owned());
-    }
     fn unit_class_count(&mut self) -> usize {
         self.log.push("body class_count 0x0 0 0".to_owned());
         self.answer("class_count") as usize
-    }
-    fn upgrades_resize(&mut self, _player: u64, size: usize) {
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn create_upgrade(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body upgrade_new 0x0 {} 0", index));
@@ -942,12 +930,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn tech_null(&mut self, _player: u64) {
         self.log.push("body tech_null 0x0 0 0".to_owned());
     }
-    fn initialize_air_traffic(&mut self, _player: u64) {
+    fn reset_controls(&mut self, _player: u64) {
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
             let control = self.answer("atc_new") as u64;
             self.log.push(format!("body atc_set {:#x} {} 0", control, index));
         }
+        let starting_citizens = self.world_long(crate::units::player_body::WORLD_STARTING_CITIZENS);
+        let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
+        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
+        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn atc_delete(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body atc_delete 0x0 {} 0", index));
@@ -960,9 +952,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn world_long(&mut self, row: u32) -> i32 {
         self.log.push(format!("body world_long 0x0 {} 0", row));
         self.answer("world_long") as i32
-    }
-    fn healed_clear(&mut self, _player: u64) {
-        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn graphic_effect(&mut self, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
@@ -1109,28 +1098,33 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         self.answer("has_camouflage") != 0
     }
-    fn camouflage_set(&mut self, _player: u64) -> u64 {
+    fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body camouflage_set 0x0 0 0".to_owned());
-        self.answer("camouflage_set") as u64
-    }
-    fn camouflage_target(&mut self, _: u64, _: u64, unit: u64, on: bool) -> Option<u64> {
-        let complex = self.complex_of(unit);
-        if complex == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
-            return None;
+        if self.answer("camouflage_set") == 0 {
+            return;
         }
-        Some(complex)
-    }
-    fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
-        self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
-    }
-    fn cloakable_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
-    }
-    fn cloaked_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
-    }
-    fn clear_u32c(&mut self, unit: u64) {
-        self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+        let mut previous = 0;
+        loop {
+            previous = self.next_player_unit(player, previous);
+            if previous == 0 {
+                break;
+            }
+            let unit = self.complex_of(previous);
+            if unit == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
+                continue;
+            }
+            let timer = if on {
+                self.world_long(crate::units::player_body::WORLD_CAMOUFLAGE_TIMING) as u32
+            } else {
+                self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
+                self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
+                0
+            };
+            self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
+            if !on {
+                self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+            }
+        }
     }
     fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
         self.log.push(format!("body tile_x {:#x} 0 0", unit));
@@ -1214,12 +1208,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn reset_record(&mut self, _: u64) {
         self.log.push("record".to_string());
+        self.log.push("body stats_clear 0x0 0 0".to_owned());
+        self.log.push("body stats_name 0x0 0 0".to_owned());
+        self.log.push("body store_table 0x0 0 0".to_owned());
+        let size = self.unit_class_count();
+        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn reset_trade_and_buildings(&mut self, _: u64) {
         self.log.push("record trade and buildings".to_string());
-    }
-    fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
-        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
     }
     fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {
@@ -1721,5 +1717,30 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     show_selection_areas(&mut w, g);
     show_selection_areas(&mut w, g);
     assert_eq!(&w.log[1..], ["clear outlines"]);
+    dereference(&mut w, g);
+}
+
+#[test]
+fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_departed_units() {
+    let mut w = World::default();
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    for index in 1..=6 {
+        let u = w.unit(index, if index == 1 { 0x8000_0001 } else { index as u32 }, 7, 0);
+        if index != 5 {
+            add(&mut w, g, u);
+        }
+    }
+    w.u(2).hit_points = 0;
+    w.u(3).disabled = true;
+    w.u(4).has_tile = false;
+    let request =
+        PathRequest { path: 13, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
+    w.paths.insert(13, Path { done: true, refs: 1, ..Default::default() });
+    crate::world::game_hooks::with_world_mut(|world| {
+        world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(1, request);
+    });
+    move_along_found_paths(&mut w, g);
+    assert_eq!(w.paths[&13].refs, 0);
+    assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
 }

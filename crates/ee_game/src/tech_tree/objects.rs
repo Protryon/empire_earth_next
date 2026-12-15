@@ -276,9 +276,7 @@ pub(crate) fn save_version() -> (u32, u32) {
 
 /// `EEUnitClassCount()`.
 pub(crate) fn class_count() -> i64 {
-    // SAFETY: a read of the class table
-    let t = crate::gamecpp::records::world_read();
-    ee_sim::world::ClassView::count(&t) as i64
+    ee_sim::world::unit_class::class_table_len() as i64
 }
 
 /// `gUnitClassTable[i]` (0: none).
@@ -288,8 +286,7 @@ pub(crate) fn class_at(i: i64) -> P {
 
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P) -> i64 {
-    use crate::gamecpp::records::{read_class, ClassKey};
-    read_class(ClassKey::Handle(class), |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
+    crate::gamecpp::records::try_with_class(class, |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
 }
 
 /// Class `i`'s `mTechnology` (`kTechNone` without the class).
@@ -307,8 +304,7 @@ pub fn world_player(i: i64) -> P {
 
 /// A player's `mPlayerID`.
 pub(crate) fn player_id(player: P) -> i64 {
-    let t = crate::gamecpp::records::world_read();
-    { ee_sim::world::PlayerView::of(&t, player as u64) }.map_or(0, |p| p.id() as i64)
+    ee_sim::units::player::with_player(player as u64, |p| i64::from(p.raw_id())).unwrap_or_default()
 }
 
 /// The tree's `mCurrentEpoch`.

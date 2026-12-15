@@ -244,22 +244,12 @@ pub(crate) fn uh_send_load(unit_type: i32) {
 }
 /// `EEUnitClassCount()`.
 pub(crate) fn uh_class_count() -> i32 {
-    unit_class_count() as i32
+    crate::tech_tree::objects::class_count() as i32
 }
 /// `gWorld.GetCurrentPlayer()->mPlayerID`.
 pub(crate) fn uh_local_player() -> i32 {
     super::hud_views::local_player_id()
 }
-pub(crate) fn unit_class_count() -> u32 {
-    // SAFETY: a read of the class table
-    let t = crate::gamecpp::records::world_read();
-    ee_sim::world::view::ClassView::count(&t) as u32
-}
-/// `gUnitClassTable[kind] != NULL`.
-pub(crate) fn unit_class_exists(kind: u32) -> bool {
-    r::uc_at(kind as usize) != 0
-}
-
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
 /// `unit->mUnitClass->GetUnitType()` (a `long`).
@@ -954,12 +944,6 @@ pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
 
 // ---- the map's tiles
 
-/// `gWorld.mMap->GetTile(x, y) != NULL` (the unsigned compare: none off the map).
-fn tile_exists(x: i32, y: i32) -> bool {
-    // SAFETY: a read of the world's map
-    let t = crate::gamecpp::records::world_read();
-    ee_sim::world::view::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x as i64, y as i64)).is_some()
-}
 /// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).
 fn long_of(f: f32) -> i32 {
     if (-2147483648.0..2147483648.0).contains(&f) {
@@ -969,10 +953,10 @@ fn long_of(f: f32) -> i32 {
     }
 }
 pub(crate) fn uh_tile(x: f32, y: f32) -> bool {
-    tile_exists(long_of(x), long_of(y))
+    mm_tile_exists(i64::from(long_of(x)), i64::from(long_of(y)))
 }
 pub(crate) fn mm_tile_exists(x: i64, y: i64) -> bool {
-    tile_exists(x as i32, y as i32)
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), x, y) != 0
 }
 
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)

@@ -14,9 +14,6 @@ use crate::units::group_obj::{
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::{UnitView, WorldRead, WorldView};
 
-// the fill's USFL record (TEST ONLY)
-use crate::units::pick_sweep::game::ee_units_fill_capture;
-
 /// The game's world for the groups.
 pub struct GameGroups;
 
@@ -97,6 +94,26 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 }
 
 impl go::GroupRecords for crate::World {
+    fn member_by_id(&self, id: u32) -> u64 {
+        crate::units::uu_cases::world_unit_in(self, id)
+    }
+
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units()
+            .get_by_handle(unit)
+            .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    }
+
+    fn path_member(&self, id: u32) -> Option<u64> {
+        let handle = self.member_by_id(id);
+        let unit = UnitView::from_world_handle(self, handle)?;
+        (unit.is_complex()
+            && unit.hit_points() > 0
+            && !unit.complex_fields().mIsDisabled
+            && unit.tile_in(self).is_some())
+        .then_some(handle)
+    }
+
     fn snapshot(&self, unit: u64) -> GroupUnit {
         UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
@@ -160,12 +177,6 @@ impl GroupHost for GameGroups {
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as i32 as u32)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         with_formation_fields(formation, |f| f.mCenter = center)
@@ -321,9 +332,7 @@ impl GroupHost for GameGroups {
         })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        let taken = crate::units::ffi::fill_members(ids, slot);
-        ee_units_fill_capture(100, player, ids, slot, &taken);
-        taken
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
     fn clear_area_outlines(&mut self) {
         crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
@@ -348,7 +357,7 @@ impl GroupHost for GameGroups {
         crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        with_player(player, |p| crate::units::player_units::player_unit_handles(p, false)).unwrap_or_default()
+        crate::units::player_units::Roster::Player(player).handles(false)
     }
     fn world_players(&mut self) -> Vec<u64> {
         read(|t| {
@@ -432,9 +441,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let picked = crate::units::ffi::select_pick(player, ids);
-        crate::units::pick_sweep::game::ee_units_select_pick_capture(100, player, ids, &picked);
-        picked
+        crate::units::ffi::Selection::Pick(player).collect(ids)
     }
 }
 

@@ -414,12 +414,15 @@ pub mod game {
         }
         fn complete(&mut self, plan: GatePlan, gate: u64) {
             let GatePlan { player, class } = plan;
-            if crate::units::player_stats::Activity::current().editing() {
+            use crate::units::player::PlayerQuery;
+            let editor = crate::world::game_hooks::shared().editor.in_editor();
+            let research = tech_cases::GateResearch { editor }.query(player).unwrap_or_else(|| {
                 crate::units::placement::flush();
                 crate::units::player_units::add_pending_units(player, false, true);
                 crate::units::player_roster::remove_killed_units(player);
-            }
-            if tech_cases::space_gates(player, class) {
+                tech_cases::GateResearch { editor: false }.query(player).expect("gate research after placement")
+            });
+            if tech_cases::space_gates(research, class) {
                 crate::units::uu_body::space_energy_wall(
                     &mut crate::units::uu_body::game::host(),
                     rec::complex_handle(gate),

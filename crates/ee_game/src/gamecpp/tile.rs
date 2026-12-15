@@ -64,14 +64,9 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
-            let d = dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64) as P;
+            dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64, t as u64);
             #[cfg(test)]
-            let d: P = {
-                let _ = (major, minor);
-                0
-            };
-            // the loaded doppelganger crosses the manager's integer answer as its id (`to_raw`)
-            ee_sim::units::obj_fields::set_doppelganger_tile(d as u64, t as u64);
+            let _ = (major, minor);
         }
     }
     result

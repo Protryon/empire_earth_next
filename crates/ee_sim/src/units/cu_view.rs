@@ -45,7 +45,7 @@ pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
 }
 
 use crate::ids::{GoalId, PatrolGroupId};
-use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::rec::with_unit;
 
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
@@ -287,11 +287,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
     }
-    fn has_computer(&mut self, unit: u64) -> bool {
-        Query::HasComputer.live(unit) != 0
-    }
-    fn has_human(&mut self, unit: u64) -> bool {
-        Query::HasHuman.live(unit) != 0
+    fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
+        crate::units::uai_cond::ReadOwner.live(unit)
     }
     fn disabled(&mut self, target: u64) -> bool {
         Query::ComplexDisabled.live(target) != 0
@@ -305,22 +302,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
         Query::Stance(target).live(unit) == 0
     }
-    fn cp_response_range(&mut self, unit: u64) -> Option<f32> {
-        crate::units::host_fwd::with_world_unit(unit, |world, u| {
-            let owner = world.player_handle(u.rts.mPlayer?);
-            Some(world.player_by_handle(owner)?.computer()?.fields.mMaxAttackResponseRange)
-        })
-        .flatten()
-    }
     fn default_response_range(&mut self) -> f32 {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        rec::with_published_map(|m| m.tile(x as i32 as i64, y as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
-            .unwrap_or(false)
+    fn in_space(&mut self, unit: u64) -> bool {
+        Query::InSpace.live(unit) != 0
     }
     fn stray(&mut self, unit: u64) -> bool {
         let Some((m, tx, ty, height)) =
@@ -646,14 +635,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            action as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Requested(action as u32),
         );
     }
     fn update_camouflage_command(&mut self, unit: u64) {
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            U(unit).command_type() as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Current,
         );
     }
     fn link_part_to(&mut self, unit: u64, part: u64) {
@@ -787,13 +776,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_kind(&mut self, unit: u64) -> u8 {
         U(unit).goal_kind().unwrap_or(0)
     }
-    fn behavior(&mut self, unit: u64) -> u64 {
-        with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior)).unwrap_or(0)
-    }
-    fn set_behavior(&mut self, unit: u64, behavior: u64) {
-        let beh = crate::world::unit_fields::behavior_id_from_handle(behavior);
-        with_unit_mut(unit, |x| x.complex.mBehavior = beh);
-    }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)
     }
@@ -825,22 +807,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
-    }
-    fn held_sort(&mut self, unit: u64) {
-        rec::with_units_mut(|units| {
-            let Some(id) = units.id_of_handle(unit) else { return };
-            let Some(mut held) = units.get_mut(id).map(|x| std::mem::take(&mut x.complex.mHeldUnits)) else {
-                return;
-            };
-            crate::units::msvc_sort::sort_by(&mut held, |x, y| {
-                let gx = x.and_then(|i| units.get(i)).map_or(0.0, |u| u.complex.mGrowth);
-                let gy = y.and_then(|i| units.get(i)).map_or(0.0, |u| u.complex.mGrowth);
-                gx < gy
-            });
-            if let Some(x) = units.get_mut(id) {
-                x.complex.mHeldUnits = held;
-            }
-        });
     }
     fn tile_terrain(&mut self, _unit: u64, tile: u64) -> i32 {
         rec::with_tile_mut(tile, |t| t.terrain_type()).unwrap_or(0)

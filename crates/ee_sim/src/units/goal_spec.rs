@@ -138,14 +138,15 @@ fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     plan(spec, &unit, &complex_of, &player_of)
 }
 
-/// Release the world borrow before dispatching the goal constructor.
-#[cfg(not(test))]
+/// Resolve all handles and allocate before any constructor can re-enter the World.
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    let planned = crate::world::game_hooks::with_world(|w| plan_in(w, spec));
-    match planned {
-        Some(p) => make(&p) as usize as *mut c_void,
-        None => std::ptr::null_mut(),
-    }
+    let allocated = crate::units::goal_obj::allocate(|world| {
+        let plan = plan_in(world, spec)?;
+        Some((plan.kind, plan.arg, plan))
+    });
+    let Some((goal, plan)) = allocated else { return std::ptr::null_mut() };
+    initialize(goal, &plan);
+    goal as usize as *mut c_void
 }
 
 /// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
@@ -156,15 +157,18 @@ pub fn clone(goal: u64) -> u64 {
 /// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
 #[cfg(not(test))]
 pub fn set_transport(goal: u64, unit: u32) {
-    let complex = if unit == EE_UNIT_ID_NONE {
-        0
-    } else {
-        crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
-            let units = world.units();
-            units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-        })
-    };
-    crate::units::goal_obj::invoke(goal, GoalAction::UnloadSetTransport, (complex, 0));
+    let action = GoalAction::UnloadSetTransport;
+    if unit == EE_UNIT_ID_NONE {
+        crate::units::goal_obj::invoke(goal, action, (0, 0));
+        return;
+    }
+    let (call, complex) = crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
+        let units = world.units();
+        let complex = units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
+        let call = crate::units::goal_obj::GoalCall::from_record(goal, action, world.goals().get_raw(goal));
+        (call, complex)
+    });
+    call.invoke((complex, 0));
 }
 
 /// The unload goal's `CanUnloadAtDestination()`.
@@ -174,16 +178,19 @@ pub fn can_unload(goal: u64) -> bool {
 
 /// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
 pub fn make(p: &GoalPlan) -> u64 {
+    let goal = crate::units::goal_obj::goal_new(p.kind, p.arg);
+    initialize(goal, p);
+    goal
+}
+
+fn initialize(goal: u64, p: &GoalPlan) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    let goal = crate::units::goal_obj::construct_goal((p.kind, p.arg), p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize(goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
-        let mut record = crate::units::location::get(goal);
-        record.group_movement = g;
-        crate::units::location::put(goal, record);
+        crate::units::goal_calls::set_group_movement(goal, g);
     }
-    goal
 }
 
 #[cfg(test)]

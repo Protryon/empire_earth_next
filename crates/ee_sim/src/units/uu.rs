@@ -328,10 +328,20 @@ impl UuView {
     }
 }
 
+/// Identity and extent of the same published RTS map (both zero before publication).
+#[derive(Clone, Copy, Default)]
+pub struct PublishedMap {
+    pub handle: u64,
+    pub size: i32,
+}
+
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
     /// `gWorld.mMap` (0: none)
-    fn map(&mut self) -> u64;
+    fn map(&mut self) -> u64 {
+        self.published_map().handle
+    }
+    fn published_map(&mut self) -> PublishedMap;
     /// `RTSMap::GetTile(x, y)` of `map` (its `unsigned long` bounds test; 0: off the map)
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64;
     /// the tile's `mTerrainType`, `GetHeight()`
@@ -1348,8 +1358,12 @@ pub fn is_tile_unblocked<H: UuHost + ?Sized>(h: &mut H, player: u64, unit_class:
 /// unit may; a sea unit needs the tile's water side; and no unit on the tile may block it.
 pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
     let unit = UuView(h.unit(obj));
-    let cls = unit.class();
     let t = tile(h, at[0], at[1]);
+    stand_on_tile(h, at, obj, unit, t)
+}
+
+pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
+    let cls = unit.class();
     if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
         return true;
     }

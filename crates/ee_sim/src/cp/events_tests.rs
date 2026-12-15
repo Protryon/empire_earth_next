@@ -21,11 +21,10 @@ impl PlayerHost for Fake {
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cheats & cheat != 0
     }
-    fn rival_has_wonders(&mut self, _player: u32) -> bool {
-        self.wonder_teams.iter().any(|&won| won)
-    }
-    fn human_players(&mut self) -> Vec<u64> {
-        self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()
+    fn human_players(&mut self, roster: HumanRoster) -> Option<Vec<u64>> {
+        roster.needed(|_| self.wonder_teams.iter().any(|&won| won)).then(|| {
+            self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()
+        })
     }
     fn player_population(&mut self, player: u64) -> i32 {
         self.players[(player - 0x500) as usize].1
@@ -56,8 +55,9 @@ impl PlayerHost for Fake {
     fn center_get_center(&mut self, _center: u64, _tile: &mut Tile) {}
     fn center_set_active(&mut self, _center: u64, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
-    fn favorite_candidate(&mut self, class: u32, _kind: i32, _epoch: i32) -> Option<(i32, i32)> {
-        self.candidates.get(class as usize).copied().flatten()
+    fn favorite_candidates(&mut self, _kind: i32, _epoch: i32) -> Vec<(i32, i32)> {
+        let count = self.class_count() as usize;
+        self.candidates.iter().take(count).flatten().copied().collect()
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
         self.history.push((unit_type, epoch));
@@ -86,6 +86,18 @@ impl PlayerHost for Fake {
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
         (1..=self.units.len() as u64).filter(|&u| u != unit && self.units[u as usize - 1].wall != 0).collect()
     }
+}
+
+#[test]
+fn population_exemption_differs_from_an_empty_roster() {
+    let mut h = Fake::default();
+    let population = |deathmatch| HumanRoster::Population { player: 2, deathmatch };
+    assert_eq!(h.human_players(population(false)), Some(vec![]));
+    assert_eq!(h.human_players(population(true)), None);
+    h.wonder_teams = vec![true];
+    h.players = vec![(false, 0), (true, 1)];
+    assert_eq!(h.human_players(population(false)), None);
+    assert_eq!(h.human_players(HumanRoster::Retirement), Some(vec![0x501]));
 }
 
 #[test]

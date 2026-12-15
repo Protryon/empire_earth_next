@@ -256,9 +256,6 @@ impl AgHost for Mock {
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         [p[0].clamp(r.left, r.right), p[1].clamp(r.top, r.bottom)]
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        self.goals.get(&goal).map_or(-1, |g| g.kind)
-    }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         let g = self.goals[&goal];
         let c = self.goal(g);
@@ -297,11 +294,12 @@ impl AgHost for Mock {
     fn unload_destination(&mut self, _goal: u64) -> (i32, i32) {
         (10, 20)
     }
-    fn set_b1d(&mut self, goal: u64) {
-        self.say(format!("b1d {goal}"));
-    }
-    fn clear_group_path_state(&mut self, goal: u64) {
-        self.say(format!("path state {goal}"));
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
+        if !behind {
+            self.say(format!("b1d {goal}"));
+        } else if self.goals.get(&goal).is_some_and(|g| g.kind == GOAL_LOCATION) {
+            self.say(format!("path state {goal}"));
+        }
     }
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
         let record = self.goals.get(&goal)?;

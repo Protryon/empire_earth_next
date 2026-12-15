@@ -184,21 +184,15 @@ pub fn enemy_indices(
 }
 
 /// [`enemy_indices`] over the world's views: `player`'s slot of `world`.
-pub fn world_enemies(world: u64, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
-    if world == 0 {
-        return None;
-    }
-    crate::cp::cp_world_read(|t| {
-        let w = WorldView::global(t)?;
-        let me: Option<PlayerView<'_>> = w.player(player as usize);
-        enemy_indices(
-            players,
-            with_first,
-            me.as_ref().map(|p| p.handle()),
-            |i| w.player(i).map(|p| (p.handle(), p.id())),
-            |id| me.as_ref().is_some_and(|p| p.enemy(id as usize) != 0),
-        )
-    })
+pub fn world_enemies(world: &WorldView<'_>, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
+    let me: Option<PlayerView<'_>> = world.player(player as usize);
+    enemy_indices(
+        players,
+        with_first,
+        me.as_ref().map(|p| p.handle()),
+        |i| world.player(i).map(|p| (p.handle(), p.id())),
+        |id| me.as_ref().is_some_and(|p| p.enemy(id as usize) != 0),
+    )
 }
 
 /// A unit's owner id and class influence (`mPlayer->mPlayerID`, `mUnitClass->mInfluence`) through the views.

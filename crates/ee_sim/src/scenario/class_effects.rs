@@ -164,34 +164,45 @@ fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) ->
     ]
 }
 
-/// Sight is removed via the complex owner but restored on the original
-/// list node. Follow next only after the removal callback has returned.
-fn change_sight(
-    mut node: u64,
-    mut matching_owner: impl FnMut(u64) -> Option<u64>,
-    mut next: impl FnMut(u64) -> u64,
-    mut sight: impl FnMut(u64, bool),
-    update: impl FnOnce(),
-) {
-    let mut units = Vec::new();
-    while node != 0 {
-        if let Some(owner) = matching_owner(node) {
-            sight(owner, false);
-            units.push(node);
+/// The value is computed before any removal callbacks run. Keep only the
+/// list handles that need their sight reinstated after the upgrade changes.
+struct PendingSight {
+    value: f32,
+    nodes: Vec<u64>,
+}
+
+impl PendingSight {
+    /// Sight is removed via the complex owner but restored on the original
+    /// list node. Follow next only after the removal callback has returned.
+    fn remove(
+        value: f32,
+        mut node: u64,
+        mut matching_owner: impl FnMut(u64) -> Option<u64>,
+        mut next: impl FnMut(u64) -> u64,
+        mut sight: impl FnMut(u64, bool),
+    ) -> Self {
+        let mut units = Vec::new();
+        while node != 0 {
+            if let Some(owner) = matching_owner(node) {
+                sight(owner, false);
+                units.push(node);
+            }
+            node = next(node);
         }
-        node = next(node);
+        Self { value, nodes: units }
     }
-    update();
-    for unit in units {
-        sight(unit, true)
+    fn restore(self, mut sight: impl FnMut(u64, bool)) {
+        for unit in self.nodes {
+            sight(unit, true)
+        }
     }
 }
 
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::world_views::{player_handle, with_read, write_world};
-    use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class, with_upgrade_mut};
+    use crate::scenario::world_views::{with_read, write_world, ScenarioContext};
+    use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class};
     use crate::world::view::{PlayerView, UnitView};
 
     struct Target {
@@ -199,8 +210,8 @@ mod live {
         upgrade: u64,
     }
     impl Target {
-        fn resolve(slot: i32, ty: Option<u32>) -> Self {
-            let player = player_handle(i64::from(slot)).unwrap_or(0);
+        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>) -> Self {
+            let player = scene.player(slot as usize).unwrap_or(0);
             let upgrade = ty
                 .filter(|_| player != 0)
                 .map_or(0, |ty| crate::units::player_upgrades::at(player, ty as i32 as usize));
@@ -212,16 +223,15 @@ mod live {
         fn unit_type(&self) -> Option<u32> {
             with_upgrade_class(self.upgrade, |_, c| c.map(|c| c.fields.mUnitType)).flatten()
         }
-        fn update_sight(&self, change: AttributeChange) {
-            let Some((class, result)) = with_upgrade_class(self.upgrade, |u, c| {
+        fn remove_sight(&self, change: AttributeChange) -> Option<PendingSight> {
+            let (class, result) = with_upgrade_class(self.upgrade, |u, c| {
                 let a = adjustment(change);
                 let base = c.map_or(0., |c| c.fields.mLineOfSight);
                 (c.map_or(0, crate::world::UnitClass::as_handle), a.scalar(base, u.fields.mLineOfSight))
-            }) else {
-                return;
-            };
+            })?;
             let first = with_read(|t| PlayerView::of(t, self.player)?.first_unit().map(|u| u.handle())).unwrap_or(0);
-            change_sight(
+            Some(PendingSight::remove(
+                result,
                 first,
                 |node| {
                     with_read(|t| {
@@ -232,32 +242,41 @@ mod live {
                 },
                 |node| with_read(|t| UnitView::of(t, node)?.next().map(|u| u.handle())).unwrap_or(0),
                 crate::units::unit_calls::game::sight_here,
-                || {
-                    with_upgrade_mut(self.upgrade, |u| u.fields.mLineOfSight = result);
-                },
-            );
+            ))
         }
     }
 
     impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
         fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
-            let target = Target::resolve(slot, Some(ty));
+            let target = Target::resolve(self.scene, slot, Some(ty));
             if target.upgrade == 0 {
                 return false;
             }
-            if change.attribute == LINE_OF_SIGHT_PLUS {
-                target.update_sight(change);
-                return true;
-            }
-            with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
-                apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+            let sight = if change.attribute == LINE_OF_SIGHT_PLUS {
+                let Some(prepared) = target.remove_sight(change) else {
+                    return true;
+                };
+                Some(prepared)
+            } else {
+                None
+            };
+            let updated = with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
+                if let Some(pending) = &sight {
+                    u.fields.mLineOfSight = pending.value;
+                } else {
+                    apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+                }
+                (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
             });
+            if let Some(pending) = sight {
+                pending.restore(crate::units::unit_calls::game::sight_here);
+            }
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
-                let herds =
-                    crate::units::player_lists::herds_of_type(target.player, target.unit_type().unwrap_or(0) as i32);
-                if !herds.is_empty() {
+                let (ty, active) = updated.unwrap_or_default();
+                if let Some(animal) = ee_data::db_tables::find_animal_id(ty as i32) {
                     write_world(|w| {
-                        let active = w.upgrade(target.upgrade).is_some_and(|u| u.fields.mIsInitialized);
+                        let Some(player) = w.player_by_handle(target.player) else { return };
+                        let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
                         set_herd_activity(w, &herds, active);
                     });
                 }
@@ -266,14 +285,14 @@ mod live {
         }
 
         fn queue_class_change(&mut self, slot: i32, ty: u32, change: AttributeChange) {
-            let target = Target::resolve(slot, Some(ty));
+            let target = Target::resolve(self.scene, slot, Some(ty));
             let unit_type = target.unit_type().unwrap_or(0);
             let id = target.player_id();
             crate::scenario::entry::edit_current_scenario(|s, manager| queue_change(s, manager, id, unit_type, change));
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
-            let target = Target::resolve(slot, ty);
+            let target = Target::resolve(self.scene, slot, ty);
             let id = if target.player == 0 { -1 } else { target.player_id() };
             let args = capture_args(change, id, target.unit_type());
             crate::scenario::entry::ee_scenario_en_cap_unit_change::<G>(
@@ -334,7 +353,8 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let value = std::cell::Cell::new(3.);
         let c = change(LINE_OF_SIGHT_PLUS, false, 9);
-        change_sight(
+        let pending = PendingSight::remove(
+            adjustment(c).scalar(3., value.get()),
             100,
             |unit| match unit {
                 100 => Some(500),
@@ -343,8 +363,10 @@ mod tests {
             },
             |unit| if unit == 103 { 0 } else { unit + 1 },
             |unit, on| log.borrow_mut().push((unit, on, value.get())),
-            || value.set(adjustment(c).scalar(3., value.get())),
         );
+        assert_eq!(*log.borrow(), [(500, false, 3.), (103, false, 3.)]);
+        value.set(pending.value);
+        pending.restore(|unit, on| log.borrow_mut().push((unit, on, value.get())));
         assert_eq!(log.into_inner(), [(500, false, 3.), (103, false, 3.), (100, true, 12.), (103, true, 12.)]);
     }
 
