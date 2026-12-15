@@ -349,22 +349,6 @@ impl<'a> Lists<'a> {
         self.with_lists(|lists, order, _| which.ids(lists, order).to_vec())
     }
 
-    /// Resolve the saved list in order before any serialization callback. Keep
-    /// slots for missing and invalidated units so list indices cannot shift.
-    pub fn handles(&self, which: StepList) -> Vec<u64> {
-        self.with_lists(|lists, order, registry| {
-            which
-                .ids(lists, order)
-                .iter()
-                .map(|&id| {
-                    registry
-                        .as_ref()
-                        .map_or(0, |roster| roster.ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
-                })
-                .collect()
-        })
-    }
-
     /// The tick visits each position without copying the entire list.
     pub fn at(&self, which: StepList, index: usize) -> Option<u32> {
         self.with_lists(|lists, order, _| which.ids(lists, order).get(index).copied())

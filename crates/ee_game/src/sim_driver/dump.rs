@@ -362,7 +362,8 @@ pub fn dump_state(path: &str) {
     ));
     // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
     for (l, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"]) {
-        let ids = ee_sim::app::active_ffi::active_list(l);
+        let ids =
+            owner.inspect(std::panic::Location::caller(), |world| ee_sim::app::active_ffi::active_list_in(world, l));
         let mut s = format!("{name} {}:", ids.len());
         for id in ids {
             s.push_str(&format!(" {}", lu(h(O::DmActiveUnitId, 0, &[i64::from(id)]))));

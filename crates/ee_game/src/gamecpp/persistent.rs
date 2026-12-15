@@ -363,7 +363,7 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
 /// A load keeps its original arena and its callback-safe resources together.
 #[derive(Clone, Copy)]
 pub(super) struct LoadDestination<'a> {
-    pub owner: &'a crate::sim_world::WorldCell,
+    pub owner: &'static crate::sim_world::WorldCell,
     pub session: &'a Arc<SharedWorld>,
 }
 

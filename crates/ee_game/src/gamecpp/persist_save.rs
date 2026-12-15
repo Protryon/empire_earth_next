@@ -804,7 +804,7 @@ fn read_persistent(file: P, out: &mut P, destination: super::persistent::LoadDes
 
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
-fn restore_persistents(owner: &crate::sim_world::WorldCell, st: P, tags: &[i32], file: P) -> i64 {
+fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags: &[i32], file: P) -> i64 {
     use ee_sim::world::restore::Restorable;
     // Keep the destination queue stable while each chunk loads and posts UI progress.
     #[cfg(not(test))]
