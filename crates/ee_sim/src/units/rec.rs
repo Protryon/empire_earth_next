@@ -12,12 +12,13 @@ use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
+use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Do not call a host function or reacquire the world inside `f`.
-#[inline]
+#[cfg(test)]
 pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
 }
@@ -450,21 +451,57 @@ impl ClassRef {
         Some(Self::Slot(crate::ids::ClassId::new(u16::try_from(index).ok()?)))
     }
 
-    pub fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
+    pub fn resolve(self, w: &crate::World) -> Option<&UnitClass> {
+        self.in_table(w.unit_classes())
+    }
+
+    fn in_table(self, classes: &UnitClassTable) -> Option<&UnitClass> {
         match self {
-            Self::Handle(handle) => w.unit_classes().by_handle(handle),
-            Self::Slot(id) => w.class(id),
+            Self::Handle(handle) => classes.by_handle(handle),
+            Self::Slot(id) => classes.get(id),
         }
     }
 }
 
-/// Reads one registered class without retaining the world while using the result.
-#[inline]
+/// A class and its related records, including its projectile, must come
+/// from one catalog. This lookup needs no access to the live unit arena.
+struct ClassProjection<F> {
+    key: ClassRef,
+    project: F,
+}
+
+impl<R, F: FnOnce(&UnitClass, &UnitClassTable) -> R> ClassQuery for ClassProjection<F> {
+    type Output = Option<R>;
+
+    fn read(self, classes: &UnitClassTable) -> Option<R> {
+        let class = self.key.in_table(classes)?;
+        Some((self.project)(class, classes))
+    }
+}
+
 pub fn with_class_ref<R>(
     key: impl Into<ClassRef>,
-    f: impl FnOnce(&crate::world::UnitClass, &crate::World) -> R,
+    project: impl FnOnce(&UnitClass, &UnitClassTable) -> R,
 ) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(|class| f(class, w)))
+    ClassProjection { key: key.into(), project }.query()
+}
+
+/// For terrain and death actions the requested class is authoritative,
+/// even if the live unit has gone away or its current class differs.
+pub(super) struct ClassUnit<'w> {
+    pub world: &'w crate::World,
+    pub class: &'w UnitClass,
+    pub unit: Option<&'w Unit>,
+}
+
+impl<'w> ClassUnit<'w> {
+    pub(super) fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
+        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: unit_in(world, unit) })
+    }
+
+    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(ClassUnit<'_>) -> Option<R>) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| read(ClassUnit::resolve(world, class, unit)?))
+    }
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
@@ -545,6 +582,31 @@ mod terrain_tests {
             assert!(MapWrite::ClearOutlines.target(&mut w).is_some());
             assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
         }
+    }
+
+    #[test]
+    fn class_projection_resolves_slots_and_links_in_the_same_catalog() {
+        use super::{ClassProjection, ClassQuery, ClassRef, ClassUnit, UnitClass, UnitClassTable};
+        use crate::ids::ClassId;
+
+        let mut world = crate::World::new();
+        let (source, target) = (ClassId::new(1), ClassId::new(2));
+        let mut class = UnitClass::new();
+        class.links.mProjectileClass = Some(target);
+        let handle = world.unit_classes_mut().insert(source, class);
+        let projectile = world.unit_classes_mut().insert(target, UnitClass::new());
+        let project = |class: &UnitClass, classes: &UnitClassTable| {
+            class.links.mProjectileClass.and_then(|id| classes.get(id)).map(UnitClass::as_handle)
+        };
+        for key in [ClassRef::Handle(handle), ClassRef::Slot(source)] {
+            assert_eq!(ClassProjection { key, project }.read(world.unit_classes()), Some(Some(projectile)));
+        }
+        assert!(ClassUnit::resolve(&world, handle, 0).unwrap().unit.is_none());
+        world.unit_classes_mut().set_slot(target, 0);
+        assert_eq!(ClassProjection { key: ClassRef::Slot(source), project }.read(world.unit_classes()), Some(None));
+        world.clear_unit_classes();
+        assert!(ClassUnit::resolve(&world, handle, 0).is_none());
+        assert_eq!(ClassProjection { key: ClassRef::Handle(handle), project }.read(world.unit_classes()), None);
     }
 
     #[test]

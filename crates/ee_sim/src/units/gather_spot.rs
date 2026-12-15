@@ -257,10 +257,9 @@ mod game {
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.
     pub fn class_terrain_flags(class: u64, unit: u64) -> [bool; 17] {
-        crate::units::rec::with_class_ref(class, |class, world| {
-            let stats = crate::units::rec::unit_in(world, unit)
-                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-            movement_flags(world, unit, class, stats)
+        crate::units::rec::ClassUnit::inspect(class, unit, |site| {
+            let stats = site.unit.and_then(|u| site.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+            Some(movement_flags(site.world, unit, site.class, stats))
         })
         .expect("a live class")
     }

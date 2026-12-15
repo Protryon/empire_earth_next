@@ -41,6 +41,7 @@ impl Mock {
 }
 
 impl LfHost for Mock {
+    type Model = u64;
     fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
         read(&self.world)
     }
@@ -48,18 +49,20 @@ impl LfHost for Mock {
         self.models += 1;
         30
     }
-    fn part(&mut self, model: u64, _: usize) -> GraphicPart {
-        assert_eq!(model, 30);
+    fn part(&mut self, model: &u64, _: usize) -> GraphicPart {
+        assert_eq!(*model, 30);
         std::mem::take(&mut self.part)
     }
-    fn box_top(&mut self, _: u64, _: usize, _: u32) -> [f32; 3] {
+    fn box_top(&mut self, model: &u64, _: usize, _: u32) -> [f32; 3] {
+        assert_eq!(*model, 30);
         self.boxes += 1;
         [0.5, 0.25, 1.5]
     }
     fn sound_frame(&mut self, _: u64) -> u32 {
         7
     }
-    fn tag_chain(&mut self, point: Tag, frame: u32) -> crate::units::uc_create::TagChain {
+    fn tag_chain(&mut self, model: &u64, point: Tag, frame: u32) -> crate::units::uc_create::TagChain {
+        assert_eq!(*model, 30);
         self.chains.push((point, frame));
         crate::units::uc_create::TagChain {
             point: [0.5, 0.25, 1.5],

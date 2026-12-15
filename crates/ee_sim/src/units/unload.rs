@@ -45,6 +45,12 @@ pub struct Unload {
     range: f32,
 }
 
+impl Unload {
+    pub(super) fn destination(&self) -> Tile {
+        self.destination
+    }
+}
+
 pub(super) const EMPTY: Unload =
     Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
 
