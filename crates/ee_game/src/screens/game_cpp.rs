@@ -1243,7 +1243,6 @@ shims! {
     fn gv_settings_zoom() -> bool = scr_rec::gv_settings_zoom;
     fn gv_zoom_enabled() -> bool = es_direct::gv_zoom_enabled;
     fn gv_difficulty() -> i32 = es_direct::gv_difficulty;
-    fn gv_free_camera() -> bool = es_direct::gv_free_camera;
     fn gv_screen_active() -> bool = uit_direct::game_screen_active;
     fn gv_saved_main_form() -> bool = es_direct::gv_saved_main_form;
     fn gv_max_zoom() -> f32 = es_direct::gv_max_zoom;
@@ -1820,7 +1819,6 @@ shims! {
     fn cbh_civ_locked() -> bool = civ_direct::cbh_civ_locked;
     fn cbh_set_civ_chosen(value: bool) = civ_direct::cbh_set_civ_chosen;
     fn cbh_set_civ_locked(value: bool) = civ_direct::cbh_set_civ_locked;
-    fn cbh_free_camera() -> bool = civ_direct::cbh_free_camera;
     fn cbh_can_buy() -> bool = civ_direct::cbh_can_buy;
     fn cbh_campaign_name() -> bool = civ_direct2::cbh_campaign_name;
     fn cbh_custom_civs() -> bool = civ_direct::cbh_custom_civs;
@@ -2022,8 +2020,6 @@ shims! {
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
     fn ug_custom_civs() -> bool = uit_direct::ug_custom_civs;
-    fn ug_civ_edit() -> i32 = crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization;
-    fn ug_civ_create(civ: usize, reload: bool) -> i32 = crate::screens::civ_whole_ffi::ee_screens_cb_create_civilization;
     // EEAEManager.cpp's Load and running state (area_effect_running.rs)
     // EEAreaEffectTemplate.cpp's (area_effect_lists.rs)
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
