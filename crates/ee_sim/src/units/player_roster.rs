@@ -485,7 +485,9 @@ mod tests {
         for (unit, id) in [(a, 0x0200_007f), (b, 0x0200_0080), (c, 0x0200_00ff)] {
             let key = w.units().id_of_handle(unit).unwrap();
             let holders = w.units().holders(key).unwrap();
-            w.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+            let record = w.units_mut().get_mut(key).unwrap();
+            record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            record.unit.mUnitClass = Some(class);
             assert_eq!(RegisterUnit { player: p, unit, keep_id: unit == c }.apply_in(&mut w), (0, Done));
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
@@ -539,6 +541,7 @@ mod tests {
         let player = w.register_unplaced_player(owner);
         let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = w.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mComplexUnit = Some(id);
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         let (complex, next) = RegisterUnit { player, unit, keep_id: false }.apply_in(&mut w);

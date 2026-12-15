@@ -660,11 +660,13 @@ mod tests {
         let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         actor.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
         actor.rts.mTileX = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
             let mut p = Box::new(crate::world::Unit::new(true));
+            p.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             p.rts.mTileX = x;
             world.units_mut().insert(p, true).1
         };
