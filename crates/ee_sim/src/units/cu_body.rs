@@ -383,32 +383,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// callback populated excess queues, remove them last-first, one at a time.
     #[cfg(not(test))]
     fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        use crate::units::cu_life::QueueCleanup;
-        let mut first = Some(change);
-        let mut remaining = 0;
-        loop {
-            let Some(removed) = crate::units::rec::with_unit_mut(unit, |u| match first.take() {
-                Some(change) => change.apply_to_unit(u),
-                None => QueueCleanup::pop(u, remaining),
-            }) else {
-                return;
-            };
-            match removed {
-                QueueCleanup::Done => return,
-                QueueCleanup::Removed(queues) => {
-                    for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::Goals);
-                    }
-                    return;
-                }
-                QueueCleanup::Excess(mut queue, count) => {
-                    queue.clear_owned(&mut crate::units::goals::Goals);
-                    if count == 0 {
-                        return;
-                    }
-                    remaining = count;
-                }
-            }
+        let pending = crate::units::step::UnitStep::live(unit, |step| {
+            let id = step.key?;
+            let u = step.world.units_mut().get_mut(id)?;
+            Some((id, change.apply_to_unit(u)))
+        });
+        if let Some((id, cleanup)) = pending {
+            cleanup.release(id);
         }
     }
 
