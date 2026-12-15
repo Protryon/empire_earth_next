@@ -5,11 +5,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::goal_spec::resolve;
 use crate::units::uai_fwd_view::{action_changed, start_action};
-use crate::units::{
-    goal_spec::resolve,
-    uc_body::{apply_unit_edit, EditTarget, UnitEdit},
-};
 
 /// Resolve a command's unit and its related records before issuing an action.
 /// A missing actor still has a default tile for the town patrol search.
@@ -187,9 +184,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         inspect_order(id, |order| {
             order.unit().and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw)
         })
-    }
-    fn restore_combat_readiness(&mut self, unit: u64) {
-        apply_unit_edit(EditTarget::ComplexOf(unit), UnitEdit::RestoreCombatReadiness);
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal(goal);

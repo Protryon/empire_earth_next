@@ -528,20 +528,25 @@ pub(super) struct PlacementUpgrade {
     creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(
-    player: i64,
-    source: crate::units::uh_body::Creation,
-    center: Option<[f32; 2]>,
-) -> PlacementUpgrade {
+pub(super) enum Placement {
+    Origin(i32, [f32; 2]),
+    Finish(crate::units::uh_body::Creation),
+}
+
+pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
-    crate::world::game_hooks::with_world(|world| {
+    crate::world::game_hooks::with_world_mut(|world| {
+        if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
+            crate::units::uc_body::ready_placed_unit(world, handle);
+        }
         let view = crate::world::WorldView::from_world(world);
-        let local = center.is_none()
+        let local = matches!(phase, Placement::Finish(_))
             && player
                 == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
-        let unit_type = match source {
-            Creation::Unit(kind) => kind,
-            Creation::Building(unit) => {
+        let (unit_type, center) = match phase {
+            Placement::Origin(kind, center) => (kind, Some(center)),
+            Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
+            Placement::Finish(Creation::Building(unit)) => {
                 let creation_sound = if local {
                     crate::units::rec::unit_in(world, unit)
                         .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
@@ -572,8 +577,8 @@ pub(super) fn placement_upgrade(
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn local_creation_sound(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, source, None).creation_sound.expect("live player")
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
+        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
