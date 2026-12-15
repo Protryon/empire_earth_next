@@ -252,9 +252,9 @@ fn storm_begin(env: &Environment, s: P) {
     );
     let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
     let graphic = if is_rain(kind) {
-        env.graphic_effects.get(EFFECT_RAIN as u32)
+        env.graphic_effects().get(EFFECT_RAIN as u32)
     } else if is_snow(kind) {
-        env.graphic_effects.get(EFFECT_SNOW as u32)
+        env.graphic_effects().get(EFFECT_SNOW as u32)
     } else {
         0
     };
@@ -666,7 +666,7 @@ fn update_storms(m: P, time: u32) {
         && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
     {
         crate::gamecpp::physics_random();
-        env.graphic_effects.get(EFFECT_RAIN as u32);
+        env.graphic_effects().get(EFFECT_RAIN as u32);
     }
 }
 
