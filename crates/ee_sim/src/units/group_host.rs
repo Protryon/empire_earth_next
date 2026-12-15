@@ -357,20 +357,12 @@ impl crate::units::selection::SelectionHost for GameGroups {
         .unwrap_or(true)
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
-        // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        let (tile, id) = self.inspect(|world, _| {
+        self.inspect(|world, _| {
             let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-            (
-                crate::units::rec::tile_handle_in(world, position),
-                world.player_by_handle(player).map_or(0, |p| p.raw_id()),
-            )
-        });
-        crate::units::dm_body::has_doppelganger_of(
-            &mut crate::units::dm_body::game::Game::default(),
-            tile,
-            unit,
-            i64::from(id),
-        )
+            let tile = crate::units::rec::tile_handle_in(world, position);
+            let id = world.player_by_handle(player).map_or(0, |p| p.raw_id());
+            tile != 0 && crate::units::dm_body::get_doppelganger(world, tile, unit, i64::from(id)).is_some()
+        })
     }
     fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
         use crate::units::upgrade_media::{game::sound, GroupCue};

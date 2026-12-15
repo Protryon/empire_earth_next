@@ -419,26 +419,8 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) 
 /// everything).
 pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     let unit = head(eff(ask)).unit as P;
-    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let mut d: P = 0;
-    let tile = super::records::unit_tile(unit);
-    if tile != 0 {
-        d = ee_sim::units::dm_body::get_doppelganger(
-            &mut ee_sim::units::dm_body::game::Game::default(),
-            super::records::unit_tile(unit) as u64,
-            unit as u64,
-            player_id(current) as i64,
-        ) as P;
-    }
-    // SAFETY: the current player's record
-    let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
-    // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
-    if let Some(d) = ee_sim::units::obj_fields::doppelganger_id(d as u64) {
-        if !crate::sim_world::shared().camera.free() && !sees_all {
-            return if crate::gamecpp::records::dop::is_built(d) { 1 } else { 0 };
-        }
-    }
-    -1
+    super::records::read_unit(super::records::UnitKey::Handle(unit), ee_sim::units::dm_body::remembered_built)
+        .map_or(-1, i32::from)
 }
 
 /// The farm's draw opacity (Fn23CEE2).

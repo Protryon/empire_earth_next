@@ -193,8 +193,8 @@ fn the_finds_match_player_and_unit() {
     assert!(!has_doppelganger_of(&mut w, tile(0, 0), 41, 3));
     assert!(!has_doppelganger_of(&mut w, 0, 40, 3));
     assert!(has_doppelganger(&mut w, tile(0, 0), 40));
-    assert_eq!(get_doppelganger(&mut w, tile(0, 0), 40, 3), 600);
-    assert_eq!(get_doppelganger(&mut w, tile(0, 0), 40, 4), 0);
+    assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 3), Some(600));
+    assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 4), None);
 }
 
 #[test]
