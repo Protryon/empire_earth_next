@@ -1178,7 +1178,7 @@ fn fill_doppelganger_unit(
     let unit = image.object.base.mUnit.raw();
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
-    let mut t = GeTransformation::default();
+    let mut t;
     if let Some(c) = image.object.complex_fields() {
         t = c.mTransformation;
     } else {
