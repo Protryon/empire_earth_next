@@ -351,7 +351,7 @@ pub trait UnitActions {
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
     fn post_jit(&mut self) {
         if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
-            ui.update_jit();
+            ui.refresh_group();
         }
     }
 
