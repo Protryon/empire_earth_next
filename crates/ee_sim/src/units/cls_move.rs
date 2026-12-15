@@ -18,6 +18,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
+use crate::combat::goal_attack::Sidestep;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::units::uu::EeUnitsUuUnit;
@@ -108,9 +109,8 @@ pub trait MoveHost {
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
-    fn add_path_attempts(&mut self, goal: u64, n: i32);
     fn sidestep_count(&mut self, goal: u64) -> u32;
-    fn set_sidestep_count(&mut self, goal: u64, n: u32);
+    fn sidestep(&mut self, attack: u64, change: Sidestep);
     fn attack_target(&mut self, goal: u64) -> u64;
     fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal;
     fn set_group_path_state(&mut self, goal: u64, state: u8);
@@ -219,7 +219,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     }
     if attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT {
-        h.set_sidestep_count(attack, 0);
+        h.sidestep(attack, Sidestep::Reset);
     }
     let domains = h.unit_class_fields(unit).mDomains;
     let count = h.waypoints(unit);
@@ -365,7 +365,7 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
     if target_is_wall || !h.goal_base(goal).b1c {
         h.ignore_target(unit, target);
         if h.melee_retarget(unit, target, attack) {
-            h.set_sidestep_count(attack, 0);
+            h.sidestep(attack, Sidestep::Reset);
             return;
         }
     }
@@ -408,14 +408,12 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
         goal_point.y += side.y + side.y;
         goal_point.x += side.x + side.x;
     } else {
-        h.set_sidestep_count(attack, 1);
+        h.sidestep(attack, Sidestep::Blocked);
         find_path(h, class, unit);
         return;
     }
     h.add_waypoint(unit, goal_point, false);
-    h.add_path_attempts(goal, 8);
-    let n = h.sidestep_count(attack);
-    h.set_sidestep_count(attack, n.wrapping_add(1));
+    h.sidestep(attack, Sidestep::Completed { path: goal });
 }
 
 /// Walks a tile's unit nodes while `stop` is false: the last node's unit becomes the blocker, and a unit that does

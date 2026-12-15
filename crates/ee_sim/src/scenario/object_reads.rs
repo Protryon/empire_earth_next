@@ -46,8 +46,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
-            let handle = entry::unit_by_id(i64::from(unit));
-            i64::from(world_views::read_world(|w| selected_by(w, player, handle)))
+            i64::from(world_views::read_saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
             let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);

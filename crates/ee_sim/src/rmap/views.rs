@@ -90,7 +90,7 @@ pub struct RmapUnitReads {
 
 /// The unit `unit`'s members.
 pub fn unit(unit: usize) -> RmapUnitReads {
-    rec::with_world_unit(unit as u64, |world, u| RmapUnitReads {
+    rec::with_world_unit(unit as u64, |world, _, u| RmapUnitReads {
         complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
         player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
         ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),

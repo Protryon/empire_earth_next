@@ -168,7 +168,7 @@ pub struct EeGfxGraphicFacts {
 pub struct EeGfxEffect3DHost {
     pub context: *mut c_void,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
-    pub unit: u64,
+    pub unit: crate::gfx::effect_reads::EffectUnit,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
@@ -544,7 +544,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().beam_unit()
     }
     fn beam_hidden(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::beam_hidden(v.world, v.source(), v.player()))
+        self.unit.with_views(|v| effect_views::beam_hidden(v.world, v.source(), v.player()))
     }
     fn place_linked(&mut self, point: &Ge3DPoint) {
         (self.place_linked)(self.context, point)
@@ -556,10 +556,10 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         (self.unit_model_media)(self.context)
     }
     fn unit_scale(&mut self) -> f32 {
-        self.ask().with_views(|v| effect_views::unit_scale(v.source()))
+        self.unit.with_views(|v| effect_views::unit_scale(v.source()))
     }
     fn unit_location(&mut self) -> GeTransformation {
-        self.ask().with_views(|v| effect_views::unit_location(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::unit_location(v.world, v.source()))
     }
     fn unit_model_radius(&mut self) -> f32 {
         self.ask().unit_model_radius()
@@ -595,13 +595,13 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().texture_at(index)
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
-        self.ask().with_views(|v| effect_views::unit_tile(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::unit_tile(v.world, v.source()))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         (self.terrain_z)(self.context, x, y)
     }
     fn unit_hidden(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::unit_hidden(v.world, v.source(), v.player()))
+        self.unit.with_views(|v| effect_views::unit_hidden(v.world, v.source(), v.player()))
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         (self.space_tile)(self.context, x, y)
@@ -621,13 +621,13 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().gate_open()
     }
     fn player_color(&mut self) -> EeGfxColor {
-        self.ask().with_views(|v| effect_views::player_color(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::player_color(v.world, v.source()))
     }
     fn vent_lists(&mut self) {
         // each answer looks the lists up again (the same lists while the call lasts)
     }
     fn vent_unit(&mut self) -> EeGfxVentUnit {
-        self.ask().with_views(|v| effect_views::vent_unit(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::vent_unit(v.world, v.source()))
     }
     fn vent_count(&mut self) -> u32 {
         self.ask().vent_count()
@@ -642,7 +642,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().frames(index)
     }
     fn unit_class_scale(&mut self) -> f32 {
-        self.ask().with_views(|v| effect_views::unit_class_scale(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::unit_class_scale(v.world, v.source()))
     }
     fn reload_media(&mut self) -> i32 {
         (self.reload_media)(self.context)
@@ -651,7 +651,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().unit_raised_position()
     }
     fn market_unbuilt(&mut self) -> bool {
-        self.ask().with_views(|v| effect_views::market_unbuilt(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::market_unbuilt(v.world, v.source()))
     }
     fn queue_screen(&mut self, index: u32) {
         (self.queue_screen)(self.context, index)
@@ -678,7 +678,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().volcano_model()
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
-        self.ask().with_views(|v| effect_views::farm_unit(v.world, v.source()))
+        self.unit.with_views(|v| effect_views::farm_unit(v.world, v.source()))
     }
     fn farm_terrain(&mut self) -> EeGfxFarmTerrain {
         (self.farm_terrain)(self.context)

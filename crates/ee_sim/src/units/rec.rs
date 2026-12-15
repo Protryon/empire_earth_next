@@ -14,6 +14,7 @@ use crate::world::unit::Unit;
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
+#[cfg(test)]
 /// Runs `f` on the world's [`Units`](crate::world::unit::Units) arena.
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
@@ -40,19 +41,12 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Resolves a transitional `u64` handle to a [`UnitId`](crate::ids::UnitId) via the global `Units` arena.
 #[inline]
 pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
-    if handle == 0 {
-        return None;
-    }
-    with_units(|units| units.id_of_handle(handle))
+    with_world_unit(handle, |_, id, _| id)
 }
 
-/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
+/// Read the unit's complex part from its own arena.
 pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    with_units(|units| {
-        let u = units.get_by_handle(unit)?;
-        let cid = u.unit.mComplexUnit?;
-        units.get(cid).map(f)
-    })
+    with_world_unit(unit, |world, _, unit| world.units().get(unit.unit.mComplexUnit?).map(f))?
 }
 
 /// Resolves `handle`'s `mComplexUnit` in one arena borrow.
@@ -74,12 +68,6 @@ pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Opti
 #[inline]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
     UnitView::of(t, handle)
-}
-
-/// Resolve links from the same World as the unit. Release the borrow before host callbacks.
-#[inline]
-pub(crate) fn with_unit_view<R>(handle: u64, f: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| UnitView::from_world_handle(w, handle).map(|u| f(w, u)))
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
@@ -104,7 +92,7 @@ pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
 pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    with_world_unit(handle, |_, unit| f(unit))
+    with_world_unit(handle, |_, _, unit| f(unit))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -117,13 +105,40 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
 }
 
-/// Resolve a unit and a linked record under the same World borrow.
-#[inline]
-pub(crate) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> R) -> Option<R> {
-    if handle == 0 {
+/// A runtime handle or a retained generation. Neither is a serialized unit ID.
+pub(crate) enum UnitKey {
+    Handle(u64),
+    Id(crate::ids::UnitId),
+}
+
+impl From<u64> for UnitKey {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+impl UnitKey {
+    fn resolve(self, world: &crate::World) -> Option<(crate::ids::UnitId, &Unit)> {
+        let id = match self {
+            Self::Handle(handle) => world.units().id_of_handle(handle)?,
+            Self::Id(id) => id,
+        };
+        Some((id, world.units().get(id)?))
+    }
+}
+
+/// Resolve the unit and its generational ID once. Linked records are read
+/// from the same owner and callbacks must run after this borrow ends.
+#[track_caller]
+pub(crate) fn with_world_unit<R>(
+    key: impl Into<UnitKey>,
+    read: impl FnOnce(&crate::World, crate::ids::UnitId, &Unit) -> R,
+) -> Option<R> {
+    let key = key.into();
+    if matches!(key, UnitKey::Handle(0)) {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(|u| read(w, u)))
+    crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))
 }
 
 /// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
@@ -131,7 +146,7 @@ pub(crate) fn with_unit_and_class<R>(
     unit: u64,
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
-    with_world_unit(unit, |w, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
+    with_world_unit(unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
@@ -150,7 +165,7 @@ pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId
 /// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_player_handle(handle: u64) -> u64 {
-    with_world_unit(handle, |w, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
+    with_world_unit(handle, |w, _, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
 }
 
 /// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
@@ -168,7 +183,7 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
 /// Resolves `handle`'s `mTile` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
-    with_world_unit(handle, |w, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
+    with_world_unit(handle, |w, _, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
 }
 
 pub(crate) fn read_token() -> WorldRead {
@@ -356,7 +371,7 @@ pub fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFi
 /// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
 #[inline]
 pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
-    with_world_unit(handle, |w, u| {
+    with_world_unit(handle, |w, _, u| {
         let st = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
         Some(f(w.upgrade(st)?))
     })?

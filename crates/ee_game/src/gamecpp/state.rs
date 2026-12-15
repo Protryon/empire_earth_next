@@ -733,7 +733,7 @@ pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_vo
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        crate::gamecpp::sim_calls::cu_set_pool_size(500, 40);
+        crate::sim_world::with_world_mut(|world| world.units_mut().set_pool_size(500, 40));
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

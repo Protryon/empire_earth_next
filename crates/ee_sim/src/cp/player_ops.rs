@@ -9,6 +9,20 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Bases eligible for SendToNearestBase, in the roster order used for
+/// both the capture and the tie-breaking input to MSVC sort.
+pub(super) fn base_tiles(
+    world: &crate::World,
+    owner: crate::world::PlayerView<'_>,
+    base: i32,
+) -> Vec<(u64, (i32, i32))> {
+    owner
+        .units_in(world)
+        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() as u32 == base as u32))
+        .map(|u| (u.handle(), (u.rts_fields().mTileX, u.rts_fields().mTileY)))
+        .collect()
+}
+
 /// `DetachUnitFromAI` on an already resolved complex unit.
 pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
     unit.mIsDetachedFromAI = true;
@@ -359,5 +373,32 @@ mod tests {
         assert_eq!(civ_hash(b""), 0);
         assert_eq!(civ_hash(b"ab"), 97 * 31 + 98);
         assert_eq!(tile_distance((1, 2), (4, 6)), 25);
+    }
+
+    #[test]
+    fn base_scan_keeps_roster_order_and_signed_tiles() {
+        let mut w = crate::World::new();
+        let mut dock = crate::world::UnitClass::new();
+        dock.fields.mUnitType = TYPE_DOCK as _;
+        let class = crate::ids::ClassId::new(2);
+        w.unit_classes_mut().insert(class, dock);
+        let mut owner = crate::world::Player::new();
+        let mut insert = |x, ty| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mUnitClass = ty;
+            u.rts.mTileX = x;
+            u.rts.mTileY = 4;
+            w.units_mut().insert(u, false)
+        };
+        let (first, a) = insert(33, Some(class));
+        let (missing, _) = insert(8, None);
+        let (last, b) = insert(-7, Some(class));
+        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a as usize);
+        w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
+        w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
+        let view = crate::world::PlayerView::from_player(&owner);
+        assert_eq!(base_tiles(&w, view, TYPE_DOCK), [(a, (33, 4)), (b, (-7, 4))]);
+        assert!(base_tiles(&w, view, TYPE_AIRPORT).is_empty());
     }
 }

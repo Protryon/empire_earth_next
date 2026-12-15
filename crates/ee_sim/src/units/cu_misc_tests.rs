@@ -230,3 +230,40 @@ fn halt_flee_link_and_clear() {
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
 }
+
+#[test]
+fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
+    use crate::units::{
+        script::{Action, Script},
+        step::UnitStep,
+    };
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut script = Box::<Script>::default();
+    for kind in [ACTION_WAIT_FOR_OPEN_POSITION, ACTION_IDLE as u32] {
+        script.actions.insert(kind as i32, Box::new(Action::new(kind)));
+    }
+    let script = world.scripts.get_or_publish(b"worker", Some(script)).unwrap();
+    let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
+        .map(|kind| crate::ids::ActionHandle::from_raw(std::ptr::from_ref(script.actions[&kind].as_ref()) as usize));
+    let mut resource = Box::new(Unit::new(false));
+    resource.rts.mUnitID = 24;
+    resource.rts.mIsValid = true;
+    let (id, target) = world.units_mut().insert(resource, false);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mGatheredResource = Some(id);
+    let (worker, handle) = world.units_mut().insert(unit, true);
+    for (command, search) in [(None, 0), (wait, 0), (idle, target)] {
+        world.units_mut().get_mut(worker).unwrap().complex.mCommand = command;
+        world.units_mut().set_gathering(handle, true);
+        assert_eq!(world.units_mut().resource_users(target), 1);
+        assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(search));
+        assert_eq!(world.units_mut().resource_users(target), 0);
+    }
+    world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
+    assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(0));
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(Unit::new(false)), false);
+    assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), None);
+}

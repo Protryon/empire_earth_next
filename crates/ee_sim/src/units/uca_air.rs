@@ -64,9 +64,8 @@ pub trait UcaRust: UcHost {
     fn set_goal(&mut self, unit: u64, goal: u64);
     fn goal_action(&mut self, goal: u64) -> i32;
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64>;
+    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)>;
     fn kill(&mut self, unit: u64);
-    fn container(&mut self, unit: u64) -> u64;
     fn return_to_airport(&mut self, class: u64, unit: u64);
     fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
     fn refuel(&mut self, unit: u64, class: u64);
@@ -81,9 +80,7 @@ pub trait UcaRust: UcHost {
     fn add_weight(&mut self, unit: u64);
     fn transform(&mut self, unit: u64) -> GeTransformation;
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3];
-    fn gravity(&mut self, class: u64) -> f32;
-    fn launch_speed(&mut self, unit: u64) -> f32;
-    fn stats_scale(&mut self, unit: u64) -> f32;
+    fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3];
     fn area_effect(&mut self, unit: u64) -> f32;
     fn ammunition(&mut self, unit: u64) -> u32;
     fn drop_path(&mut self, unit: u64);
@@ -195,16 +192,18 @@ pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(h: &mut H, (class, un
 pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
     let control = h.traffic(unit);
     if h.home(unit) == 0 {
-        if let Some(first) = h.airport_slot(control, 0) {
-            if h.container(unit) == 0 {
+        if let Some((first, container)) = h.airport_slot(control, 0, unit) {
+            if container == 0 {
                 h.set_home(unit, first);
             } else {
                 let mut index = 0;
-                while let Some(base) = h.airport_slot(control, index) {
-                    if h.container(unit) == base {
+                let mut current = Some((first, container));
+                while let Some((base, container)) = current {
+                    if container == base {
                         h.set_home(unit, base);
                     }
                     index += 1;
+                    current = h.airport_slot(control, index, unit);
                 }
             }
             h.return_to_airport(class, unit);
@@ -340,12 +339,10 @@ pub fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     let mut offset = h.bomb_offset(unit);
     let goal = h.goal(unit);
     let attack = goal != 0 && h.goal_kind(goal) == K::kGoalAttackUnit as u8;
-    let gravity = h.gravity(class);
-    let speed = h.launch_speed(unit);
+    let [gravity, speed, scale] = h.bomb_parameters(class, unit);
     if !attack {
         return false;
     }
-    let scale = h.stats_scale(unit);
     for v in &mut offset {
         *v *= scale;
     }
@@ -403,8 +400,7 @@ pub fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
 pub(crate) trait Carrier {
     fn owner(&self, carrier: u64) -> i32;
     fn fighter(&self, player: i32, priority: usize) -> Option<usize>;
-    fn aircraft_class(&self, index: usize) -> u64;
-    fn cargo_count(&self, carrier: u64) -> i32;
+    fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32);
     fn capacity(&self, carrier: u64) -> i32;
     fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64;
     fn embark(&mut self, carrier: u64, aircraft: u64);
@@ -414,11 +410,10 @@ pub(crate) trait Carrier {
 pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, player: i32) {
     let id = if player == -1 { h.owner(unit) } else { player };
     let kind = (0..3).find_map(|priority| h.fighter(id, priority)).unwrap_or(CARRIER_DEFAULT_CLASS);
-    let class = h.aircraft_class(kind);
+    let (class, mut i) = h.aircraft_and_cargo(unit, kind);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = -10000.;
     t.m[1][3] = -10000.;
-    let mut i = h.cargo_count(unit);
     while i < h.capacity(unit) {
         let aircraft = h.create_fighter(unit, class, t, id);
         h.embark(unit, aircraft);
@@ -508,7 +503,7 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     let atc = h.traffic(unit);
     let position = h.location(unit);
     if h.home(unit) == 0 {
-        if let Some(base) = h.airport_slot(atc, 0) {
+        if let Some((base, _)) = h.airport_slot(atc, 0, unit) {
             h.set_home(unit, base);
         } else {
             h.kill(unit);
@@ -582,11 +577,14 @@ pub(crate) mod game {
         fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
             crate::units::tech_cases::carrier_fighter(player, priority)
         }
-        fn aircraft_class(&self, index: usize) -> u64 {
-            crate::units::host_fwd::class_at(index)
-        }
-        fn cargo_count(&self, carrier: u64) -> i32 {
-            crate::units::rec::with_unit(carrier, |u| u.complex.mCargo.len() as i32).unwrap_or_default()
+        fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32) {
+            crate::units::player_units::UnitQuery::Unit(carrier)
+                .read(|w, u| {
+                    let class = w.unit_classes().handle_at(index).unwrap_or(0);
+                    let count = w.units().get_by_handle(u).map_or(0, |u| u.complex.mCargo.len() as i32);
+                    (class, count)
+                })
+                .unwrap_or_default()
         }
         fn capacity(&self, carrier: u64) -> i32 {
             crate::units::rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity as i32)
@@ -610,7 +608,7 @@ pub(crate) mod game {
 
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::rec::with_world_unit(unit, |world, plane| {
+        let flight = crate::units::rec::with_world_unit(unit, |world, _, plane| {
             let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
             let location = &plane.physical_model.location.m;
             let instruction = crate::units::script::departure(&world.scripts, action)?;

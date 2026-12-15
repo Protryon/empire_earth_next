@@ -52,7 +52,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
     };
     // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
     let selected = |index: u32| {
-        crate::rts::units::ee_rts_unit_resolve(super::editor_form_ffi::selected_unit_id(index)) as usize as isize
+        ee_sim::units::ffi::UnitLookup::Live.resolve(super::editor_form_ffi::selected_unit_id(index)) as isize
     };
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)

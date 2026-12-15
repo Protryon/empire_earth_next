@@ -102,7 +102,9 @@ mod live {
             crate::units::ghost_more::construct(class, player, no_media)
         }
         fn class(&self, index: i64) -> Class {
-            Class::resolve(host_fwd::class_at(index as usize))
+            crate::units::uu_host::class_for_slot(index as usize)
+                .map(|c| Class::from_fields(c.obj, &c.fields))
+                .unwrap_or_default()
         }
         fn gate_class(&self, handle: u64) -> Class {
             Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))

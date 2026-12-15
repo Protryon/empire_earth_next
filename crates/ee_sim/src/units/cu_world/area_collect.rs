@@ -53,7 +53,7 @@ impl Collection {
             match scope {
                 Scope::AllPlayers => {
                     // No region, alive, or self-healing filter for the global pass.
-                    let players = rec::with_world_unit(self.source, |w, _| {
+                    let players = rec::with_world_unit(self.source, |w, _, _| {
                         crate::world::WorldView::from_world(w).map_or(0, |v| v.num_players())
                     })
                     .expect("live source");

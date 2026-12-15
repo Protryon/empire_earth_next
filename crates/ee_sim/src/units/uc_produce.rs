@@ -71,6 +71,24 @@ fn floor(value: f32) -> i32 {
     }
 }
 
+#[derive(Default)]
+pub struct TrafficLoad {
+    pub control: Option<crate::ids::AtcId>,
+    pub used: i32,
+    pub capacity: i32,
+}
+
+impl TrafficLoad {
+    fn read(world: &crate::World, producer: u64, traffic: i32) -> Self {
+        let control = world
+            .units()
+            .get_by_handle(producer)
+            .and_then(|unit| crate::units::atc::controller(world, unit, i64::from(traffic)));
+        let load = control.and_then(|id| world.atcs().get(id));
+        Self { control, used: load.map_or(0, |a| a.used_cargo), capacity: load.map_or(0, |a| a.max_cargo) }
+    }
+}
+
 pub trait Production: UcRust {
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64;
     fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
@@ -96,8 +114,8 @@ pub trait Production: UcRust {
     fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
     fn is_aircraft(&mut self, class: u64) -> bool;
-    fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32);
-    fn free_weight(&mut self, unit: u64, traffic: i32) -> i32;
+    fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad;
+    fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32;
     fn transport_capacity(&mut self, unit: u64) -> i32;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
@@ -132,8 +150,8 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         let aircraft = h.class_profile(made);
         let traffic = aircraft.traffic;
         let can_load = if traffic != 0 {
-            let (used, capacity) = h.traffic_load(unit, traffic);
-            used.wrapping_add(aircraft.weight) <= capacity && h.free_weight(unit, traffic) >= aircraft.weight
+            let TrafficLoad { control, used, capacity } = h.traffic_load(unit, traffic);
+            used.wrapping_add(aircraft.weight) <= capacity && h.free_weight(unit, control) >= aircraft.weight
         } else {
             let capacity = h.transport_capacity(unit);
             let weight = aircraft.weight;
@@ -303,7 +321,7 @@ pub(crate) mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
 
-    use crate::units::{atc, rec, uc_view};
+    use crate::units::{atc, rec};
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for Game {
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
@@ -407,13 +425,13 @@ pub(crate) mod game {
         fn is_aircraft(&mut self, class: u64) -> bool {
             crate::units::cu_fwd_view::is_aircraft(class) != 0
         }
-        fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32) {
-            uc_view::player_atc(rec::unit_player_handle(unit), i64::from(traffic))
-                .and_then(|id| atc::with_atc(id, |atc| (atc.used_cargo, atc.max_cargo)))
+        fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, producer| TrafficLoad::read(world, producer, traffic))
                 .unwrap_or_default()
         }
-        fn free_weight(&mut self, unit: u64, traffic: i32) -> i32 {
-            uc_view::player_atc(rec::unit_player_handle(unit), i64::from(traffic))
+        fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
+            control
                 .map_or(0, |id| atc::host_free_cargo_weight(id, std::ptr::with_exposed_provenance_mut(unit as usize)))
         }
         fn transport_capacity(&mut self, unit: u64) -> i32 {

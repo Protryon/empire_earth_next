@@ -100,7 +100,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 
 /// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
-pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
+pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
     f.reset();
     let g = u.goal_handle();
     let call = |op: GoalAction| {
@@ -135,8 +135,10 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
             _ => 0,
         };
     }
-    let (unbuilt, target_id, home_base_id, moving_class) = crate::ai::ai_world(|w| {
+    let (unbuilt, target_id, home_base_id, moving_class) = state.read(|w, st| {
         let units = w.units();
+        f.held = own_id.is_some_and(|id| st.held.contains(&id));
+        f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
         let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
         let unbuilt = check_stalled
             && target_u

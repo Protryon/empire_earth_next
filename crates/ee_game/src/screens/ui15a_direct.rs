@@ -420,11 +420,11 @@ pub(crate) fn main_group_selected_unit() -> usize {
     ee_screens_main_group_member(mg, EE_SCREENS_MGR_DO_SELECTED_UNIT, 0, 0) as usize
 }
 
-/// `ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, formation)`.
-pub(crate) fn selected_group_set_formation(formation: usize) {
-    let g = crate::gamecpp::message::selected_group(es_direct::current_player() as _) as usize;
-    // SAFETY: live selected group and formation
-    ee_sim::units::group_host::ee_units_group_set_formation(g as *mut _, ptr::<c_void>(formation as usize));
+/// The group selected after posting takes the menu's initial reference.
+pub(crate) fn selected_group_take_formation(formation: usize) {
+    let group = crate::gamecpp::message::selected_group(es_direct::current_player() as _);
+    let source = ee_sim::formations::units::FormationSource::Menu(formation as u64);
+    ee_sim::units::group_obj::set_formation(group as u64, source);
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
@@ -780,7 +780,7 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
 
 pub(crate) fn sh_editor_selected(index: u32) -> usize {
     let id = super::editor_form_ffi::selected_unit_id(index);
-    ee_sim::units::ffi::ee_units_resolve(id) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id)
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {
@@ -922,13 +922,14 @@ pub(crate) fn portrait_unit_building(unit: usize) -> bool {
 }
 
 pub(crate) fn portrait_improvement_name(u: usize) {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(u).mStats);
-    let stats_uc = r::class_handle(r::stats_links(stats).mUnitClass);
-    let uc = r::unit_class(u);
-    let player = r::unit_player(u);
-    let unit_type = r::uc(uc).mUnitType as u32;
-    let kind = r::pl_fields_mut(player).mQueued.first_improvement(unit_type) as i32;
-    if let Some(name) = ee_sim::units::improve::ee_units_improvement_name(r::uc(stats_uc), kind) {
+    let name = super::hud_views::unit_owner(r::UnitKey::Handle(u), |w, unit, owner| {
+        let stats = w.upgrade(unit.unit.mStats?.raw() as u64)?;
+        let base = w.class(stats.class_id()?)?;
+        let kind = w.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+        let improvement = owner.player().fields.mQueued.first_improvement(kind);
+        ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
+    });
+    if let Some(name) = name {
         str_direct::assign_shim_text(str_direct::scratch(S::kScratchPTName), EeScreensShimText::of(&name));
     }
 }

@@ -29,8 +29,25 @@ pub(crate) fn alloc_atc(state: EeUnitsAtc) -> AtcId {
 }
 
 /// Borrows the live `EeUnitsAtc` `id` (None when it is gone).
-pub fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
+#[cfg(test)]
+pub(super) fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
     crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
+}
+
+/// Traffic types are one-based. The player may still be in a staging
+/// slot during construction or teardown, so resolve its published handle.
+pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: i64) -> Option<AtcId> {
+    let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
+    let index = usize::try_from(kind.checked_sub(1)?).ok()?;
+    *player.objects.mAirTraffic.get(index)?
+}
+
+/// Resolve a single slot and the aircraft's container together. Setting a
+/// home can change both, so the next slot needs a new snapshot.
+pub(super) fn airport_slot(world: &crate::World, control: AtcId, index: u32, aircraft: u64) -> Option<(u64, u64)> {
+    let slot = world.atcs().get(control)?.slots.get(index as usize)?;
+    let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.mContainer);
+    Some((slot.airport_ptr() as u64, world.units().handle_of_opt(container)))
 }
 
 /// A complex unit handle, or its saved id between load and `RepairPointers`.
@@ -61,6 +78,21 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// Both queues are read-only while accounting for the airport's
+    /// cargo. Resolve a plane's weight only when it changes the balance.
+    pub(super) fn room(&self, mut free: i32, in_cargo: impl Fn(Unit) -> bool, weight: impl Fn(Unit) -> i32) -> i32 {
+        for item in &self.landing {
+            if !in_cargo(item.unit_ptr()) {
+                free = free.wrapping_sub(weight(item.unit_ptr()));
+            }
+        }
+        for item in &self.takeoff {
+            if in_cargo(item.unit_ptr()) {
+                free = free.wrapping_add(weight(item.unit_ptr()));
+            }
+        }
+        free
+    }
     pub fn new(airport: Unit) -> Slot {
         Slot { landing: VecDeque::new(), takeoff: VecDeque::new(), airport: UnitPtrHandle::from_ptr(airport.cast()) }
     }
@@ -98,11 +130,11 @@ pub trait AtcHost {
     fn capacity(&mut self, unit: Unit) -> i32;
     fn reference(&mut self, unit: Unit);
     fn dereference(&mut self, unit: Unit);
-    fn set_clearance(&mut self, unit: Unit, value: bool);
-    fn clearance(&mut self, unit: Unit) -> bool;
+    /// A clearance request succeeds only on a live plane. Revocation also
+    /// applies to dying planes and never grants clearance.
+    fn set_clearance(&mut self, unit: Unit, requested: bool) -> bool;
     fn hit_points(&mut self, unit: Unit) -> i32;
-    fn cargo_room(&mut self, unit: Unit) -> i32;
-    fn in_cargo(&mut self, airport: Unit, plane: Unit) -> bool;
+    fn slot_room(&mut self, control: AtcRef, slot: usize) -> i32;
     fn family(&mut self, unit: Unit) -> i64;
     fn command_type(&mut self, unit: Unit) -> i64;
     fn release_exiting(&mut self, airport: Unit, plane: Unit);
@@ -232,23 +264,7 @@ pub fn add_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
 /// `GetRoom` (0x54eb2c): the airport's free room, a landing plane not yet inside and a departing one still inside
 /// counted.
 pub fn room<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> i32 {
-    let airport = p.airport(s);
-    let mut free = h.cargo_room(airport);
-    let mut i = 0;
-    while let Some(item) = p.item(s, false, i) {
-        if !h.in_cargo(airport, item.unit_ptr()) {
-            free = free.wrapping_sub(h.weight(item.unit_ptr()));
-        }
-        i += 1;
-    }
-    let mut i = 0;
-    while let Some(item) = p.item(s, true, i) {
-        if h.in_cargo(airport, item.unit_ptr()) {
-            free = free.wrapping_add(h.weight(item.unit_ptr()));
-        }
-        i += 1;
-    }
-    free
+    h.slot_room(p, s)
 }
 
 /// `RemoveFromEntry` (0x54eed0): the plane (every plane when null) out of slot `s`'s queues, its clearance revoked.
@@ -692,10 +708,7 @@ pub fn update_landings<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> b
         };
         let unit = item.unit_ptr();
         let weight = h.weight(unit);
-        if h.hit_points(unit) > 0 {
-            if !h.clearance(unit) {
-                h.set_clearance(unit, true);
-            }
+        if h.set_clearance(unit, true) {
             done = h.in_container(unit);
             if !done {
                 if room(p, h, s) < weight.wrapping_neg() {
@@ -729,10 +742,7 @@ pub fn update_takeoffs<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> b
     let mut result = false;
     while let Some(item) = p.item(s, true, 0) {
         let unit = item.unit_ptr();
-        if h.hit_points(unit) > 0 {
-            if !h.clearance(unit) {
-                h.set_clearance(unit, true);
-            }
+        if h.set_clearance(unit, true) {
             result = is_takeoff_done(p, h, s, unit);
         } else {
             result = true;

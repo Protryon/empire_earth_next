@@ -193,7 +193,7 @@ pub(super) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates 
 
 #[cfg(not(test))]
 pub(crate) fn unit_rates(unit: u64) -> MotionRates {
-    crate::units::host_fwd::with_world_unit(unit, rates_in).unwrap_or_default()
+    crate::units::host_fwd::with_world_unit(unit, |w, _, u| rates_in(w, u)).unwrap_or_default()
 }
 
 pub(super) fn turn_input_in(

@@ -66,14 +66,9 @@ impl UnitQueries {
     }
     pub(crate) fn path_attempts_exceeded(&self) -> bool {
         let Some((attempts, call)) = self.inspect(|w, u, _, _| {
-            let goal = u.goal_handle();
-            let record = w.goals().get_raw(goal);
-            let call = crate::units::goal_obj::GoalCall::from_record(
-                goal,
-                crate::units::rust_goal::GoalAction::MaxPathAttempts,
-                record,
-            );
-            Some((record.map_or(0, |g| g.path_attempts), call))
+            let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
+            let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
+            Some((goal.record.map_or(0, |g| g.path_attempts), call))
         }) else {
             return false;
         };

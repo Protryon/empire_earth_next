@@ -251,7 +251,7 @@ impl PlaceHost for Game<'_> {
         Owner::Slot(0).read(|_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
     fn world_unit(&mut self, id: u32) -> u64 {
         crate::world::game_hooks::world_unit(id)
@@ -505,6 +505,16 @@ impl PlayerHost for Game<'_> {
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
+    }
+    fn retirement_epoch(&mut self) -> Option<i32> {
+        Owner::Player(self.ctx.player)
+            .read(|w, p| {
+                if crate::world::WorldView::from_world(w).is_some_and(|v| v.loading_saved_game()) {
+                    return None;
+                }
+                Some(p.objects.mTechnologies.and_then(|id| w.tech().tree(id)).map_or(0, |tree| tree.mCurrentEpoch))
+            })
+            .flatten()
     }
     fn human_players(&mut self, roster: super::events::HumanRoster) -> Option<Vec<u64>> {
         use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};

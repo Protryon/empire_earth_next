@@ -38,8 +38,7 @@ pub trait RestHost {
     fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
     fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn town_continent(&mut self, town: u64) -> u16;
-    fn closest_tile(&mut self, town: u64, point: (i32, i32)) -> (i32, i32);
+    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn next_unit(&mut self, player: u64, previous: u64) -> u64;
@@ -160,13 +159,14 @@ pub trait RestHost {
 /// walked from the end), 0 for none.
 pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
     let continent = h.continent_id(x, y);
+    h.nearest_town(p, (x, y), same.then_some(continent))
+}
+
+fn closest_in_order((x, y): (i32, i32), towns: &[u64], mut tile: impl FnMut(u64) -> Option<(i32, i32)>) -> u64 {
     let mut best: i32 = 0;
     let mut area = 0u64;
-    for &town in h.towns(p).iter().rev() {
-        if town == 0 || (same && h.town_continent(town) != continent) {
-            continue;
-        }
-        let (cx, cy) = h.closest_tile(town, (x, y));
+    for &town in towns.iter().rev().filter(|&&t| t != 0) {
+        let Some((cx, cy)) = tile(town) else { continue };
         let (dy, dx) = (cy.wrapping_sub(y), cx.wrapping_sub(x));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
         if area == 0 || distance < best {
@@ -175,6 +175,24 @@ pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, sam
         }
     }
     area
+}
+
+/// Borrow the list and all of its town records together. The continent
+/// manager has already answered the map query before this read starts.
+struct NearestTown {
+    point: (i32, i32),
+    continent: Option<u16>,
+}
+impl crate::units::player::PlayerQuery for NearestTown {
+    type Output = u64;
+    fn read(self, world: &crate::World, player: u64) -> u64 {
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        let (x, y) = self.point;
+        let point = ee_base::sparse::EePoint { x, y };
+        closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
+            crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
+        })
+    }
 }
 
 fn with_saved<H: RestHost + ?Sized, R>(h: &mut H, p: u64, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
@@ -811,12 +829,9 @@ pub mod game {
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {
             crate::astar::world_view::registered().continent_id_at(x, y)
         }
-        fn town_continent(&mut self, town: u64) -> u16 {
-            crate::astar::objects::town_fields_get(town).map(|t| t.mContinent).unwrap_or_default()
-        }
-        fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
-            let pt = crate::astar::cm_io::closest_town_tile(town, ee_base::sparse::EePoint { x, y });
-            (pt.x, pt.y)
+        fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
+            use crate::units::player::PlayerQuery;
+            NearestTown { point, continent }.query(player)
         }
         fn goal_queues(&mut self, unit: u64) -> u32 {
             crate::units::goals::unit_queues(unit).len() as u32
@@ -870,9 +885,7 @@ pub mod game {
             );
         }
         fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_fields_get(town)
-                .map(|t| t.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-                .unwrap_or_default()
+            crate::astar::objects::town_patrol(town).map_or(0, crate::ids::PatrolGroupId::to_raw)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
             crate::astar::objects::with_town_fields_mut(town, |t| {

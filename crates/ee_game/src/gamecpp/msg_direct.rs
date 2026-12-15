@@ -275,8 +275,7 @@ pub(crate) fn can_buy_civilization() -> bool {
 
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
 pub(crate) fn group_formation_type(group: P) -> i32 {
-    let formation = ee_sim::units::group_obj::formation_of(group as u64);
-    ee_sim::formations::units::with_formation_fields(formation, |f| f.mType)
+    ee_sim::units::group_obj::formation_type(group as u64)
 }
 
 // ---- the goals (stored in ee_sim::world::goal::Goals)

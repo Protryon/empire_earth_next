@@ -158,6 +158,7 @@ pub enum Query {
     CloakTime,
     Cloakable,
     Cloaked,
+    #[cfg(test)]
     GatheredValid,
     PreviousNext,
     HasClass,
@@ -488,6 +489,7 @@ impl Query {
             Self::CloakTime => i64::from(cx.mCloaked),
             Self::Cloakable => i64::from(cx.mIsCloakable),
             Self::Cloaked => i64::from(cx.mIsCloaked),
+            #[cfg(test)]
             Self::GatheredValid => i64::from(
                 cx.mGatheredResource.and_then(|id| units.get(id)).is_some_and(|resource| resource.rts.mIsValid),
             ),

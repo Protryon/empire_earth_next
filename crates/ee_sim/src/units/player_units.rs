@@ -684,6 +684,62 @@ impl Population {
     }
 }
 
+#[derive(Debug, Default, PartialEq)]
+struct HeroCounts {
+    living: i32,
+    in_production: i32,
+    teleporters: i32,
+}
+
+impl HeroCounts {
+    fn add(&mut self, unit_type: u32, ai_kind: u32, orders: impl Iterator<Item = bool>) {
+        self.living = self.living.wrapping_add(i32::from(ai_kind == AI_KIND_HERO));
+        self.teleporters = self.teleporters.wrapping_add(i32::from(unit_type == TYPE_TELEPORTER));
+        for hero in orders {
+            self.in_production = self.in_production.wrapping_add(i32::from(hero));
+        }
+    }
+}
+
+struct CountHeroes;
+impl super::player::PlayerQuery for CountHeroes {
+    type Output = HeroCounts;
+    fn read(self, w: &crate::World, player: u64) -> HeroCounts {
+        let mut counts = HeroCounts::default();
+        let Some(owner) = w.player_by_handle(player) else {
+            return counts;
+        };
+        let tree = owner.objects.mTechnologies;
+        let store = w.tech();
+        let makes_hero = |tech: i32| {
+            let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
+                return false;
+            };
+            let class = node.fields.mUnitClass as i64;
+            class > 0 && super::player_upgrades::ClassAt(class as usize).read(w, player).is_some_and(|c| c.hero)
+        };
+        for source in crate::world::PlayerView::from_player(owner).units_in(w) {
+            let Some(unit) = source.complex_unit_in(w) else {
+                continue;
+            };
+            if unit.hit_points() <= 0 {
+                continue;
+            }
+            let fields = unit.complex_fields();
+            let current = fields.mCurrentResearch as i32;
+            let orders = std::iter::once(current)
+                .filter(|&id| id != TECH_NONE)
+                .chain(fields.mBuildQueue.iter().rev().map(|entry| entry.mTechnology));
+            counts.add(
+                source.class_in(w).map_or(0, |c| c.unit_type() as u32),
+                unit.class_in(w).map_or(0, |c| c.ai_kind() as u32),
+                orders.map(makes_hero),
+            );
+        }
+        counts
+    }
+}
+
 struct CountPopulation;
 impl super::player::PlayerQuery for CountPopulation {
     type Output = Population;
@@ -1016,48 +1072,54 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.saved_mut(|s| count.save(s));
     }
 
-    /// a hero technology: the node of `tech` makes a unit class that is a hero
-    fn makes_hero(&mut self, tech: i32) -> bool {
-        let node = self.h.node(tech);
-        if node == 0 {
-            return false;
-        }
-        let unit_class = self.h.node_info(node).unit_class;
-        unit_class > 0 && self.h.class(unit_class).is_some_and(|c| c.hero)
-    }
-
-    /// `EEPlayer::RecountHeroesAndTeleporters`: over the living complex units, the heroes, the teleporters and the
-    /// heroes being researched or queued.
+    /// The player's tree and all production queues are read-only during
+    /// this scan. Publish all three counts together after dropping the read.
     pub fn recount_heroes_and_teleporters(&mut self) {
-        self.fields_mut(|f| {
-            f.mNumHeroes = 0;
-            f.mNumHeroesInProduction = 0;
-            f.mNumTeleporters = 0;
-        });
-        let mut previous = 0;
-        while let Some((x, u)) = self.h.next_unit_info(previous) {
-            previous = x;
-            let c = if u.complex != 0 { self.unit(u.complex) } else { EeUnitsPlayerUnit::default() };
-            if u.complex != 0 && c.hit_points > 0 {
-                if c.ai_kind == AI_KIND_HERO {
-                    self.fields_mut(|f| f.mNumHeroes = f.mNumHeroes.wrapping_add(1));
-                }
-                if u.unit_type == TYPE_TELEPORTER {
-                    self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
-                }
-                if c.current_research != TECH_NONE && self.makes_hero(c.current_research) {
-                    self.fields_mut(|f| f.mNumHeroesInProduction = f.mNumHeroesInProduction.wrapping_add(1));
-                }
-                let mut i = c.build_queue - 1;
-                while i >= 0 {
-                    let tech = self.h.queue_tech(u.complex, i as usize);
-                    if self.makes_hero(tech) {
-                        self.fields_mut(|f| f.mNumHeroesInProduction = f.mNumHeroesInProduction.wrapping_add(1));
+        use super::player::{PlayerBacking, PlayerQuery};
+        let counts = match &self.backing {
+            PlayerBacking::World(handle) => CountHeroes.query(*handle),
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => {
+                let mut counts = HeroCounts::default();
+                let mut previous = 0;
+                while let Some((x, u)) = self.h.next_unit_info(previous) {
+                    previous = x;
+                    if u.complex == 0 {
+                        continue;
                     }
-                    i -= 1;
+                    let c = self.unit(u.complex);
+                    if c.hit_points <= 0 {
+                        continue;
+                    }
+                    let orders = (c.current_research != TECH_NONE)
+                        .then_some(None)
+                        .into_iter()
+                        .chain((0..c.build_queue).rev().map(|i| Some(i as usize)));
+                    counts.add(
+                        u.unit_type,
+                        c.ai_kind,
+                        orders.map(|index| {
+                            let tech =
+                                index.map_or_else(|| c.current_research, |index| self.h.queue_tech(u.complex, index));
+                            let node = self.h.node(tech);
+                            if node == 0 {
+                                return false;
+                            }
+                            let class = self.h.node_info(node).unit_class;
+                            class > 0 && self.h.class(class).is_some_and(|c| c.hero)
+                        }),
+                    );
                 }
+                counts
             }
-        }
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        };
+        self.fields_mut(|f| {
+            f.mNumHeroes = counts.living;
+            f.mNumHeroesInProduction = counts.in_production;
+            f.mNumTeleporters = counts.teleporters;
+        });
     }
 
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the

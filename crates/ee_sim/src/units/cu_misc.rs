@@ -12,7 +12,7 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
+pub(super) const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
@@ -234,22 +234,34 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Decrement the previous resource first. A missing or recycled link has
+    /// nothing to release. Zero skips the search but still releases the link.
+    pub(super) fn release_resource(self) -> Option<u64> {
+        let id = self.key?;
+        let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
+        let resource = self.world.units().get(resource_id)?.as_handle();
+        self.world.units_mut().set_gathering(self.handle, false);
+        let valid = self.world.units().get(resource_id)?.rts.mIsValid;
+        if valid {
+            let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
+            if worker.command_handle() != 0 && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
+                return Some(resource);
+            }
+        }
+        Some(0)
+    }
+}
+
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
-    let old = h.read_record(unit, Query::Gathered) as u64;
-    if old != 0 {
-        h.set_gathering(unit, false);
-        if h.read_record(unit, Query::GatheredValid) != 0
-            && h.read_record(unit, Query::HasCommand) != 0
-            && h.command_type(unit) != ACTION_WAIT_FOR_OPEN_POSITION
-        {
-            let waiting = h.waiting_gatherer(unit);
-            if waiting != 0 {
-                h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
-                h.unit_action_changed(unit, waiting);
-            }
+    if let Some(waiting) = h.release_gatherer(unit) {
+        if waiting != 0 {
+            h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
+            h.unit_action_changed(unit, waiting);
         }
+        // Waking a worker can change the resource before the release.
         let old = h.read_record(unit, Query::Gathered) as u64;
         h.dereference(unit, old);
         h.write_record(unit, Change::Link(Link::GatheredResource, 0));
@@ -259,7 +271,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
     }
     h.write_record(unit, Change::Link(Link::GatheredResource, resource));
     h.reference_other(unit, resource);
-    h.set_gathering(unit, true);
+    h.start_gathering(unit);
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research

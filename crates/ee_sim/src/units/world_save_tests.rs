@@ -161,14 +161,13 @@ impl WorldHost for World {
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
-    fn tile_count(&self) -> u32 {
-        self.tiles.len() as u32
+    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
+        TileLists::snapshot(self.tiles.len() as u32, saved, |i| &self.tiles[i as usize])
     }
-    fn tile_units(&self, i: u32) -> Vec<u64> {
-        self.tiles[i as usize].clone()
-    }
-    fn set_tile_units(&mut self, i: u32, units: &[u64]) {
-        self.tiles[i as usize].copy_from_slice(units);
+    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
+        for (i, units) in changes {
+            self.tiles[*i as usize].copy_from_slice(units);
+        }
     }
     fn region_order(&self) -> Vec<u32> {
         vec![2, 3, 2, 7, u32::MAX, 5, 0]
@@ -200,24 +199,33 @@ impl WorldHost for World {
     fn player_count(&self) -> u32 {
         self.players.len() as u32
     }
-    fn player_units(&self, p: u32) -> Vec<u64> {
-        self.players[p as usize].clone()
+    fn player_unit_ids(&self, p: u32) -> Vec<u32> {
+        self.players[p as usize].iter().map(|&handle| self.unit_id(handle)).collect()
     }
-    fn player_unit(&self, p: u32, id: u32) -> u64 {
-        let u = unit(id.into());
-        if self.players[p as usize].contains(&u) {
-            u
-        } else {
-            0
+    fn restore_player_units(&mut self, p: u32, ids: &[u32]) -> bool {
+        let current = &self.players[p as usize];
+        let Ok(order) = crate::units::player_roster::restored_order(
+            current,
+            ids,
+            |id| {
+                let u = unit(id.into());
+                if current.contains(&u) {
+                    u
+                } else {
+                    0
+                }
+            },
+            |u| self.unit_id(u),
+        ) else {
+            return false;
+        };
+        if let Some(order) = order {
+            self.players[p as usize] = order.units;
+            for (bucket, first) in order.heads {
+                self.buckets.insert((p, bucket), first);
+            }
         }
-    }
-    fn set_player_list(&mut self, p: u32, order: &[u64]) {
-        self.players[p as usize] = order.to_vec();
-    }
-    fn set_player_buckets(&mut self, p: u32, heads: &[(usize, u64)]) {
-        for &(bucket, first) in heads {
-            self.buckets.insert((p, bucket), first);
-        }
+        true
     }
 }
 
@@ -431,7 +439,9 @@ fn the_host_protocol_carries_long_lists_whole() {
     let mut w = World { chain: (0..100).map(unit).collect(), players: vec![Vec::new()], ..Default::default() };
     assert_eq!(w.chain(), w.chain.clone());
     let order: Vec<u64> = (0..70).map(unit).collect();
-    w.set_player_list(0, &order);
+    w.players[0] = order.iter().copied().rev().collect();
+    assert!(w.restore_player_units(0, &(0..70).collect::<Vec<_>>()));
+    assert_eq!(w.player_unit_ids(0), (0..70).collect::<Vec<_>>());
     assert_eq!(w.players[0], order);
     w.ghosts = (0..65).map(unit).collect();
     assert_eq!(w.ghosts(), (w.ghosts.clone(), 1));
@@ -472,4 +482,35 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
     clear_ghost_records(&mut world);
     assert!(world.world_save_ghosts.records.is_empty());
     assert_eq!(take_ghost_references(&mut world), [56]);
+}
+
+#[test]
+fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
+    use crate::world::{game_hooks::with_world_mut, Map};
+    let mut map = Map::new(1.0);
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for (x, y) in [(1, 1), (0, 0), (1, 0)] {
+        let (index, _) = map.take_next_tile(2.5).unwrap();
+        map.set_grid_slot(x, y, Some(index));
+    }
+    let tile = map.tile_by_grid_index_mut(1).unwrap();
+    tile.add_unit_raw(12);
+    tile.add_unit_raw(11);
+    let (saved, other) = with_world_mut(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
+    restore_terrain(saved, &[3, 3, 7, 4]);
+    assert_eq!(terrain_runs(saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
+    restore_terrain(saved, &[-1, 9, 2, -1]);
+    restore_terrain(saved, &[1, 1]);
+    assert_eq!(terrain_runs(saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
+    assert_eq!(TileLists::capture(saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
+    TileLists::apply(saved, &[(1, vec![12, 11])]);
+    let request = vec![(1, vec![]), (2, vec![]), (4, vec![]), (0, vec![])];
+    assert_eq!(TileLists::capture(saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
+    with_world_mut(|w| {
+        w.remove_map(other);
+        w.remove_map(saved);
+    });
+    assert_eq!(terrain_runs(saved), (0, Vec::new()));
 }

@@ -339,11 +339,14 @@ pub mod game {
         }
     }
 
+    fn slot_creation(id: crate::ids::ClassId) -> Option<(u64, Creation)> {
+        crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))
+    }
+
     /// Resolve the table slot and its inherited creation behavior together. Unit creation
     /// may re-enter the class table and must start after the lookup releases the world.
     pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
-        let (class, kind) =
-            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))?;
+        let (class, kind) = slot_creation(id)?;
         Some(create_resolved(kind, class, 0, tile, player, false))
     }
 
@@ -437,13 +440,23 @@ pub mod game {
     }
 
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
-    pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
+    pub fn create_unit_at(
+        class: impl Into<crate::units::rec::ClassRef>,
+        creator: u64,
+        mat: Option<[[f32; 4]; 4]>,
+        player: i64,
+        found: i64,
+    ) -> i64 {
         use crate::units::uc_body::game::Game;
         use crate::units::ucb_release;
         use crate::units::ucg_sea;
         use ee_base::math::types::GeTransformation;
         let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
-        match creation(kinds(class)) {
+        let (class, kind) = match class.into() {
+            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds(h))),
+            crate::units::rec::ClassRef::Slot(id) => slot_creation(id).unwrap_or((0, Creation::Base)),
+        };
+        match kind {
             Creation::Mining => {
                 ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
             }

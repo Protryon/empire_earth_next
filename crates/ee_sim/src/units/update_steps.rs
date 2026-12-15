@@ -227,8 +227,14 @@ impl UpdateSteps for LiveUpdate {
     }
 
     fn goal_work(&mut self) {
-        notes::update(36, 0, 0);
-        crate::units::uai_fwd_view::goal_state_call(self.queries.unit, crate::units::rust_goal::GoalAction::Work);
+        let unit = self.queries.unit;
+        let call = crate::units::step::UnitStep::live(unit, |step| {
+            if step.capture {
+                step.world.unit_diagnostics.notes.update(36, 0, 0);
+            }
+            step.current_goal_call(crate::units::rust_goal::GoalAction::Work)
+        });
+        call.invoke((unit, 0));
     }
 
     fn rotting(&mut self) -> i32 {

@@ -212,7 +212,7 @@ fn remove_first(units: &mut Vec<u32>, unit: u32) {
 
 /// The unit an id names (`EEUnitHandleResolve`), its id kept (EE_UNIT_ID_NONE when none resolves).
 fn resolved(unit: u32) -> u32 {
-    if unit != EE_UNIT_ID_NONE && !crate::units::ffi::ee_units_resolve(unit).is_null() {
+    if unit != EE_UNIT_ID_NONE && crate::units::ffi::UnitLookup::Live.resolve(unit) != 0 {
         unit
     } else {
         EE_UNIT_ID_NONE
@@ -238,7 +238,7 @@ mod reads {
     use crate::world::UnitView;
 
     pub(super) fn unit<R>(id: u32, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
-        let object = crate::units::ffi::ee_units_resolve(id) as u64;
+        let object = crate::units::ffi::UnitLookup::Live.resolve(id) as u64;
         crate::units::goal_obj::with_world_read(|t| {
             let u = crate::units::rec::unit_view(t, object)?;
             Some(f(&u))

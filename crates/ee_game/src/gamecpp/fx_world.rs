@@ -203,10 +203,12 @@ fn ask_complex(ask: *mut c_void) -> P {
 
 fn farm_set_variant(ask: *mut c_void, variant: i32) {
     let unit = ask_effect_unit(ask as P);
-    super::records::with_units_mut(|units| {
-        let cx_id = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
-        units.get_mut(cx_id).expect("live complex unit").complex.mCloaked = variant as u32;
-    });
+    super::records::edit_unit(
+        unit as P,
+        |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
+        |target, value| target.complex.mCloaked = value,
+    )
+    .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     let unit = ask_effect_unit(ask as P);

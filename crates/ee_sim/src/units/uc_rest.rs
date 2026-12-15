@@ -85,6 +85,36 @@ const TERRAIN_SPACE: i32 = 12;
 /// (the world table's rows, ee/EEWorldConstants.h)
 pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
+/// Snapshot geometry while the attacker, target and classes share a world
+/// borrow. Rule and constant lookups happen only after releasing that borrow.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct ElevationSite {
+    category: u32,
+    target_category: u32,
+    launcher: (u32, f32),
+    own_z: f32,
+    target_z: f32,
+    high_bonus: f32,
+}
+
+impl ElevationSite {
+    fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
+        let own = crate::units::rec::unit_in(world, unit);
+        let other = crate::units::rec::unit_in(world, target);
+        let category = |id| world.class(id).map_or(0, |c| c.fields.mCategory);
+        Self {
+            category: class.resolve(world).map_or(0, |c| c.fields.mCategory),
+            target_category: other.and_then(|u| u.unit.mUnitClass).map_or(0, category),
+            launcher: own.map_or((0, 0.), |u| (u.complex.mLauncherClass.map_or(0, category), u.complex.mHeight)),
+            own_z: own.map_or(0., |u| u.physical_model.location.m[2][3]),
+            target_z: other.map_or(0., |u| u.physical_model.location.m[2][3]),
+            high_bonus: crate::world::UnitView::from_world_handle(world, unit)
+                .and_then(|u| u.player_in(world))
+                .map_or(0., |p| p.player().saved.mHighGroundBonus),
+        }
+    }
+}
+
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
@@ -92,12 +122,10 @@ pub trait UcRestRust {
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
-    fn target_category(&mut self, target: u64) -> u32;
-    fn elevation_launcher(&mut self, category: u32) -> bool;
-    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32);
+    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> ElevationSite;
+    fn elevation_launcher(&mut self, unit: u64, category: u32) -> bool;
     fn elevation_applies(&mut self, category: u32, target: u32) -> bool;
     fn elevation_value(&mut self, row: i64) -> f32;
-    fn ground_bonus(&mut self, unit: u64) -> f32;
     fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
     fn sample_volume(&mut self, sound: u64) -> f32;
@@ -214,30 +242,23 @@ pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let mut s = UnitContext { h, class, unit };
-    let mut category = s.h.class_profile(s.class).category as u32;
-    let target_category = s.h.target_category(target);
-    let height = if s.h.elevation_launcher(category) {
-        let (launcher, z) = s.h.launcher_elevation(unit);
-        category = launcher;
-        Some(z)
-    } else {
-        None
-    };
+    let site = h.elevation_site(class.into(), unit, target);
+    let (category, own_z) =
+        if h.elevation_launcher(unit, site.category) { site.launcher } else { (site.category, site.own_z) };
     let mut input = EeCombatElevationIn {
-        applies: i32::from(s.h.elevation_applies(category, target_category) && target != 0),
+        applies: i32::from(h.elevation_applies(category, site.target_category) && target != 0),
         ..Default::default()
     };
     if input.applies != 0 {
-        input.own_z = height.unwrap_or_else(|| position_of(&location(&mut s, unit))[2]);
-        input.target_z = position_of(&location(&mut s, target))[2];
-        input.high_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[0]);
-        input.low_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[1]);
-        input.high_bonus = s.h.ground_bonus(unit);
-        input.high_factor = s.h.elevation_value(WORLD_ELEVATION_ROWS[2]);
-        input.low_factor = s.h.elevation_value(WORLD_ELEVATION_ROWS[3]);
+        input.own_z = own_z;
+        input.target_z = site.target_z;
+        input.high_height = h.elevation_value(WORLD_ELEVATION_ROWS[0]);
+        input.low_height = h.elevation_value(WORLD_ELEVATION_ROWS[1]);
+        input.high_bonus = site.high_bonus;
+        input.high_factor = h.elevation_value(WORLD_ELEVATION_ROWS[2]);
+        input.low_factor = h.elevation_value(WORLD_ELEVATION_ROWS[3]);
     }
-    s.h.capture_elevation(&input)
+    h.capture_elevation(&input)
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
@@ -623,19 +644,13 @@ pub mod game {
         fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
         }
-        fn target_category(&mut self, target: u64) -> u32 {
-            crate::units::rec::with_unit_class(target, |_, c| c.fields.mCategory).unwrap_or_default()
+        fn elevation_site(&mut self, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> ElevationSite {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| ElevationSite::read(world, class, handle, target))
+                .unwrap_or_default()
         }
-        fn elevation_launcher(&mut self, category: u32) -> bool {
+        fn elevation_launcher(&mut self, _: u64, category: u32) -> bool {
             crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
-        }
-        fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
-            crate::units::rec::with_world_unit(unit, |world, u| {
-                let category =
-                    u.complex.mLauncherClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory);
-                (category, u.complex.mHeight)
-            })
-            .unwrap_or_default()
         }
         fn elevation_applies(&mut self, category: u32, target: u32) -> bool {
             let combat = &crate::tech::civ::rules().combat;
@@ -644,12 +659,6 @@ pub mod game {
         }
         fn elevation_value(&mut self, row: i64) -> f32 {
             crate::units::host_fwd::world_float(row as u32)
-        }
-        fn ground_bonus(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_read(|t| {
-                Some(crate::units::rec::unit_view(t, unit)?.player()?.player().saved.mHighGroundBonus)
-            })
-            .unwrap_or_default()
         }
         fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
             crate::combat::captured::ee_combat_elevation_captured(input)

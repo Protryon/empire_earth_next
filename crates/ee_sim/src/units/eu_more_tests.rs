@@ -4,9 +4,7 @@ use crate::world::Unit;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    RtsReset(u8),
     ComplexReset,
-    Initialize(bool),
     Move((i32, i32)),
     Free(u8),
     Retire(UnitId),
@@ -46,14 +44,14 @@ impl UnitRecords for Fixture {
     }
 }
 impl Lifecycle for Fixture {
-    fn rts_reset(&mut self, u: u64) {
-        self.log.push(RtsReset(self.unit(u).rts.mObjectKind.mValue))
-    }
-    fn reset_complex(&mut self, _: u64) {
+    fn reset_complex(&mut self, u: u64) {
+        let unit = self.unit(u);
+        assert_eq!(unit.rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
+        assert_eq!(unit.rts.mUnitID, u32::MAX);
+        assert_eq!(unit.rts.mTileX, -10000);
+        assert_eq!(unit.unit.mHitPoints, 0);
+        assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
-    }
-    fn initialize(&mut self, _: u64, linked: bool) {
-        self.log.push(Initialize(linked))
     }
     fn move_to(&mut self, _: u64, tile: (i32, i32)) {
         self.log.push(Move(tile))
@@ -176,13 +174,17 @@ fn the_inits() {
     let (id, u) = h.add();
     h.world.units_mut().set_holders(id, 0);
     init_at(&mut h, u, 0, (-2, 3), 0);
-    assert_eq!(h.log, [Initialize(false), Move((-2, 3))]);
+    assert_eq!(h.log, [Move((-2, 3))]);
+    assert!(h.unit(u).rts.mIsValid);
+    assert!(h.unit(u).rts.mTileNode.is_none());
     assert_eq!(h.world.units().holders(id), Some(1));
     assert_eq!(h.unit(u).unit.mComplexUnit, None);
     h.world.units_mut().set_holders(id, 2);
     h.log.clear();
     init_complex(&mut h, u, 0, 0);
-    assert_eq!(h.log, [Initialize(true)]);
+    assert!(h.log.is_empty());
+    assert!(h.unit(u).rts.mIsValid);
+    assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
     assert_eq!(h.world.units().holders(id), Some(2));
     assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
 }
@@ -221,12 +223,15 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
-    let (id, u) = construct(&mut h, unit, false, false);
+    let (id, u) = publish(&mut h, unit, false, false, true);
+    assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
+    assert_eq!(h.unit(u).rts.mTileY, -10000);
+    h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
     h.log.clear();
     clear(&mut h, u);
     assert!(!h.unit(u).rts.mIsValid);
     last_dereference(&mut h, u);
-    assert_eq!(h.log, [RtsReset(EE_OBJECT_UNIT), Free(EE_OBJECT_UNIT), Retire(id)]);
+    assert_eq!(h.log, [Free(EE_OBJECT_UNIT), Retire(id)]);
 }
 
 #[test]
@@ -235,7 +240,9 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mDisabledReason = 4;
     unit.complex.mFlightTime = 12;
-    let (id, u) = construct(&mut h, unit, true, false);
+    unit.unit.mHitPoints = 15;
+    let (id, u) = publish(&mut h, unit, true, false, true);
+    finish_complex(&mut h, u);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
@@ -247,7 +254,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     destroy(&mut h, id);
     assert!(h.world.units().get(id).is_none());
     destroy(&mut h, id);
-    assert_eq!(h.log, [RtsReset(EE_OBJECT_UNIT), RtsReset(EE_OBJECT_COMPLEX_UNIT), ComplexReset, Free(EE_OBJECT_UNIT)]);
+    assert_eq!(h.log, [ComplexReset, Free(EE_OBJECT_UNIT)]);
 }
 #[test]
 fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
@@ -308,4 +315,20 @@ fn replacement_after_verification_keeps_its_link() {
     initialize_rts(&mut h.world, handle, true);
     assert_eq!(release_node(&mut h.world, unit, Some(id)), Ok(()));
     assert!(h.unit(handle).rts.mTileNode.is_some());
+}
+
+#[test]
+fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    let record = h.world.units_mut().get_mut(id).unwrap();
+    record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    record.unit.mHitPoints = 25;
+    record.rts.mUnitID = 55;
+    h.rts_reset(unit);
+    assert_eq!(h.unit(unit).rts.mUnitID, u32::MAX);
+    assert_eq!(h.unit(unit).unit.mHitPoints, 25);
+    reset(&mut h, unit);
+    assert_eq!(h.unit(unit).unit.mHitPoints, 0);
+    assert_eq!(h.unit(unit).rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
 }

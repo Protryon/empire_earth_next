@@ -414,7 +414,7 @@ pub(crate) fn native(
             0
         }
         SEP_LEVEL => {
-            let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
+            let u = ee_sim::units::ffi::UnitLookup::Live.resolve(i(0) as u32);
             let cls = crate::gamecpp::records::unit_class(crate::gamecpp::records::complex_of(u)) as u64;
             // the levelling's terrain handle: the map's
             let m = map() as u64;
@@ -456,7 +456,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => {
-            crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as isize
+            ee_sim::units::ffi::UnitLookup::Live.resolve(i(0) as u32) as isize
         }
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);

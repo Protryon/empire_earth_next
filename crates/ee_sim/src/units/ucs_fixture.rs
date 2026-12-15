@@ -121,9 +121,11 @@ impl ImpactReads for Mock {
         self.shots.events.push(Event::Location);
         self.shots.position
     }
-    fn tile_present(&mut self, xy: [i32; 2]) -> bool {
+    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool) {
+        let at = self.position(unit);
+        let xy = [ee_base::math::um::floor(at[0]) as i32, ee_base::math::um::floor(at[1]) as i32];
         self.shots.events.push(Event::Tile(xy));
-        self.shots.has_tile
+        (at, self.shots.has_tile)
     }
     fn shell_hole(&mut self, _: u64) -> bool {
         false
