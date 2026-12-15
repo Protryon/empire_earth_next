@@ -45,7 +45,7 @@ const EPOCH_ATOMIC_WW2: i64 = 10;
 const RESOURCE_FOOD: usize = 2;
 
 /// The token of one read (the caller holds the world: see the module's threads).
-fn token() -> WorldRead {
+pub(super) fn token() -> WorldRead {
     // SAFETY: the HUD's hosts run on the UI thread holding the world's read or write lock
     crate::gamecpp::records::world_read()
 }
@@ -151,9 +151,8 @@ fn current_handle(t: &WorldRead) -> u64 {
 }
 
 /// Snapshot the local selection before picking can re-enter the HUD.
-pub(crate) fn cursor_selection() -> Option<super::hud_direct::EeScreensCursorRead> {
-    let t = token();
-    let player = current(&t)?;
+pub(crate) fn cursor_selection(t: &WorldRead) -> Option<super::hud_direct::EeScreensCursorRead<'_>> {
+    let player = current(t)?;
     let selected = player.selected_group()?;
     let player = player.handle() as *mut _;
     let group = selected.handle() as *mut _;
@@ -309,11 +308,10 @@ pub(crate) fn upgrade(op: u32) -> Option<i64> {
 }
 
 /// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's and the class table's reads.
-pub(crate) fn status_button(op: u32, a: i64) -> Option<i64> {
-    let t = token();
-    let selected = || group(&t).and_then(|g| unit(&t, g.unit_handle(a as usize) as i64));
+pub(crate) fn status_button(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
+    let selected = || group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64));
     Some(match op {
-        EE_SCREENS_SB_OP_GROUP_COUNT => group(&t).map_or(-1, |g| g.len() as i64),
+        EE_SCREENS_SB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
         EE_SCREENS_SB_OP_UNIT => selected().is_some() as i64,
         EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
         EE_SCREENS_SB_OP_CLASS_PRESENT | EE_SCREENS_SB_OP_CLASS_GATE | EE_SCREENS_SB_OP_CLASS_NAME_ID => {
@@ -331,11 +329,10 @@ pub(crate) fn status_button(op: u32, a: i64) -> Option<i64> {
 /// The mouse modes' reads of the picked unit (`picked`, an `EEUnit*`) and of the first selected unit (`first`, an
 /// `EEComplexUnit*`): `EE_SCREENS_MF_OP_MD_UNIT` and `EE_SCREENS_MF_OP_MD_FIRST_FIELD`'s plain fields (the main game
 /// form's `EEMouseModeOp`; the visibility, attack, wonder set, range and caster reads stay the C++'s).
-pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64> {
+pub(crate) fn mouse_mode(call: &super::hud_direct::FormCallHead, op: u32, a: i64) -> Option<i64> {
     use crate::screens::mouse_modes::*;
-    let t = token();
-    // the C++ read through NULL pointers here; the views answer 0
-    let picked = || unit(&t, picked as i64);
+    let picked = || UnitView::of_id(&call.token, call.o.mPicked?);
+    let first = || UnitView::of_id(&call.token, call.o.mFirst?);
     let complex = || picked().and_then(|u| u.complex_unit());
     let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
@@ -358,18 +355,17 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
             complex().is_some_and(|u| capacity(&u) != u.complex_fields().mGarrisonCount) as i64
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_SAME_PLAYER) => {
-            let first = unit(&t, first as i64).and_then(|u| u.complex_unit());
+            let first = first().and_then(|u| u.complex_unit());
             (player(first) == player(complex())) as i64
         }
         (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_ALIVE) => {
-            unit(&t, first as i64).is_some_and(|u| u.hit_points() > 0) as i64
+            first().is_some_and(|u| u.hit_points() > 0) as i64
         }
         (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_HAS_COMPLEX) => {
-            unit(&t, first as i64).is_some_and(|u| u.complex_unit_handle() != 0) as i64
+            first().is_some_and(|u| u.complex_unit_handle() != 0) as i64
         }
         (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_CAN_RALLY) => {
-            unit(&t, first as i64).and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
-                as i64
+            first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint) as i64
         }
         _ => return None,
     })
@@ -418,18 +414,17 @@ pub(crate) fn command_units(op: u32, a: i64) -> Option<i64> {
 }
 
 /// The main game form's host (`EEUIFMainGame::HostOp`): its reads of the world and the local player.
-pub(crate) fn main_form(op: u32, a: i64) -> Option<i64> {
-    let t = token();
+pub(crate) fn main_form(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
     Some(match op {
-        EE_SCREENS_MF_OP_HAS_PLAYER => current(&t).is_some() as i64,
-        EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(&t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
-        EE_SCREENS_MF_OP_HAS_VIEWED => current(&t).is_some_and(|p| p.selected_viewed_unit_handle() != 0) as i64,
+        EE_SCREENS_MF_OP_HAS_PLAYER => current(t).is_some() as i64,
+        EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
+        EE_SCREENS_MF_OP_HAS_VIEWED => current(t).is_some_and(|p| p.selected_viewed_unit_handle() != 0) as i64,
         EE_SCREENS_MF_OP_RESOURCE => {
-            current(&t).map_or(0, |p| p.player().saved.mResourceCaps[(a + 2).clamp(0, 6) as usize] as i64)
+            current(t).map_or(0, |p| p.player().saved.mResourceCaps[(a + 2).clamp(0, 6) as usize] as i64)
         }
-        EE_SCREENS_MF_OP_VICTORY_ENABLED => ScreenWorld::new(&t).hud().is_some_and(|w| w.victory_enabled()) as i64,
-        EE_SCREENS_MF_OP_IN_CINEMATIC => ScreenWorld::new(&t).in_cinematic() as i64,
-        EE_SCREENS_MF_OP_GAME_RESULT => current(&t).map_or(0, |p| p.player().saved.mGameResult as i64),
+        EE_SCREENS_MF_OP_VICTORY_ENABLED => ScreenWorld::new(t).hud().is_some_and(|w| w.victory_enabled()) as i64,
+        EE_SCREENS_MF_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
+        EE_SCREENS_MF_OP_GAME_RESULT => current(t).map_or(0, |p| p.player().saved.mGameResult as i64),
         _ => return None,
     })
 }

@@ -132,15 +132,15 @@ impl ShimArg for &BoxCallHead {}
 impl ShimArg for &mut BoxCallHead {}
 
 #[cfg(test)]
-impl fmt::Debug for CursorRead {
+impl fmt::Debug for CursorRead<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("cursor")
     }
 }
 #[cfg(test)]
-impl ShimArg for &CursorRead {}
+impl ShimArg for &CursorRead<'_> {}
 #[cfg(test)]
-impl ShimArg for &mut CursorRead {}
+impl ShimArg for &mut CursorRead<'_> {}
 
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
