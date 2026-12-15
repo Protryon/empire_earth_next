@@ -64,8 +64,7 @@ pub(crate) fn scenario_element(
     list: ee_sim::scenario::lists::ScenarioElementKind,
     index: u32,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    let manager = current_manager()?;
-    ee_sim::scenario::store::with_manager(manager, |m| m.lists.list(list).get(index as usize).copied())?
+    ee_sim::scenario::store::current_lists(|lists| lists.list(list).get(index as usize).copied())
 }
 
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
@@ -241,19 +240,15 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             store::with_mut(|s| s.delete_trigger_entry(eid(), k, i[0] as u32 as usize));
             0
         }
-        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => {
-            let c = scenario_entry(ScenarioElementKind::Conditions, index(i[0]));
-            ScenarioElementId::from_raw(c as u64)
-                .and_then(|id| {
-                    store::with_condition(id, |cond| cond.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32)
-                })
-                .unwrap_or(false) as i32
+        EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(|lists| {
+            lists
+                .element(ScenarioElementKind::Conditions, index(i[0]) as usize)
+                .and_then(|e| e.as_condition())
+                .is_some_and(|c| c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32) as i32
+        }),
+        EE_SCREENS_SETRX_CONDITION_COUNT => {
+            store::current_lists(|lists| lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
         }
-        EE_SCREENS_SETRX_CONDITION_COUNT => current_manager()
-            .and_then(|mid| {
-                store::with_manager(mid, |mgr| mgr.lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
-            })
-            .unwrap_or(0),
         GET_CONDITIONS => store::with_trigger(eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
         GET_EFFECTS => store::with_trigger(eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),
         SET_ON => {

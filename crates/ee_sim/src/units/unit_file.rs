@@ -39,7 +39,7 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: i32, major: u32, min
         major,
         minor,
         spare,
-        loading_scenario: load && crate::scenario::store::with(crate::scenario::store::ScenarioStore::loading_scenario),
+        loading_scenario: load && crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()),
     };
     let input = EeUnitsUnitSaveIn {
         major,

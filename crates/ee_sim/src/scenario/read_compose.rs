@@ -141,7 +141,9 @@ mod tests {
         let id = store::new_element(Kind::Objects);
         store::with_manager_mut(manager, |m| m.lists.list_mut(Kind::Objects).push(id));
         store::set_element_id(id, 42);
-        let lookup = |number, check| store::with(|s| token_object(s, manager, number, check));
+        let lookup = |number, check| {
+            crate::scenario::world_views::read_world(|world| token_object(world.scenario(), manager, number, check))
+        };
         assert_eq!(token_count(lookup(0, false), |_| unreachable!()), None);
         assert_eq!(token_count(lookup(42, true), |_| unreachable!()), None);
         assert_eq!(first_unit_type(None, |_| unreachable!()), -1);
@@ -158,7 +160,10 @@ mod tests {
             false
         });
         assert_eq!(count, Some(2));
-        assert_eq!(store::with(|s| token_value(s, manager, 42)), (12, true, 0x8000_0055));
+        assert_eq!(
+            crate::scenario::world_views::read_world(|world| token_value(world.scenario(), manager, 42)),
+            (12, true, 0x8000_0055)
+        );
         assert_eq!(
             first_unit_type(Some(id), |unit| {
                 assert_eq!(unit, 0x8000_0055);
