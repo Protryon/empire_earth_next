@@ -1641,6 +1641,44 @@ impl<'a> TreeWalk<'a> {
         Self { owner, game, recording, t: Tree(id), walks: Default::default(), epoch_steps: Vec::new() }
     }
 }
+#[cfg(not(test))]
+fn read_store_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    f: impl FnOnce(&store::TechStore, &crate::World) -> R,
+) -> R {
+    store::with_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), f)
+}
+
+#[cfg(test)]
+fn read_store_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    f: impl FnOnce(&store::TechStore, &crate::World) -> R,
+) -> R {
+    match owner {
+        Some(owner) => store::with_in(owner, f),
+        None => store::with(f),
+    }
+}
+
+#[cfg(not(test))]
+fn write_store_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    f: impl FnOnce(&mut store::TechStore) -> R,
+) -> R {
+    store::with_mut_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), f)
+}
+
+#[cfg(test)]
+fn write_store_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    f: impl FnOnce(&mut store::TechStore) -> R,
+) -> R {
+    match owner {
+        Some(owner) => store::with_mut_in(owner, f),
+        None => store::with_mut(f),
+    }
+}
+
 impl TreeRecords for TreeWalk<'_> {
     fn tree(&self) -> Tree {
         self.t
@@ -1649,16 +1687,10 @@ impl TreeRecords for TreeWalk<'_> {
         self.game.verify_failed(line)
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(|w| f(w.tech(), w)),
-            None => store::with(f),
-        }
+        read_store_for(self.owner, f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(|w| f(w.tech_mut())),
-            None => store::with_mut(f),
-        }
+        write_store_for(self.owner, f)
     }
 }
 impl TechHost for TreeWalk<'_> {
@@ -1777,16 +1809,10 @@ impl TreeRecords for Archive<'_> {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(|w| f(w.tech(), w)),
-            None => store::with(f),
-        }
+        read_store_for(self.owner, f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(|w| f(w.tech_mut())),
-            None => store::with_mut(f),
-        }
+        write_store_for(self.owner, f)
     }
 }
 impl TechFile for Archive<'_> {
@@ -1804,7 +1830,6 @@ impl TechFile for Archive<'_> {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn load_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
@@ -1815,6 +1840,12 @@ pub(crate) fn load_player_tree_in(
     tree_load(&mut Archive { owner: Some(owner), tree, file }, tree, major, minor)
 }
 
+#[cfg(not(test))]
+pub(crate) fn load_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx, version: (u32, u32)) -> i32 {
+    load_player_tree_in(&crate::astar::world_view::RegisteredWorld, id, file, version)
+}
+
+#[cfg(test)]
 pub(crate) fn load_player_tree(
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,
@@ -1824,7 +1855,6 @@ pub(crate) fn load_player_tree(
     tree_load(&mut Archive { owner: None, tree, file }, tree, major, minor)
 }
 
-#[allow(dead_code)]
 pub(crate) fn save_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
@@ -1834,6 +1864,12 @@ pub(crate) fn save_player_tree_in(
     tree_save(&mut Archive { owner: Some(owner), tree, file }, tree)
 }
 
+#[cfg(not(test))]
+pub(crate) fn save_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
+    save_player_tree_in(&crate::astar::world_view::RegisteredWorld, id, file)
+}
+
+#[cfg(test)]
 pub(crate) fn save_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
     let tree = Tree(id);
     tree_save(&mut Archive { owner: None, tree, file }, tree)

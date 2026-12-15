@@ -22,13 +22,46 @@ pub fn from_handle(h: i64) -> Option<TechNodeId> {
     TechNodeId::from_raw(h as u64)
 }
 
+/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]) in `owner`.
+pub fn with_tree_in<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: usize,
+    f: impl FnOnce(&EeTechTreeFields) -> R,
+) -> R {
+    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
+    store::with_in(owner, |s, _| f(s.tree_fields(id)))
+}
+
 /// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
+#[cfg(not(test))]
+pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+    with_tree_in(&crate::astar::world_view::RegisteredWorld, t, f)
+}
+
+/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
+#[cfg(test)]
 pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
     let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
     store::with(|s, _| f(s.tree_fields(id)))
 }
 
+/// Reads a node's data in `owner`, if it has some.
+pub fn with_node_data_in<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    n: TechNodeId,
+    f: impl FnOnce(&TechNodeData) -> R,
+) -> Option<R> {
+    store::with_in(owner, |s, _| s.node_data(n).map(f))
+}
+
 /// Reads a node's data, if it has some.
+#[cfg(not(test))]
+pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
+    with_node_data_in(&crate::astar::world_view::RegisteredWorld, n, f)
+}
+
+/// Reads a node's data, if it has some.
+#[cfg(test)]
 pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
     store::with(|s, _| s.node_data(n).map(f))
 }
@@ -65,13 +98,39 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
     tree.map_or(0, |t| t.to_raw() as usize)
 }
 
+/// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0) in `owner`.
+pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, t: usize, id: i32) -> Option<TechNodeId> {
+    let tid = TechTreeId::from_raw(t as u64)?;
+    store::tree_get_in(owner, tid, id)
+}
+
 /// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
 pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
     let tid = TechTreeId::from_raw(t as u64)?;
     store::tree_get(tid, id)
 }
 
+/// The player's tree (`mTechnologies`; 0 for no player or no tree) in `owner`.
+pub fn player_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, player: usize) -> usize {
+    if player == 0 {
+        return 0;
+    }
+    store::with_in(owner, |_, world| {
+        crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player as u64), |p| {
+            tree_raw(p.objects.mTechnologies)
+        })
+        .unwrap_or(0)
+    })
+}
+
 /// The player's tree (`mTechnologies`; 0 for no player or no tree).
+#[cfg(not(test))]
+pub fn player_tree(player: usize) -> usize {
+    player_tree_in(&crate::astar::world_view::RegisteredWorld, player)
+}
+
+/// The player's tree (`mTechnologies`; 0 for no player or no tree).
+#[cfg(test)]
 pub fn player_tree(player: usize) -> usize {
     if player == 0 {
         return 0;
@@ -148,10 +207,11 @@ pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> 
 /// A player operation may re-enter the store, so retain only the class list.
 #[cfg(not(test))]
 pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, button: u32) {
-    let classes = owner.inspect(|w| w.tech().node_data(node).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
+    let classes =
+        store::with_in(owner, |s, _| s.node_data(node).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
     for class in classes {
-        let (player, old) = owner.inspect(|world| {
-            let f = world.tech().fields(node);
+        let (player, old) = store::with_in(owner, |s, world| {
+            let f = s.fields(node);
             let player = f.mTree.map_or(0, |t| tree_owner_in(world, t));
             (player, f.mButton.raw())
         });
@@ -165,17 +225,16 @@ pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: 
         );
     }
     let new = ee_data::db_tables::buttons().at(button as usize);
-    owner.update(|w| {
-        w.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+    store::with_mut_in(owner, |s| {
+        s.fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
     });
 }
 
+/// Release the epoch's recorded classes before the node's own media. Keep the
+/// list populated until callbacks have finished, as in the original epoch walk.
 #[cfg(not(test))]
-fn unload_media_with(owner: Option<&dyn crate::world::game_hooks::GameWorld>, node: TechNodeId, player: usize) {
-    let loaded = match owner {
-        Some(owner) => owner.inspect(|w| w.tech().lists(node).map(|l| l.loaded.clone())),
-        None => store::with(|s, _| s.lists(node).map(|l| l.loaded.clone())),
-    };
+pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, player: usize) {
+    let loaded = store::with_in(owner, |s, _| s.lists(node).map(|l| l.loaded.clone()));
     if let Some(classes) = loaded {
         for class in classes {
             crate::units::host_fwd::player_class_media(
@@ -184,33 +243,17 @@ fn unload_media_with(owner: Option<&dyn crate::world::game_hooks::GameWorld>, no
                 crate::units::upgrade_media::Request::Unload,
             );
         }
-        match owner {
-            Some(owner) => owner.update(|w| w.tech_mut().lists_mut(node).expect("an epoch's lists").loaded.clear()),
-            None => store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear()),
-        }
+        store::with_mut_in(owner, |s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
     }
-    let tree = match owner {
-        Some(owner) => owner.inspect(|world| crate::tech::nodes::BoundTree::of_node(world, node)),
-        None => store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node)),
-    };
+    let tree = store::with_in(owner, |_, world| crate::tech::nodes::BoundTree::of_node(world, node));
     if let Some(tree) = tree {
-        match owner {
-            Some(owner) => tree.walk_in(owner).node_media(node, player, false),
-            None => tree.walk().node_media(node, player, false),
-        }
+        tree.walk_in(owner).node_media(node, player, false);
     }
-}
-
-/// Release the epoch's recorded classes before the node's own media. Keep the
-/// list populated until callbacks have finished, as in the original epoch walk.
-#[cfg(not(test))]
-pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, player: usize) {
-    unload_media_with(Some(owner), node, player);
 }
 
 #[cfg(not(test))]
 pub fn unload_media(node: TechNodeId, player: usize) {
-    unload_media_with(None, node, player);
+    unload_media_in(&crate::astar::world_view::RegisteredWorld, node, player);
 }
 
 /// Tree predicates use only the selected records, including in headless worlds.
@@ -461,5 +504,96 @@ mod tests {
         assert_eq!((t.epochs().len(), t.epoch(0), t.epoch(1), t.epoch(-1)), (1, Some(e), None, None));
         assert_eq!(t.take_epochs(), vec![e]);
         assert!(t.mEpochs.is_none());
+    }
+
+    #[test]
+    fn two_world_owners_isolate_store_and_tree_object_queries_without_global_hooks() {
+        use crate::tech::{civ, nodes::EeTechTreeRecord, tech_ids};
+        use crate::world::unit_class_fields::ButtonHandle;
+
+        let first = TestOwner::new();
+        let second = TestOwner::new();
+        let setup = |owner: &dyn GameWorld, (cur_epoch, food_cost): (i32, i32), title: i32| {
+            let (tree, epoch, node) = store::with_mut_in(owner, |s| {
+                s.begin_database();
+                let db = s.global_tree();
+                let e = s.prepare_epoch(db, 1);
+                s.load_database_epoch(
+                    e,
+                    tech_ids::DatabaseEntry {
+                        record: EeTechTreeRecord { mID: 1, mTitleID: title, ..Default::default() },
+                        classes: vec![],
+                        button: ButtonHandle::NONE,
+                    },
+                );
+                let n = s.prepare_node(e);
+                s.load_database_node(
+                    n,
+                    tech_ids::DatabaseEntry {
+                        record: EeTechTreeRecord {
+                            mID: 1074,
+                            mCost2: food_cost,
+                            mBuildTime: food_cost + 10,
+                            ..Default::default()
+                        },
+                        classes: vec![17],
+                        button: ButtonHandle::NONE,
+                    },
+                );
+                s.index_database_node(e, 1, n);
+                s.finish_database(db, cur_epoch + 2);
+                s.tree_fields_mut(db).mCurrentEpoch = cur_epoch;
+                s.civ_mut().powers_category = food_cost as u32;
+                (db, e, n)
+            });
+            let player_addr = owner.update(|w| {
+                let slot = crate::ids::PlayerId::new(1).expect("player slot 1");
+                let mut player = Box::new(crate::world::Player::new());
+                player.objects.mTechnologies = Some(tree);
+                let addr = player.as_handle() as usize;
+                w.set_player(slot, player);
+                addr
+            });
+            (tree, epoch, node, player_addr)
+        };
+
+        let (tree_a, _epoch_a, node_a, player_a) = setup(&first, (2, 120), 41001);
+        let (tree_b, _epoch_b, node_b, player_b) = setup(&second, (5, 340), 42001);
+        // Independent arenas allocate identical generational IDs, proving queries stay scoped to `owner`.
+        assert_eq!(tree_a, tree_b);
+        assert_eq!(node_a, node_b);
+
+        assert_eq!(tech_ids::epoch_count_in(&first), 4);
+        assert_eq!(tech_ids::epoch_count_in(&second), 7);
+        assert_eq!(tech_ids::epoch_of_in(&first, 1074), 1);
+        assert_eq!(tech_ids::epoch_title_id_in(&first, 1), 41001);
+        assert_eq!(tech_ids::epoch_title_id_in(&second, 1), 42001);
+        assert_eq!(civ::catalog_in(&first).powers_category, 120);
+        assert_eq!(civ::catalog_in(&second).powers_category, 340);
+
+        let raw_a = tree_raw(Some(tree_a));
+        let raw_b = tree_raw(Some(tree_b));
+        assert_eq!(player_tree_in(&first, player_a), raw_a);
+        assert_eq!(player_tree_in(&second, player_b), raw_b);
+        assert_eq!(player_tree_in(&first, 0), 0);
+
+        assert_eq!(with_tree_in(&first, raw_a, |t| t.mCurrentEpoch), 2);
+        assert_eq!(with_tree_in(&second, raw_b, |t| t.mCurrentEpoch), 5);
+        assert_eq!(tree_get_in(&first, raw_a, 1074), Some(node_a));
+        assert_eq!(tree_get_in(&second, raw_b, 1074), Some(node_b));
+        assert_eq!(with_node_data_in(&first, node_a, |d| d.fields.mCosts[2]), Some(120));
+        assert_eq!(with_node_data_in(&second, node_b, |d| d.fields.mCosts[2]), Some(340));
+        assert_eq!(store::data_fields_in(&first, node_a).unwrap().mBuildTime, 130);
+        assert_eq!(store::data_fields_in(&second, node_b).unwrap().mBuildTime, 350);
+
+        // Mutating `first` via `store::with_mut_in` leaves `second` untouched.
+        store::with_mut_in(&first, |s| {
+            s.fields_mut(node_a).mIsResearched = true;
+            s.tree_fields_mut(tree_a).mCurrentEpoch = 3;
+        });
+        assert!(store::fields_in(&first, node_a).mIsResearched);
+        assert!(!store::fields_in(&second, node_b).mIsResearched);
+        assert_eq!(store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 3);
+        assert_eq!(store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 5);
     }
 }
