@@ -329,19 +329,23 @@ impl MapSource {
     }
 }
 
-/// Drawing selection outlines can cross an arbitrary number of continent
-/// queries. Complete the visibility change together with the final map edit,
-/// including when the original map has gone away.
-pub(super) enum MapWrite {
+/// Couple map access to its world-side update, even if the installed
+/// map has disappeared. No host callbacks run while selecting the map.
+pub(crate) enum MapWrite<'a> {
     Plain(MapSource),
+    BindGenerator { installed: u64, generator: &'a mut crate::rmap::object::RandomMap },
     ShowOutlines(Option<u64>),
     ClearOutlines,
 }
 
-impl MapWrite {
+impl MapWrite<'_> {
     fn target(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
         let source = match self {
             Self::Plain(source) => source,
+            Self::BindGenerator { installed, generator } => {
+                generator.bind_script_tables(world);
+                MapSource::Installed(installed)
+            }
             Self::ShowOutlines(handle) => {
                 world.groups_mut().areas_shown = true;
                 MapSource::Installed(handle?)
@@ -361,7 +365,7 @@ impl MapWrite {
         }
     }
 
-    pub(super) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
+    pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         crate::world::game_hooks::with_world_mut(|world| self.target(world).map(f))
     }
 }

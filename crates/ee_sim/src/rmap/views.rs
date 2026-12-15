@@ -10,10 +10,13 @@ use crate::units::rec::MapSource;
 
 /// The installed map can be distinct from the most recently created one when
 /// the editor tests a scenario. Resolve the requested handle on every pass.
-pub fn dimensions(map: usize) -> (i64, i64, i64) {
-    MapSource::Installed(map as u64)
-        .read(|_, m| (m.rts.mL195610 as i64, m.rts.mL195614 as i64, m.size()))
-        .unwrap_or_default()
+pub(super) fn dimensions(m: &crate::world::Map) -> crate::app::map::EeAppMapDims {
+    crate::app::map::EeAppMapDims {
+        size: m.rts.mSize,
+        l195610: m.rts.mL195610,
+        l195614: m.rts.mL195614,
+        ..Default::default()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -147,7 +150,8 @@ mod tests {
     fn the_map_tiles_classes_units_and_players_from_the_views() {
         let f = fixture();
         let map = f.map_addr;
-        assert_eq!(dimensions(map), (7, 8, 2));
+        let dims = MapSource::Installed(map as u64).read(|_, m| dimensions(m)).unwrap();
+        assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
         assert_eq!(tile(map, 1, 0), None);
         assert_eq!(tile(map, -1, 0), None);
         assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
@@ -156,7 +160,7 @@ mod tests {
         assert_eq!(start_location(map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
         assert_eq!(start_location(map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
         assert_eq!(tile(usize::MAX, 0, 0), None);
-        assert_eq!(dimensions(usize::MAX), (0, 0, 0));
+        assert!(MapSource::Installed(u64::MAX).read(|_, m| dimensions(m)).is_none());
         let mut names = Vec::new();
         let slots = crate::world::unit_class::with_class_table(|table| classes(table, &mut names));
         let c = slots[0].unwrap();
