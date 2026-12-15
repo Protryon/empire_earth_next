@@ -172,11 +172,8 @@ pub enum TimerUpdate {
     Extend { delay: i32 },
 }
 
-pub fn queue_time_left(unit: u64, index: usize) -> u32 {
-    crate::units::rec::with_world_unit(unit, |world, _, u| {
-        u.owned_goal_queue(index).map_or(0, |q| q.time_left(game_time(world)))
-    })
-    .unwrap_or(0)
+pub fn queue_time_left(world: &crate::World, unit: &crate::world::Unit, index: usize) -> u32 {
+    unit.owned_goal_queue(index).map_or(0, |q| q.time_left(game_time(world)))
 }
 
 /// Queue edits resolve the current owner on every operation. Ownership and
@@ -854,6 +851,9 @@ mod tests {
             QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
             let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
             assert_eq!(current.time_left(now), remaining);
+            let owner = world.units().get(id).unwrap();
+            assert_eq!(queue_time_left(&world, owner, 0), remaining);
+            assert_eq!(queue_time_left(&world, owner, 1), 0);
             assert_eq!(current.goals, [6, 8, 9]);
         }
         assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);

@@ -135,9 +135,6 @@ impl UcHost for Mock {
         77
     }
 
-    fn sound_active(&self, _: u64) -> bool {
-        self.playing.is_some()
-    }
     fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
         Default::default()
     }
@@ -285,8 +282,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, _unit: u64) -> (u32, u32) {
-        (self.clock.number, self.number)
+    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+        self.playing.map(|_| (self.clock.number, self.number, self.unit_audio(unit)))
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant

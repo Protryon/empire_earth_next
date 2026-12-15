@@ -556,8 +556,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, _unit: u64) -> (u32, u32) {
-        (self.clock.number, self.number)
+    fn sound_schedule(&self, _: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+        None
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -583,9 +583,14 @@ impl UcHost for Mock {
         self.clock.ms
     }
 
-    fn trail_timer(&mut self, unit: u64) -> (i32, i32) {
+    fn advance_trail(&mut self, unit: u64) -> bool {
         self.trail_reads.push(unit);
-        (self.trail, self.clock.ms)
+        if self.trail <= 0 {
+            return false;
+        }
+        let left = super::uc_body::trail_remaining(self.trail, self.clock.ms);
+        self.edit_unit(unit, UnitEdit::TrailTimer(left));
+        true
     }
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         self.trail_emissions.push((class, unit, self.edits.len()));
