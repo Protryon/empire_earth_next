@@ -20,7 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 pub trait PlacementHost {
     fn create_unit(&mut self, class: u64, player: u64, tile: (i64, i64)) -> u64;
@@ -195,11 +195,19 @@ fn anchor(h: &mut dyn UnitOrders, p: &PlayerView<'_>) -> u64 {
     first
 }
 
-fn producer(t: &WorldRead, id: u32) -> u64 {
-    if id == 0 {
-        return 0;
+/// The previous producer, its replacement class and the placement origin must
+/// belong to the same arena. Never retain these borrows across placement.
+fn producer_plan(
+    world: &crate::World,
+    anchor: &crate::world::Unit,
+    id: u32,
+    index: usize,
+) -> Option<(u64, (i64, i64))> {
+    if producer_in(world, id) != 0 {
+        return None;
     }
-    UnitView::by_id(t, id).filter(on_map).map_or(0, |u| u.complex_unit_handle())
+    let class = world.unit_classes().handle_at(index)?;
+    Some((class, (i64::from(anchor.rts.mTileX), i64::from(anchor.rts.mTileY))))
 }
 
 /// `EECanPlaceOnTile(player, NULL, type, x, y, false, 1, NULL)` (uu_ffi.rs; never in a unit test).
@@ -221,8 +229,7 @@ fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
     }
 }
 
-fn find_spot(t: &WorldRead, world: WorldView<'_>, player: u64, ty: i64, anchor: u64) -> Option<(i64, i64)> {
-    let (cx, cy) = crate::units::rec::unit_view(t, anchor)?.tile_xy();
+fn find_spot(world: WorldView<'_>, player: u64, ty: i64, (cx, cy): (i64, i64)) -> Option<(i64, i64)> {
     // Re-read the published map after every placement callback.
     let map = world.map()?;
     ring_tiles(cx, cy, 40)
@@ -240,12 +247,14 @@ fn make_producers(
     finish: &mut impl FnMut(u64),
 ) {
     for (i, &ty) in PRODUCER_TYPES.iter().enumerate() {
-        if producer(t, producers[i]) != 0 {
+        let Some((class, origin)) =
+            crate::units::rec::with_world_unit(anchor, |w, unit| producer_plan(w, unit, producers[i], ty as usize))
+                .flatten()
+        else {
             continue;
-        }
-        let Some(class) = ClassView::by_index(t, ty as usize) else { continue };
-        let Some((x, y)) = find_spot(t, world, player, ty, anchor) else { continue };
-        let id = create(h, t, class.handle(), player, (x, y), finish);
+        };
+        let Some((x, y)) = find_spot(world, player, ty, origin) else { continue };
+        let id = create(h, t, class, player, (x, y), finish);
         if id != 0 {
             producers[i] = id as u32;
         }
@@ -372,7 +381,7 @@ impl UnitSweep {
             }
         }
         let (mut made, mut failed) = (0, 0);
-        let classes = ClassView::count(t);
+        let mut class_count = None;
         for p in 1..n {
             if anchors[p] == 0 {
                 continue;
@@ -389,13 +398,20 @@ impl UnitSweep {
                 continue;
             }
             let town = anchors[q];
-            let carrier = producer(t, producers[q][CARRIER]);
-            let dock = producer(t, producers[q][DOCK]);
-            let space = producer(t, producers[q][SPACE_CARRIER]);
-            let mut candidates = (((p + call as usize) & 1)..classes).step_by(2);
-            while let Some(Production { class: handle, index: c, domains, from, before }) =
+            // Freeze the class range for the sweep and targets for this player.
+            // No callback precedes the first candidate scan. Subsequent scans
+            // still resolve each class and producer afresh after every order.
+            let mut scan = None;
+            while let Some((Production { class: handle, index: c, domains, from, before }, [carrier, dock, space])) =
                 crate::world::game_hooks::with_world(|w| {
-                    next_production(w, player, anchors[p], &producers[p], &mut candidates, &mut failed)
+                    let (candidates, targets) = scan.get_or_insert_with(|| {
+                        let end = *class_count.get_or_insert_with(|| w.class_count());
+                        let candidates = (((p + call as usize) & 1)..end).step_by(2);
+                        let targets = [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, producers[q][i]));
+                        (candidates, targets)
+                    });
+                    next_production(w, player, anchors[p], &producers[p], candidates, &mut failed)
+                        .map(|production| (production, *targets))
                 })
             {
                 if !produce(h, from, handle) {

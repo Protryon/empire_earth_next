@@ -181,14 +181,11 @@ impl MoveHost for ClsGame {
         );
         point(p)
     }
-    fn add_path_attempts(&mut self, goal: u64, n: i32) {
-        crate::world::game_hooks::with_world_mut(|w| goal_obj::goal_add_path_attempts_in(w, goal, n));
-    }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
         crate::combat::goal_attack::ee_combat_attack_of(goal).sidestep as u32
     }
-    fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        crate::combat::goal_attack::set_sidestep_count(goal, n);
+    fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
+        change.apply(attack);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
@@ -306,8 +303,10 @@ impl MoveHost for ClsGame {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         let avoids = crate::units::player_kind::avoids_enemies(rec::unit_player_handle(unit), unit);
         let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
-        self.add_path_attempts(goal, 1);
-        let from = tile_of(unit);
+        let from = crate::world::game_hooks::with_world_mut(|world| {
+            goal_obj::goal_add_path_attempts_in(world, goal, 1);
+            rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+        });
         crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
             unit,
             from: (from.0 as i32, from.1 as i32),
