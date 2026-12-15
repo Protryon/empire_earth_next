@@ -166,12 +166,14 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(token: EffectScope<'_>) {
+pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
     let m = (w.current)();
     if m.is_null() {
         return;
     }
+    let session = mgr::session(m);
+    let token = EffectScope { world, session: &session };
     let tags = [EFSW, EFST, EFMU];
     (w.capture)(EeGfxCaptureOp::Only(&tags));
     (w.capture)(EeGfxCaptureOp::Exclusive(true));
@@ -280,7 +282,7 @@ fn sweep_case(
     let result = mgr::create_with(token, m, &args, &mut handle);
     GraphicEffect(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     let made = mgr::ee_gfx_manager_find(m, handle);
     let (mut load, mut repair) = (-1, -1);
@@ -315,12 +317,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     if handle != 0 {
         mgr::ee_gfx_manager_destroy(m, handle);
     }
-    mgr::ee_gfx_manager_update(token, m);
+    mgr::ee_gfx_manager_update(token.world, m);
     let mut words = vec![
         kind as u32,
         row,

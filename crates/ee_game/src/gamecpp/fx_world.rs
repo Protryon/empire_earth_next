@@ -58,7 +58,15 @@ pub(crate) struct GameEffects;
 
 impl ee_sim::world::effects::Effects for GameEffects {
     fn create(&self, request: &EffectRequest) -> EffectCreated {
-        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.effects(), request))
+        crate::sim_world::WorldScope::with_current(|scope| {
+            RenderEffects::create(
+                ee_render::gfx::effect_reads::EffectScope {
+                    world: scope.token(),
+                    session: &crate::sim_world::shared(),
+                },
+                request,
+            )
+        })
     }
     fn destroy(&self, handle: EffectHandle) {
         RenderEffects::destroy(handle)
@@ -123,16 +131,16 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.effects(), m, f, major, minor)
+                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
                     }) as i32
                 } else {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_load(scope.effects(), m, f, major, minor)
+                        ee_gfx_manager_load(scope.token(), m, f, major, minor)
                     }) as i32
                 }
             }
             FwCmd::ManagerCreate(m, a, handle) => {
-                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.effects(), m, a, handle))
+                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
                     as i32
             }
         }
