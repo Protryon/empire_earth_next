@@ -25,8 +25,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use crate::units::player_native::PlayerMutation;
+use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
 use crate::units::player::{trunc_long, EeUnitsPlayerFields, Player, PlayerHost};
@@ -764,10 +763,24 @@ impl HeroCounts {
     }
 }
 
-struct CountHeroes;
-impl super::player::PlayerQuery for CountHeroes {
-    type Output = HeroCounts;
-    fn read(self, w: &crate::World, player: u64) -> HeroCounts {
+struct RecountHeroes(u64);
+impl PlayerMutation for RecountHeroes {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        let counts = HeroCounts::scan(w, self.0);
+        counts.save(&mut w.player_by_handle_mut(self.0).expect("roster player").fields);
+    }
+}
+
+impl HeroCounts {
+    fn save(self, f: &mut EeUnitsPlayerFields) {
+        f.mNumHeroes = self.living;
+        f.mNumHeroesInProduction = self.in_production;
+        f.mNumTeleporters = self.teleporters;
+    }
+
+    fn scan(w: &crate::World, player: u64) -> Self {
+        use super::player::PlayerQuery;
         let mut counts = HeroCounts::default();
         let Some(owner) = w.player_by_handle(player) else {
             return counts;
@@ -808,24 +821,16 @@ impl super::player::PlayerQuery for CountHeroes {
 /// slot order without releasing the world between a scan and its writes.
 struct RecountRoster<'a>(&'a [u64]);
 
-impl RecountRoster<'_> {
-    fn update(self, world: &mut crate::World) {
-        use super::player::PlayerQuery;
+impl PlayerMutation for RecountRoster<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
         for &handle in self.0 {
             if handle != 0 {
-                let count = CountPopulation.read(world, handle);
+                let count = Population::scan(world, handle);
                 let player = world.player_by_handle_mut(handle).expect("roster player");
                 count.save(&mut player.saved);
             }
         }
-    }
-}
-
-#[cfg(not(test))]
-impl PlayerMutation for RecountRoster<'_> {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        self.update(world);
     }
 }
 
@@ -836,10 +841,8 @@ pub fn recount_roster(players: &[u64]) {
     }
 }
 
-struct CountPopulation;
-impl super::player::PlayerQuery for CountPopulation {
-    type Output = Population;
-    fn read(self, w: &crate::World, player: u64) -> Population {
+impl Population {
+    fn scan(w: &crate::World, player: u64) -> Self {
         let mut result = Population::default();
         let Some(p) = w.player_by_handle(player) else {
             return result;
@@ -1145,9 +1148,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::RecountPopulation`: over the living complex units, the population (but the units in a fortress),
     /// the end-of-game count (the first parts of the vital units, the buildings built) and the vital buildings.
     pub fn recount_population(&mut self) {
-        use super::player::{PlayerBacking, PlayerQuery};
-        let count = match &self.backing {
-            PlayerBacking::World(handle) => CountPopulation.query(*handle),
+        use super::player::PlayerBacking;
+        match &self.backing {
+            PlayerBacking::World(handle) => RecountRoster(std::slice::from_ref(handle)).apply(),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut result = Population::default();
@@ -1160,20 +1163,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     result.count(&info, fortress);
                     unit = self.h.next_complex(unit);
                 }
-                result
+                self.saved_mut(|s| result.save(s));
             }
             #[cfg(not(test))]
             PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        self.saved_mut(|s| count.save(s));
+        }
     }
 
     /// The player's tree and all production queues are read-only during
-    /// this scan. Publish all three counts together after dropping the read.
+    /// this scan. Publish all three counts together in the same world edit.
     pub fn recount_heroes_and_teleporters(&mut self) {
-        use super::player::{PlayerBacking, PlayerQuery};
-        let counts = match &self.backing {
-            PlayerBacking::World(handle) => CountHeroes.query(*handle),
+        use super::player::PlayerBacking;
+        match &self.backing {
+            PlayerBacking::World(handle) => RecountHeroes(*handle).apply(),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut counts = HeroCounts::default();
@@ -1206,16 +1208,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         }),
                     );
                 }
-                counts
+                self.fields_mut(|f| counts.save(f));
             }
             #[cfg(not(test))]
             PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        self.fields_mut(|f| {
-            f.mNumHeroes = counts.living;
-            f.mNumHeroesInProduction = counts.in_production;
-            f.mNumTeleporters = counts.teleporters;
-        });
+        }
     }
 
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
