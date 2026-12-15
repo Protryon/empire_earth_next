@@ -178,8 +178,11 @@ pub enum Query {
     LastResource,
     WeaponTag,
     HasSound,
+    #[cfg(test)]
     NoHealEffect,
+    #[cfg(test)]
     NoConversion,
+    #[cfg(test)]
     FireEffect,
     HitPoints,
     Built,
@@ -584,8 +587,11 @@ impl Query {
             Self::LastResource => linked(cx.mLastResource),
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
             Self::HasSound => i64::from(cx.mSound.is_some()),
+            #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
+            #[cfg(test)]
             Self::NoConversion => i64::from(cx.mConversionEffect.mValue == u32::MAX),
+            #[cfg(test)]
             Self::FireEffect => i64::from(cx.mFireEffect.mValue),
             Self::HitPoints => i64::from(x.unit.mHitPoints),
             Self::Built => i64::from(cx.mIsBuilt),

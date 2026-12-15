@@ -654,27 +654,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
         super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index).live(unit)
     }
-    fn destroy_heal_effect(&mut self, unit: u64) {
-        if let Some((provider, handle)) =
-            super::rec::with_world_unit(unit, |w, _, u| (w.shared.effects, u.complex.mHealEffect.mValue))
-        {
-            provider.destroy(crate::world::effects::EffectHandle(handle));
-        }
-    }
-    fn destroy_fire_effect(&mut self, unit: u64) {
-        if let Some((provider, handle)) =
-            super::rec::with_world_unit(unit, |w, _, u| (w.shared.effects, u.complex.mFireEffect.mValue))
-        {
-            provider.destroy(crate::world::effects::EffectHandle(handle));
-        }
-    }
-    fn destroy_conversion_effect(&mut self, unit: u64) {
-        if let Some((provider, handle)) =
-            super::rec::with_world_unit(unit, |w, _, u| (w.shared.effects, u.complex.mConversionEffect.mValue))
-        {
-            provider.destroy(crate::world::effects::EffectHandle(handle));
-        }
-    }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32).raise(1);
     }
