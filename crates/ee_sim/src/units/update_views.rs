@@ -162,12 +162,21 @@ pub(super) enum PendingStore {
 }
 
 impl PendingStore {
-    #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64, class_handle: u64, note: (i32, i64, i64)) {
-        crate::world::game_hooks::with_world_mut(|world| {
+    pub(super) fn commit(
+        self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        class_handle: u64,
+        note: (i32, i64, i64),
+    ) {
+        let store = |world: &mut crate::World| {
             let note = world.shared.recording.active().then_some(note);
             self.commit_in(world, unit, class_handle, note);
-        })
+        };
+        match owner {
+            Some(owner) => owner.update(store),
+            None => crate::world::game_hooks::with_world_mut(store),
+        }
     }
 
     fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
@@ -359,6 +368,13 @@ mod tests {
             unit.unit.mHitPoints = 29;
         }
         UnitStore::LastHitPoints.commit_update(&owner, handle, 20, 0);
+        PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
+            Some(&owner),
+            handle,
+            0,
+            (ActionNote::SetPhysicsOrder as i32, 17, 0),
+        );
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mCurrentPhysicsOrder, 17);
         assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mLastHitPoints, 29);
     }
 

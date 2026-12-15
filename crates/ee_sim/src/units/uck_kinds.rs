@@ -259,10 +259,27 @@ pub mod game {
         action_in_scope(CaptureScope::default(), class, unit);
     }
     pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
-        match action_for(kinds(class)) {
+        dispatch_action(scope, None, class, unit, action_for(kinds(class)));
+    }
+
+    pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        let flags = owner.inspect(|world| {
+            crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| class_kinds_of(c.category() as u32))
+        });
+        dispatch_action(CaptureScope::default(), Some(owner), class, unit, action_for(flags));
+    }
+
+    fn dispatch_action(
+        scope: CaptureScope,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        class: u64,
+        unit: u64,
+        action: Action,
+    ) {
+        match action {
             Action::Missile => shots::missile_action(scope, class, unit),
             Action::Projectile => shots::projectile_action(scope, class, unit),
-            Action::Sequence(kind) => upd_entry::UpdateTarget::action_changed(unit, class, kind),
+            Action::Sequence(kind) => upd_entry::UpdateTarget::action_changed(owner, unit, class, kind),
         }
     }
 

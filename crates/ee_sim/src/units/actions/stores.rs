@@ -5,7 +5,7 @@ use crate::units::update_views::{PendingStore, UnitStore};
 impl ActionReads<'_> {
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
         #[cfg(not(test))]
-        edit.commit(self.host.unit, self.host.class, (tag as i32, value, 0));
+        edit.commit(self.owner, self.host.unit, self.host.class, (tag as i32, value, 0));
         #[cfg(test)]
         {
             let _ = edit;

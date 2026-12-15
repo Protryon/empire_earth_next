@@ -262,6 +262,8 @@ const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
 struct ActionReads<'a> {
     host: ActionHost<'a>,
     #[cfg(not(test))]
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    #[cfg(not(test))]
     random: &'a ee_base::random::RandomStream,
     #[cfg(not(test))]
     capture: Option<&'a crate::app::capture::Recording>,
@@ -1126,12 +1128,15 @@ impl ActionSequence {
     pub(super) fn run<'a>(
         self,
         host: ActionHost<'a>,
+        #[cfg(not(test))] owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
         #[cfg(not(test))] random: &'a ee_base::random::RandomStream,
         #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
         record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
     ) {
         let mut reads = ActionReads {
             host,
+            #[cfg(not(test))]
+            owner,
             #[cfg(not(test))]
             random,
             #[cfg(not(test))]

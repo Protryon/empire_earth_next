@@ -37,15 +37,24 @@ impl UpdateTarget {
         run.conversion_due
     }
 
-    pub(crate) fn action_changed(unit: u64, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn action_changed(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        class: u64,
+        sequence: crate::units::actions::ActionSequence,
+    ) {
         let host = crate::units::unit_queries::UnitQueries { unit, class };
-        let (target, random, capture) = host.inspect_target(|t| {
+        let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),
                 t.world.shared.random.clone(),
                 t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
             )
-        });
+        };
+        let (target, random, capture) = match owner {
+            Some(owner) => owner.inspect(|world| snapshot(host.resolve(world))),
+            None => host.inspect_target(snapshot),
+        };
         action_scope(
             target,
             |id| {
@@ -54,7 +63,10 @@ impl UpdateTarget {
                 }
             },
             |target| {
-                sequence.run(host, &random, capture.as_deref(), &mut || target.record(host));
+                sequence.run(host, owner, &random, capture.as_deref(), &mut || match owner {
+                    Some(owner) => owner.inspect(|world| world.update_record(target.id, target.unit)),
+                    None => target.record(host),
+                });
             },
             || {
                 if let Some(owner) = &capture {

@@ -998,8 +998,14 @@ pub mod game {
             )
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let complex = self.by_id(unit);
-            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(complex), complex);
+            let (complex, class) = self.owner.inspect(|world| {
+                let complex = world.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
+                let class = crate::units::rec::unit_in(world, complex)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, crate::world::UnitClass::as_handle);
+                (complex, class)
+            });
+            crate::units::uck_kinds::game::action_for_owner(self.owner, class, complex);
         }
         fn unit_halt(&mut self, unit: u32) {
             crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), self.by_id(unit))

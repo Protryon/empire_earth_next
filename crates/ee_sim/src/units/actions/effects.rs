@@ -300,7 +300,22 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            action_changed(class, unit);
+            match self.owner {
+                Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, unit),
+                None => action_changed(class, unit),
+            }
+        }
+    }
+    #[cfg(not(test))]
+    fn prepare_goal(
+        &self,
+        tag: ActionNote,
+        action: crate::units::rust_goal::GoalAction,
+    ) -> crate::units::goal_obj::GoalCall {
+        let unit = self.host.unit;
+        match self.owner {
+            Some(owner) => owner.update(|world| UnitStep::for_tick(world, unit).prepare_goal_action(tag, action)),
+            None => UnitStep::live(unit, |step| step.prepare_goal_action(tag, action)),
         }
     }
     pub(super) fn goal_step(&mut self) {
@@ -309,9 +324,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let call = UnitStep::live(unit, |step| {
-                step.prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step)
-            });
+            let call = self.prepare_goal(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
             call.invoke((unit, 0));
         }
     }
@@ -324,9 +337,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let call = UnitStep::live(unit, |step| {
-                step.prepare_goal_action(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw)
-            });
+            let call = self.prepare_goal(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
             call.invoke((unit, 0)) != 0
         }
     }
@@ -334,7 +345,10 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.note(ActionNote::GoalStartTime, 0, 0);
         #[cfg(not(test))]
-        UnitStep::live(self.host.unit, |step| step.start_action_goal());
+        match self.owner {
+            Some(owner) => owner.update(|world| UnitStep::for_tick(world, self.host.unit).start_action_goal()),
+            None => UnitStep::live(self.host.unit, |step| step.start_action_goal()),
+        }
     }
     pub(super) fn drop_path(&mut self) {
         self.drop_path_after(None);
