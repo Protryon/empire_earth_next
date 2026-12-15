@@ -168,20 +168,6 @@ pub fn try_load(handle: usize, load: bool) -> Option<i32> {
 pub fn load_media(handle: usize, load: bool) -> i32 {
     try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
 }
-#[cfg(not(test))]
-pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
-    crate::world::game_hooks::shared().sounds.one_shot(handle, params)
-}
-#[cfg(not(test))]
-pub(crate) fn volume(handle: u64) -> f32 {
-    crate::world::game_hooks::shared().sounds.volume(handle)
-}
-
-#[cfg(not(test))]
-pub(crate) fn play(handle: u64, playback: Playback) {
-    crate::world::game_hooks::shared().sounds.play(handle as usize, playback);
-}
-
 /// Keep the catalog that provided a link until playback. Only the handle
 /// crosses class callbacks, not a pinned sample row.
 pub struct Cue {

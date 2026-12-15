@@ -256,9 +256,15 @@ fn convert_target<H: ConversionHost + ?Sized>(
     if s.h.started(unit) {
         s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
     }
-    if let Some(sound) = s.h.conversion_sound(unit, stats, old_player) {
+    if let Some(sound) = s.h.conversion_sound(unit, ConversionSource { stats, old_player }) {
         s.h.play_full(sound);
     }
+}
+
+#[derive(Clone, Copy)]
+struct ConversionSource {
+    stats: u64,
+    old_player: u64,
 }
 
 trait ConversionHost: UcHost {
@@ -282,7 +288,7 @@ trait ConversionHost: UcHost {
     fn nearby(&self, at: [f32; 3]) -> Vec<u64>;
     fn seen(&self, unit: u64, other: u64) -> bool;
     fn started(&self, unit: u64) -> bool;
-    fn conversion_sound(&self, unit: u64, stats: u64, old_player: u64) -> Option<crate::units::audio::Cue>;
+    fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn temple(&self, class: u64) -> bool;
     fn swirl(&self, unit: u64) -> u32;
@@ -499,11 +505,6 @@ pub mod game {
         }
     }
 
-    #[derive(Clone, Copy)]
-    struct ConversionSource {
-        stats: u64,
-        old_player: u64,
-    }
     impl crate::units::cu_records::RecordQuery for ConversionSource {
         type Value = Option<audio::Cue>;
         fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
@@ -682,9 +683,9 @@ pub mod game {
         fn started(&self, unit: u64) -> bool {
             rec::with_unit(unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
         }
-        fn conversion_sound(&self, unit: u64, stats: u64, old_player: u64) -> Option<audio::Cue> {
+        fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
-            ConversionSource { stats, old_player }.live(unit)
+            source.live(unit)
         }
         fn play_full(&mut self, sound: audio::Cue) {
             sound.play(audio::Playback::Once([1., 0., 1.]));

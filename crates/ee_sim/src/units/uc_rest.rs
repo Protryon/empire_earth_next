@@ -128,7 +128,10 @@ pub trait UcRestRust {
     fn elevation_value(&mut self, row: i64) -> f32;
     fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
-    fn sample_volume(&mut self, sound: u64) -> f32;
+    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
+    fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
+        catalog.volume(sound)
+    }
     fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
     fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
 
@@ -276,14 +279,14 @@ pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
     sound: u64,
     outs: &mut SoundOuts<'_>,
 ) {
-    let owner = h.complex_handle(unit);
+    let (owner, catalog) = h.sound_source(unit);
     let point = if owner != 0 {
         position_of(&location(&mut UnitContext { h, class, unit: 0 }, owner))
     } else {
         let [x, y] = h.tile_coords(unit);
         [x as f32, y as f32, h.sound_height(unit)]
     };
-    let volume = if sound != 0 { h.sample_volume(sound) } else { 1.0 };
+    let volume = if sound != 0 { h.sample_volume(&catalog, sound) } else { 1.0 };
     [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
 }
 
@@ -657,6 +660,16 @@ pub mod game {
         base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
     }
 
+    #[derive(Clone, Copy)]
+    struct SoundSource;
+    impl crate::units::cu_records::RecordQuery for SoundSource {
+        type Value = (u64, std::sync::Arc<crate::units::audio::Sounds>);
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let owner = crate::units::rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle());
+            (owner, world.shared.sounds.clone())
+        }
+    }
+
     impl UcRestRust for Game {
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
@@ -705,8 +718,9 @@ pub mod game {
             crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
                 .unwrap_or_default()
         }
-        fn sample_volume(&mut self, sound: u64) -> f32 {
-            crate::units::audio::volume(sound)
+        fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
+            use crate::units::cu_records::RecordQuery;
+            SoundSource.live(unit)
         }
         fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(volume, point)

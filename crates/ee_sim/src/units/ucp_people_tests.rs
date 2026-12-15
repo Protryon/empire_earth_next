@@ -324,7 +324,11 @@ impl ConversionHost for Priest {
     fn started(&self, _: u64) -> bool {
         false
     }
-    fn conversion_sound(&self, _: u64, stats: u64, old_player: u64) -> Option<crate::units::audio::Cue> {
+    fn conversion_sound(
+        &self,
+        _: u64,
+        ConversionSource { stats, old_player }: ConversionSource,
+    ) -> Option<crate::units::audio::Cue> {
         assert_eq!(stats, 60);
         assert_eq!(old_player, 3);
         Some(crate::units::audio::Cue::mock(70))

@@ -47,7 +47,6 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).live(a)?,
             GoalOp::UnitPlayer => Query::Player.live(a)?,
             GoalOp::CurrentPlayer => Query::CurrentPlayer.live(a)?,
-            GoalOp::CreationSound => Query::CreationSound.live(a)?,
             GoalOp::NextPart => Query::NextPart.live(a)?,
             GoalOp::ComputerPlayer => Query::ComputerPlayer.live(a)?,
             GoalOp::HasCargo => Query::HasCargo(b).live(a)?,
@@ -162,7 +161,6 @@ enum Query {
     ClassAt(usize),
     Player,
     CurrentPlayer,
-    CreationSound,
     NextPart,
     ComputerPlayer,
     HasCargo(u64),
@@ -208,7 +206,6 @@ impl RecordQuery for Query {
             Self::ClassAt(index) => world.unit_classes().handle_at(index).unwrap_or(0) as i64,
             Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
             Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
-            Self::CreationSound => u()?.stats()?.links().mCreationSound.raw() as i64,
             Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
             Self::ComputerPlayer => u()?.player_in(world)?.computer_player_handle() as i64,
             Self::HasCargo(handle) => {

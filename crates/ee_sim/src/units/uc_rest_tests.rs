@@ -85,7 +85,10 @@ impl UcRestRust for Mock {
     fn sound_height(&mut self, _: u64) -> f32 {
         0.5
     }
-    fn sample_volume(&mut self, _: u64) -> f32 {
+    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
+        (self.complex_handle(unit), Default::default())
+    }
+    fn sample_volume(&mut self, _: &crate::units::audio::Sounds, _: u64) -> f32 {
         0.25
     }
     fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
