@@ -81,6 +81,8 @@ impl Session {
     pub(crate) fn with_shared(shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> Self {
         Self {
             shared,
+            inputs: Default::default(),
+            switches: Default::default(),
             traces: Default::default(),
             reflexes: Default::default(),
             inbox: Default::default(),
