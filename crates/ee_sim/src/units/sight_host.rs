@@ -53,7 +53,7 @@ impl SightHost for Game<'_> {
         crate::units::cu_more::game::center_offset(u, x, y)
     }
     fn current_player(&mut self) -> u64 {
-        self.world.map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
+        self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
     fn shared_los(&mut self, player: u64) -> bool {
         with_player(player, |p| p.shared_los())
@@ -75,7 +75,9 @@ impl SightHost for Game<'_> {
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
-        self.world.map_or(0, |w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
+        self.token
+            .view()
+            .map_or(0, |w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
     }
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
@@ -93,10 +95,10 @@ impl SightHost for Game<'_> {
         ts::sight_near(player, [x, y], radius, false, on);
     }
     fn num_players(&mut self) -> u32 {
-        self.world.map_or(0, |w| w.num_players() as u32)
+        self.token.view().map_or(0, |w| w.num_players() as u32)
     }
     fn player_at(&mut self, i: u32) -> u64 {
-        self.world.map_or(0, |w| w.player(i as usize).map_or(0, |p| p.handle()))
+        self.token.view().map_or(0, |w| w.player(i as usize).map_or(0, |p| p.handle()))
     }
 }
 
