@@ -507,6 +507,18 @@ impl<'a> ScenarioLists<'a> {
         self.store.element(*self.list(kind).get(index)?)
     }
 
+    pub fn area(&self, index: usize) -> Option<&'a EESMArea> {
+        self.element(ScenarioElementKind::Areas, index)?.as_area()
+    }
+
+    pub fn object(&self, index: usize) -> Option<&'a EESMObject> {
+        self.element(ScenarioElementKind::Objects, index)?.as_object()
+    }
+
+    pub fn object_by_id(&self, id: ScenarioElementId) -> Option<&'a EESMObject> {
+        self.store.element(id)?.as_object()
+    }
+
     pub fn trigger(&self, index: usize) -> Option<&'a EESMTrigger> {
         self.element(ScenarioElementKind::Triggers, index)?.as_trigger()
     }
@@ -706,6 +718,28 @@ fn dialog_portrait_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_resolves_the_current_area_but_keeps_the_original_object_generation() {
+        use ScenarioElementKind::{Areas, Objects};
+        let mut store = ScenarioStore::default();
+        let manager = store.new_manager();
+        let object = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
+        let area = store.new_element(Areas);
+        store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(area);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 0;
+        let lists = ScenarioLists::new(&store, Some(manager));
+        let row = lists.object(0).unwrap();
+        assert!(std::ptr::eq(row, lists.object_by_id(object).unwrap()));
+        assert!(lists.area(row.mFields.mArea as usize).is_some());
+        store.remove_element(area);
+        let _replacement = store.new_element(Areas);
+        let lists = ScenarioLists::new(&store, Some(manager));
+        assert!(lists.area(0).is_none());
+        assert!(lists.object_by_id(object).is_some());
+        assert!(lists.object_by_id(area).is_none());
+    }
 
     #[test]
     fn dialog_portrait_validates_class_slot_and_live_upgrade_in_its_world() {

@@ -229,8 +229,10 @@ pub mod game {
     }
 
     pub(crate) fn area_state(index: u32) -> Option<(bool, bool)> {
-        let id = current_element(lists::ScenarioElementKind::Areas, index as usize)?;
-        crate::scenario::store::with_area(id, |area| (area.mFields.is_unset(), area.mFields.is_off_map()))
+        store::current_lists(|lists| {
+            let area = &lists.area(index as usize)?.mFields;
+            Some((area.is_unset(), area.is_off_map()))
+        })
     }
 
     use crate::scenario::{
@@ -515,9 +517,8 @@ pub mod game {
     ) {
         use objeval::ObjectEdit;
         if let ObjectEdit::CopyParent(index) = edit {
-            let parent = current_element(lists::ScenarioElementKind::Objects, index)
-                .and_then(|id| store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
-                .unwrap_or_default();
+            let parent =
+                store::current_lists(|lists| lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone()));
             with_object(o, |obj| obj.mUnits.assign(&parent));
             return;
         }
@@ -540,18 +541,22 @@ pub mod game {
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
     /// the manager's object `a`; else None.
     fn object_read(ctx: &crate::scenario::host::ScenarioHostTarget<'_>, op: ScenarioRead) -> Option<i64> {
-        let indexed =
-            |i: i32| elem_ptr(current_element(lists::ScenarioElementKind::Objects, i as usize).expect("live object"));
-        let context = || ctx.host().object;
-        Some(match op {
-            ScenarioRead::ContextUnitCount => with_object(context(), |o| o.mUnits.len() as i64),
-            ScenarioRead::ContextUnitAt(a) => with_object(context(), |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
-            ScenarioRead::ObjectUnitCount(a) => with_object(indexed(a), |o| o.mUnits.len() as i64),
-            ScenarioRead::ObjectUnitAt(a, b) => {
-                with_object(indexed(a), |o| o.mUnits.as_slice()[b as usize] as u32 as i64)
-            }
+        let (object, unit) = match op {
+            ScenarioRead::ContextUnitCount => (None, None),
+            ScenarioRead::ContextUnitAt(index) => (None, Some(index)),
+            ScenarioRead::ObjectUnitCount(index) => (Some(index), None),
+            ScenarioRead::ObjectUnitAt(index, unit) => (Some(index), Some(unit)),
             _ => return None,
-        })
+        };
+        Some(store::current_lists(|lists| {
+            let object = match object {
+                Some(index) => lists.object(index as usize),
+                None => lists.object_by_id(elem_id(ctx.host().object)),
+            }
+            .expect("live object");
+            let units = object.mUnits.as_slice();
+            unit.map_or(units.len() as i64, |index| i64::from(units[index as usize]))
+        }))
     }
 
     /// Reads still needed after the world and player queries in `Host::read`.
@@ -572,8 +577,7 @@ pub mod game {
     }
 
     pub(crate) fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        let id = current_element(lists::ScenarioElementKind::Objects, index as u32 as usize)?;
-        crate::scenario::store::with_object(id, |o| o.mFields)
+        store::current_lists(|lists| lists.object(index as u32 as usize).map(|o| o.mFields))
     }
 
     fn host<'a, G: ScenarioGame>(
@@ -733,9 +737,11 @@ pub mod game {
         location: &mut [f32; 2],
         random: bool,
     ) -> bool {
-        let obj_fields = with_object(o, |obj| obj.mFields);
-        let record = current_element(lists::ScenarioElementKind::Areas, obj_fields.mArea as usize)
-            .and_then(|id| store::with_area(id, |area| area.mFields.record()));
+        let (obj_fields, record) = store::current_lists(|lists| {
+            let fields = lists.object_by_id(elem_id(o)).expect("live object").mFields;
+            let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
+            (fields, area)
+        });
         let mut ctx = EeScenarioHostContext::default();
 
         let mut h = host::<G>(&mut ctx, scene);
