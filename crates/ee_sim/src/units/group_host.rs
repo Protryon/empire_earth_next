@@ -330,7 +330,6 @@ impl GroupHost for GameGroups {
             })
         })
     }
-    }
     fn clear_area_outlines_if_shown(&mut self) {
         crate::units::rec::MapWrite::ClearOutlines.edit(|m| m.tile_runs.clear());
     }

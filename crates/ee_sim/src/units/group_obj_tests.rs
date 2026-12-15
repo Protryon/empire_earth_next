@@ -258,7 +258,6 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    }
     fn clear_area_outlines_if_shown(&mut self) {
         if std::mem::take(&mut self.areas_shown) {
             self.log.push("clear outlines".into());
