@@ -1033,6 +1033,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_staged_calamity_chunk_cannot_alias_the_live_session() {
+        use ee_sim::world::environment::Environment;
+        use std::sync::Arc;
+        let live = new_calamities();
+        let pending = new_calamities();
+        let first = Arc::new(Environment::default());
+        let second = Arc::new(Environment::default());
+        first.calamities.add_active(41, 2);
+        second.calamities.add_active(58, 1);
+        pch(live).owner = Some(first);
+        assert!(calamity_owner(pending).is_none());
+        let in_flight = calamity_owner(live).unwrap();
+        let retired = Arc::downgrade(&in_flight);
+        delete_calamities(live);
+        pch(pending).owner = Some(second);
+        assert_eq!(in_flight.calamities.active_handles(), [41]);
+        assert_eq!(calamity_owner(pending).unwrap().calamities.active_handles(), [58]);
+        drop(in_flight);
+        assert!(retired.upgrade().is_none());
+        delete_calamities(pending);
+    }
+
+    #[test]
     fn new_headers_own_distinct_names_media_and_chunk_lists() {
         let a = Header::new();
         let b = Header::new();
