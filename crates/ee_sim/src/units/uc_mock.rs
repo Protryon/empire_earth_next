@@ -786,12 +786,12 @@ impl UcHost for Mock {
             self.panel_resets += 1;
         }
     }
-    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        if (garrison && (self.healing.healing == 0 || self.passenger_count(unit) == 0)) || self.cinematic() {
+            return None;
+        }
         self.regeneration_reads.push(unit);
-        self.regeneration
-    }
-    fn healing_points(&mut self, _unit: u64) -> i32 {
-        self.healing.healing
+        Some(self.regeneration)
     }
     fn healing_input(&mut self, _unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         Some((self.garrison.get(index as usize).copied().flatten()?, self.healing))
