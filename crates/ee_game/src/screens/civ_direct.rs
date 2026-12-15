@@ -180,9 +180,8 @@ pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
         let (p, q) = (player(a), player(b));
         let left = p.map_or(0, |p| p.handle());
         let right = q.map_or(0, |q| q.handle());
-        let allied = ee_sim::world::player_fields::allied_with(left, right);
-        let enemy = p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0);
-        super::area_effect_host::relation_bits(left == right, allied, enemy)
+        let relation = ee_sim::world::player_fields::relation(left, right);
+        super::area_effect_host::relation_bits(left == right, relation.allied, relation.enemy)
     })
 }
 
