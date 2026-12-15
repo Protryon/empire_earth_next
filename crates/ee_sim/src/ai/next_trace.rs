@@ -355,12 +355,12 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
         let mut cursor = Scan::new(g.t, &g.me);
-        while let Some((u, c, k)) = cursor.next_matching(|world, u| {
+        while let Some((c, k)) = cursor.next_matching(|world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0 {
                 return None;
             }
-            Some((u, c, u.class_in(world)?))
+            Some((c, u.class_in(world)?))
         }) {
             let category = k.category();
             if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
@@ -685,7 +685,7 @@ fn sync_state(dump: Option<&mut Vec<u8>>) -> u32 {
     if !crate::world::game_hooks::is_installed() {
         return 0;
     }
-    crate::ai::ai_world(|w| {
+    crate::world::game_hooks::with_world(|w| {
         let Some(view) = WorldView::from_world(w) else { return 0 };
         let rts = view.rts();
         let slots = &rts.get().mPlayers;
