@@ -396,6 +396,8 @@ fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
 
 /// The ghosts cleared (the move's and the placement's end).
 fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+    #[cfg(test)]
+    let _ = owner;
     let guard = session.ghost_units.section.lock();
     #[cfg(not(test))]
     crate::gamecpp::world::clear_ghosts(owner);
