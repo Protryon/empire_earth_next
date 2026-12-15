@@ -1453,7 +1453,8 @@ pub mod game {
             }
         }
         fn line_of_sight(&mut self, unit: u64) -> f32 {
-            rec::with_unit_upgrade(unit, |u| u.fields.mLineOfSight).unwrap_or_default()
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            FloatField::LineOfSight.live(unit)
         }
         fn complex_sight_off(&mut self, unit: u64) {
             vc::game::sight_here(rec::complex_handle(unit), false);

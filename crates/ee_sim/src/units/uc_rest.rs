@@ -777,7 +777,8 @@ pub mod game {
             g.mMovesTogether.then_some(g.mInverseSpeed)
         }
         fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_unit_stats(unit, |s| s.mInverseMaxVelocity).unwrap_or_default()
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            FloatField::InverseMaxVelocity.live(unit)
         }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(

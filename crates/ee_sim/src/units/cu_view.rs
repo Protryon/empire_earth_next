@@ -193,7 +193,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
     }
     fn attack_of(&mut self, target: u64) -> f32 {
-        rec::with_unit_stats(target, |s| s.mAttack).unwrap_or(0.0)
+        crate::units::cu_records::FloatField::Attack.live(target)
     }
     fn category(&mut self, unit: u64) -> u32 {
         rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0)
@@ -363,7 +363,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.stats()?.mAreaEffectTemplates.get(index as usize).copied())
+            .unwrap_or_default()
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)

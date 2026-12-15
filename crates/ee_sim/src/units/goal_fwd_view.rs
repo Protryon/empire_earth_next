@@ -270,7 +270,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`
             GoalOp::TakeHit => {
                 let damage =
-                    ee_base::math::um::lrintf(rec::with_unit_stats(b, |s| s.mAttack).unwrap_or(0.0)) as i32 as i64;
+                    ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live(b)) as i32 as i64;
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(a), p(b), damage, 0, 1);
                 0
             }

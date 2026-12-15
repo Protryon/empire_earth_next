@@ -261,6 +261,9 @@ pub enum FloatField {
     Attack,
     MaxVelocity,
     AreaEffect,
+    LineOfSight,
+    InverseMaxVelocity,
+    ConversionResistance,
 }
 
 impl RecordQuery for FloatField {
@@ -283,6 +286,9 @@ impl RecordQuery for FloatField {
             Self::Attack => stats().map_or(0.0, |s| s.mAttack),
             Self::MaxVelocity => stats().map_or(0.0, |s| s.mMaxVelocity),
             Self::AreaEffect => stats().map_or(0.0, |s| s.mAreaEffect),
+            Self::LineOfSight => stats().map_or(0.0, |s| s.mLineOfSight),
+            Self::InverseMaxVelocity => stats().map_or(0.0, |s| s.mInverseMaxVelocity),
+            Self::ConversionResistance => stats().map_or(0.0, |s| s.mConversionResistance),
         }
     }
 
@@ -1922,12 +1928,18 @@ mod tests {
         let mut upgrade = UnitClassUpgrade::new(None);
         upgrade.fields.mBC = 3.5;
         upgrade.fields.mRange = 9.25;
+        upgrade.fields.mLineOfSight = 13.;
+        upgrade.fields.mInverseMaxVelocity = 0.25;
+        upgrade.fields.mConversionResistance = 1.;
         let stats = world.register_upgrade(upgrade);
         let mut record = Box::new(Unit::new(true));
         record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
         assert_eq!(FloatField::Range.resolve(&world, unit), 9.25);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, unit), 13.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, unit), 0.25);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, unit), 1.);
         Change::Stop.apply(&mut world, unit);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
@@ -1935,6 +1947,9 @@ mod tests {
         Change::Stop.apply(&mut world, unit);
         assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
         assert_eq!(FloatField::Range.resolve(&world, unit), 0.0);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, unit), 0.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, unit), 0.);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, unit), 0.);
     }
 
     #[test]

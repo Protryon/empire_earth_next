@@ -663,19 +663,28 @@ pub mod game {
             self.work_timer(unit)
         }
         fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
-            let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
-            let adaptation = resistance == 1.
-                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
-                && !rec::with_unit_class(unit, |_, c| {
-                    c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
-                })
-                .unwrap_or(false)
-                && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
-                    .unwrap_or(false);
-            let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
-            let factor =
-                rec::with_read(|t| Some(rec::unit_view(t, target)?.player()?.player().fields.mConversionFactor))
-                    .unwrap_or_default();
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            use crate::units::unit_queries::UnitQueries;
+            let resistance = FloatField::ConversionResistance.live(target);
+            let can_adapt = resistance == 1.
+                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32);
+            let (rate, factor, adaptation) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
+                let world = source.world;
+                let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
+                let adaptation = can_adapt
+                    && !source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| {
+                        let fields = &c.fields;
+                        fields.is_crusader() || fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
+                    })
+                    && other
+                        .unit()
+                        .and_then(|u| world.class(u.unit.mUnitClass?))
+                        .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
+                let rate = source.stats().map_or(0., |s| s.mConversionRate);
+                let factor =
+                    other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor);
+                (rate, factor, adaptation)
+            });
             EeCombatConversionIn {
                 work_timer,
                 tick_seconds,

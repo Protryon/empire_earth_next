@@ -2,6 +2,7 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::AtcId;
+use crate::units::cu_records::{FloatField, RecordQuery};
 
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
@@ -180,17 +181,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         ucn_noted::ee_units_ucn_take_off_from_runway(class, unit, dir.0, dir.1);
     }
     fn refuel(&mut self, unit: u64, class: u64) {
-        if let Some(time) = rec::with_unit_stats(unit, |s| s.mFlightTime) {
-            self.edit_unit(unit, UnitEdit::FlightTime(time));
-        }
-        if let Some(ammo) = rec::with_class(class, |c| {
-            let fields = &c.unit_class().fields;
-            (!fields.mIsParatrooperBomber).then_some(fields.mAmmunition as u32)
-        })
-        .flatten()
-        {
-            self.edit_unit(unit, UnitEdit::Ammunition(ammo));
-        }
+        self.edit_unit(unit, UnitEdit::Refuel(class));
     }
     fn takeoff_animation(&mut self, unit: u64) {
         crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), unit, 0xd, -1, false);
@@ -212,7 +203,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
     fn range(&mut self, unit: u64) -> f32 {
-        rec::with_unit_stats(unit, |s| s.mRange).unwrap_or_default()
+        FloatField::Range.live(unit)
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::cgq_hit_distance_squared(unit, enemy, -10000., -10000.)
@@ -252,7 +243,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
             .unwrap_or_default()
     }
     fn area_effect(&mut self, unit: u64) -> f32 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffect).unwrap_or_default()
+        FloatField::AreaEffect.live(unit)
     }
     fn ammunition(&mut self, unit: u64) -> u32 {
         rec::with_unit(unit, |u| u.complex.mAmmunition).unwrap_or_default()
