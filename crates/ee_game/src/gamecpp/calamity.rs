@@ -446,27 +446,8 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         true,
         v,
     );
-    let tiles = v.clone();
-    let mut out = Vec::new();
-    for t in tiles {
-        if crate::gamecpp::gameops_direct::map_tile(0, &[t[0] as i64, t[1] as i64], &[]) == 0 {
-            continue;
-        }
-        if !immunity
-            || !klass(kl).mIsBlockedByImmunity
-            || areas
-                .find(
-                    ee_sim::tech::area_records::Search::Effect(3),
-                    ee_base::math::types::Ge2DPoint { x: t[0] as f32, y: t[1] as f32 },
-                    cal(c).mPlayerNumber as u32,
-                    None,
-                )
-                .is_none()
-        {
-            out.push(t);
-        }
-    }
-    out
+    let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
+    ee_sim::tech::calamity_views::affected_tiles(areas, v, player)
 }
 
 /// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's

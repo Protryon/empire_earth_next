@@ -72,7 +72,7 @@ fn reference<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
 }
 
 /// An own effect's state.
-fn own<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
+fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
     let t = c.ae_template(effect);
     let tf = obj::tfields(c.records(), t);
     let e = obj::fields(c.records(), effect);
@@ -99,7 +99,11 @@ fn own<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     r.i32(count as i64);
     let owner = c.aeh_owner(effect);
     if owner != 0 {
-        r.u32(c.records().covers(effect, e.mPlayer, owner as u64, ee_base::math::types::Ge2DPoint { x, y }) as u32);
+        let point = ee_base::math::types::Ge2DPoint { x, y };
+        let check = world.inspect(std::panic::Location::caller(), |w| {
+            c.records().coverage_in(w, effect, owner as u64, Some((e.mPlayer, point)))
+        });
+        r.u32(check.is_some_and(ee_sim::tech::area_records::CoverageCheck::covers) as u32);
     } else {
         r.u32(2);
     }
@@ -146,7 +150,13 @@ fn templates<C: AreaCpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])
 
 /// AEFX after a tick of `elapsed` (the templates' records first, once).
 /// `commit` writes a record (tag, payload).
-pub(crate) fn tick<C: AreaCpp + ?Sized>(c: &mut C, elapsed: f32, mode: AreaTick, commit: &mut impl FnMut(u32, &[u8])) {
+pub(crate) fn tick<C: AreaCpp + ?Sized>(
+    world: &crate::sim_world::WorldCell,
+    c: &mut C,
+    elapsed: f32,
+    mode: AreaTick,
+    commit: &mut impl FnMut(u32, &[u8]),
+) {
     match mode {
         AreaTick::Inactive => return,
         AreaTick::WithTemplates => templates(c, commit),
@@ -168,7 +178,7 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(c: &mut C, elapsed: f32, mode: AreaTick,
                 r.u32(n as u32);
                 for i in 0..n {
                     let effect = c.aes_own_at(u, i);
-                    own(c, &mut r, effect);
+                    own(world, c, &mut r, effect);
                 }
                 let n = c.aes_affecting_count(u);
                 r.u32(n as u32);
@@ -202,7 +212,7 @@ mod tests {
     #[test]
     fn off_it_records_nothing() {
         let mut fake = Fake::default();
-        tick(&mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| panic!("no record"));
+        tick(crate::sim_world::cell(), &mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| panic!("no record"));
         assert_eq!(fake.calls(), "");
     }
 
@@ -212,7 +222,7 @@ mod tests {
         fake.answer("aec_template_count", &[1]);
         let mut records = Vec::new();
         for mode in [AreaTick::WithTemplates, AreaTick::EffectsOnly] {
-            tick(&mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
+            tick(crate::sim_world::cell(), &mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
         }
         assert_eq!(records.len(), 3);
         assert_eq!(records[0], (tag(b"AETP"), vec![0; 8]));
@@ -236,7 +246,9 @@ mod tests {
         fake.answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
         fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
-        tick(&mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
+        tick(crate::sim_world::cell(), &mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| {
+            records.push((t, p.to_vec()))
+        });
         assert_eq!(
             fake.calls(),
             "cbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)\n\

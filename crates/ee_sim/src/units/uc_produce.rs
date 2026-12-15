@@ -343,19 +343,17 @@ pub(crate) mod game {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let Some((tx, ty, pid, records)) = crate::units::unit_geom::geometry(created, |world, u| {
-                let (x, y) = u.tile_xy();
-                Some((x, y, u.player_in(world).map_or(0, |p| p.id()), world.shared.areas.clone()))
-            }) else {
-                return;
-            };
-            let effect = crate::ids::AreaEffectHandle::opt_raw(records.find(
-                crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
-                ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
-                pid,
-                None,
-            ));
-            if effect != 0 && records.fields(effect).mUnit.is_some() && records.covers_from_owner(effect, created) {
+            let check = crate::units::unit_geom::geometry(created, |world, unit| {
+                let (x, y) = unit.tile_xy();
+                let player = unit.player_in(world).map_or(0, |p| p.id());
+                Some(world.shared.areas.spawn_cloak_in(
+                    world,
+                    created,
+                    player,
+                    ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                ))
+            });
+            if check.is_some_and(|check| check.covered()) {
                 crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }
         }

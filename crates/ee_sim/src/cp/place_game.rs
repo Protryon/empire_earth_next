@@ -11,9 +11,26 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
+use super::place_host::AreaSite;
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::Selection;
+impl Selection for AreaSite {
+    type Matched<'w> = (Tile, i32);
+    fn select_in(self, world: &crate::World) -> Option<(Tile, i32)> {
+        match self {
+            Self::Unit(unit) => {
+                // Stale center entries used the default unit tile (0,0).
+                let tile = crate::world::UnitView::from_world_handle(world, unit).map_or([0, 0], |u| {
+                    let (x, y) = u.tile_xy();
+                    [x as i32, y as i32]
+                });
+                Some((tile, 1))
+            }
+            Self::Footprint(class, tile) => Some((tile, pw::SiteClass(class).select_in(world)?.fields.mTileSize)),
+        }
+    }
+}
 
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
@@ -457,18 +474,23 @@ impl PlaceHost for Game<'_> {
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
-    fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool {
-        self.ctx
-            .session
-            .shared
-            .areas
-            .find(
-                crate::tech::area_records::Search::Effect(kind),
-                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                player,
-                None,
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
+        let Some(((tile, size), areas)) = site.read(|world, footprint| {
+            (
+                footprint,
+                self.ctx.session.shared.areas.search_in(
+                    world,
+                    crate::tech::area_records::Search::Effect(kind),
+                    player,
+                    None,
+                ),
             )
-            .is_some()
+        }) else {
+            return false;
+        };
+        super::place_host::effect_in_square(tile, size, |x, y| {
+            areas.find(ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
+        })
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;

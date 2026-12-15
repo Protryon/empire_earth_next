@@ -34,11 +34,15 @@ pub fn ee_screens_ae_tick(records: &AreaRecords, effect: usize, unit: usize, ela
     obj::tick(&mut AreaFfi { records }, effect, unit, elapsed)
 }
 
-pub fn ee_screens_aem_tick(shared: &ee_sim::world::game_hooks::SharedWorld, elapsed: f32) {
+pub(crate) fn ee_screens_aem_tick(
+    world: &crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    elapsed: f32,
+) {
     let mut host = AreaFfi { records: &shared.areas };
     obj::manager_tick(&mut host, ae_direct::aem_manager(&shared.areas), elapsed);
     let owner = &shared.recording;
-    super::area_effect_capture::tick(&mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
+    super::area_effect_capture::tick(world, &mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
         owner.commit(tag, payload)
     });
 }

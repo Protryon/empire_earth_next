@@ -8,6 +8,34 @@
 use crate::tech::calamity_update::EeCalamityCall;
 use crate::tech::calamity_update::{EeCalamityOp, EeCalamityReply};
 
+/// Resolve terrain bounds and immunity against the same published map
+/// for the entire spell. Release the arena before the continent checks.
+pub fn affected_tiles(
+    areas: &super::area_records::AreaRecords,
+    tiles: &[[i32; 2]],
+    check_player: Option<u32>,
+) -> Vec<[i32; 2]> {
+    if tiles.is_empty() {
+        return Vec::new();
+    }
+    let Some((mut on_map, immunity)) = crate::units::rec::MapSource::Published.read(|world, map| {
+        let on_map: Vec<_> = tiles
+            .iter()
+            .copied()
+            .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
+            .collect();
+        let immunity =
+            check_player.map(|player| areas.search_in(world, super::area_records::Search::Effect(3), player, None));
+        (on_map, immunity)
+    }) else {
+        return Vec::new();
+    };
+    if let Some(immunity) = immunity {
+        on_map.retain(|[x, y]| immunity.find(ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none());
+    }
+    on_map
+}
+
 /// What a reply of the views holds for `op` from the facts read ([`Facts`]); None for an op the views do not answer.
 pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
     use EeCalamityOp::*;
