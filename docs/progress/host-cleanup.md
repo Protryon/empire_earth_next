@@ -281,6 +281,25 @@ are the World hooks, player services, goal operations, tree operations,
 random map operations and camera services. The mutable storage count is
 zero, but session isolation remains incomplete while these paths exist.
 
+## Session ownership at `a2578ed80`
+
+The static World census fell from 125 to 86 call sites across the workspace.
+Of these, 73 are in `ee_sim` and 13 in `ee_game`. The separate SharedWorld
+scan found zero direct and zero wrapped lookups in `ee_sim`, down from 235
+and 162. In `ee_game` it still finds 62 direct and 74 wrapped lookups.
+
+One production service registration remains. Its three fields give access
+to the game World, published records and renderer effects. The World trait
+still provides an ambient route to a writable recording. Treat each of
+these as global access until the caller supplies its own session. The
+SharedWorld count alone cannot establish isolation.
+
+The physics random stream, recording and two phases of load callbacks
+belong to the session. The first tick drains callbacks in registration
+order within each phase. It releases the queue lock before running them.
+Aborting a load discards both phases. Tests cover separate Worlds, callbacks
+that enqueue more work and a failed load followed by another restore.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop
