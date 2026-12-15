@@ -24,18 +24,9 @@ pub fn contains(h: u64, x: i32, y: i32) -> bool {
     .unwrap_or(false)
 }
 
-/// The influence table's region size (`gWorld.mInfluenceTable->mRegionSize`, 0 without one).
-fn region_size() -> i32 {
-    crate::astar::modifier_obj::influence_region_size() as i32
-}
-
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
 pub fn area_create_safe(h: u64, points: &[EePoint]) {
-    let region = region_size();
-    objects::with_area(h, |a, tiles| {
-        tiles.set.create(points);
-        crate::astar::area_ops::update_hull_captured(a, tiles, region);
-    });
+    objects::rebuild_hull(h, Some(points));
 }
 
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
@@ -46,10 +37,7 @@ pub fn area_create(h: u64, points: &[EePoint]) {
 /// `EEAIArea::UpdateHull()`: the hull from the tiles' extreme edge points, the bounds in the world's influence
 /// table's regions (HULL 1).
 pub fn update_hull(h: u64) {
-    let region = region_size();
-    objects::with_area(h, |a, tiles| {
-        crate::astar::area_ops::update_hull_captured(a, tiles, region);
-    });
+    objects::rebuild_hull(h, None);
 }
 
 /// `EEAIArea::AreaCreate(tiles)` for the C++ (`EEAIArea::Create` of every kind but a herd).

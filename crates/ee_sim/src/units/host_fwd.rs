@@ -555,11 +555,16 @@ fn affecting_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
 /// to the simulation thread and no World borrow spans the influence lookup.
 pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
     use crate::world::unit_arrays::mut_at;
-    let (table, _) = crate::astar::modifier_obj::mod_host_influence();
-    if !table.is_null() {
-        let (x, y) = position.unwrap_or_else(|| with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default());
+    let pending = crate::world::game_hooks::try_with_world(|world| {
+        let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;
+        let tile = position.unwrap_or_else(|| {
+            crate::units::rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
+        });
+        Some((std::ptr::from_ref(table) as usize, tile))
+    });
+    if let Some((table, (x, y))) = pending.flatten() {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
-        crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, position.is_some(), unit, x, y);
+        crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table) }, position.is_some(), unit, x, y);
     }
 }
 

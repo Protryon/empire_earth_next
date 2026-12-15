@@ -299,10 +299,13 @@ fn u16_bytes(g: &[u16]) -> Vec<u8> {
     g.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
-/// `AreaOwner`: the table and index of an area of the serial table, or the C++'s town or herd.
-fn area_owner(r: &EeAStarCmRecord, h: u64) -> (i32, i32, i32) {
-    if h == 0 {
-        return (0, -1, -1);
+/// Write the serial entries in their original order. Prefer a manager
+/// table over a player's list and the first slot over duplicate entries.
+fn write_serials(o: &mut Out, r: &EeAStarCmRecord, world: &crate::World) {
+    let areas = &r.tables().areas;
+    o.u32(areas.len() as u32);
+    if areas.is_empty() {
+        return;
     }
     let order = [
         (EeAStarCmTable::Continents, 1),
@@ -312,18 +315,27 @@ fn area_owner(r: &EeAStarCmRecord, h: u64) -> (i32, i32, i32) {
         (EeAStarCmTable::ChokePoints, 5),
         (EeAStarCmTable::RectangleAreas, 6),
     ];
+
+    let mut owners = std::collections::BTreeMap::new();
     for (t, owner) in order {
-        if let Some(i) = r.table(t).iter().position(|&x| x == h) {
-            return (owner, i as i32, -1);
+        for (i, &handle) in r.table(t).iter().enumerate() {
+            if handle != 0 {
+                owners.entry(handle).or_insert((owner, i as i32, -1));
+            }
         }
     }
     #[cfg(not(test))]
-    {
-        crate::astar::cm_restore::owner(h)
+    if areas.iter().any(|a| a.area != 0 && !owners.contains_key(&a.area)) {
+        crate::astar::cm_restore::add_owners(world, &mut owners);
     }
-    #[cfg(test)]
-    {
-        (0, -1, -1)
+    for a in areas {
+        let (owner, index, player) = owners.get(&a.area).copied().unwrap_or((0, -1, -1));
+        o.u32(a.serial as u32);
+        o.i32(owner);
+        o.i32(index);
+        o.i32(player);
+        let area = crate::astar::objects::area_ref_in(world.areas(), world.towns(), a.area);
+        o.u32(area.map_or(0, |record| record.area.serial as u32));
     }
 }
 
@@ -373,14 +385,18 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
     let flags = r.tile_flags.as_ref().map(|g| g.iter().map(|&b| b as u8).collect::<Vec<u8>>());
     let fw = r.flags_width as usize;
     write_grid(&mut o, flags.as_deref(), fw.wrapping_mul(fw));
-    // the map tiles' AI values
-    crate::astar::world_view::read_world(|w| {
+    // Sample the serial records with the map's AI values. Keep their bytes
+    // for the end of the block, after the manager's grids and area tables.
+    let serials = crate::astar::world_view::read_world(|w| {
         for x in 0..r.width as i64 {
             for y in 0..r.height as i64 {
                 let v = crate::astar::cm_host::ai_value(w, x as i32, y as i32);
                 o.bytes.push(v as u8);
             }
         }
+        let mut serials = Out { bytes: Vec::new(), capture: false };
+        write_serials(&mut serials, r, w);
+        serials.bytes
     });
     // the continents
     let continents = r.table(EeAStarCmTable::Continents);
@@ -516,20 +532,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         o.u16(s.id);
         o.points(&s.tiles);
     }
-    // the serial table
-    o.u32(t.areas.len() as u32);
-    for a in &t.areas {
-        let (owner, index, player) = area_owner(r, a.area);
-        o.u32(a.serial as u32);
-        o.i32(owner);
-        o.i32(index);
-        o.i32(player);
-        o.u32(if a.area == 0 {
-            0
-        } else {
-            crate::astar::objects::with_area(a.area, |rec, _| rec.serial as u32).unwrap_or(0)
-        });
-    }
+    o.bytes.extend(serials);
     o.bytes
 }
 
@@ -1453,6 +1456,22 @@ pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serials_keep_first_manager_slot_and_input_order() {
+        use crate::astar::cm::EeAStarCmArea;
+        let mut world = crate::World::new();
+        let mut r = EeAStarCmRecord::new();
+        let (_, h) = world.towns_mut().alloc_town(0);
+        world.towns_mut().get_mut(h).unwrap().area.area.serial = 42;
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, h, h];
+        r.tables_mut().tables[EeAStarCmTable::Hills as usize] = vec![h];
+        r.tables_mut().areas = vec![EeAStarCmArea { serial: 7, area: h }, EeAStarCmArea { serial: 8, area: 0 }];
+        let mut o = Out { bytes: Vec::new(), capture: false };
+        write_serials(&mut o, &r, &world);
+        let expected = [2, 7, 1, 1, -1, 42, 8, 0, -1, -1, 0].map(i32::to_le_bytes);
+        assert_eq!(o.bytes, expected.as_flattened());
+    }
 
     #[test]
     fn player_area_queries_follow_the_town_and_herd_lifetimes() {

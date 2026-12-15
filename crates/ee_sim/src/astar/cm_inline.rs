@@ -91,7 +91,7 @@ pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
 /// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
 #[cfg(not(test))]
 pub fn clear_world(map: u64) {
-    crate::astar::cm_passes::clear(map, crate::astar::modifier_obj::influence_region_size() as i32);
+    crate::astar::cm_passes::clear(map);
 }
 
 /// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
@@ -102,32 +102,43 @@ pub fn clear_world(map: u64) {
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
 pub fn build_regions_world(map: u64) {
-    let small = {
-        let t = crate::astar::world_view::token();
-        crate::world::WorldView::global(&t).is_some_and(|w| {
-            let side: i32 = if map != 0 { w.map().map_or(0, |m| m.as_map().rts.mL195610) } else { 0 };
-            side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000
-        })
-    };
     let (inputs, ids) = crate::scenario::entry::region_inputs();
-    crate::astar::cm_passes::build_regions(
-        map,
-        crate::astar::modifier_obj::influence_region_size() as i32,
-        &inputs,
-        &ids,
-        !small,
-    );
+    crate::astar::cm_passes::build_regions(map, &inputs, &ids);
 }
 
-/// The physics RNG is a host callback and may touch the world itself. Copy
-/// the sparse runs before drawing so a nested call cannot alias the area.
-pub(super) fn area_random_point(area: u64, mut draw: impl FnMut() -> f32) -> crate::astar::hull::EeHullPoint {
-    let tiles = crate::world::game_hooks::with_world(|world| {
-        let record = crate::astar::objects::area_ref_in(world.areas(), world.towns(), area)?;
-        let set = &record.tiles.set;
-        (set.size() > 0).then(|| set.clone())
-    });
-    let point = tiles.map(|set| set.random_point(&mut draw)).unwrap_or_default();
+/// A virtual area query can choose a specialized CP implementation. A
+/// request from that implementation must instead draw from its base tiles.
+pub(crate) enum AreaSample {
+    Town,
+    Herd,
+    Tiles { set: Option<ee_base::sparse::set::SparseArray>, on_map: bool },
+}
+
+/// Resolve the area kind and clone sparse runs in the same read. Both CP
+/// callbacks and random draws can re-enter the simulation or free the area.
+pub(crate) fn area_sample(area: u64, base_only: bool) -> AreaSample {
+    use crate::astar::objects::{area_ref_in, AreaKind};
+    crate::world::game_hooks::with_world(|world| {
+        let on_map = !base_only
+            && match world.areas().area_kind_of(area) {
+                Some(AreaKind::Herd) => return AreaSample::Herd,
+                None if world.towns().contains(area) => return AreaSample::Town,
+                Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) => true,
+                _ => false,
+            };
+        let set = area_ref_in(world.areas(), world.towns(), area).and_then(|record| {
+            let set = &record.tiles.set;
+            (set.size() > 0).then(|| set.clone())
+        });
+        AreaSample::Tiles { set, on_map }
+    })
+}
+
+pub(super) fn area_random_point(
+    set: Option<ee_base::sparse::set::SparseArray>,
+    mut draw: impl FnMut() -> f32,
+) -> crate::astar::hull::EeHullPoint {
+    let point = set.map(|set| set.random_point(&mut draw)).unwrap_or_default();
     crate::astar::hull::EeHullPoint::new(point.x, point.y)
 }
 
@@ -198,11 +209,26 @@ mod tests {
     }
 
     #[test]
+    fn specialized_areas_can_draw_from_their_base_without_recursion() {
+        use crate::astar::objects;
+        let town = objects::new_town_storage(0);
+        let herd = objects::new_herd(9);
+        assert!(matches!(area_sample(town, false), AreaSample::Town));
+        assert!(matches!(area_sample(herd, false), AreaSample::Herd));
+        for h in [town, herd] {
+            assert!(matches!(area_sample(h, true), AreaSample::Tiles { on_map: false, .. }));
+        }
+        objects::delete_town_storage(town);
+        objects::delete_herd_storage(herd);
+    }
+
+    #[test]
     fn random_draw_can_reenter_and_free_the_source_area() {
         let h = crate::astar::objects::new_object(EeAStarCmTable::RectangleAreas);
         crate::astar::objects::with_area(h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }]));
         let mut draws = 0;
-        let picked = area_random_point(h, || {
+        let AreaSample::Tiles { set, on_map: true } = area_sample(h, false) else { panic!("rectangle") };
+        let picked = area_random_point(set, || {
             draws += 1;
             if draws == 1 {
                 crate::astar::objects::free_object(h);
@@ -211,7 +237,8 @@ mod tests {
         });
         assert_eq!((picked.x, picked.y), (2, 7));
         assert!(draws > 0);
-        let missing = area_random_point(h, || panic!("no draws after release"));
+        let AreaSample::Tiles { set, on_map: false } = area_sample(h, false) else { panic!("stale area") };
+        let missing = area_random_point(set, || panic!("no draws after release"));
         assert_eq!((missing.x, missing.y), (0, 0));
     }
 

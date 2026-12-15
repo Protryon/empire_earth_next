@@ -402,8 +402,7 @@ impl PathUnits for PathServices {
     }
     fn rebuild_regions(&mut self) -> bool {
         let map = self.map();
-        let region = crate::astar::modifier_obj::influence_region_size();
-        crate::astar::cm_passes::rebuild(map, region)
+        crate::astar::cm_passes::rebuild(map)
     }
     fn sub_sectors(&mut self) -> i64 {
         self.sector_count() as i64

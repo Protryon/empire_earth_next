@@ -520,7 +520,8 @@ pub fn new_object(t: EeAStarCmTable) -> u64 {
     crate::world::game_hooks::with_world_mut(|w| w.areas_mut().alloc(t).1)
 }
 
-/// Frees object `h` (0: nothing).
+/// Releases a fixture object. Production teardown frees complete CM tables.
+#[cfg(test)]
 pub fn free_object(h: u64) {
     if h == 0 {
         return;
@@ -536,39 +537,79 @@ enum AreaMut<'a> {
     Town(&'a mut EeCpTownObj),
 }
 
-fn with_area_object<R>(handle: u64, f: impl FnOnce(AreaMut<'_>) -> Option<R>) -> Option<R> {
+impl<'a> AreaMut<'a> {
+    fn base(self) -> Option<&'a mut EeAStarAreaObj> {
+        match self {
+            AreaMut::Cm(payload) => payload.area_base_mut(),
+            AreaMut::Herd(herd) => Some(&mut herd.area),
+            AreaMut::Town(town) => Some(&mut town.area),
+        }
+    }
+}
+
+/// Read any shared inputs before borrowing the selected area mutably.
+fn with_area_object<R, T>(
+    handle: u64,
+    inputs: impl FnOnce(&crate::World) -> T,
+    f: impl FnOnce(AreaMut<'_>, T) -> Option<R>,
+) -> Option<R> {
     if handle == 0 {
         return None;
     }
     crate::world::game_hooks::with_world_mut(|world| {
+        let inputs = inputs(world);
         let store = world.areas_mut();
         if let Some(id) = store.id_of(handle) {
-            return f(AreaMut::Cm(&mut store.arena.get_mut(id)?.payload));
+            return f(AreaMut::Cm(&mut store.arena.get_mut(id)?.payload), inputs);
         }
         if let Some(&id) = store.herd_by_handle.get(&handle) {
-            return f(AreaMut::Herd(store.herds.get_mut(id)?));
+            return f(AreaMut::Herd(store.herds.get_mut(id)?), inputs);
         }
-        f(AreaMut::Town(world.towns_mut().get_mut(handle)?))
+        f(AreaMut::Town(world.towns_mut().get_mut(handle)?), inputs)
     })
 }
 
+/// Capture the region size from the same world that owns the area.
+pub(super) fn rebuild_hull(h: u64, points: Option<&[crate::astar::continent_grid::EePoint]>) {
+    with_area_object(
+        h,
+        |world| {
+            crate::world::WorldView::from_world(world)
+                .and_then(|view| view.influence_table())
+                .map_or(0, |(_, size)| size)
+        },
+        |obj, region| {
+            let base = obj.base()?;
+            if let Some(points) = points {
+                base.tiles.set.create(points);
+            }
+            crate::astar::area_ops::update_hull_captured(&mut base.area, &base.tiles, region);
+            Some(())
+        },
+    );
+}
+
 fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
-    with_area_object(handle, |obj| match obj {
-        AreaMut::Cm(payload) => f(payload),
-        _ => None,
-    })
+    with_area_object(
+        handle,
+        |_| (),
+        |obj, ()| match obj {
+            AreaMut::Cm(payload) => f(payload),
+            _ => None,
+        },
+    )
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
 pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R) -> Option<R> {
-    with_area_object(handle, |obj| {
-        let base = match obj {
-            AreaMut::Cm(payload) => payload.area_base_mut()?,
-            AreaMut::Herd(herd) => &mut herd.area,
-            AreaMut::Town(town) => &mut town.area,
-        };
-        Some(f(&mut base.area, &mut base.tiles))
-    })
+    with_area_object(
+        handle,
+        |_| (),
+        |obj, ()| {
+            let base = obj.base()?;
+            Some(f(&mut base.area, &mut base.tiles))
+        },
+    )
 }
 
 pub(super) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
@@ -683,16 +724,6 @@ pub fn delete_town_storage(h: u64) {
     drop(removed);
 }
 
-/// Resolves a transitional area handle's [`AreaKind`] across CM areas, herds, and towns.
-pub fn area_kind_of(handle: u64) -> Option<AreaKind> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        w.areas().area_kind_of(handle).or_else(|| w.towns().contains(handle).then_some(AreaKind::Town))
-    })
-}
-
 /// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (null for 0 or a
 /// handle the world does not hold).
 pub fn herd_fields_ptr(handle: u64) -> *mut EeHerdFields {
@@ -714,14 +745,14 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
 /// Runs `f` mutably on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
 #[cfg(not(test))]
 pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFields) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = w.areas_mut();
-        let fields = store.herd_fields_mut(handle)?;
-        Some(f(fields))
-    })
+    with_area_object(
+        handle,
+        |_| (),
+        |obj, ()| match obj {
+            AreaMut::Herd(herd) => Some(f(&mut herd.herd)),
+            _ => None,
+        },
+    )
 }
 
 /// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
@@ -741,10 +772,14 @@ pub(crate) fn town_fields_get(handle: u64) -> Option<EeTownFields> {
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
-    with_area_object(handle, |obj| match obj {
-        AreaMut::Town(town) => Some(f(&mut town.town)),
-        _ => None,
-    })
+    with_area_object(
+        handle,
+        |_| (),
+        |obj, ()| match obj {
+            AreaMut::Town(town) => Some(f(&mut town.town)),
+            _ => None,
+        },
+    )
 }
 
 #[cfg(test)]

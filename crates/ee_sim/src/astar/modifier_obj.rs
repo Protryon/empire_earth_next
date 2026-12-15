@@ -10,9 +10,8 @@
 //!
 //! The slots' bodies are `modifiers.rs` (the tile tests and costs, over a quiet world view) and the route planners'
 //! below, over the sub sectors' records: their gates (`IsPassable`, `IsGateOpen`, the tiles' units through the world
-//! views), their links, and for the enemy avoidance the influence table (`ee_sim::cp::influence`). Two facts stay C++
-//! calls: a unit's reference count (the attackable modifier references both units: the groups' host's) and the
-//! world's influence table (`ee_astar_mod_host_influence`, read from the world's record); the snow planner's hill is the
+//! views), their links, and for the enemy avoidance the influence table (`ee_sim::cp::influence`).
+//! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -36,16 +35,6 @@ fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
-/// The world's influence table (`gWorld.mInfluenceTable`: its Rust table) and region size, (NULL, 0) without one.
-#[cfg(not(test))]
-pub(crate) fn mod_host_influence() -> (*const c_void, i32) {
-    with_read(|t| {
-        WorldView::global(t)
-            .and_then(|w| w.influence_table())
-            .map_or((ptr::null(), 0), |(tbl, size)| (std::ptr::from_ref(tbl).cast(), size))
-    })
-}
-
 /// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex
 /// unit: the groups' host's; was EEAIAStarBoundedPathGoalModifiers.cpp's own).
 #[cfg(not(test))]
@@ -58,16 +47,6 @@ pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
     }
 }
 use crate::astar::world_view::view_hill_at;
-
-/// The world's influence table's region size (0 without one).
-pub(crate) fn influence_region_size() -> i32 {
-    mod_host_influence().1
-}
-
-#[cfg(test)]
-fn mod_host_influence() -> (*const std::ffi::c_void, i32) {
-    (std::ptr::null(), 0)
-}
 
 /// Reference accounting for one modifier. Tests retain the log after
 /// the last modifier handle is released, without keeping the modifier alive.

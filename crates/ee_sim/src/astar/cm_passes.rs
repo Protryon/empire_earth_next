@@ -75,6 +75,7 @@ struct Pass<'t> {
     handle: u64,
     size: i32,
     region: i32,
+    keep_continent_ids: bool,
 }
 
 impl<'t> Pass<'t> {
@@ -1121,12 +1122,16 @@ impl EeAStarCmRecord {
     }
 }
 
-fn pass<'t>(t: &'t WorldRead, map: u64, region: i32) -> Option<Pass<'t>> {
+fn pass(t: &WorldRead, map: u64) -> Option<Pass<'_>> {
     if map == 0 {
         return None;
     }
-    let m = crate::world::WorldView::global(t)?.map()?;
-    Some(Pass { map: m, handle: map, size: m.size() as i32, region })
+    let world = crate::world::WorldView::global(t)?;
+    let m = world.map()?;
+    let region = world.influence_table().map_or(0, |(_, size)| size);
+    let keep_continent_ids =
+        m.as_map().rts.mL195610 >= 0x4b || world.num_players() >= 5 || world.population_limit() >= 1000;
+    Some(Pass { map: m, handle: map, size: m.size() as i32, region, keep_continent_ids })
 }
 
 /// `Clear(map)` of the registered manager: clearing, reset, the grids freed, the continents and hills of the map
@@ -1135,34 +1140,28 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: i32) -> Option<Pass<'t>> {
 /// # Safety
 /// `map` a live `EEMap*`; the world readable; no reference to the registered record lives across the call (the
 /// fills' views read it).
-pub fn clear(map: u64, region: i32) {
+pub fn clear(map: u64) {
     let Some(mut cm) = Cm::registered() else { return };
     let r = cm.rec_mut();
     r.clearing = true;
     r.reset();
     r.free_grids();
     let t = token();
-    let Some(p) = pass(&t, map, region) else { return };
+    let Some(p) = pass(&t, map) else { return };
     cm.create_continents(&p);
     cm.create_hills(&p);
 }
 
 /// `BuildRegions(map)` of the registered manager after `Clear`: the tile values, path areas and sectors, choke
 /// points, region ids, scenario areas (`scenario`, `scenario_ids`: the scenario manager's areas) and the six chain
-/// kinds; the work grids freed (the continent ids kept when `keep_continent_ids`).
+/// kinds; the work grids freed (the continent ids kept outside small games).
 ///
 /// # Safety
 /// As [`clear`].
-pub fn build_regions(
-    map: u64,
-    region: i32,
-    scenario: &[EeScenarioArea],
-    scenario_ids: &[i32],
-    keep_continent_ids: bool,
-) {
+pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]) {
     let Some(mut cm) = Cm::registered() else { return };
     let t = token();
-    let Some(p) = pass(&t, map, region) else { return };
+    let Some(p) = pass(&t, map) else { return };
     {
         let rec = cm.rec_mut();
         let n = (rec.height * rec.width) as usize;
@@ -1178,7 +1177,7 @@ pub fn build_regions(
         cm.create_path_area_kind(&p, kind);
     }
     if !scenario.is_empty() {
-        cm.create_scenario_areas(scenario, scenario_ids, region);
+        cm.create_scenario_areas(scenario, scenario_ids, p.region);
     }
     for kind in 1..=6 {
         cm.number_chains(kind);
@@ -1186,7 +1185,7 @@ pub fn build_regions(
     cm.rec().capture(CNTB);
     let rec = cm.rec_mut();
     rec.set_grid(EeAStarCmGrid::TileValues, None);
-    if !keep_continent_ids {
+    if !p.keep_continent_ids {
         rec.set_grid(EeAStarCmGrid::ContinentIds, None);
     }
     rec.set_grid(EeAStarCmGrid::SubSectorIds, None);
@@ -1199,10 +1198,10 @@ pub fn build_regions(
 ///
 /// # Safety
 /// As [`clear`].
-pub fn rebuild(map: u64, region: i32) -> bool {
+pub fn rebuild(map: u64) -> bool {
     let Some(mut cm) = Cm::registered() else { return true };
     let t = token();
-    let Some(p) = pass(&t, map, region) else { return cm.rec().tables().sector_tiles.is_empty() };
+    let Some(p) = pass(&t, map) else { return cm.rec().tables().sector_tiles.is_empty() };
     let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
     let mut new_subs: BTreeMap<u16, u64> = BTreeMap::new();
     let mut tiles: BTreeMap<u16, Vec<EeHullPoint>> = BTreeMap::new();

@@ -166,18 +166,16 @@ pub fn ee_cp_town_refresh_patrol_group(town: u64) {
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
 /// area's own). Was EEAIRectangleArea.cpp's.
 pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
-    use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::objects::{area_kind_of, AreaKind};
+    use crate::astar::cm_inline::{area_sample, AreaSample};
     let h = area as u64;
-    use crate::astar::cm_world::{ee_astar_area_random_point, AreaPick};
-    let pick = match area_kind_of(h) {
-        Some(AreaKind::Town) => return town_random_point(h),
-        Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
-        Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => AreaPick::OnMap,
-        _ => AreaPick::Any,
-    };
-    let p = ee_astar_area_random_point(h, pick);
-    EeHerdPoint { mX: p.x as _, mY: p.y as _ }
+    match area_sample(h, false) {
+        AreaSample::Town => town_random_point(h),
+        AreaSample::Herd => super::herd_game::herd_random_point(h),
+        AreaSample::Tiles { set, on_map } => {
+            let p = crate::astar::cm_world::ee_astar_area_random_point(h, set, on_map);
+            EeHerdPoint { mX: p.x, mY: p.y }
+        }
+    }
 }
 
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the

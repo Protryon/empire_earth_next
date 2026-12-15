@@ -439,6 +439,20 @@ mod tests {
     use crate::formations::capture::{TAG_CIRCLE, TAG_LINE};
 
     #[test]
+    fn direct_group_assignment_transfers_the_initial_reference() {
+        let mut w = crate::World::new();
+        let group = w.groups_mut().alloc(crate::world::Group::default()).to_raw();
+        let change = |kind| FormationChange::Group { group, source: FormationSource::New(kind) };
+        let f = change_in(&mut w, change(2));
+        assert_eq!(w.formations.entries[&f].references, 1);
+        assert_eq!(change_in(&mut w, change(-1)), f);
+        let next = change_in(&mut w, change(3));
+        assert!(!w.formations.entries.contains_key(&f));
+        assert_eq!(w.groups().get_raw(group).unwrap().formation, next);
+        assert_eq!(w.formations.entries[&next].references, 1);
+    }
+
+    #[test]
     fn a_selection_and_its_saved_group_share_exactly_two_references() {
         use crate::world::Group;
         let mut w = crate::World::new();
