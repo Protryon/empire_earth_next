@@ -122,9 +122,6 @@ impl PlayerHost for World {
     fn player_at(&mut self, index: u32) -> u64 {
         100 + u64::from(index)
     }
-    fn swapped_out(&mut self, _: u64) -> bool {
-        false
-    }
     fn queue_tech(&mut self, _: u64, i: usize) -> i32 {
         self.queue[i]
     }
