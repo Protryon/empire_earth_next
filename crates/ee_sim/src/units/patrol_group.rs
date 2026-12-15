@@ -493,7 +493,7 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
 }
 
 impl EeUnitsPatrolGroup {
-    pub(super) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
+    pub(crate) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
         nearest_by(&self.points, |handle| {
             let location = units.get_by_handle(handle).map_or([0.0; 2], |unit| {
                 let m = &unit.physical_model.location.m;
