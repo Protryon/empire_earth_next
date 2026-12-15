@@ -253,10 +253,6 @@ impl GroupHost for GameGroups {
     fn clear_build_targets(&mut self, unit: u64) {
         crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), unit);
     }
-    fn time(&mut self) -> i32 {
-        // `(long)TMGetTime()`
-        ee_base::time::ee_time_get() as i32
-    }
     fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
         if let Some(ui) = owner.ui.current() {
             ui.icon_bar_once();

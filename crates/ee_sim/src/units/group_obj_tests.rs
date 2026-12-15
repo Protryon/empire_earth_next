@@ -30,7 +30,6 @@ struct World {
     next_path: u64,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
-    time: i32,
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
@@ -221,10 +220,6 @@ impl GroupHost for World {
     fn clear_build_targets(&mut self, unit: u64) {
         self.log.push(format!("clear targets {unit:#x}"));
     }
-    fn time(&mut self) -> i32 {
-        self.time += 1;
-        self.time
-    }
     fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
         self.log.push("post selection".into());
     }
@@ -345,9 +340,14 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
     w.current = PLAYER;
     w.selected = g as u64;
     {
+        let clock = w.inspect(|world, _| world.shared.clock.clone());
+        clock.set_presentation_ms(1);
         add(&mut w, g, a);
+        clock.set_presentation_ms(2);
         add(&mut w, g, a);
+        assert_eq!(w.inspect(|world, _| change_time_of(world, g as u64)), 1);
         add(&mut w, g, b);
+        clock.set_presentation_ms(3);
         add(&mut w, g, c);
         assert_eq!(w.inspect(|world, _| len(world, g)), 3);
         assert!(w.inspect(|world, _| needs_sort_of(world, g as usize as u64)));
@@ -833,13 +833,14 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         // the acknowledgement: once per delay for the same selection
         w.log.clear();
         let change = w.inspect(|world, _| change_time_of(world, g as usize as u64));
-        w.acks = (change, w.time + 1);
+        w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
+        w.acks = (change, 42);
         sel::play_acknowledgement(&mut w, PLAYER, a);
         assert!(w.log.is_empty(), "within the delay");
         w.acks = (change - 1, 0);
         sel::play_acknowledgement(&mut w, PLAYER, a);
         assert_eq!(w.log, vec![format!("sound Acknowledgement {a:#x}")]);
-        assert_eq!(w.acks.0, change);
+        assert_eq!(w.acks, (change, 42));
         for s in w.selections {
             dereference(&mut w, s as G);
         }

@@ -427,7 +427,8 @@ pub mod game {
         }
         fn removed(&mut self, unit: u64) {
             self.records(|world| {
-                crate::units::uc_rest::unit_removed(world, unit, || ee_base::time::ee_time_get() as i32)
+                let now = world.shared.clock.presentation_ms() as i32;
+                crate::units::uc_rest::unit_removed(world, unit, || now)
             });
         }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
