@@ -199,6 +199,8 @@ impl LoadedClass {
 /// World-owned class database and active instances. No game code runs under either lock.
 #[derive(Debug, Default)]
 pub struct Calamities {
+    /// Capture for this session, including casts during a staged load.
+    pub recording: Arc<crate::app::capture::Recording>,
     pub(super) cast_depth: std::sync::atomic::AtomicUsize,
     classes: RwLock<Option<Vec<Option<LoadedClass>>>>,
     active: RwLock<Vec<(usize, i32)>>,
