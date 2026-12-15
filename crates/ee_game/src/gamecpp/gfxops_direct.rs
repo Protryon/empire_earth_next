@@ -55,9 +55,6 @@ mod stubs {
     pub(crate) fn area_effect(_: P, _: i32, _: u32, _: f32, _: f32) -> bool {
         false
     }
-    pub(crate) fn world_placed_effect(_: &Ge3DPoint, _: P) -> i32 {
-        0
-    }
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
         0
     }
@@ -224,16 +221,6 @@ mod imp {
                 ee_sim::ids::AreaOwnerHandle::from_raw(cx),
             )
             .is_some()
-    }
-
-    pub(crate) fn world_placed_effect(point: &Ge3DPoint, effect: P) -> i32 {
-        let manager = *rec::at_head_mut::<*mut c_void>(rec::g_fields().mEffectManager as P, 0);
-        super::super::fx_world::ee_gamecpp_fw_placed(
-            manager.cast(),
-            point,
-            core::ptr::with_exposed_provenance_mut(effect),
-            std::ptr::null_mut(),
-        )
     }
 
     /// Unified GE/DX7 call bridge for the graphics thread's live render objects.

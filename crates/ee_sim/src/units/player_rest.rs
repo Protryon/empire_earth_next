@@ -144,9 +144,10 @@ pub trait RestHost {
     fn player_id(&mut self, p: u64) -> u32;
     /// unit `u`'s `mPlayer`
     fn unit_player(&mut self, u: u64) -> u64;
-    fn chat_result(&mut self, title: &[u8], line: &[u8]);
+    type Chat;
+    fn chat_result(&mut self, chat: Self::Chat, title: &[u8], line: &[u8]);
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
-    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
+    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat);
 }
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
@@ -413,9 +414,9 @@ pub fn announce_result<H: RestHost + ?Sized>(h: &mut H, p: u64, victory: bool) {
     };
     let (reason, title) = (resource(id), resource(IDS_MSG_GAME));
     let human = h.is_human(p);
-    let (player, civ) = h.names(p);
+    let (player, civ, chat) = h.names(p);
     let name = if human { player } else { [&civ[..], b" - (", &player[..], b")"].concat() };
-    h.chat_result(&title, &format_s(&reason, &name));
+    h.chat_result(chat, &title, &format_s(&reason, &name));
 }
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
@@ -1195,15 +1196,26 @@ pub mod game {
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(p)
         }
-        fn chat_result(&mut self, title: &[u8], line: &[u8]) {
+        type Chat = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+        fn chat_result(&mut self, owner: Self::Chat, title: &[u8], line: &[u8]) {
             let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
-            crate::world::game_hooks::shared().ui.post_chat(message);
+            owner.ui.post_chat(message);
         }
-        fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-                (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec())
-            })
-            .unwrap_or_else(|| (Vec::new(), Vec::new()))
+        fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
+            use crate::units::player::PlayerQuery;
+            struct Announcement;
+            impl PlayerQuery for Announcement {
+                type Output = (Vec<u8>, Vec<u8>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let (name, civ) = world
+                        .player_id_of_addr(player as usize)
+                        .and_then(|id| world.player(id))
+                        .map(|pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
+                        .unwrap_or_default();
+                    (name, civ, world.shared.clone())
+                }
+            }
+            Announcement.query(p)
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);

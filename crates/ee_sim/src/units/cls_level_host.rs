@@ -15,8 +15,14 @@ fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Op
 }
 
 impl LevelHost for ClsGame {
-    fn map(&mut self) -> u64 {
-        self.0.map()
+    type Camera = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    fn origin(&mut self, x: i64, y: i64) -> Option<(u64, Self::Camera)> {
+        crate::units::rec::MapSource::Published
+            .read(|world, map| {
+                let tile = map.tile(i64::from(x as i32), i64::from(y as i32))?;
+                Some((tile.as_handle(), world.shared.clone()))
+            })
+            .flatten()
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
         let map = self.0.map();
@@ -55,8 +61,13 @@ impl LevelHost for ClsGame {
     fn unit_tile(&mut self, unit: u64) -> [i64; 2] {
         read_unit(unit, |u| [u.rts.mTileX as i64, u.rts.mTileY as i64]).unwrap_or([0, 0])
     }
-    fn unit_facing(&mut self, unit: u64) -> u64 {
-        read_unit(unit, |u| u.complex.mFacing as u64).unwrap_or(0)
+    fn unit_facing(&mut self, unit: u64) -> (u64, Self::Camera) {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|world, unit| {
+                let heading = world.units().get_by_handle(unit).map_or(0, |u| u.complex.mFacing as u64);
+                (heading, world.shared.clone())
+            })
+            .expect("runway placement requires an installed simulation")
     }
     fn unit_class(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_class_handle(unit)
@@ -78,8 +89,8 @@ impl LevelHost for ClsGame {
         use crate::units::uc_body::{UcHost, UnitEdit};
         crate::units::uc_body::game::Game::default().edit_unit(unit, UnitEdit::Facing(facing as u32));
     }
-    fn camera_following_off(&mut self) {
-        crate::world::game_hooks::shared().camera.set_following(false);
+    fn camera_following_off(&mut self, owner: Self::Camera) {
+        owner.camera.set_following(false);
     }
 }
 

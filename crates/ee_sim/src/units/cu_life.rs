@@ -517,8 +517,10 @@ pub(super) fn reset_behavior(
 
 /// Snapshot the previous model after resetting the record or freeing its parts.
 /// Model release runs outside both unit borrows and may retire the unit.
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct PendingModelRelease {
+    #[cfg(not(test))]
+    models: crate::geom::model_library::ModelReader,
     pub(super) key: crate::ids::UnitId,
     previous: Option<crate::geom::model_handle::ModelHandle>,
 }
@@ -528,7 +530,12 @@ impl PendingModelRelease {
         let key = step.key.expect("live unit");
         let unit = step.world.units_mut().get_mut(key).expect("live unit");
         LifeUpdate::FreeParts.apply(&mut unit.complex);
-        Self { key, previous: unit.physical_model.model }
+        Self {
+            key,
+            previous: unit.physical_model.model,
+            #[cfg(not(test))]
+            models: step.world.shared.models.clone(),
+        }
     }
 
     fn finish_free_node(
@@ -553,7 +560,7 @@ impl PendingModelRelease {
     #[cfg(not(test))]
     pub(super) fn free(self, unit: u64, last: bool) -> bool {
         use super::{eu_more, step::UnitStep};
-        let cleared = super::cu_small::ModelPlacement::replace(self.previous, None);
+        let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
         match UnitStep::live(unit, |step| self.finish_free_node(step, cleared, last)) {
             Ok(released) => released,
             Err(id) => {
@@ -568,7 +575,12 @@ impl PendingModelRelease {
         let unit = step.world.units_mut().get_mut(key)?;
         LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
         Change::ResetLinks { has_class }.apply(step.world, step.handle);
-        Some(Self { key, previous: step.world.units().get(key)?.physical_model.model })
+        Some(Self {
+            key,
+            previous: step.world.units().get(key)?.physical_model.model,
+            #[cfg(not(test))]
+            models: step.world.shared.models.clone(),
+        })
     }
 
     fn finish(
@@ -591,7 +603,7 @@ impl PendingModelRelease {
 fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
     use super::step::UnitStep;
     let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
-    let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
+    let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
     let cleanup =
         UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key));
     cleanup.release(unit, reset.key, true);
@@ -659,13 +671,9 @@ pub fn init<H: CuHost + ?Sized>(
     s.h.pm_set_location(unit, &t);
     s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
-        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
-        if template <= 0 {
-            continue;
+        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+            s.h.install_area_effect(unit, template);
         }
-        let effect = s.h.create_area_effect(s.unit, template);
-        s.h.add_generated_effect(unit, effect);
-        s.h.effect_dereference(s.unit, effect);
     }
 }
 
@@ -1010,6 +1018,7 @@ impl FanaticismColors {
 /// Only the first active pulse of a tick needs a sample from the effect catalog.
 /// Do not hold the world while reading the catalog's table lock.
 struct PulseSample {
+    effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
     key: crate::ids::UnitId,
     now: u32,
     left: u32,
@@ -1034,7 +1043,7 @@ impl PulseSample {
             crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
             return None;
         }
-        Some(Self { key, now, left: end.wrapping_sub(now) })
+        Some(Self { key, now, left: end.wrapping_sub(now), effects: step.world.shared.graphic_effects.clone() })
     }
 
     fn finish(self, step: crate::units::step::UnitStep<'_>, period: i32, params: [f32; 6]) {
@@ -1055,8 +1064,8 @@ pub(crate) fn pulse_live_colors(unit: u64) {
         PulseSample::begin(step, now)
     });
     if let Some(sample) = pending {
-        let effect = crate::world::game_hooks::shared()
-            .graphic_effects
+        let effect = sample
+            .effects
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
         let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];

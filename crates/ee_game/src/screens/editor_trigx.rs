@@ -60,10 +60,6 @@ pub const EE_SCREENS_SEETX_TRIGGER_NAME: u32 = 32;
 pub const EE_SCREENS_SEETX_CALAMITY: u32 = 33;
 pub const EE_SCREENS_SEETX_CALAMITY_ID: u32 = 34;
 pub const EE_SCREENS_SEETX_CALAMITY_NAME: u32 = 35;
-pub const EE_SCREENS_SEETX_GRAPHIC: u32 = 36;
-pub const EE_SCREENS_SEETX_GRAPHIC_LISTED: u32 = 37;
-pub const EE_SCREENS_SEETX_GRAPHIC_ID: u32 = 38;
-pub const EE_SCREENS_SEETX_GRAPHIC_NAME: u32 = 39;
 /// `gCPBehaviors[i0]`'s field `EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_*`.
 pub const EE_SCREENS_SEETX_BEHAVIOR: u32 = 40;
 /// The editor form's `TriggerCall(i0)`.
@@ -357,15 +353,6 @@ pub fn seet(
             }
             i[2] = st(x, EE_SCREENS_SEETX_CALAMITY_ID, [c, 0, 0], [0; 4]);
             i[3] = st(x, EE_SCREENS_SEETX_CALAMITY_NAME, [c, 0, 0], [0; 4]);
-            1
-        }
-        EE_SCREENS_SEET_OP_GRAPHIC => {
-            let g = find(x, EE_SCREENS_SEETX_GRAPHIC, 0, 0, [i[2], 0, 0, 0]);
-            if g == 0 || st(x, EE_SCREENS_SEETX_GRAPHIC_LISTED, [g, 0, 0], [0; 4]) == 0 {
-                return Some(0);
-            }
-            i[2] = st(x, EE_SCREENS_SEETX_GRAPHIC_ID, [g, 0, 0], [0; 4]);
-            i[3] = st(x, EE_SCREENS_SEETX_GRAPHIC_NAME, [g, 0, 0], [0; 4]);
             1
         }
         EE_SCREENS_SEET_OP_BEHAVIOR => {

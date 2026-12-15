@@ -14,7 +14,6 @@ use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
 use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
 use crate::world::{RecordRead, UnitView, WorldRead, WorldView};
-use ee_data::tables::EeDataGraphicObjectFields;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Do not call a host function or reacquire the world inside `f`.
@@ -80,21 +79,12 @@ pub(crate) fn with_unit<R>(handle: impl Into<UnitKey>, f: impl FnOnce(&Unit) -> 
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
 /// Do not call a host function or reacquire the world inside `f`.
-#[inline]
+#[cfg(test)]
 pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
-}
-
-/// Update the complex fields of this exact record. This does not follow
-/// the mComplexUnit link to a different part of a multi-part unit.
-pub(crate) fn write_complex(
-    unit: u64,
-    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
-) -> bool {
-    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read
@@ -482,16 +472,6 @@ pub(super) struct ClassUnit<'w> {
     pub unit: Option<&'w Unit>,
 }
 
-impl<'w> ClassUnit<'w> {
-    pub(super) fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
-        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: unit_in(world, unit) })
-    }
-
-    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(ClassUnit<'_>) -> Option<R>) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| read(ClassUnit::resolve(world, class, unit)?))
-    }
-}
-
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
 /// the callers pass a live node).
 pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
@@ -503,16 +483,6 @@ pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) ->
 #[inline]
 pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&crate::tech::store::TechNodeData) -> R) -> Option<R> {
     crate::tech::tree_objects::with_node_data(crate::tech::tree_objects::from_handle(n as i64)?, f)
-}
-
-/// Runs `f` on a validated `EEGraphicObject`'s fields snapshot, returning `None` if `object` is 0 or not registered.
-#[inline]
-pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
-    if object == 0 {
-        return None;
-    }
-    let fields = crate::world::game_hooks::shared().graphics.fields(object)?;
-    Some(f(&fields))
 }
 
 #[cfg(test)]
@@ -574,7 +544,7 @@ mod terrain_tests {
 
     #[test]
     fn class_projection_resolves_slots_and_links_in_the_same_catalog() {
-        use super::{ClassProjection, ClassQuery, ClassRef, ClassUnit, UnitClass, UnitClassTable};
+        use super::{ClassProjection, ClassQuery, ClassRef, UnitClass, UnitClassTable};
         use crate::ids::ClassId;
 
         let mut world = crate::World::new();
@@ -589,11 +559,12 @@ mod terrain_tests {
         for key in [ClassRef::Handle(handle), ClassRef::Slot(source)] {
             assert_eq!(ClassProjection { key, project }.read(world.unit_classes()), Some(Some(projectile)));
         }
-        assert!(ClassUnit::resolve(&world, handle, 0).unwrap().unit.is_none());
+        let query = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
+        assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
         world.unit_classes_mut().set_slot(target, 0);
         assert_eq!(ClassProjection { key: ClassRef::Slot(source), project }.read(world.unit_classes()), Some(None));
         world.clear_unit_classes();
-        assert!(ClassUnit::resolve(&world, handle, 0).is_none());
+        assert!(query.resolve(&world).dispatch().is_none());
         assert_eq!(ClassProjection { key: ClassRef::Handle(handle), project }.read(world.unit_classes()), None);
     }
 

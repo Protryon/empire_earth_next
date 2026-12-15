@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use crate::units::rec::write_complex;
+use crate::units::uc_body::{EditTarget, UnitEdit};
 use std::ffi::c_void;
 
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
@@ -123,7 +123,7 @@ impl AgHost for AgGame {
     }
     fn add_time(&mut self, u: u64) {
         let now = goals::game_time_now();
-        goals::with_queue(u, 1, |queue| queue.add_time(1, now));
+        goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1, now });
     }
     fn act(&mut self, u: u64, action: i32) {
         super::cu_body::start_action(&mut ComplexUnitGame::default(), u, i64::from(action));
@@ -144,15 +144,10 @@ impl AgHost for AgGame {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
-        write_complex(u, |c| c.mIsSpecialAttack = v);
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::SpecialAttack(v));
     }
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        write_complex(u, |c| {
-            if let Some(s) = slot {
-                c.mFormationSlot = s;
-            }
-            c.mFormationRank = rank;
-        });
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::Formation { slot, rank });
     }
     fn can_take(&mut self, storage: u64, _unit: u64, resource_type: u32) -> bool {
         // Storage accepts any cargo of its own type, or everything for kResourceAny.
@@ -234,11 +229,21 @@ impl AgHost for AgGame {
         crate::units::uu_body::game::can_priest_convert(u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        let cost =
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(calamity))
-                .map_or(0, |c| i64::from(c.cost));
-        let power = super::rec::with_unit(u, |unit| unit.complex.mPower as i64).unwrap_or(0);
-        power >= cost && super::tech_cases::node_contains_unit_type(node, u)
+        super::rec::with_unit_and_class(u, |world, unit, class| {
+            let cost = world
+                .shared
+                .environment
+                .calamities
+                .class(crate::tech::calamity_class::ClassKey::Handle(calamity))
+                .map_or(0, |c| c.cost);
+            unit.complex.mPower >= cost
+                && class.is_some_and(|ty| {
+                    crate::ids::TechNodeId::from_raw(node)
+                        .and_then(|id| world.tech().node_data(id))
+                        .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
+                })
+        })
+        .unwrap_or(false)
     }
     fn reference(&mut self, u: u64) {
         GameGroups.reference_unit(u)

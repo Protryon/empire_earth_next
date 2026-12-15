@@ -8,10 +8,24 @@ use crate::screens::ui_thread::UiHost;
 
 struct GameHost(*mut c_void);
 
-impl ui_game::UiQueue for GameHost {
+struct InterfaceLoop<'a> {
+    host: GameHost,
+    owner: &'a super::ui_objects::EeScreensUserInterfaceFields,
+}
+
+impl UiHost for InterfaceLoop<'_> {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        self.host.op(op, a, b, c)
+    }
+}
+
+impl ui_game::UiQueue for InterfaceLoop<'_> {
+    fn update_interface(&mut self) {
+        super::ui_calls_ffi::ee_screens_ui_update_interface(&self.owner.session);
+    }
+
     fn receive(&mut self) -> Option<[i64; 3]> {
-        let ui = crate::screens::ui_objects::ui()?;
-        let (result, message) = ui.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
+        let (result, message) = self.owner.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
         if result != ee_base::ts::EE_TS_OK {
             return None;
         }
@@ -53,7 +67,8 @@ pub fn ee_screens_ui_load_saved_game(ui: *mut c_void, file: *mut c_void) {
 
 /// `EEUserInterface::Run` on the UI object `ui`: the UI thread's loop until it quits.
 pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
-    ui_game::run(&mut GameHost(ui))
+    let Some(owner) = super::ui_objects::UI.matching(ui.cast()) else { return 0 };
+    ui_game::run(&mut InterfaceLoop { host: GameHost(ui), owner: &owner })
 }
 
 /// `EEUserInterface`'s member `which` (`EE_SCREENS_UG_DO_*`: `LeaveMap`, `CancelGame`, `CloseScenarioEditor`,

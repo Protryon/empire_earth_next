@@ -87,14 +87,11 @@ impl Combatant for Mock {
     fn kill(&mut self) {
         self.events.push(Kill)
     }
-    fn kind(&self) -> u32 {
-        if self.icbm {
-            CP_ICBM
-        } else {
-            0
-        }
+    type Explosion = ();
+    fn kind(&self) -> (u32, Self::Explosion) {
+        (if self.icbm { CP_ICBM } else { 0 }, ())
     }
-    fn explode(&mut self) {
+    fn explode(&mut self, _: Self::Explosion) {
         self.events.push(Explosion)
     }
     fn current(&self) -> bool {

@@ -25,8 +25,8 @@ pub struct SharedWorld {
     pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
-    pub camera: super::camera_targets::CameraTargets,
-    pub minimap: crate::app::minimap_state::MiniMap,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
@@ -38,6 +38,7 @@ impl Default for SharedWorld {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
         let areas = Arc::new(AreaRecords::default());
+        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
@@ -51,7 +52,7 @@ impl Default for SharedWorld {
             log: Default::default(),
             models: Default::default(),
             collision: Default::default(),
-            environment: Default::default(),
+            environment,
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),
@@ -121,10 +122,6 @@ pub struct GameHooks {
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::WorldRecords,
-    /// Game operations used by tech walks.
-    pub tech_host: &'static dyn crate::tech::nodes::TechGame,
-    /// `gPhysics` pointer (0 before physics exists).
-    pub physics_ptr: fn() -> u64,
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
     pub physics_saved: fn() -> *const crate::units::physics_save::EeUnitsPhysicsSaved,
     /// `gPhysics->mRandom.Generate()`.
@@ -372,16 +369,6 @@ pub fn world_units_first() -> u64 {
 /// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
-}
-
-/// Game operations used by tech walks (`None` if unregistered).
-pub fn tech_host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
-    hooks().map(|h| h.tech_host)
-}
-
-/// `gPhysics` pointer (0 if unregistered or before physics exists).
-pub fn physics_ptr() -> u64 {
-    hooks().map_or(0, |h| (h.physics_ptr)())
 }
 
 /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null if unregistered or before physics exists.

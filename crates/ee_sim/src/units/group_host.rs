@@ -333,8 +333,8 @@ impl GroupHost for GameGroups {
         );
         MapWrite::ShowOutlines(Some(handle)).edit(|m| m.tile_runs = runs);
     }
-    fn area_effect_radius(&mut self, template: i64) -> f32 {
-        crate::world::game_hooks::area_records().template_radius(template as u32)
+    fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
+        records.template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         crate::units::player_units::Roster::Player(player).handles(false)

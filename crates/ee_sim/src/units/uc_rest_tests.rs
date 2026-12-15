@@ -148,9 +148,10 @@ impl UcRestRust for Mock {
         self.eruption = Some((unit, point));
     }
 
-    fn volcano_radii(&mut self) -> Option<[f32; 2]> {
+    fn volcano_site(&mut self, unit: u64) -> Option<([f32; 2], [f32; 3])> {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
-        self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])
+        let f = self.floats.get(&VOLCANO_RADII)?;
+        Some(([f[0], f[1]], self.world_position(unit)))
     }
     fn volcano_draw(&mut self) -> f32 {
         let index = self.args(VOLCANO_DRAW).len();

@@ -43,76 +43,81 @@ impl ScenarioStore {
             }
         }
     }
+}
 
-    pub fn set_trigger_condition(&mut self, t: ScenarioElementId, index: usize, is_not: bool, condition: u32) {
-        let id = self.trigger(t).mConditions.items[index];
-        let c = self.cond_entry_mut(id).expect("live condition entry");
+impl store::TriggerEntries<'_> {
+    fn len(&self, kind: TriggerList) -> usize {
+        match kind {
+            Conditions => self.trigger.mConditions.items.len(),
+            Effects => self.trigger.mEffects.items.len(),
+        }
+    }
+
+    pub fn set_condition(&mut self, index: usize, is_not: bool, condition: u32) {
+        let id = self.trigger.mConditions.items[index];
+        let c = self.conditions.get_mut(id).expect("live condition entry");
         c.mIsNot = is_not;
         c.mValue = condition;
     }
 
-    pub fn set_trigger_effect(&mut self, t: ScenarioElementId, index: usize, delay: u32, effect: u32) {
-        let id = self.trigger(t).mEffects.items[index];
-        let e = self.eff_entry_mut(id).expect("live effect entry");
+    pub fn set_effect(&mut self, index: usize, delay: u32, effect: u32) {
+        let id = self.trigger.mEffects.items[index];
+        let e = self.effects.get_mut(id).expect("live effect entry");
         e.mDelay = delay;
         e.mEffectIndex = effect;
     }
 
     /// A nonterminal operator at the end adds the next blank wrapper.
-    pub fn set_trigger_operator(&mut self, t: ScenarioElementId, k: TriggerList, index: usize, op: i32) {
-        let append = op != 0 && self.entry_count(t, k).checked_sub(1) == Some(index);
+    pub fn set_operator(&mut self, k: TriggerList, index: usize, op: i32) {
+        let append = op != 0 && self.len(k).checked_sub(1) == Some(index);
         match k {
             Conditions => {
                 if append {
-                    let next = self.new_cond_entry();
-                    self.trigger_mut(t).mConditions.items.push(next);
+                    let next = self.conditions.insert(Default::default());
+                    self.trigger.mConditions.items.push(next);
                 }
-                let id = self.trigger(t).mConditions.items[index];
-                self.cond_entry_mut(id).expect("live condition entry").mOperator = op;
+                let id = self.trigger.mConditions.items[index];
+                self.conditions.get_mut(id).expect("live condition entry").mOperator = op;
             }
             Effects => {
                 if append {
-                    let next = self.new_eff_entry();
-                    self.trigger_mut(t).mEffects.items.push(next);
+                    let next = self.effects.insert(Default::default());
+                    self.trigger.mEffects.items.push(next);
                 }
-                let id = self.trigger(t).mEffects.items[index];
-                self.eff_entry_mut(id).expect("live effect entry").mOperator = op;
+                let id = self.trigger.mEffects.items[index];
+                self.effects.get_mut(id).expect("live effect entry").mOperator = op;
             }
         }
     }
 
-    pub(super) fn put_trigger_entry(
-        &mut self,
-        t: ScenarioElementId,
-        k: TriggerList,
-        index: usize,
-        entry: EeScenarioEntry,
-    ) {
+    pub(super) fn put(&mut self, k: TriggerList, index: usize, entry: EeScenarioEntry) {
         match k {
-            Conditions => self.set_trigger_condition(t, index, entry.first != 0, entry.value),
-            Effects => self.set_trigger_effect(t, index, entry.first, entry.value),
+            Conditions => self.set_condition(index, entry.first != 0, entry.value),
+            Effects => self.set_effect(index, entry.first, entry.value),
         }
-        self.set_trigger_operator(t, k, index, entry.op);
+        self.set_operator(k, index, entry.op);
     }
 
-    pub fn delete_trigger_entry(&mut self, t: ScenarioElementId, k: TriggerList, index: usize) {
+    pub fn delete(&mut self, k: TriggerList, index: usize) {
         match k {
             Conditions => {
-                let id = self.trigger(t).mConditions.items[index];
-                self.remove_cond_entry(id);
-                self.trigger_mut(t).mConditions.items.remove(index);
+                let id = self.trigger.mConditions.items[index];
+                self.conditions.remove(id);
+                self.trigger.mConditions.items.remove(index);
             }
             Effects => {
-                let id = self.trigger(t).mEffects.items[index];
-                self.remove_eff_entry(id);
-                self.trigger_mut(t).mEffects.items.remove(index);
+                let id = self.trigger.mEffects.items[index];
+                self.effects.remove(id);
+                self.trigger.mEffects.items.remove(index);
             }
         }
-        if index == self.entry_count(t, k) {
-            self.set_trigger_operator(t, k, index - 1, super::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
+        if index == self.len(k) {
+            self.set_operator(k, index - 1, super::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
         }
     }
+}
 
+impl ScenarioStore {
     /// Preserve the destination's first wrappers and condition start time.
     pub fn copy_trigger(&mut self, to: ScenarioElementId, from: ScenarioElementId) {
         if let Some((dst, src)) = self.get2_mut(to, from) {
@@ -123,11 +128,11 @@ impl ScenarioStore {
         }
         for k in [Conditions, Effects] {
             while self.entry_count(to, k) > 1 {
-                self.delete_trigger_entry(to, k, 1);
+                self.trigger_entries(to).delete(k, 1);
             }
             for i in 0..self.entry_count(from, k) {
                 let entry = self.trigger_entry(from, k, i);
-                self.put_trigger_entry(to, k, i, entry);
+                self.trigger_entries(to).put(k, i, entry);
             }
         }
         let mut fields = self.trigger(from).mFields;
@@ -143,7 +148,8 @@ fn evaluate(
     time: f32,
     cinematic: impl FnOnce() -> bool,
 ) -> Vec<trigger::EeScenarioTimedEffect> {
-    let (mut state, conditions, effects) = store::with(|s| {
+    let (mut state, conditions, effects) = super::world_views::read_world(|world| {
+        let s = world.scenario();
         let tr = s.trigger(t);
         let n = &tr.mFields;
         let state = EeScenarioTriggerState {

@@ -53,8 +53,9 @@ trait Combatant {
     fn loss(&self, attacker: u32) -> Loss;
     fn record_loss(&mut self, handle: u64, series: i32);
     fn kill(&mut self);
-    fn kind(&self) -> u32;
-    fn explode(&mut self);
+    type Explosion;
+    fn kind(&self) -> (u32, Self::Explosion);
+    fn explode(&mut self, target: Self::Explosion);
     fn current(&self) -> bool;
     fn resource(&self) -> bool;
     fn selected_panel(&self) -> Option<Self::Panel>;
@@ -106,8 +107,9 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
             }
             h.kill();
             h.store_points(points);
-            if h.kind() == CP_ICBM && points == 0 {
-                h.explode()
+            let (kind, target) = h.kind();
+            if kind == CP_ICBM && points == 0 {
+                h.explode(target)
             }
         }
     }
@@ -193,8 +195,11 @@ pub mod game {
             take_hit(&mut LiveUnit(previous), hit)
         }
         fn adjust_damage(&mut self, damage: i32) -> i32 {
-            let value = crate::world::game_hooks::area_records()
-                .apply_modifiers(rec::complex_handle(self.0), crate::tech::area_records::Modifier::Damage(damage));
+            let (complex, areas) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
+                (u.as_handle(), world.shared.areas.clone())
+            })
+            .expect("live unit");
+            let value = areas.apply_modifiers(complex, crate::tech::area_records::Modifier::Damage(damage));
             let (positive, negative) = rec::with_unit(rec::UnitKey::ComplexOf(self.0), |u| {
                 (u.complex.mPositiveMorale, u.complex.mNegativeMorale)
             })
@@ -363,11 +368,22 @@ pub mod game {
                 crate::units::eu_body::game::kill(self.0, true, false, false)
             }
         }
-        fn kind(&self) -> u32 {
-            rec::with_unit_class(self.0, |_, c| c.fields.mUnitType).unwrap_or_default()
+        type Explosion = crate::units::uu_cases::Attachment;
+        fn kind(&self) -> (u32, Self::Explosion) {
+            crate::units::player_units::UnitQuery::Unit(self.0)
+                .read(|world, unit| {
+                    let kind = world
+                        .units()
+                        .get_by_handle(unit)
+                        .and_then(|u| u.unit.mUnitClass)
+                        .and_then(|id| world.class(id))
+                        .map_or(0, |c| c.fields.mUnitType);
+                    (kind, Self::Explosion::capture(world, unit))
+                })
+                .expect("damage requires an installed simulation")
         }
-        fn explode(&mut self) {
-            fwd::unit_effect(self.0, host_fwd::graphic_effect(207), false)
+        fn explode(&mut self, target: Self::Explosion) {
+            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
         }
         fn current(&self) -> bool {
             LiveUnit::current(self)

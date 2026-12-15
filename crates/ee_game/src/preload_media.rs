@@ -17,8 +17,6 @@ use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Sample, Voice};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
-use ee_render::gfx::effect_reads::GraphicEffect;
-use ee_render::gfx::geffect_table as table;
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
 
 use ee_sim::geom::model_handle::ModelHandle;
@@ -315,11 +313,6 @@ pub(crate) fn media_get(index: u64) -> P {
     }
 }
 
-/// Validated snapshot of a live `EEGraphicObject`'s fields (`None` if not registered in the media table).
-pub fn graphic_object_fields_by_handle(object: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
-    with_graphic(object as P, |record| record.fields)
-}
-
 /// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
 pub(crate) fn media_load(media: P, load: bool) {
     media_load_inner(media, load);
@@ -575,18 +568,6 @@ pub fn dump_effect_ids(file: P) {
 
 pub fn unload_effects() {
     crate::sim_world::shared().graphic_effects.replace(Vec::new());
-}
-
-/// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
-pub fn effect_media(effect: P, kind_count: impl Fn(i32) -> i32, kind_at: impl Fn(i32, i32) -> P) -> P {
-    let graphic = GraphicEffect(effect).object().map_or(0, |g| g.0);
-    if graphic != 0 {
-        return graphic;
-    }
-    let kind = ee_render::gfx::effect_reads::GraphicEffect(effect).fields().mKind;
-    let count = kind_count(kind);
-    let pick = physics_random(0, count.wrapping_sub(1));
-    kind_at(kind, pick)
 }
 
 // ---- EESoundObject
@@ -993,12 +974,16 @@ pub fn ee_preload_unload_effects() {
 }
 
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn effect_media_of(effect: P) -> P {
-    effect_media(
-        effect,
-        |kind| table::ee_gfx_geffect_kind_count(kind) as i32,
-        |kind, at| table::ee_gfx_geffect_kind_at(kind, at) as P,
-    )
+pub(crate) fn effect_media_of(table: &ee_sim::world::graphic_effects::GraphicEffects, effect: P) -> P {
+    use ee_sim::world::graphic_effects::GraphicKind;
+    let (object, kind) = table.read(effect, |row| (row.object, row.fields.mKind)).unwrap_or_default();
+    if object != 0 {
+        return object;
+    }
+    // Random selection advances the simulation stream, even with no alternatives.
+    let list = table.kind_list(GraphicKind(kind));
+    let pick = physics_random(0, (list.len() as i32).wrapping_sub(1));
+    list.get(pick as usize).copied().unwrap_or(0)
 }
 
 pub fn ee_preload_unload_sounds() {
@@ -1095,6 +1080,32 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
         effect_unload(handle);
     }
     0
+}
+
+/// Resolve and load a single row. Keep its owning table available for the
+/// scenario's post-load kind check, since media loading may reenter play.
+pub(crate) fn load_graphic_effect(
+    index: u32,
+) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
+    let session = crate::sim_world::shared();
+    let table = &session.graphic_effects;
+    let graphic = table.get(index);
+    if graphic == 0 {
+        return None;
+    }
+    table.load(&session.graphics, graphic, true, false);
+    Some((graphic, std::sync::Arc::clone(table)))
+}
+
+/// Resolve every index after the previous load or release has completed.
+pub(crate) fn effect_batch(indices: impl IntoIterator<Item = i64>, loading: bool) {
+    let session = crate::sim_world::shared();
+    for i in indices {
+        let handle = session.graphic_effects.get(i as u32);
+        if handle != 0 {
+            session.graphic_effects.load(&session.graphics, handle, loading, false);
+        }
+    }
 }
 
 pub fn effect_load(effect: P, on_demand: bool) {

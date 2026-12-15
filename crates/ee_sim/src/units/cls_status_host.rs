@@ -14,7 +14,14 @@ impl StatusHost for ClsGame {
         crate::units::rec::with_unit(obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
         crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
@@ -40,13 +47,9 @@ impl StatusHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        let covered = crate::units::u12a_small::has_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8);
-        covered.then(|| {
-            i64::from(
-                crate::world::game_hooks::area_records()
-                    .apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak),
-            )
-        })
+        let (_, records) =
+            crate::units::cu_world::matching_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8)?;
+        Some(i64::from(records.apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak)))
     }
     fn camouflage_timing(&mut self) -> f32 {
         crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)

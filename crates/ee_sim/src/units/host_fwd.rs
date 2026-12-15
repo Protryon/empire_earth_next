@@ -8,7 +8,6 @@
 use crate::units::audio::{self, Playback};
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
@@ -16,15 +15,6 @@ use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::goal_obj::invoke;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
-
-/// `unit->mStats->mModel` (`EEModel*`).
-pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
-    crate::world::RecordRead::scope(|t| {
-        crate::units::rec::unit_view(t, unit)
-            .and_then(|u| u.stats())
-            .map_or(null_mut(), |s| s.links().mModel.as_ptr().cast())
-    })
-}
 
 /// Player handles also cover players still under construction or destruction.
 pub(crate) fn player_view<'t>(
@@ -165,7 +155,7 @@ pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
-pub(super) struct UnitModel {
+pub(crate) struct UnitModel {
     pub assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     pub handle: u64,
     pub animation: usize,
@@ -173,27 +163,29 @@ pub(super) struct UnitModel {
     pub frame: u32,
 }
 
-pub(super) fn unit_model_state(unit: u64) -> UnitModel {
+impl UnitModel {
+    pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
+        Self {
+            assets: world.shared.clone(),
+            handle,
+            animation: record.map_or(0, |u| u.complex.mAnimation as usize),
+            weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
+            frame: record.map_or(0, |u| u.physical_model.frame),
+        }
+    }
+}
+
+pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
     super::player_units::UnitQuery::Unit(unit)
         .read(|world, handle| {
             let record = world.units().get_by_handle(handle);
-            UnitModel {
-                assets: world.shared.clone(),
-                handle: record.map_or(0, |u| {
-                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                    crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
-                }),
-                animation: record.map_or(0, |u| u.complex.mAnimation as usize),
-                weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
-                frame: record.map_or(0, |u| u.physical_model.frame),
-            }
+            let model = record.map_or(0, |u| {
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
+            });
+            UnitModel::from_record(world, record, model)
         })
         .expect("model query on a registered game")
-}
-
-pub(crate) fn unit_model(unit: u64) -> u64 {
-    with_unit_and_class(unit, |w, u, class| crate::units::uu_body::linked_graphic(w, u, class).raw() as u64)
-        .unwrap_or_default()
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
@@ -262,11 +254,6 @@ pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> cr
     })
 }
 
-/// `EEGraphicEffect::Get(index)`.
-pub(crate) fn graphic_effect(index: u32) -> u64 {
-    crate::world::game_hooks::shared().graphic_effects.get(index) as u64
-}
-
 pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
@@ -324,11 +311,6 @@ pub(crate) fn world_float(row: u32) -> f32 {
     ee_data::tables::ee_data_world_entry(row).mFloatValue
 }
 use ee_data::world_constants::EEWorldConstant as W;
-
-/// `gPhysics`.
-pub(super) fn physics() -> u64 {
-    crate::world::game_hooks::physics_ptr()
-}
 
 /// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
 pub(crate) fn destroy_effect(handle: u32) {
@@ -475,15 +457,19 @@ impl ModelSource {
         };
         // Revalidate the generation after collision cleanup and publish the
         // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, cur, model);
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
-fn area_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
-    with_unit(unit, |u| u.complex.mAreaEffects.items()[index]).expect("live effect owner")
-}
-fn affecting_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
-    with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[index]).expect("live effect owner")
+fn area_item(
+    unit: u64,
+    index: usize,
+    list: crate::tech::area_effect::UnitEffectList,
+) -> (std::sync::Arc<crate::tech::area_records::AreaRecords>, crate::ids::AreaEffectHandle) {
+    crate::units::rec::with_world_unit(unit, |world, _, u| {
+        (world.shared.areas.clone(), list.get(&u.complex).items()[index])
+    })
+    .expect("live effect owner")
 }
 
 /// Mutate only after the influence lookup releases the World and table view.
@@ -668,16 +654,19 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
+        let e = records.fields(item.raw());
         if crate::tech::area_effect::affects_cloak(&e) {
             restore_cloak(unit);
         }
     }
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        crate::world::game_hooks::area_records().checksum(affecting_item(unit, index))
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
+        records.checksum(item)
     }
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        crate::world::game_hooks::area_records().checksum(area_item(unit, index))
+        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Generated);
+        records.checksum(item)
     }
     fn destroy_heal_effect(&mut self, unit: u64) {
         let effect = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
@@ -742,7 +731,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
-        crate::units::goals::with_queue(unit, queue, |q| q.goals.push(goal));
+        use crate::units::{dop_records::RecordUpdate, goals::QueueChange};
+        QueueChange::Insert { index: queue, at: usize::MAX, goal }.commit(unit);
     }
     fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -846,13 +836,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
-    fn add_generated_effect(&mut self, unit: u64, effect: u64) {
-        let effect = crate::ids::AreaEffectHandle::from_raw(effect as usize).expect("live area effect");
-        crate::world::game_hooks::area_records().effects.retain(effect.raw());
-        UnitStep::live(unit, |step| {
-            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
-        });
-    }
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
         let height = crate::units::ucn_noted::ee_units_ucn_height_at(
             crate::units::rec::unit_class_handle(unit),
@@ -915,11 +898,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
-    fn effect_dereference(&mut self, _unit: u64, effect: u64) {
-        if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(effect as usize) {
-            crate::world::game_hooks::area_records().release(effect);
-        }
     }
     fn activate(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, true);
@@ -1050,11 +1028,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         super::uu_cases::gate_side_part(unit) != 0
     }
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
-        crate::ids::AreaEffectHandle::opt_raw(
-            crate::world::game_hooks::area_records()
-                .create(template as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
-        ) as u64
+    fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
+        let records = template.records;
+        let effect = records
+            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize))
+            .expect("live area effect");
+        records.effects.retain(effect.raw());
+        UnitStep::live(unit, |step| {
+            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
+        });
+        records.release(effect);
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
         let model = unit_model_state(other);

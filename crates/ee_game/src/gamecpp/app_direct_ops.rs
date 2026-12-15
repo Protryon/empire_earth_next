@@ -112,7 +112,6 @@ mod imp {
         pub(crate) use ee_base::plat_core::message::PlatMessageShow;
         pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
         pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
-        pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
         pub(crate) use ee_render::gx::ffi::gx_game_size;
     }
 
@@ -524,15 +523,17 @@ mod imp {
         exec(AppCmd::MouseSetWindowBounds);
     }
     pub(crate) fn gfx_effects_sort_media() {
+        let session = crate::sim_world::shared();
         let rows: Vec<_> = ee_data::db_tables::media()
             .snapshot()
             .into_iter()
             .map(|p| {
-                let kind = crate::preload_media::graphic_object_fields_by_handle(p as u64).map(|fields| fields.mKind);
+                let kind =
+                    session.graphics.lookup(p as usize).map(|row| row.storage.lock().unwrap().record.fields.mKind);
                 (p as usize, kind)
             })
             .collect();
-        sys::ee_gfx_geffect_sort_media(&rows);
+        session.graphic_effects.file_media(&rows);
     }
     /// With no index, return the current mode. Missing screens and unavailable
     /// modes report the zero mode used by the headless renderer.

@@ -60,7 +60,8 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
                     with_player(p, |pl| pl.objects.mAirTraffic[index as usize]).flatten().expect("player air traffic");
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
                 let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
-                crate::units::atc::AtcRef::new(id).with(|atc| *atc = loaded);
+                use super::player::PlayerMutation;
+                super::atc::RestoreControl(id, loaded).apply();
                 rc
             }
         }

@@ -21,7 +21,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
-    EE_SCREENS_SEETX_GRAPHIC,
     EE_SCREENS_SEETX_EFFECT_ENTRY,
     EE_SCREENS_SEETX_CONDITION_ENTRY,
     EE_SCREENS_SETRX_CONDITION,
@@ -138,16 +137,9 @@ fn handle(op: u32) -> usize {
 // ---- the generic host
 
 #[test]
-fn an_op_the_cpp_answers_is_not_composed() {
+fn unknown_and_inapplicable_operations_are_ignored() {
     let (r, fake) = with(&[], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_GRAPHIC_COUNT,
-            &mut Statement { args: [1, 0, 0], ..Default::default() },
-            &mut [0; 4],
-            &mut [0.0; 4],
-        )
+        seet(x, false, i32::MAX, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
@@ -236,17 +228,12 @@ fn the_unit_type_domain() {
 }
 
 #[test]
-fn calamity_and_graphic_reads() {
+fn calamity_and_behavior_reads() {
     let mut i = [0, 0, 2, 0];
     let (r, _) = with(&[(EE_SCREENS_SEETX_CALAMITY_ID, 8), (EE_SCREENS_SEETX_CALAMITY_NAME, 9)], |x| {
         seet(x, false, EE_SCREENS_SEET_OP_CALAMITY, &mut Statement::default(), &mut i, &mut [0.0; 4])
     });
     assert_eq!((r, i[2], i[3]), (Some(1), 8, 9));
-    let (r, fake) = with(&[], |x| {
-        seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC, &mut Statement::default(), &mut [0, 0, 2, 0], &mut [0.0; 4])
-    });
-    assert_eq!(r, Some(0), "not listed");
-    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_GRAPHIC, EE_SCREENS_SEETX_GRAPHIC_LISTED]);
     let (r, _) = with(&[], |x| {
         seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, &mut Statement::default(), &mut [0, 0, 2, 99], &mut [0.0; 4])
     });

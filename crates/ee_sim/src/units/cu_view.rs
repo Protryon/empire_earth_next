@@ -289,7 +289,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
     }
     fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        traffic_for(unit, None).map_or(0, |c| atc::host_queue_length(c, p(unit)))
+        crate::units::rec::with_unit_and_class(unit, |world, airport, class| {
+            let id = atc::controller(world, airport, i64::from(class?.fields.mAirTrafficType))?;
+            Some(world.atcs().get(id).expect("live AtcId").queue_length(unit))
+        })
+        .flatten()
+        .unwrap_or_default()
     }
     fn exiting_id(&mut self, unit: u64) -> Option<u32> {
         let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
@@ -320,7 +325,10 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
     fn keep_strongest(&mut self, unit: u64) {
         use crate::units::cu_records::{Change, Field};
-        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
+        let kept =
+            crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
+                .expect("live effect owner")
+                .replace_affecting();
         Change::Field(Field::ReplaceAffecting(kept)).commit(unit);
     }
     fn release_container(&mut self, unit: u64) {
@@ -360,8 +368,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (queue, index) = slot;
         goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        rec::with_world_unit(unit, |world, _, unit| {
+            super::cu_body::AreaTemplate::read(world, crate::ids::StatsHandle::opt_u64(unit.unit.mStats), index)
+        })?
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)

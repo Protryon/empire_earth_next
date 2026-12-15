@@ -707,7 +707,7 @@ pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, element
 /// built-ins (and the object conditions); the conditions' list first renames each object condition
 /// "<object name Exists>" (English text, as the original).
 pub fn names(manager: crate::ids::ScenarioManagerId, which: NameList) -> Vec<Vec<u8>> {
-    super::store::with_mut(|store| names_in(store, manager, which))
+    super::world_views::write_world(|world| names_in(world.scenario_mut(), manager, which))
 }
 
 fn names_in(
@@ -784,7 +784,7 @@ impl LiveLists {
 #[cfg(not(test))]
 impl Lists for LiveLists {
     fn delete_all(&mut self, list: ScenarioElementKind) {
-        super::store::with_mut(|store| store.delete_list(self.manager, list));
+        crate::scenario::world_views::write_world(|world| world.scenario_mut().delete_list(self.manager, list));
     }
     fn count(&mut self, list: ScenarioElementKind) -> usize {
         super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)

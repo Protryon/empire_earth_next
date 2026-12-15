@@ -101,9 +101,9 @@ fn effect_record<'a>(s: P) -> &'a mut EeGfxEffectRecord {
 }
 
 /// `new EEEMStorm(kind, manager)`.
-fn new_storm(storm_type: i32, manager: P) -> P {
+fn new_storm(env: &Environment, storm_type: i32, manager: P) -> P {
     let s = Box::into_raw(Box::new(Storm { manager, ..Storm::default() })) as P;
-    storm_init(s, storm_type);
+    storm_init(env, s, storm_type);
     s
 }
 
@@ -124,12 +124,12 @@ fn is_snow(storm_type: i32) -> bool {
 
 /// EEEMStorm's constructor: the step's members for the kind, no effect or request, the kind's name; a known kind
 /// begins.
-fn storm_init(s: P, storm_type: i32) {
+fn storm_init(env: &Environment, s: P, storm_type: i32) {
     *fields(s) = st::new_fields(storm_type);
     *effect(s) = 0;
     *request(s) = 0;
     if storm_type != STORM_UNKNOWN {
-        storm_begin(s);
+        storm_begin(env, s);
     }
 }
 
@@ -191,7 +191,7 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// `Begin`: the goal in a random player's town (else the largest land, else any continent), the start over the
 /// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
 /// effect over the tiles it visited, the route request; state 2.
-fn storm_begin(s: P) {
+fn storm_begin(env: &Environment, s: P) {
     let pl = super::app_direct::random_player();
     let mut a: P = 0;
     let town = pl != 0 && player_op(pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
@@ -248,9 +248,9 @@ fn storm_begin(s: P) {
     );
     let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
     let graphic = if is_rain(kind) {
-        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]) as usize
+        env.graphic_effects.get(EFFECT_RAIN as u32)
     } else if is_snow(kind) {
-        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_SNOW], &[]) as usize
+        env.graphic_effects.get(EFFECT_SNOW as u32)
     } else {
         0
     };
@@ -567,11 +567,12 @@ pub fn ee_gamecpp_capture_storm_sweep() {
         return;
     }
     ee_gamecpp_env_set_enabled(m as *mut c_void, true);
+    let env = environment();
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
-        let s = new_storm(kind, m);
+        let s = new_storm(&env, kind, m);
         capture_storm(s, 0, 0);
         let storm = sm(s);
-        environment().add_storm(m, s, &storm.fields, storm.area.clone());
+        env.add_storm(m, s, &storm.fields, storm.area.clone());
     }
 }
 
@@ -646,7 +647,7 @@ fn update_storms(m: P, time: u32) {
         && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
     {
         crate::gamecpp::physics_random();
-        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]);
+        env.graphic_effects.get(EFFECT_RAIN as u32);
     }
 }
 
@@ -709,7 +710,7 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
     let env = environment();
     env.clear_storms(m);
     for _ in 0..count {
-        let s = new_storm(STORM_UNKNOWN, m);
+        let s = new_storm(&env, STORM_UNKNOWN, m);
         if r == 0 {
             r = storm_load(s, f) as i64;
         }
@@ -829,12 +830,8 @@ pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
     *on = enabled;
     if !enabled {
         ee_gamecpp_env_delete_storms(manager);
-        super::gfx_effect_unload(EFFECT_RAIN as u32);
-        super::gfx_effect_unload(EFFECT_SNOW as u32);
-    } else {
-        super::gfx_effect_load(EFFECT_RAIN as u32, false);
-        super::gfx_effect_load(EFFECT_SNOW as u32, false);
     }
+    crate::preload_media::effect_batch([EFFECT_RAIN, EFFECT_SNOW], enabled);
 }
 
 /// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls

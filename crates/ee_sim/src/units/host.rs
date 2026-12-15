@@ -210,10 +210,8 @@ pub trait Host {
     fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
     /// `player->mTechnologies->Get(technology)->Contains(unit_type)`
     fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool;
-    /// `unit->mPower`, read on the object
-    fn unit_power(&mut self, unit: u32) -> i32;
-    /// `class->GetCost()`
-    fn calamity_cost(&mut self, class: HostRef) -> i32;
+    /// The caster's power and its class's cost in the same world.
+    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32);
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
     fn unit_player(&mut self, unit: u32) -> HostRef;
     /// `EEActiveGroup::SplitCalamityCasters(class, player's node of the technology, target)`
@@ -765,14 +763,26 @@ pub mod game {
             })
             .unwrap_or(false)
         }
-        fn unit_power(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.complex_fields().mPower).unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, class: HostRef) -> i32 {
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(
-                class.0 as usize as u64,
-            ))
-            .map_or(0, |c| c.cost)
+        fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
+            use crate::units::rec::UnitKey;
+            crate::units::uu_cases::read_records(|view| {
+                let world = view.0;
+                let power = if unit == u32::MAX {
+                    0
+                } else {
+                    UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(unit))
+                        .resolve(world)
+                        .and_then(|(id, _)| crate::world::UnitView::from_world_id(world, id))
+                        .map_or(0, |u| u.complex_fields().mPower)
+                };
+                let cost = world
+                    .shared
+                    .environment
+                    .calamities
+                    .class(crate::tech::calamity_class::ClassKey::Handle(class.0 as usize as u64))
+                    .map_or(0, |c| c.cost);
+                (power, cost)
+            })
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
@@ -887,10 +897,11 @@ pub mod game {
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
             let now = crate::units::goals::game_time_now();
-            crate::units::goals::with_queue(crate::units::goal_spec::resolve(unit), queue as usize, |q| {
-                q.reset_timer();
-                q.add_time(ms as i32, now);
-            });
+            crate::units::goals::change_timer(
+                crate::units::goal_spec::resolve(unit),
+                queue as usize,
+                crate::units::goals::TimerUpdate::Restart { delay: ms as i32, now },
+            );
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
             // mGoalState->Clone()
@@ -1634,13 +1645,10 @@ pub(crate) mod tests {
             self.calls.push(Call::Contains(unit_type));
             self.contains.contains(&unit_type)
         }
-        fn unit_power(&mut self, unit: u32) -> i32 {
+        fn casting_power(&mut self, unit: u32, _class: HostRef) -> (i32, i32) {
             self.calls.push(Call::Power(unit));
-            self.power.get(&unit).copied().unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, _class: HostRef) -> i32 {
             self.calls.push(Call::Cost);
-            self.cost
+            (self.power.get(&unit).copied().unwrap_or(0), self.cost)
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             self.calls.push(Call::UnitPlayer(unit));

@@ -16,11 +16,13 @@ use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 /// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
+#[track_caller]
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at a `scenario` boundary.
+#[track_caller]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
 }
@@ -130,8 +132,8 @@ pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_bas
     Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
 }
 
-pub(super) fn graphic_kind(handle: usize) -> GraphicKind {
-    let kind = crate::world::game_hooks::shared().graphic_effects.active_fields(handle as u64).map_or(0, |f| f.mKind);
+pub(super) fn graphic_kind(table: &crate::world::graphic_effects::GraphicEffects, handle: usize) -> GraphicKind {
+    let kind = table.active_fields(handle as u64).map_or(0, |f| f.mKind);
     GraphicKind::from_id(kind)
 }
 

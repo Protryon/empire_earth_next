@@ -382,10 +382,6 @@ mod stubs {
         unreachable!("EffFinishDamaged: no C++ in the tests")
     }
 
-    pub(crate) fn gfx_effect_get(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("GfxEffectGet: no C++ in the tests")
-    }
-
     pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("SoundObjectGet: no C++ in the tests")
     }
@@ -494,10 +490,6 @@ mod stubs {
         unreachable!("GeModelRadius: no C++ in the tests")
     }
 
-    pub(crate) fn gfx_effect_size_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("GfxEffectSize: no C++ in the tests")
-    }
-
     pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("UnStatsAttack: no C++ in the tests")
     }
@@ -513,7 +505,7 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
-    use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
+    use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
@@ -524,7 +516,6 @@ mod imp {
     use super::super::{map, rast, P};
 
     use ee_base::fs::{CppFile, FsFile};
-    use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
@@ -1676,13 +1667,6 @@ mod imp {
         }
     }
 
-    /// `GfxEffectGet`.
-    #[allow(unused_variables)]
-    pub(crate) fn gfx_effect_get(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_gfx_geffect_get(l(a[0]) as u32) as i64
-    }
-
     /// `SoundObjectGet`.
     #[allow(unused_variables)]
     pub(crate) fn sound_object_get(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1921,13 +1905,6 @@ mod imp {
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(model_radius(ee_sim::geom::model_handle::ModelHandle::from_raw(p as u64), a[0] as u32 as usize))
-    }
-
-    /// `GfxEffectSize`.
-    #[allow(unused_variables)]
-    pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(GraphicEffect(p).fields().mSize)
     }
 
     /// `UnStatsAttack`.
