@@ -570,7 +570,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
-        change.commit(unit)
+        super::step::UnitStep::live(unit, |mut step| step.change(change))
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
@@ -583,9 +583,24 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         result
     }
 
+    /// Store a fixed group of changes with no intervening callbacks.
+    /// Recording fixtures must still observe every write in order.
+    fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) {
+        #[cfg(not(test))]
+        super::step::UnitStep::live(unit, |mut step| {
+            for change in changes {
+                step.change(change);
+            }
+        });
+        #[cfg(test)]
+        for change in changes {
+            self.write_record(unit, change);
+        }
+    }
+
     #[cfg(not(test))]
     fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
-        change.commit(peer);
+        super::step::UnitStep::live(peer, |mut step| step.change(change));
     }
     #[cfg(test)]
     fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
@@ -948,8 +963,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     h.release_heal_effect(unit);
     h.write_record(unit, Change::Field(Field::Tinted(false)));
     h.release_fire_effect(unit);
-    h.write_record(unit, Change::Field(Field::ClearGoal));
-    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
+    h.write_records(unit, [Change::Field(Field::ClearGoal), Change::Field(Field::ClearActiveGoal)]);
     let flags = i64::from(killed) | i64::from(keep_research) << 1 | i64::from(other) << 2;
     h.unit_kill(unit, flags);
 }
@@ -1020,8 +1034,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     release(h, unit, Query::Owner, Link::Owner);
     release(h, unit, Query::LastAttacker, Link::LastAttacker);
     crate::units::cu_world::clear_contacts(h, unit);
-    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
-    h.write_record(unit, Change::Field(Field::ClearGoal));
+    h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
     if h.read_record(unit, Query::Holder) != 0 {
         h.holder_release(unit);
         h.clear_holder(unit);

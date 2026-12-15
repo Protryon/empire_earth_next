@@ -7,19 +7,6 @@ const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 
 pub(super) struct Live;
 
-fn read<R>(unit: Unit, query: impl FnOnce(&crate::world::UnitView<'_>) -> Option<R>) -> Option<R> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    crate::world::RecordRead::scope(|t| {
-        let u = rec::unit_view(t, unit as u64)?;
-        if !u.is_complex() {
-            return None;
-        }
-        query(&u)
-    })
-}
-
 fn projected_room(world: &crate::World, airport: u64, slot: &Slot) -> i32 {
     let airport = world
         .units()
@@ -77,6 +64,23 @@ impl PlaneRecords for Live {
     fn cruise_altitude(&self, world: &crate::World, unit: Unit) -> f32 {
         complex(world, unit).and_then(|u| u.class().map(|c| c.unit_class().fields.mCruiseAltitude)).unwrap_or_default()
     }
+    fn hit_points(&self, world: &crate::World, unit: Unit) -> i32 {
+        complex(world, unit).map(|u| u.hit_points() as i32).unwrap_or_default()
+    }
+    fn command_type(&self, world: &crate::World, unit: Unit) -> i64 {
+        complex(world, unit).map(|u| i64::from(u.command_type())).unwrap_or_default()
+    }
+    fn family(&self, world: &crate::World, unit: Unit) -> i64 {
+        complex(world, unit).and_then(|u| u.class().map(|c| c.family() as i64)).unwrap_or_default()
+    }
+    fn is_aircraft(&self, world: &crate::World, unit: Unit) -> bool {
+        complex(world, unit).is_some_and(|u| {
+            u.class().is_some_and(|c| matches!(c.category(), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP))
+        })
+    }
+    fn unit_id(&self, world: &crate::World, unit: Unit) -> u32 {
+        complex(world, unit).map(|u| u.id()).unwrap_or_default()
+    }
     fn weight(&self, world: &crate::World, unit: Unit) -> i32 {
         world
             .units()
@@ -118,19 +122,12 @@ impl AtcHost for Live {
             units.release_holder(id).expect("live unit");
         });
     }
-    fn hit_points(&mut self, unit: Unit) -> i32 {
-        read(unit, |u| Some(u.hit_points() as i32)).unwrap_or_default()
-    }
-    fn family(&mut self, unit: Unit) -> i64 {
-        read(unit, |u| Some(u.class()?.family() as i64)).unwrap_or_default()
-    }
-    fn command_type(&mut self, unit: Unit) -> i64 {
-        read(unit, |u| Some(i64::from(u.command_type()))).unwrap_or_default()
-    }
     #[cfg(not(test))]
     fn release_exiting(&mut self, airport: Unit, plane: Unit) {
         if crate::world::game_hooks::is_installed() {
-            super::cu_records::Change::ReleaseExiting(plane as u64).commit(airport as u64);
+            crate::units::step::UnitStep::live(airport as u64, |mut step| {
+                step.change(super::cu_records::Change::ReleaseExiting(plane as u64))
+            });
         }
     }
     #[cfg(not(test))]
@@ -158,13 +155,6 @@ impl AtcHost for Live {
     #[cfg(test)]
     fn reroute(&mut self, _: Unit, _: Unit) {
         unreachable!("use the ATC fixture for rerouting")
-    }
-    fn is_aircraft(&mut self, unit: Unit) -> bool {
-        read(unit, |u| Some(matches!(u.class()?.category(), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)))
-            .unwrap_or_default()
-    }
-    fn unit_id(&mut self, unit: Unit) -> u32 {
-        read(unit, |u| Some(u.id() as u32)).unwrap_or_default()
     }
     fn resolve(&mut self, id: u32) -> Unit {
         crate::world::game_hooks::world_complex(id) as usize as Unit

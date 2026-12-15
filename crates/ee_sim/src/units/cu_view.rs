@@ -213,7 +213,9 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::uai_fwd_view::notice_foreign(crate::units::cu_fwd_view::owner(unit), target);
     }
     fn restart_search(&mut self, unit: u64) {
-        crate::units::cu_records::Change::RestartSearch.commit(unit);
+        crate::units::step::UnitStep::live(unit, |mut step| {
+            step.change(crate::units::cu_records::Change::RestartSearch)
+        });
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
@@ -329,7 +331,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
                 .expect("live effect owner")
                 .replace_affecting();
-        Change::Field(Field::ReplaceAffecting(kept)).commit(unit);
+        crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
     }
     fn release_container(&mut self, unit: u64) {
         let target = crate::units::cu_records::Query::Container.live(unit) as u64;
