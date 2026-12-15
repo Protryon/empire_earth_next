@@ -95,22 +95,40 @@ fn replays_the_golden() {
 
 /// A host that records the calls; every action undoable.
 #[derive(Default)]
-struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>);
+struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>, Vec<f32>);
 
 impl ActionHost for Record {
     fn lobby(&mut self, action: LobbyTransition) {
         self.2.push((self.0.len(), action));
     }
-    fn minimap(&mut self, action: MinimapAction, _: &SharedWorld) {
+    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld) {
+        self.3.push(session.camera.zoom());
         self.1.push((self.0.len(), action));
     }
-    fn run(&mut self, action: Action, _: &SharedWorld) {
+    fn run(&mut self, action: Action, session: &SharedWorld) {
+        self.3.push(session.camera.zoom());
         self.call(EE_SCREENS_ACTION_RUN, action);
     }
     fn call(&mut self, op: u32, action: Action) -> u32 {
         self.0.push((op, action));
         (op == EE_SCREENS_ACTION_UNDOABLE) as u32
     }
+}
+
+#[test]
+fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
+    let actions = Actions::new();
+    let mut host = Record::default();
+    let first = SharedWorld::default();
+    let second = SharedWorld::default();
+    first.camera.set_zoom(0.25);
+    second.camera.set_zoom(0.75);
+    actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
+    actions.post(&mut host, 5);
+    actions.process(&mut host, &first);
+    assert_eq!(actions.undo(&mut host), 0);
+    assert_eq!(actions.redo(&mut host, &second), 0);
+    assert_eq!(host.3, [0.25, 0.25, 0.75]);
 }
 
 #[test]
