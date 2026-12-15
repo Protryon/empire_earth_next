@@ -405,6 +405,19 @@ impl World {
         handle
     }
 
+    // A staged address is valid only while its unplaced allocation belongs to this world.
+    // Installation can select a different slot from the one reserved during setup.
+    fn remove_unplaced(&mut self, index: usize) -> Box<Player> {
+        let player = self.unplaced_players.swap_remove(index);
+        let addr = player.as_handle() as usize;
+        for staged in &mut self.staging_players {
+            if *staged == addr {
+                *staged = 0;
+            }
+        }
+        player
+    }
+
     /// Moves a registered unplaced [`Player`] (matching `handle`) into slot `id`, returning any previously stored
     /// player in that slot. If `handle` is already in slot `id`, returns `None`.
     pub fn install_player_from_handle(&mut self, id: PlayerId, handle: u64) -> Option<Box<Player>> {
@@ -413,7 +426,7 @@ impl World {
             return None;
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
-            let player = self.unplaced_players.swap_remove(pos);
+            let player = self.remove_unplaced(pos);
             return self.set_player(id, player);
         }
         None
@@ -472,7 +485,7 @@ impl World {
             }
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| (std::ptr::from_ref(&**p) as usize) == addr) {
-            return Some(self.unplaced_players.swap_remove(pos));
+            return Some(self.remove_unplaced(pos));
         }
         None
     }
@@ -861,6 +874,28 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn detached_players_do_not_leave_staged_aliases_on_address_reuse() {
+        let mut w = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        let other = PlayerId::new(2).unwrap();
+        let first = w.register_unplaced_player(Box::new(Player::new_computer()));
+        let second = w.register_unplaced_player(Box::new(Player::new_computer()));
+        w.stage_player(slot, first as usize);
+        w.stage_player(other, second as usize);
+        let detached = w.take_player_by_addr(first as usize).unwrap();
+        assert_eq!(w.player_handle(slot), 0);
+        assert_eq!(w.player_id_of_addr(first as usize), None);
+        assert_eq!(w.register_unplaced_player(detached), first);
+        assert_eq!(w.player_id_of_addr(first as usize), None);
+        assert_eq!(w.player_handle(other), second);
+
+        w.install_player_from_handle(slot, second);
+        assert_eq!(w.player_handle(other), 0);
+        assert_eq!(w.player_handle(slot), second);
+        assert_eq!(w.player_id_of_addr(second as usize), Some(slot));
     }
 
     #[test]

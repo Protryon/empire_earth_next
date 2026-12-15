@@ -1118,23 +1118,12 @@ fn idle(p: P) {
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
 fn update_units(view: WorldView<'_>, tick: ee_sim::units::player_tick::PlayerTick) {
-    let players = view.num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
-    ee_sim::units::tick::run_ordered_units(
-        &mut |index| {
-            let player = view.player(index as usize).map_or(0, |p| p.handle() as P);
-            if player != 0 {
-                crate::gamecpp::player_hosts::player_update(player, tick);
-            }
-        },
-        &mut |id, unit| {
-            crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
-            unit_step(unit);
-            ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
-        },
-        players,
-    );
+    tick.update_units(view, detection_unit, &mut |id, unit| {
+        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
+        unit_step(unit);
+        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+    });
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
