@@ -9,6 +9,7 @@ use crate::units::rust_goal::{EeUnitsGoalIo, GoalAction};
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
+use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
@@ -142,35 +143,35 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// The game's host: the C++ functions.
 pub struct Game;
 
-/// Read the game clock and mutable world flags together, outside the simulation borrow.
-fn game_tick() -> EeUnitsPmTick {
+/// Read the game clock alongside the unit and collision period. The layout
+/// and clock are shared records, independent of the unit arena.
+fn game_tick(world: &crate::World) -> EeUnitsPmTick {
     let mut out = EeUnitsPmTick::default();
-    crate::units::rec::with_read(|t| {
-        let Some(world) = crate::world::view::WorldView::global(t) else { return };
-        if let Some(p) = world.physics() {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        if let Some(p) = view.physics() {
             let p = p.get();
             out.tick_seconds = p.mTickSeconds;
             out.ticks_per_second = p.mTicksPerGameSecond;
             out.tick_time = p.mTickTime;
             out.game_time = p.mGameTime;
         }
-        out.detection_flags = world.fields().get().mCollisionDetectionFlags as u32;
-    });
+        out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
+    }
+    out.collision_period = world.collision_period;
+    out.height_epsilon = HEIGHT_EPSILON;
     out
 }
 
-/// Read the simulation-owned collision interval with the step's unit data.
 pub(super) fn tick_snapshot(step: Option<u64>) -> (EeUnitsPmTick, crate::units::pm::StepInputs) {
     use crate::units::pm::StepInputs;
-    let mut out = game_tick();
-    out.trample_min = pm_flight::trample_min();
-    out.height_epsilon = HEIGHT_EPSILON;
-    crate::world::game_hooks::with_world(|world| {
-        out.collision_period = world.collision_period;
+    let (mut out, inputs) = crate::world::game_hooks::with_world(|world| {
+        let tick = game_tick(world);
         let inputs =
             step.and_then(|obj| crate::units::rec::unit_in(world, obj)).map(StepInputs::from_unit).unwrap_or_default();
-        (out, inputs)
-    })
+        (tick, inputs)
+    });
+    out.trample_min = pm_flight::trample_min();
+    (out, inputs)
 }
 
 impl PmHost for Game {
@@ -739,68 +740,81 @@ fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Opt
     crate::units::rec::with_unit(obj, f)
 }
 
-fn edit_unit(obj: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::units::rec::with_unit_mut(obj, f);
+fn edit_unit<T: Default>(obj: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> T) -> T {
+    crate::units::rec::with_unit_mut(obj, f).unwrap_or_default()
 }
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game {
-    fn location(&mut self, obj: u64) -> [f32; 16] {
-        flat(&PmHost::location(self, obj))
-    }
-    fn set_contact_location(&mut self, obj: u64, p: [f32; 3]) {
-        edit_unit(obj, |u| u.complex.mInitialContactLocation = point(p));
-    }
-    fn flight_time(&mut self, obj: u64) -> i32 {
-        read_unit(obj, |u| u.complex.mFlightTime).unwrap_or(0)
-    }
-    fn class_gravity(&mut self, obj: u64) -> f32 {
-        with_unit_class(obj, |_, c| c.fields.mAcceleration).unwrap_or(0.)
-    }
-    fn orientation(&mut self, obj: u64) -> [f32; 3] {
-        read_unit(obj, |u| {
-            let o = u.complex.mOrientation;
-            [o.yaw, o.pitch, o.roll]
+    fn begin_flight(&mut self, obj: u64) -> i32 {
+        edit_unit(obj, |u| {
+            let m = &u.physical_model.location.m;
+            u.complex.mInitialContactLocation = Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
+            u.complex.mFlightTime
         })
-        .unwrap_or([0.0; 3])
     }
-    fn is_meteor(&mut self, obj: u64) -> bool {
-        with_unit_class(obj, |_, c| u64::from(c.fields.mUnitType) == UNIT_TYPE_METEOR).unwrap_or(false)
-    }
-    fn max_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.max
-    }
-    fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
-        // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`
-        with_world_unit(obj, |w, u| {
-            let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
-            let ty = w.class(cid)?.fields.mUnitType as usize;
-            let owner = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-            let upgrade = *w.player_by_handle(owner)?.objects.upgrades.get(ty)?;
-            Some(w.upgrade(upgrade)?.fields.mLaunchSpeed)
+    fn launch_arc(&mut self, obj: u64, time: i32) -> EeCombatArcIn {
+        with_unit_and_class(obj, |world, u, class| {
+            let meteor = class.is_some_and(|c| u64::from(c.fields.mUnitType) == UNIT_TYPE_METEOR);
+            let mut input = EeCombatArcIn {
+                flight_time_ms: time,
+                gravity: class.map_or(0., |c| c.fields.mAcceleration),
+                pitch: u.complex.mOrientation.pitch,
+                meteor: meteor.into(),
+                ..Default::default()
+            };
+            if meteor {
+                input.max_velocity = pm_flight::rates_in(world, u).linear.max;
+            }
+            let launch_speed = |launcher: bool| {
+                let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
+                let ty = world.class(cid)?.fields.mUnitType as usize;
+                let owner = world.player(u.rts.mPlayer?)?;
+                let upgrade = *owner.objects.upgrades.get(ty)?;
+                Some(world.upgrade(upgrade)?.fields.mLaunchSpeed)
+            };
+            pm_flight::launch_speeds(&mut input, |launcher| launch_speed(launcher).unwrap_or(0.));
+            input
         })
-        .flatten()
-        .unwrap_or(0.)
+        .unwrap_or_default()
     }
-    fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
+    fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32) {
         read_unit(obj, |u| {
             let p = u.complex.mProjectileStart;
-            [p.x, p.y, p.z]
+            ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
         })
-        .unwrap_or([0.0; 3])
+        .unwrap_or_default()
     }
-    fn tick_seconds(&mut self) -> f32 {
-        game_tick().tick_seconds
+    fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn {
+        with_unit_and_class(obj, |world, u, class| EeCombatFlightIn {
+            location: flat(&u.physical_model.location),
+            gravity: class.map_or(0., |c| c.fields.mAcceleration),
+            step: game_tick(world).tick_seconds,
+            speed: u.complex.mVelocity,
+            ..Default::default()
+        })
+        .unwrap_or_else(|| EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() })
+    }
+    fn missile_motion(&mut self, obj: u64) -> (EeCombatFlightIn, f32) {
+        with_world_unit(obj, |world, u| {
+            let mut input = EeCombatFlightIn {
+                location: flat(&u.physical_model.location),
+                step: game_tick(world).tick_seconds,
+                speed: u.complex.mVelocity,
+                ..Default::default()
+            };
+            let Some(stats) = u.unit.mStats.and_then(|s| world.upgrade(s.raw_u64())) else { return (input, 0.) };
+            input.max_speed = stats.fields.mMaxVelocity;
+            input.accel = stats.fields.mAcceleration;
+            input.max_angular = stats.fields.mMaxAngularVelocity;
+            (input, stats.fields.mBC)
+        })
+        .unwrap_or_else(|| {
+            (EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() }, 0.)
+        })
     }
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
         self.ground_point(point(p)).z
-    }
-    fn velocity(&mut self, obj: u64) -> f32 {
-        read_unit(obj, |u| u.complex.mVelocity).unwrap_or(0.0)
-    }
-    fn stats(&mut self, obj: u64) -> [f32; 3] {
-        let s = PmHost::stats(self, obj);
-        [s.max_velocity, s.acceleration, s.max_angular_velocity]
     }
     fn drop_target(&mut self, obj: u64) -> [f32; 3] {
         let mut p = [0.0f32; 3];
@@ -810,14 +824,8 @@ impl FlightHost for Game {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p);
         p
     }
-    fn set_velocity(&mut self, obj: u64, v: f32) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let Some(id) = w.units().id_of_handle(obj) else { return };
-            let bc = w.units().get(id).and_then(|u| w.upgrade(u.unit.mStats?.raw_u64())).map_or(0., |s| s.fields.mBC);
-            if let Some(u) = w.units_mut().get_mut(id) {
-                crate::units::cu_inline::set_velocity(&mut u.complex, bc, v);
-            }
-        });
+    fn set_velocity(&mut self, obj: u64, bc: f32, v: f32) {
+        edit_unit(obj, |u| crate::units::cu_inline::set_velocity(&mut u.complex, bc, v));
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
