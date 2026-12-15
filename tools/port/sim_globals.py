@@ -1,8 +1,8 @@
 """Census of ee_sim static storage. Run with python -I tools/port/sim_globals.py.
 
 --list gives source evidence, --files groups by file, --json OUT writes both
-summaries and evidence. --ratchet REV rejects production mutable, service or ambiguous
-growth against a Git tree, using today's classifier for both trees.
+summaries and evidence. --ratchet REV rejects growth in production mutable, service,
+ambiguous or one-time storage against a Git tree, using today's classifier for both trees.
 
 One site per declaration, including function-local statics. Mechanism counts
 overlap (e.g. OnceLock<Mutex<T>> is one mutable site). All thread_local! slots
@@ -411,7 +411,7 @@ def main(argv=None, root=ROOT):
         except (subprocess.CalledProcessError, ValueError) as exc:
             parser.error(str(exc))
         failed = False
-        for k in ('mutable', 'ambiguous', 'service'):
+        for k in ('mutable', 'ambiguous', 'service', 'once'):
             current = counts['production'][k]
             print(f'{k} {args.ratchet}={base[k]} working={current} delta={current-base[k]:+d}')
             if current > base[k]:

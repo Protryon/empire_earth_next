@@ -1,10 +1,11 @@
 # Simulation input audit
 
-Scope covers production `ee_sim` at `ff518ddfe`. Recording, capture and the game hook registration are tracked separately. Recheck with `python3 -I tools/port/sim_globals.py --list`. This is a source audit, not a cross-platform replay result.
+This audit covers production `ee_sim` through `ebcf49155`. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Process state
 
-- The census found **zero mutable statics** and 14 immutable tables of functions, schemas, names and kinds. The sole one-time data cache, `units/tile_sight.rs::sight_rings`, builds fixed offsets for radii 0–32 in x-then-y order. It takes no world or host input.
+- The census found **one remaining global service**. The `HOOKS` registration in `world/game_hooks.rs` still provides mutable World access. It remains a dependency for callers that lack a session. The other 15 statics are immutable. Sight offsets for radii 0–32 are checked and generated at compile time in x-then-y order. The ratchet also rejects growth in one-time caches.
+- The game supplies the capture writer, raw path events, combat trace options, renderer adapter and published record addresses. A standalone World defaults to disabled recording and no renderer. Global service access is still possible through the registered World. The test-only `test-world` feature also has a thread-local fallback. Run `cargo test -p ee_sim --test standalone_world` separately to exercise the configuration without that feature.
 - Eight environment-dependent one-time caches were removed. Game startup supplies AI settings to `ai::Session` before player creation. A standalone world defaults to its manifest and rules. Configure a new session for different scripts, permissions or overrides. The game supplies heap allocation and link diagnostics to each unit arena at creation. These persist across arena drains.
 - The game supplies the visual terrain seed to `TerrainField::new`. Live maps retain their wall-clock colour variation. Captures use seed 1 whenever `EE_SIM_CAPTURE` is present, including an empty value. The seed is saved with the terrain. Supply a fixed value when comparing serialized maps or pixels.
 

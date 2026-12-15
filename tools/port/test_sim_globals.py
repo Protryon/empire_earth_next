@@ -236,7 +236,8 @@ class CensusTests(unittest.TestCase):
             with redirect_stdout(log):
                 for decl, expected in [
                     ('#[cfg(test)] static A: Mutex<X> = x;', 0),
-                    ('static A: OnceLock<u64> = x;', 0),
+                    ('static A: OnceLock<u64> = x;', 1),
+                    ('static A: [u32; 1] = [1];', 0),
                     ('static A: OnceLock<fn()> = x;', 1),
                     ('static A: OnceLock<Unknown> = x;', 1),
                     ('static A: AtomicBool = x;', 1),
