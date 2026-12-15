@@ -771,15 +771,15 @@ fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl F
 
 /// Camera operations supplied by the caller for this scenario step.
 pub struct ScenarioCamera {
-    pub targets: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
-    pub command: fn(&crate::world::camera_targets::CameraTargets, ScenarioCameraCommand<'_>),
+    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub command: fn(&crate::world::game_hooks::SharedWorld, ScenarioCameraCommand<'_>),
     pub mode: fn(&crate::world::camera_targets::CameraTargets) -> i32,
     pub path_progress: fn(&crate::world::camera_targets::CameraTargets) -> (u32, u32),
 }
 
 impl ScenarioCamera {
     pub fn apply(&self, command: ScenarioCameraCommand<'_>) {
-        (self.command)(&self.targets, command);
+        (self.command)(&self.session, command);
     }
 }
 
@@ -790,9 +790,9 @@ impl ScenarioCamera {
         let mut key = with_manager(mid, |m| m.camera_key).expect("live manager");
         save_key(&mut key, |cmd| self.apply(cmd));
         with_manager_mut(mid, |m| m.camera_key = key);
-        let mode = (self.mode)(&self.targets);
+        let mode = (self.mode)(&self.session.camera);
         with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
-        let zoom = self.targets.zoom();
+        let zoom = self.session.camera.zoom();
         with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
         self.reset_camera();
     }

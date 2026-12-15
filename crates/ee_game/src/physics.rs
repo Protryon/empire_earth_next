@@ -1115,13 +1115,13 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
     }
-    let camera = object(p).shared.camera.clone();
+    let session = object(p).shared.clone();
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(&camera, 0) == 0
+        || crate::gamecpp::camera_io::unit(&session.camera, 0) == 0
     {
-        crate::gamecpp::camera_host::update(&camera, crate::gamecpp::records::physics_rts(p).mSpeed);
+        crate::gamecpp::camera_host::update(&session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;

@@ -172,15 +172,15 @@ fn ortho_rectangle() -> GeRectangle {
     super::rast::game_viewport_ref().orthographic_rectangle
 }
 
-fn camera_changed(camera: &super::camera_io::CameraIoHost<'_>) {
-    camera.set_changed();
-    super::camera_host::update(camera.0, 0.);
+fn camera_changed(session: &ee_sim::world::game_hooks::SharedWorld) {
+    super::camera_io::CameraIoHost(&session.camera).set_changed();
+    super::camera_host::update(session, 0.);
 }
 
 /// SetLocation(location, false, true), SetChanged, Update(0).
-fn camera_to(camera: &mut super::camera_io::CameraIoHost<'_>, location: Ge3DPoint) {
-    camera.set_location(location, false, true);
-    camera_changed(camera);
+fn camera_to(session: &ee_sim::world::game_hooks::SharedWorld, location: Ge3DPoint) {
+    super::camera_io::CameraIoHost(&session.camera).set_location(location, false, true);
+    camera_changed(session);
 }
 
 fn width_of(r: &GeRectangle) -> f32 {
@@ -232,8 +232,9 @@ fn render_frame(g: P) {
 pub(crate) fn ee_gamecpp_gfx_render_to(
     g: P,
     capture: &mut ScreenCapture,
-    targets: &ee_sim::world::camera_targets::CameraTargets,
+    session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
+    let targets = &session.camera;
     let mut camera = super::camera_io::CameraIoHost(targets);
     let the_zoom = targets.zoom();
     let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
@@ -269,7 +270,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
         super::rast::publish_projection(targets, super::rast::game_viewport_ref());
         rast().set_projection_mode(0);
         camera.set_zoom(1.0);
-        camera_changed(&camera);
+        camera_changed(session);
         let mut transformation = world_transformation();
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
@@ -293,7 +294,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             } else {
                 camera.set_zoom(targets.zoom() - 0.1f32);
             }
-            camera_changed(&camera);
+            camera_changed(session);
             let view = ortho_rectangle();
             view_width = width_of(&view) as f64;
             view_height = height_of(&view) as f64;
@@ -341,7 +342,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             direction: ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 },
         });
         let mut location = Ge3DPoint { x: corner.start.x, y: corner.start.y, z: 0.0 };
-        camera_to(&mut camera, location);
+        camera_to(session, location);
 
         transformation = world_transformation();
         let mut row_step = Ge3DPoint {
@@ -353,7 +354,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
         let mut line = world_line();
         line.start = location;
         solve_for_z(&line, 0.0, &mut location);
-        camera_to(&mut camera, location);
+        camera_to(session, location);
 
         let columns = um_ceil(description.mWidth as f32 / tile_width_f) as f32 as i32;
         let rows = um_ceil(description.mHeight as f32 / tile_height_f) as f32 as i32;
@@ -385,7 +386,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
                 line = world_line();
                 line.start = location;
                 solve_for_z(&line, 0.0, &mut location);
-                camera_to(&mut camera, location);
+                camera_to(session, location);
                 if column + 1 == columns && fraction_x > RT_EPSILON {
                     source.right = (fraction_x * tile_width) as f32;
                 }
@@ -407,7 +408,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             line = world_line();
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(&mut camera, location);
+            camera_to(session, location);
             row_step.z = (super::rast::game_viewport_ref().y_clipping_plane as f64
                 * (row as f64 + RT_HALF)
                 * view_height
@@ -417,7 +418,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             line = world_line();
             line.start = location;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(&mut camera, location);
+            camera_to(session, location);
             if row >= rows {
                 break;
             }
@@ -430,7 +431,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
         rast().set_projection_mode(1);
         camera.set_zoom(the_zoom);
         camera.set_location(saved_location, false, true);
-        camera_changed(&camera);
+        camera_changed(session);
     }
     super::globals::set!(gB529066, false);
     targets.set_following(false);

@@ -89,7 +89,7 @@ pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::Scena
         return None;
     }
     Some(ee_sim::scenario::world_views::ScenarioCamera {
-        targets: crate::sim_world::shared().camera.clone(),
+        session: crate::sim_world::shared(),
         command: scenario_camera,
         mode: |targets| CameraIoHost(targets).edit(|f| f.mMode),
         path_progress: |targets| {
@@ -107,9 +107,12 @@ fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(targets: &CameraTargets, command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
+fn scenario_camera(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>,
+) {
     use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
-    let mut host = CameraIoHost(targets);
+    let mut host = CameraIoHost(&session.camera);
     match command {
         Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true)),
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false)),
@@ -125,7 +128,7 @@ fn scenario_camera(targets: &CameraTargets, command: ee_sim::scenario::world_vie
         Cmd::TurnReset => host.edit(|f| f.mTurnYaw = 0.),
         Cmd::SetMode(mode) => host.apply(|c, h| camera::set_mode(c, h, mode)),
         Cmd::SetChanged => host.edit(camera::set_changed),
-        Cmd::Update => super::camera_host::update(targets, 0.),
+        Cmd::Update => super::camera_host::update(session, 0.),
         Cmd::SetZoom(level) => host.apply(|c, h| camera::set_zoom(c, h, level)),
     }
 }
@@ -147,16 +150,6 @@ pub(crate) fn unit(targets: &CameraTargets, slot: u32) -> P {
 }
 
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
-
-/// `ClearUnitA`.
-pub fn clear_unit_a() {
-    camera::clear_unit_a(&mut CameraIoHost(&crate::sim_world::shared().camera));
-}
-
-/// `ClearUnitB`.
-pub fn clear_unit_b() {
-    with_camera(|c, h| camera::clear_unit_b(c, h));
-}
 
 /// `StartPath`.
 pub fn start_path() {
@@ -204,26 +197,6 @@ pub fn set_zoom(zoom: f32) {
 /// `SetMode`.
 pub fn set_mode(mode: i32) {
     with_camera(|c, h| camera::set_mode(c, h, mode));
-}
-
-/// `Revolve(GE3DPoint(yaw, pitch, 0))`.
-pub fn revolve(yaw: f32, pitch: f32) {
-    with_camera(|c, h| camera::revolve(c, h, yaw, pitch));
-}
-
-/// `Rotate(GE3DPoint(yaw, pitch, 0))`.
-pub fn rotate(yaw: f32, pitch: f32) {
-    with_camera(|c, h| camera::rotate(c, h, yaw, pitch));
-}
-
-/// `Scroll`.
-pub fn scroll(dx: f32, dy: f32) {
-    with_camera(|c, h| camera::scroll(c, h, dx, dy));
-}
-
-/// `Update`.
-pub fn update(elapsed: f32) {
-    super::camera_host::update(&crate::sim_world::shared().camera, elapsed)
 }
 
 /// `GetLocation(mFraction, out)`.
@@ -289,11 +262,6 @@ pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
     follow(unit, flag, 1.0, 0.0, 0.0);
 }
 
-/// `Update(seconds)`.
-pub fn ee_screenscpp_camera_update(seconds: f32) {
-    super::with_world_read_lock(|| update(seconds));
-}
-
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
 pub fn unit_state(exists: bool, hit_points: i32, tile_x: i32, tile_y: i32) -> u32 {
     if !exists {
@@ -318,14 +286,26 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 }
 
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
-pub(super) struct CameraIoHost<'a>(pub(super) &'a CameraTargets);
+pub(crate) struct CameraIoHost<'a>(pub(crate) &'a CameraTargets);
 
 impl CameraIoHost<'_> {
-    pub(super) fn set_zoom(&mut self, zoom: f32) {
+    pub(crate) fn revolve(&mut self, yaw: f32, pitch: f32) {
+        self.apply(|c, h| camera::revolve(c, h, yaw, pitch));
+    }
+
+    pub(crate) fn rotate(&mut self, yaw: f32, pitch: f32) {
+        self.apply(|c, h| camera::rotate(c, h, yaw, pitch));
+    }
+
+    pub(crate) fn scroll(&mut self, dx: f32, dy: f32) {
+        self.apply(|c, h| camera::scroll(c, h, dx, dy));
+    }
+
+    pub(crate) fn set_zoom(&mut self, zoom: f32) {
         self.apply(|c, h| camera::set_zoom(c, h, zoom));
     }
 
-    pub(super) fn set_changed(&self) {
+    pub(crate) fn set_changed(&self) {
         self.edit(camera::set_changed);
     }
 
@@ -333,8 +313,19 @@ impl CameraIoHost<'_> {
         self.edit(|f| camera::location(f, f.mFraction))
     }
 
-    pub(super) fn set_location(&mut self, location: Ge3DPoint, immediate: bool, follow_terrain: bool) {
+    pub(crate) fn set_location(&mut self, location: Ge3DPoint, immediate: bool, follow_terrain: bool) {
         self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain));
+    }
+
+    /// Hack mode releases both targets before the map point is inspected.
+    pub(crate) fn clear_targets(&mut self) {
+        camera::clear_unit_a(self);
+        self.apply(camera::clear_unit_b);
+    }
+
+    /// Camera mode starts the original one-second transition to no unit.
+    pub(crate) fn stop_following(&mut self) {
+        self.apply(|c, h| camera::follow(c, h, EE_APP_CAMERA_NO_UNIT, false, 1., 0., 0.));
     }
 
     pub(super) fn reset_for_start(&mut self) {

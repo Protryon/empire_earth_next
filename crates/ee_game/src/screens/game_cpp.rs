@@ -836,7 +836,6 @@ shims! {
     fn fpu_precision_is_53() -> bool = tk_direct::fpu_precision_is_53;
     fn fpu_rounding_mode() -> u32 = tk_direct::fpu_rounding_mode;
     fn fpu_set_rounding_mode(mode: u32) = tk_direct::fpu_set_rounding_mode;
-    fn camera_update(seconds: f32) = crate::gamecpp::camera_io::ee_screenscpp_camera_update;
     fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_50a() = gfx_direct::wait_50a;
     fn physics_post_init() = cpp_direct::physics_post_init;
@@ -911,8 +910,6 @@ shims! {
     fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
-    fn camera_clear_unit_a() = crate::gamecpp::camera_io::clear_unit_a;
-    fn camera_clear_unit_b() = crate::gamecpp::camera_io::clear_unit_b;
     fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;
     fn hack_point(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_point;
     fn hack_place(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_place;
@@ -1441,12 +1438,6 @@ shims! {
     fn sc_mouse_entity_present() -> bool = es_direct::sc_mouse_entity_present;
     fn sc_mouse_entity_value() -> i64 = ui15a_direct::sc_mouse_entity_value;
     fn sc_mouse_entity_normalized() -> i64 = ui15a_direct::sc_mouse_entity_normalized;
-    fn sc_cam_revolve(x: f32, y: f32) = scr_rec::sc_cam_revolve;
-    fn sc_cam_rotate(x: f32, y: f32) = scr_rec::sc_cam_rotate;
-    fn sc_cam_scroll(x: f32, y: f32) = scr_rec::sc_cam_scroll;
-    fn sc_cam_reset_zoom() = scr_rec::sc_cam_reset_zoom;
-    fn sc_cam_changed() = scr_rec::sc_cam_changed;
-    fn sc_cam_set_zoom(zoom: f32) = scr_rec::sc_cam_set_zoom;
     fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::ffi::ee_ge_um_cos;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;

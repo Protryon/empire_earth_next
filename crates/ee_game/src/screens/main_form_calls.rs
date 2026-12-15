@@ -118,11 +118,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_MD_CAMERA => {
-            if a == 0 {
-                c.camera_clear_unit_a();
-                c.camera_clear_unit_b();
-            } else {
-                c.camera_follow(0, false);
+            if let Some(session) = &rec.session {
+                let mut camera = crate::gamecpp::camera_io::CameraIoHost(&session.camera);
+                if a == 0 {
+                    camera.clear_targets();
+                } else {
+                    camera.stop_following();
+                }
             }
             0
         }

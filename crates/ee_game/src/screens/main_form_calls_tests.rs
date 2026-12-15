@@ -18,6 +18,18 @@ fn not_here() {
 }
 
 #[test]
+fn stale_mouse_modes_cannot_release_another_forms_targets() {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut stale = FormCallHead::new(&scope);
+    let mut fake = Fake::default();
+    let mut io = EeScreensMainFormIo::default();
+    for mode in [0, 1] {
+        assert_eq!(call(&mut fake, &mut stale, EE_SCREENS_MF_OP_MD_CAMERA, mode, 0, &mut io), Some(0));
+    }
+    assert!(fake.log.is_empty());
+}
+
+#[test]
 fn the_mouse_modes() {
     let mut f = Fake::default();
     f.answer("mouse_left_down", &[1]).answer("mouse_right_just_unpressed", &[1]);

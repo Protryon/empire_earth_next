@@ -1,5 +1,8 @@
 use super::*;
 
+// Operation 55 records elapsed seconds as the original float bits in UI replays.
+const UPDATE_CAMERA: u32 = 55;
+
 // Operation 37 is the original driver's PostLoadGame record.
 impl GameLoader for Replay {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
@@ -42,6 +45,9 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
+    fn update_camera(&mut self, seconds: f32) {
+        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0);
+    }
     fn free_camera(&mut self) -> bool {
         self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
     }
@@ -82,7 +88,7 @@ fn run_handles_the_queue_then_quits() {
     assert_eq!(run(&mut h), 0);
     let handled: Vec<_> = h.ops.iter().filter(|o| o.0 == EE_SCREENS_UG_OP_HANDLE).collect();
     assert_eq!(handled, [&(EE_SCREENS_UG_OP_HANDLE, 0x401, 7), &(EE_SCREENS_UG_OP_HANDLE, 0x402, 9)]);
-    let camera = h.ops.iter().find(|o| o.0 == EE_SCREENS_UG_OP_CAMERA).unwrap();
+    let camera = h.ops.iter().find(|o| o.0 == UPDATE_CAMERA).unwrap();
     assert_eq!(f32::from_bits(camera.1 as u32), 0.25);
 }
 
@@ -116,6 +122,9 @@ impl UiHost for Replay {
 }
 
 impl UiQueue for Replay {
+    fn update_camera(&mut self, seconds: f32) {
+        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0);
+    }
     fn free_camera(&mut self) -> bool {
         self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
     }

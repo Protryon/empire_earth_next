@@ -126,8 +126,6 @@ pub const EE_SCREENS_UG_OP_UPDATE_INTERFACE: u32 = 52;
 pub const EE_SCREENS_UG_OP_FREE_CAMERA: u32 = 53;
 /// `TMGetTime()`.
 pub const EE_SCREENS_UG_OP_TIME: u32 = 54;
-/// `gWorld.mCameraControl.Update(f)`, f the float of a's bits.
-pub const EE_SCREENS_UG_OP_CAMERA: u32 = 55;
 /// `gPlatSimRun`.
 pub const EE_SCREENS_UG_OP_SIM_RUN: u32 = 56;
 
@@ -289,6 +287,7 @@ use ee_base::ts::EeTsPosted;
 pub trait UiQueue: UiHost {
     fn update_interface(&mut self);
     fn free_camera(&mut self) -> bool;
+    fn update_camera(&mut self, seconds: f32);
     fn receive(&mut self) -> Option<EeTsPosted>;
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: EeTsPosted);
@@ -333,7 +332,7 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
         } else {
             let time = op(h, EE_SCREENS_UG_OP_TIME, 0) as u32;
             let seconds = time.wrapping_sub(last) as f32 * 0.001;
-            op(h, EE_SCREENS_UG_OP_CAMERA, seconds.to_bits() as i64);
+            h.update_camera(seconds);
             last = time;
         }
         let pause = if op(h, EE_SCREENS_UG_OP_SIM_RUN, 0) != 0 { 20 } else { 1 };
