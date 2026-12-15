@@ -725,34 +725,58 @@ pub(super) fn retire_in(goals: &mut Goals, goal: u64) -> GoalEffect {
 /// The owner never holds the arena during a reference release. A callback
 /// can inspect the base or delete and recycle its slot before deallocation.
 pub(crate) fn delete_goal(goal: u64) {
-    use crate::units::rust_goal::{run_goal, OpHost};
-    use crate::world::GoalKind;
     if goal == 0 {
         return;
     }
     let (service, effect) = (goal, GoalUpdate::Delete).commit();
-    let Some(op) = service else { return };
-    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-    match effect {
-        GoalEffect::Done => return,
-        GoalEffect::Detached(state) => {
-            let mut h = OpHost(&host);
-            match state {
-                GoalKind::Build(b) => crate::units::build::release(b, &mut h),
-                GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
-                GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
-                GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
-                GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
-                GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
-                _ => unreachable!("only detached reference owners enter release"),
-            }
-        }
-        GoalEffect::Destroy(kind) => {
-            run_goal((GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);
-        }
-        _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
+    if let Some(op) = service {
+        PendingDelete { goal, op, effect }.finish();
     }
-    dealloc(goal);
+}
+
+/// A reference release or combat destructor must run while the goal's
+/// base is still visible, after releasing the world borrow.
+pub(super) struct PendingDelete {
+    goal: u64,
+    op: GoalServiceFn,
+    effect: GoalEffect,
+}
+
+impl PendingDelete {
+    pub(super) fn prepare(world: &mut World, goal: u64) -> Option<Self> {
+        let (service, effect) = (goal, GoalUpdate::Delete).bind_in(world);
+        match effect {
+            GoalEffect::Done => None,
+            _ => Some(Self { goal, op: service?, effect }),
+        }
+    }
+
+    pub(super) fn finish(self) {
+        use crate::units::rust_goal::{run_goal, OpHost};
+        use crate::world::GoalKind;
+        let Self { goal, op, effect } = self;
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        match effect {
+            GoalEffect::Done => return,
+            GoalEffect::Detached(state) => {
+                let mut h = OpHost(&host);
+                match state {
+                    GoalKind::Build(b) => crate::units::build::release(b, &mut h),
+                    GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
+                    GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
+                    GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
+                    GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
+                    GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
+                    _ => unreachable!("only detached reference owners enter release"),
+                }
+            }
+            GoalEffect::Destroy(kind) => {
+                run_goal((GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+            }
+            _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
+        }
+        dealloc(goal);
+    }
 }
 
 /// Only orders with no external references can be copied directly during

@@ -53,6 +53,17 @@ pub trait GoalWorld {
             self.set_owner(goal, owner);
         }
     }
+    /// The first slot and the original end were captured by the tick.
+    fn expire(&mut self, unit: u64, clear: QueueClear) {
+        for i in 0..clear.len {
+            let goal =
+                if i == 0 { clear.first } else { with_queue(unit, clear.index, |q| q.goal(i)).flatten().unwrap_or(0) };
+            if goal != 0 {
+                self.delete(goal);
+            }
+        }
+        QueueChange::Empty(clear.index).commit(unit);
+    }
     /// `delete inGoal`
     fn delete(&mut self, goal: u64);
 }
@@ -69,6 +80,9 @@ impl GoalWorld for Goals {
     }
     fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
         add_goal(unit, index, 0, goal);
+    }
+    fn expire(&mut self, unit: u64, clear: QueueClear) {
+        clear.run(unit);
     }
     fn delete(&mut self, goal: u64) {
         goal_obj::delete_goal(goal);
@@ -316,36 +330,71 @@ pub fn resize_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize)
 /// The number of deletions is fixed when the clear begins. Only the first
 /// goal is safe to retain across the end of this borrow. Each delete can
 /// change the contents of the remaining slots.
-struct QueueClear {
+pub struct QueueClear {
+    index: usize,
     len: usize,
     first: u64,
 }
 
 impl QueueClear {
-    fn prepare(queue: &EeUnitsGoalQueue) -> Self {
-        Self { len: queue.goals.len(), first: queue.goals.first().copied().unwrap_or(0) }
+    fn prepare(index: usize, queue: &EeUnitsGoalQueue) -> Self {
+        Self { index, len: queue.goals.len(), first: queue.goals.first().copied().unwrap_or(0) }
     }
 
-    fn finish(self, unit: u64, index: usize, w: &mut dyn GoalWorld) {
-        if self.first != 0 {
-            w.delete(self.first);
-        }
-        for i in 1..self.len {
-            let goal = with_queue(unit, index, |q| q.goals.get(i).copied().unwrap_or(0)).unwrap_or(0);
-            if goal != 0 {
-                w.delete(goal);
+    fn run(self, unit: u64) {
+        let mut clear = ClearPass { index: self.index, initial: Some(self), next: 0 };
+        clear.run(unit);
+    }
+}
+
+/// Process consecutive callback-free deletions in one arena visit. Do
+/// not keep the queue open across a release: the next slot may change.
+struct ClearPass {
+    index: usize,
+    initial: Option<QueueClear>,
+    next: usize,
+}
+
+impl RecordUpdate for &mut ClearPass {
+    type Output = Option<goal_obj::PendingDelete>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let index = self.index;
+        let current = world.units().get_by_handle(unit)?.owned_goal_queue(index)?;
+        let plan = self.initial.get_or_insert_with(|| QueueClear::prepare(index, current));
+        while self.next < plan.len {
+            let slot = self.next;
+            self.next += 1;
+            let goal = if slot == 0 {
+                plan.first
+            } else {
+                let q = world.units().get_by_handle(unit)?.owned_goal_queue(index)?;
+                let Some(goal) = q.goal(slot) else { break };
+                goal
+            };
+            if goal == 0 {
+                continue;
+            }
+            if let Some(delete) = goal_obj::PendingDelete::prepare(world, goal) {
+                return Some(delete);
             }
         }
-        QueueChange::Empty(index).commit(unit);
+        QueueChange::Empty(index).apply(world, unit);
+        None
+    }
+}
+
+impl ClearPass {
+    fn run(&mut self, unit: u64) {
+        while let Some(delete) = RecordUpdate::commit(&mut *self, unit) {
+            delete.finish();
+        }
     }
 }
 
 /// Clears goal queue `index` on `unit` (`Clear()`).
 #[cfg(not(test))]
 pub(crate) fn clear_queue(unit: u64, index: usize) {
-    if let Some(clear) = with_queue(unit, index, QueueClear::prepare) {
-        clear.finish(unit, index, &mut Goals);
-    }
+    ClearPass { index, initial: None, next: 0 }.run(unit);
 }
 
 /// Pops the front or back goal of goal queue `index` on `unit` (`PopFront()`/`PopBack()`).
@@ -499,7 +548,7 @@ struct QueueTick {
 }
 
 impl QueueTick {
-    fn scan(&mut self, target: Target<'_>) -> Option<(usize, Option<QueueClear>)> {
+    fn scan(&mut self, target: Target<'_>) -> Option<Option<QueueClear>> {
         let unit = target.unit()?;
         let now = *self.now.get_or_insert_with(|| game_time(target.world));
         while let Some(queue) = unit.owned_goal_queue(self.next) {
@@ -507,7 +556,7 @@ impl QueueTick {
             self.next += 1;
             if queue.timer.started && !queue.goals.is_empty() {
                 let expired = now >= queue.timer.start.wrapping_add(queue.timer.time);
-                return Some((index, expired.then(|| QueueClear::prepare(queue))));
+                return Some(expired.then(|| QueueClear::prepare(index, queue)));
             }
         }
         None
@@ -518,9 +567,9 @@ impl QueueTick {
 /// refresh each running nonempty queue, including those which just expired.
 fn update_unit(queries: &UnitQueries, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
     let mut tick = QueueTick::default();
-    while let Some((index, clear)) = queries.inspect_target(|target| tick.scan(target)) {
+    while let Some(clear) = queries.inspect_target(|target| tick.scan(target)) {
         if let Some(clear) = clear {
-            clear.finish(queries.unit, index, w);
+            w.expire(queries.unit, clear);
         }
         host.refresh();
     }
@@ -1123,6 +1172,36 @@ mod tests {
         assert_eq!(fake.log, ["delete 42"]);
         assert_eq!(queue_len(unit, 2), Some(0));
         crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+    }
+
+    #[test]
+    fn a_clear_pass_releases_before_callbacks_then_reads_the_replaced_slot() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let goals = world.goals_mut();
+        goals.set_service(|_| 0);
+        let [first, removed, replacement, appended] =
+            std::array::from_fn(|_| goals.alloc(crate::units::location::GOAL_LOCATION, false, 0).to_raw());
+        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();
+        let mut list = queue(unit, &[first, combat, removed]);
+        list.add_time(80, 3);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(list));
+        let mut clear = ClearPass { index: 0, initial: None, next: 0 };
+        let pending = clear.apply(&mut world, unit);
+        assert!(pending.is_some());
+        assert_eq!(clear.next, 2);
+        assert!(world.goals().get_raw(first).is_none());
+        assert!(world.goals().get_raw(combat).is_some());
+        // Model a destructor replacing slot 2 and appending a fourth goal.
+        let q = world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap();
+        q.goals[2] = replacement;
+        q.goals.push(appended);
+        world.goals_mut().remove_raw(combat);
+        assert!(clear.apply(&mut world, unit).is_none());
+        assert!(world.goals().get_raw(removed).is_some());
+        assert!(world.goals().get_raw(replacement).is_none());
+        assert!(world.goals().get_raw(appended).is_some());
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(unit, &[])));
     }
 
     #[test]
