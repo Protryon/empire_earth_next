@@ -1038,22 +1038,20 @@ pub mod game {
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
             // The original occupancy check used the published map. The movement
             // check additionally requires that map to be the active one.
-            let (valid, record, tile) = super::super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
-                let map = crate::world::WorldView::from_world(world)?.map()?;
-                let tile = map.tile(x.into(), y.into())?;
-                if !tile.as_tile().is_units_empty() {
-                    return None;
-                }
-                let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
-                let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
-                Some((valid, record, if active { tile.handle() } else { 0 }))
-            })??;
+            let (valid, record, tile, recording) =
+                super::super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+                    let map = crate::world::WorldView::from_world(world)?.map()?;
+                    let tile = map.tile(x.into(), y.into())?;
+                    if !tile.as_tile().is_units_empty() {
+                        return None;
+                    }
+                    let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+                    let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
+                    let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
+                    Some((valid, record, if active { tile.handle() } else { 0 }, world.shared.recording.clone()))
+                })??;
             // Terrain movement and capture can both re-enter the simulation.
-            crate::units::uu_ffi::stand_check([x, y], unit, || {
-                crate::units::uu::stand_on_tile(&mut crate::units::uu_host::Game, [x, y], unit, record, tile)
-            })
-            .then_some(valid)
+            crate::units::uu_ffi::stand_check(&recording, [x, y], unit, record, tile).then_some(valid)
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
