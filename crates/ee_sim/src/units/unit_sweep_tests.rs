@@ -119,7 +119,7 @@ fn completion_runs_after_placement_and_before_grounding() {
             assert_eq!(rec::with_unit(unit, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
         }
     }
-    let t = crate::world::WorldRead::begin();
+    let t = crate::world::WorldRead::unpublished();
     let (id, unit) = rec::with_units_mut(|units| {
         let mut u = Box::new(crate::world::unit::Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

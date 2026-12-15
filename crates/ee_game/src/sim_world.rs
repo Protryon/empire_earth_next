@@ -140,6 +140,24 @@ pub struct WorldCell {
 }
 
 impl WorldCell {
+    /// Build the publication from this owner's clock and the game's stable
+    /// record addresses. No arena borrow is needed during nested callbacks.
+    #[cfg(not(test))]
+    pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
+        use crate::gamecpp::global_objects::WorldM;
+        let object = crate::gamecpp::records::g_world();
+        ee_sim::world::view::PublishedWorld {
+            clock: self.shared.clock.clone(),
+            records: ee_sim::world::view::WorldRecords {
+                object,
+                rts: object + core::mem::offset_of!(WorldM, rts),
+                fields: object + core::mem::offset_of!(WorldM, fields),
+                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+            },
+        }
+    }
+
     fn new() -> Self {
         #[cfg(not(test))]
         let world = owned_world();
@@ -362,7 +380,16 @@ impl WorldScope {
     }
 
     fn new(guard: Option<AccessMode>) -> Self {
-        Self { token: ee_sim::world::WorldRead::begin(), _guard: guard }
+        use ee_sim::world::WorldRead;
+        #[cfg(not(test))]
+        let token = if ee_sim::world::game_hooks::is_installed() {
+            WorldRead::from_publication(&cell().publication())
+        } else {
+            WorldRead::unpublished()
+        };
+        #[cfg(test)]
+        let token = WorldRead::unpublished();
+        Self { token, _guard: guard }
     }
 
     pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {

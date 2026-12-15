@@ -123,14 +123,13 @@ pub use load_queue::LoadQueue;
 pub struct GameHooks {
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
-    pub records: super::view::PublishedWorld,
 }
 
 // This registration still exposes the active game and is tracked as a
 // global service until its callers take the session explicitly.
 static HOOKS: OnceLock<GameHooks> = OnceLock::new();
 
-pub(super) fn hooks() -> Option<&'static GameHooks> {
+fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get()
 }
 
@@ -304,11 +303,11 @@ impl Default for GameSession {
 /// Registers the game's bodies once. Hand the world-owned AI session to the
 /// startup code while the world is available. The caller must not hold a
 /// world borrow during database compilation or network initialization.
-pub fn register(hooks: GameHooks) -> GameSession {
+pub fn register(hooks: GameHooks, records: super::view::PublishedWorld) -> GameSession {
     let mut session = None;
     let registered = HOOKS.get_or_init(|| {
         hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = Some(hooks.records.clone());
+            world.published_rts = Some(records.clone());
             session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
