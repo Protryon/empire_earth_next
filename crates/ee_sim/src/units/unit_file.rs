@@ -5,7 +5,7 @@
 
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
-use crate::units::dop_records::{RecordEdit, UnitEdit};
+use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
 use crate::units::player_save::SaveCtx;
 use crate::units::rec::{with_unit, with_unit_mut};

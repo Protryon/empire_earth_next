@@ -166,15 +166,6 @@ pub struct World {
     pub(crate) reload_range: Option<(f32, f32)>,
 
     // ---- Wave 5 Lane 1: remaining sim/AI/netmsg/scenario state ----
-    /// Per-player AI citizen loss traces (`EECPNextArmy`; moved from `ai::next_game::LOSSES`).
-    #[cfg(not(test))]
-    pub(crate) ai_losses: Vec<crate::ai::next_game::Losses>,
-    /// Per-player AI militia reflex cool-down timestamps (moved from `ai::next_reflex::MILITIA_LAST`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) ai_militia_last: [u32; 64],
-    /// Per-player AI naval-flee reflex cool-down timestamps (moved from `ai::next_reflex::NAVAL_LAST`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) ai_naval_last: [u32; 64],
     /// Computer-player update schedule (`EEArtificialIntelligence`; moved from `ai::next_schedule::SCHEDULE`).
     #[cfg(not(test))]
     pub(crate) ai_schedule: crate::ai::next_game::schedule::Schedule,
@@ -265,10 +256,6 @@ impl Default for World {
             world_save_ghosts: crate::units::world_save::Ghosts::default(),
             fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
             reload_range: None,
-            #[cfg(not(test))]
-            ai_losses: Vec::new(),
-            ai_militia_last: [0; 64],
-            ai_naval_last: [0; 64],
             #[cfg(not(test))]
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
             scenario_ev_text: Vec::new(),

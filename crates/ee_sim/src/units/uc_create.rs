@@ -37,7 +37,7 @@ pub struct ClassProfile {
 
 impl ClassProfile {
     pub(crate) fn read(class: u64) -> Option<Self> {
-        crate::units::rec::with_class_ref(class, Self::from_class)
+        crate::units::rec::with_class_ref(class, |c, _| Self::from_class(c))
     }
     pub(crate) fn from_class(record: &crate::world::UnitClass) -> Self {
         let k = &record.fields;

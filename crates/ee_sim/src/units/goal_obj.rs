@@ -85,39 +85,25 @@ pub fn goal_set_path_attempts_in(w: &mut World, goal: u64, value: i32) {
     }
 }
 
-/// Update the base first and carry only the kind out of the arena. Restarting
-/// a kept goal also records the unit's command before the kind-specific reset.
-pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>) -> u8 {
-    let Some(g) = goals.get_raw_mut(goal) else { return 0 };
+/// A restart updates the command and path attempts on the same generation.
+/// Only attack goals implement the extra reset, clearing their sidestep count.
+/// This is a local field edit, so don't dispatch another read and write.
+pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>, has_host: bool) {
+    let Some(g) = goals.get_raw_mut(goal) else { return };
     if let Some(action) = action {
         g.action = action;
     }
     g.path_attempts = value;
-    g.kind
-}
-
-pub(super) fn set_path_attempts(goal: u64, value: i32, action: Option<u32>, inner: Option<&EeUnitsGoalHost>) {
-    let kind = with_goals_mut(|goals| update_attempts(goals, goal, value, action));
-    notify_path_attempts(goal, kind, value, inner);
-}
-
-pub(super) fn notify_path_attempts(goal: u64, kind: u8, value: i32, inner: Option<&EeUnitsGoalHost>) {
-    let default_host;
-    let host = match inner {
-        Some(host) => host,
-        None => {
-            let Some(op) = registered() else { return };
-            default_host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-            &default_host
+    if value == 0 && has_host && g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+        match &mut g.state {
+            crate::world::GoalKind::AttackUnit(attack) => attack.sidestep = 0,
+            _ => g.state = crate::world::GoalKind::AttackUnit(Default::default()),
         }
-    };
-    crate::units::rust_goal::run_goal(
-        (GoalAction::SetPathAttempts, kind),
-        goal,
-        (value as i64 as u64, 0),
-        &mut EeUnitsGoalIo::default(),
-        host,
-    );
+    }
+}
+
+pub(super) fn has_host() -> bool {
+    registered().is_some()
 }
 
 /// Adds `delta` (wrapping) to a goal object's `mPathAttempts` in `w`.
@@ -251,16 +237,55 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    allocate(|_| Some((kind, arg, ()))).expect("a resolved goal needs no targets").0
+    allocate(|_| Some((GoalSeed::Bare(kind), arg, ()))).expect("a resolved goal needs no targets").0
 }
 
-/// Resolve the constructor inputs and stamp the new arena entry in one
-/// borrow. A missing required target must not consume a goal number.
-pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(u8, bool, T)>) -> Option<(u64, T)> {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let (kind, arg, inputs) = prepare(world)?;
+/// Constructors with no external callbacks initialize the arena record at
+/// allocation. The others need an address before they can acquire references.
+pub(super) enum GoalSeed {
+    Bare(u8),
+    Ground([f32; 3]),
+    Location(crate::units::location::EeUnitsLocationGoal),
+    Explore,
+    Patrol,
+    Saved(u8),
+}
+
+impl GoalSeed {
+    pub(super) fn insert_in(self, world: &mut World, arg: bool, registered: bool) -> Option<u64> {
+        use crate::units::rust_goal::{GOAL_EXPLORE, GOAL_PATROL};
+        use crate::world::GoalKind;
+        let loading = matches!(self, Self::Saved(_));
+        let (kind, state) = match self {
+            Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::Ground(point) => (
+                crate::combat::goal_dispatch::GOAL_ATTACK_GROUND,
+                GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target: point.map(f32::to_bits) }),
+            ),
+            Self::Location(record) => (GOAL_LOCATION, GoalKind::Location(record)),
+            Self::Explore => (GOAL_EXPLORE, GoalKind::Explore(Default::default())),
+            Self::Patrol => (GOAL_PATROL, crate::units::goal_calls::empty_goal(world, GOAL_PATROL, registered)?),
+            Self::Saved(kind) => (kind, crate::units::goal_calls::empty_goal(world, kind, registered)?),
+        };
         let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
-        Some((goal_new_in(world, kind, arg, time), inputs))
+        let goal = goal_new_in(world, kind, arg, time);
+        let goals = world.goals_mut();
+        if registered && !matches!(state, GoalKind::Empty) {
+            goals.set_kind_state(goal, state);
+        }
+        if loading {
+            goals.return_load_id(goal);
+        }
+        Some(goal)
+    }
+}
+
+/// Resolve constructor inputs and stamp the new arena entry in one borrow.
+/// A missing required target or unknown save kind consumes no goal number.
+pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(GoalSeed, bool, T)>) -> Option<(u64, T)> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let (seed, arg, inputs) = prepare(world)?;
+        Some((seed.insert_in(world, arg, registered().is_some())?, inputs))
     })
 }
 
@@ -585,16 +610,37 @@ mod tests {
     }
 
     #[test]
+    fn attack_restart_only_resets_sidestep_at_zero_with_host() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 22).to_raw();
+        goals.set_kind_state(
+            goal,
+            GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                sidestep: 5,
+                target: 44,
+                ..Default::default()
+            }),
+        );
+        for (attempts, host, expected) in [(2, true, 5), (0, false, 5), (0, true, 0)] {
+            update_attempts(&mut goals, goal, attempts, Some(8), host);
+            let g = goals.get_raw(goal).unwrap();
+            let GoalKind::AttackUnit(a) = &g.state else { panic!() };
+            assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
+        }
+    }
+
+    #[test]
     fn restarting_keeps_the_kind_and_updates_only_the_live_goal() {
         let mut world = World::new();
         let goal = goal_new_in(&mut world, GOAL_GATHER, true, 123);
-        assert_eq!(update_attempts(world.goals_mut(), goal, 2, Some(71)), GOAL_GATHER);
-        assert_eq!(update_attempts(world.goals_mut(), goal, -1, None), GOAL_GATHER);
+        update_attempts(world.goals_mut(), goal, 2, Some(71), true);
+        update_attempts(world.goals_mut(), goal, -1, None, true);
         let g = goal_base_in(&world, goal).unwrap();
         assert_eq!((g.action, g.path_attempts, g.creation_time), (71, -1, 123));
         dealloc_in(&mut world, goal);
         let other = goal_new_in(&mut world, GOAL_LOCATION, false, 321);
-        assert_eq!(update_attempts(world.goals_mut(), goal, 42, Some(87)), 0);
+        update_attempts(world.goals_mut(), goal, 42, Some(87), true);
         let g = goal_base_in(&world, other).unwrap();
         assert_eq!((g.action, g.path_attempts), (ACTION_IDLE, 0));
     }
@@ -683,8 +729,8 @@ mod tests {
         let host = OpHost(&inner);
         assert!(goal_b1c(goal));
         let fields = GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6 };
-        host.update_goal(goal, GoalUpdate::Active(false));
-        host.update_goal(goal, GoalUpdate::Restore(fields));
+        GoalUpdate::Active(false).apply(goal);
+        GoalUpdate::Restore(fields).apply(goal);
         assert!(!goal_base(goal).unwrap().is_active);
         assert_eq!(host.base_fields(goal), fields);
         let mut split = crate::units::goal_split::FfiSplit(&inner);

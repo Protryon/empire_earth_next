@@ -15,7 +15,9 @@
 
 #![allow(non_snake_case)]
 
-use ee_data::generated::rules_gen::{CivAttribute, CivBuilderRules, CivPowerRule, K_CIV_STAT_POWER};
+use ee_data::generated::rules_gen::{
+    CivApply, CivAttribute, CivBuilderRules, CivPowerRule, K_CIV_STAT_LINE_OF_SIGHT, K_CIV_STAT_POWER,
+};
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
 use std::sync::RwLockReadGuard;
@@ -725,15 +727,37 @@ pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
 pub struct UpgradeTargets {
     pub value: f32,
     pub unit_types: Vec<u32>,
+    pub(super) effect: LevelEffect,
+}
+
+/// A power takes precedence over all other attributes, even if its database
+/// row is unavailable. Resolve the row once for the whole class set.
+pub(super) enum LevelEffect {
+    Power(Option<EeTechCivPower>),
+    Stats { changes: Vec<CivApply>, sight: bool },
+}
+
+impl LevelEffect {
+    pub(super) fn resolve(tables: &CivTables, changes: Vec<CivApply>) -> Self {
+        if let Some(change) = changes.iter().find(|c| c.stat == K_CIV_STAT_POWER) {
+            return Self::Power(tables.power(change.power.wrapping_add(POWER_FIRST)).copied());
+        }
+        let sight = changes.iter().any(|c| c.stat == K_CIV_STAT_LINE_OF_SIGHT);
+        Self::Stats { changes, sight }
+    }
 }
 
 pub fn upgrade_targets(upgrade: EeTechCivUpgrade) -> Option<UpgradeTargets> {
+    // Rules and database tables are immutable during play. Release both
+    // guards before calling the class, sight and research services.
+    let changes =
+        find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
     crate::world::game_hooks::with_world(|world| {
         let tables = &world.civ_tables;
         let category = tables.category(upgrade >> LEVEL_BITS)?;
         let level = tables.lookup_level(upgrade)?;
         let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
-        Some(UpgradeTargets { value: level.mValue, unit_types })
+        Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
     })
 }
 
@@ -800,15 +824,6 @@ pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
 #[cfg(test)]
 pub fn ee_tech_civ_era_count() -> u32 {
     with_tables(|t| t.eras.len() as u32)
-}
-
-/// `GetPowerRecord`: a copy of the record of a power id (the original indexed without a check; None past the
-/// records).
-pub fn ee_tech_civ_power_record(id: i32) -> Option<EeTechCivPower> {
-    with_tables(|t| {
-        let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
-        t.powers.get(index).copied()
-    })
 }
 
 /// `HasPower` over the player's purchased upgrades.

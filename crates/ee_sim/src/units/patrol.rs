@@ -29,6 +29,10 @@ impl Patrol {
     pub(super) fn target_handle(&self) -> u64 {
         self.target.object()
     }
+
+    pub(super) fn empty(group: u64) -> Self {
+        Self { group: Held::Object(group), target: Held::None, forward: true }
+    }
 }
 
 fn get(goal: u64) -> Patrol {
@@ -77,7 +81,7 @@ pub trait PatrolHost: GoalHost {
 /// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
-    let _ = replace(goal, Some(Patrol { group: Held::Object(group), target: Held::None, forward: true }));
+    let _ = replace(goal, Some(Patrol::empty(group)));
 }
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.

@@ -16,7 +16,7 @@ impl ViewHost for Form {
         let mut v = crate::screens::game_view_calls::view(&mut crate::screens::game_cpp::Ffi, group, arg);
         // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {
-            super::hud_views::fill_game_view(group, arg, &mut v);
+            super::hud_views::dispatch(|screen| screen.fill_game_view(group, arg, &mut v));
         }
         v
     }

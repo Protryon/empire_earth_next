@@ -591,6 +591,12 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     u.unit.mUnitClass = Some(cid);
     let (uid, uh) = world.units_mut().insert(u, false);
 
+    let mut next = Box::new(Unit::new(true));
+    next.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    next.unit.mUnitClass = Some(cid);
+    let (next_id, next_handle) = world.units_mut().insert(next, false);
+    world.units_mut().get_mut(uid).unwrap().rts.mNext = Some(next_id);
+
     // Typed &World constructors succeed without WorldRead.
     let uv = UnitView::from_world_id(&world, uid).expect("unit by id");
     assert_eq!(UnitView::from_world_handle(&world, uh).map(|v| v.handle()), Some(uh));
@@ -602,6 +608,11 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(MapView::from_world_handle(&world, map_handle).map(|m| m.size()), Some(2));
     assert_eq!(TileView::from_world(&world, pos).map(|t| t.terrain_type()), Some(5));
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
+    // Follow links across multiple hops with no global world installed.
+    assert_eq!(uv.next().map(|u| u.handle()), Some(next_handle));
+    assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    assert_eq!(uv.player().map(|p| p.id()), Some(2));
+    assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(5));
     assert_eq!(uv.class_in(&world).map(|c| c.family()), Some(7));
     assert_eq!(uv.player_in(&world).map(|p| p.id()), Some(2));
     assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(5));

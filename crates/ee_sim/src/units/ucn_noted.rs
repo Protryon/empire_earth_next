@@ -155,10 +155,9 @@ pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: &mut Vec<[i3
 }
 
 /// `HasArrived` (note 7).
-pub fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) -> bool {
+pub fn ee_units_ucn_has_arrived(unit: u64, value: f32) -> bool {
     let mut n = note(7);
-    n.c(&mut W, class).u(&mut W, unit).f(value);
-    let r = k::game::has_arrived(class, unit, value);
+    let r = k::game::has_arrived(unit, value, &mut n);
     n.i(i64::from(r));
     done(n);
     r

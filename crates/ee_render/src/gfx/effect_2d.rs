@@ -42,10 +42,8 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 /// The C++'s answers for an `EEE2DRust`.
 pub struct EeGfxEffect2DHost {
     pub context: *mut c_void,
-    /// the effect's unit (`mUnit`, an `EEUnit*`; 0: none, or its saved id before RepairPointers) and the
-    /// current player (`gWorld.GetCurrentPlayer()`): ee_gfx effect_views.rs reads them through the world views
+    /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: u64,
-    pub player: u64,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
@@ -262,7 +260,7 @@ pub trait Effect2DHost {
 impl EeGfxEffect2DHost {
     /// The Rust answers' view of the effect.
     fn ask(&self) -> crate::gfx::effect_reads::Ask<'_> {
-        crate::gfx::effect_reads::Ask { context: self.context, refs: &self.refs, unit: self.unit, player: self.player }
+        crate::gfx::effect_reads::Ask { context: self.context, refs: &self.refs, unit: self.unit }
     }
 }
 

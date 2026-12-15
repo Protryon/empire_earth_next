@@ -89,7 +89,7 @@ pub struct Load {
 }
 
 impl Load {
-    fn empty(kind: u8) -> Load {
+    pub(super) fn empty(kind: u8) -> Load {
         Load {
             kind,
             container: Held::None,
@@ -259,38 +259,60 @@ fn distance_squared_to_tile(p: [f32; 3], t: Tile) -> f32 {
 
 // ---- the unit list (UReferenceContainer: a linear find, each unit referenced once)
 
+/// Edit an existing manifest or initialize one for orders that accept an
+/// empty load goal. The caller owns reference changes after the edit ends.
+fn edit_manifest<T>(goal: u64, kind: Option<u8>, edit: impl FnOnce(&mut Load) -> T) -> Option<T> {
+    with_goals_mut(|goals| {
+        if let Some(GoalKind::Load(l)) = goals.kind_state_mut(goal) {
+            return Some(edit(l));
+        }
+        let mut load = Load::empty(kind?);
+        let result = edit(&mut load);
+        goals.set_kind_state(goal, GoalKind::Load(load));
+        Some(result)
+    })
+}
+
 /// `AddUnit`: a unit not yet listed, referenced.
 fn add_unit(goal: u64, kind: u8, unit: u64, host: &mut dyn LoadHost) {
-    let mut l = get_or(goal, kind);
-    if l.units.contains(&unit) {
-        return;
+    let added = edit_manifest(goal, Some(kind), |l| {
+        if l.units.contains(&unit) {
+            return false;
+        }
+        l.units.push(unit);
+        true
+    });
+    if added == Some(true) {
+        host.reference(unit, false);
     }
-    l.units.push(unit);
-    put(goal, l);
-    host.reference(unit, false);
 }
 
 /// `RemoveUnit`: a listed unit dropped and released.
 fn remove_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) {
-    let Some(mut l) = get(goal) else { return };
-    let Some(at) = l.units.iter().position(|u| *u == unit) else { return };
-    l.units.remove(at);
-    put(goal, l);
-    host.dereference(unit, false);
+    let removed = edit_manifest(goal, None, |l| {
+        let Some(at) = l.units.iter().position(|u| *u == unit) else { return false };
+        l.units.remove(at);
+        true
+    });
+    if removed == Some(true) {
+        host.dereference(unit, false);
+    }
 }
 
 /// `ClearUnits`: every unit released, the list emptied.
 fn clear_units(goal: u64, host: &mut dyn LoadHost) {
-    let Some(mut l) = get(goal) else { return };
-    let units = std::mem::take(&mut l.units);
-    put(goal, l);
-    for u in units {
+    let units = edit_manifest(goal, None, |l| std::mem::take(&mut l.units));
+    for u in units.unwrap_or_default() {
         host.dereference(u, false);
     }
 }
 
 fn has_unit(goal: u64, unit: u64) -> bool {
-    get(goal).is_some_and(|l| l.units.contains(&unit))
+    read_load(goal, |l| l.units.contains(&unit))
+}
+
+fn set_container(goal: u64, kind: u8, container: Held) {
+    edit_manifest(goal, Some(kind), |l| l.container = container);
 }
 
 /// A goal object that is a load goal (by its kind).
@@ -492,10 +514,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn LoadHost
     } else if !host.pick_tile_near(unit, c, out) {
         *out = location;
     }
-    if let Some(mut l) = get(goal) {
-        l.destination = *out;
-        put(goal, l);
-    }
+    edit_manifest(goal, None, |l| l.destination = *out);
     host.tell_group(unit, *out);
 }
 
@@ -660,9 +679,7 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, owner: u64, host: &mut dyn Lo
             }
             if same && new != owner {
                 host.dereference(old, false);
-                let mut l = get_or(goal, GOAL_LOAD_GARRISON);
-                l.container = Held::of(new);
-                put(goal, l);
+                set_container(goal, GOAL_LOAD_GARRISON, Held::of(new));
                 host.reference(new, false);
                 let mut l = get_or(goal, GOAL_LOAD_GARRISON);
                 garrison_initialize(&mut l, host);
@@ -670,9 +687,7 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, owner: u64, host: &mut dyn Lo
             }
         } else if same {
             host.dereference(old, false);
-            let mut l = get_or(goal, GOAL_LOAD_TRANSPORT);
-            l.container = Held::of(new);
-            put(goal, l);
+            set_container(goal, GOAL_LOAD_TRANSPORT, Held::of(new));
             host.reference(new, false);
         }
     }
@@ -753,7 +768,7 @@ pub fn dump(goal: u64, host: &mut dyn LoadHost) {
 
 /// `GetDebugLine`
 pub fn debug_line(goal: u64, host: &mut dyn LoadHost) {
-    let garrison = get(goal).is_some_and(|l| l.garrison());
+    let garrison = read_load(goal, Load::garrison);
     host.append(if garrison { "Load Garrison" } else { "Load Transport" });
 }
 
@@ -891,9 +906,7 @@ pub fn save(goal: u64, host: &mut dyn LoadHost) -> i32 {
 pub fn load(goal: u64, kind: u8, major: u32, minor: u32, host: &mut dyn LoadHost) -> i32 {
     let mut id = u32::MAX;
     let mut result = host.read_u32(&mut id);
-    let mut l = get_or(goal, kind);
-    l.container = Held::Saved(id);
-    put(goal, l);
+    set_container(goal, kind, Held::Saved(id));
     if result == 0 {
         let mut count = 0u32;
         result = host.read_u32(&mut count);
@@ -1301,6 +1314,29 @@ mod tests {
         w.locations.insert(C, [12.0, 10.0, 0.0]);
         w.tiles.insert(C, (12, 10));
         w
+    }
+
+    #[test]
+    fn manifest_edits_preserve_saved_ids_and_reference_order() {
+        let mut w = world();
+        let goal = 0x5050;
+        let mut initial = Load::empty(GOAL_LOAD_TRANSPORT);
+        initial.unit_ids = vec![111, 222];
+        put(goal, initial);
+        add_unit(goal, GOAL_LOAD_TRANSPORT, U1, &mut w);
+        add_unit(goal, GOAL_LOAD_TRANSPORT, U1, &mut w);
+        add_unit(goal, GOAL_LOAD_TRANSPORT, U2, &mut w);
+        assert_eq!(w.refs[&U1], 1);
+        remove_unit(goal, U1, &mut w);
+        remove_unit(goal, U1, &mut w);
+        assert_eq!(w.refs[&U1], 0);
+        assert_eq!(get(goal).unwrap().units, vec![U2]);
+        clear_units(goal, &mut w);
+        assert_eq!(w.refs[&U2], 0);
+        let l = get(goal).unwrap();
+        assert!(l.units.is_empty());
+        assert_eq!(l.unit_ids, vec![111, 222]);
+        destroy(goal, &mut w);
     }
 
     #[test]

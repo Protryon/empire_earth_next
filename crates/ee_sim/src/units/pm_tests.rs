@@ -442,8 +442,9 @@ impl PmHost for World {
     fn route_dock_waypoint(&mut self, obj: u64) {
         self.routed.push(obj);
     }
-    fn gate_links(&mut self, _obj: u64, _carrier: &mut u64, _last: &mut u64) -> bool {
-        false
+    fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
+        self.set_location(obj, transform);
+        None
     }
     fn projectile_step0(&mut self, obj: u64) {
         self.u(obj).command = 0x5030;
@@ -973,4 +974,27 @@ fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
     assert!(StepInputs::for_class(&world, 0, handle).is_none());
     world.units_mut().remove(id);
     assert_eq!(StepInputs::for_class(&world, selected, handle).unwrap().1.action, 0);
+}
+
+#[test]
+fn collapse_publishes_each_transform_but_only_the_head_schedules_the_gate_parts() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (head, gate) = insert();
+    let (middle, carrier) = insert();
+    let (end, tail) = insert();
+    world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
+    world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(head);
+    world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(end);
+    world.units_mut().get_mut(end).unwrap().complex.mPreviousPart = Some(middle);
+    let mut transform = GeTransformation::default();
+    transform.m[2][3] = -0.25;
+    assert_eq!(UnitStep::new(&mut world, gate, false).collapse(&transform, true), Some([carrier, tail]));
+    assert_eq!(UnitStep::new(&mut world, carrier, false).collapse(&transform, true), None);
+    for id in [head, middle] {
+        assert_eq!(world.units().get(id).unwrap().physical_model.location.m[2][3], -0.25);
+    }
+    world.units_mut().remove(middle);
+    assert_eq!(UnitStep::new(&mut world, gate, false).collapse(&transform, true), None);
 }

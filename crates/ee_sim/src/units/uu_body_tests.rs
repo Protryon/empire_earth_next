@@ -190,8 +190,13 @@ impl UbHost for Mock {
     fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8) {
         self.searches.push((unit, target, tile, radius));
     }
-    fn outermost(&self, unit: u64) -> u64 {
-        unit
+    fn target_site(&self, unit: u64) -> TargetSite {
+        let site = self.placement(unit);
+        if site.previous == 0 && site.next == 0 {
+            TargetSite::Single(site.tile)
+        } else {
+            TargetSite::Linked(site.next)
+        }
     }
     fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
         !self.excluded.contains(&part)
@@ -857,4 +862,32 @@ fn inactive_influence_skips_the_walk_but_nearby_anti_air_still_uses_the_list() {
     profile.anti_air = true;
     assert_eq!(profile.search(None, 1., |_, _| panic!("no influence test")), Some(TargetSearch::AlongList([1, -2])));
     assert_eq!(profile.search(Some([1, -2]), 1., |_, _| panic!("no influence test")), None);
+}
+
+#[test]
+fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
+    let mut world = crate::World::new();
+    let mut insert = |x: f32| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.physical_model.location.m[0][3] = x;
+        world.units_mut().insert(unit, true)
+    };
+    let (_, origin) = insert(0.);
+    let (first, _) = insert(1.);
+    let (middle, carrier) = insert(4.);
+    let (last, tail) = insert(3.);
+    let units = world.units_mut();
+    units.get_mut(first).unwrap().complex.mNextPart = Some(middle);
+    units.get_mut(middle).unwrap().complex.mPreviousPart = Some(first);
+    units.get_mut(middle).unwrap().complex.mNextPart = Some(last);
+    units.get_mut(last).unwrap().complex.mPreviousPart = Some(middle);
+    assert!(matches!(TargetSite::read(&world,tail),TargetSite::Linked(next) if next==carrier));
+    assert_eq!(
+        crate::units::uu_cases::gate_candidates(&world, world.units().get(last).unwrap(), origin),
+        [(carrier, 16.), (tail, 9.)]
+    );
+    world.units_mut().remove(first).unwrap();
+    world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units().get(last).unwrap();
+    assert_eq!(crate::units::cu_inline::outermost_carrier(world.units(), unit).as_handle(), tail);
 }

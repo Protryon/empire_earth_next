@@ -730,8 +730,8 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize) {
-    let player = crate::tech_tree::load::player_pointer(tree);
-    let pid = ee_sim::world::PlayerView::of(&r::world_read(), player as u64).expect("live tech tree player").id();
+    // SetPlayer records the owner's ID in the tree, including on reset and copy.
+    let pid = crate::tech_tree::load::player_index(tree) as u32;
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
