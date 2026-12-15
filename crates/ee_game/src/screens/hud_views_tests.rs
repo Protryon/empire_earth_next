@@ -81,6 +81,7 @@ fn hud_reads_over_the_views() {
         w.install_map(map);
     });
 
+    let upgrade = ee_sim::world::game_hooks::with_world_mut(|w| w.register_upgrade(stats));
     let (cargo_id, cargo_h) = ee_sim::world::game_hooks::with_world_mut(|w| {
         w.units_mut().insert(
             {
@@ -99,7 +100,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(upgrade as usize);
                 u.rts.mUnitID = 77;
                 u.rts.mTileX = 5;
                 u.rts.mTileY = -3;
@@ -127,7 +128,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(airport_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(upgrade as usize);
                 u
             },
             false,
@@ -261,7 +262,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(upgrade as usize);
                 u
             },
             false,
@@ -361,8 +362,8 @@ fn hud_reads_over_the_views() {
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;
     });
-    stats.fields.mMaxVelocity = 2.5;
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.upgrade_mut(upgrade).unwrap().fields.mMaxVelocity = 2.5;
         w.player_mut(me_id).unwrap().objects.mFirstUnit =
             ee_sim::units::player_objects::UnitPtrHandle::from_raw(citizen_h as usize);
     });
@@ -401,5 +402,7 @@ fn hud_reads_over_the_views() {
         w.units_mut().remove(container_id);
         w.units_mut().remove(dead_id);
     });
+    ee_sim::world::game_hooks::with_world_mut(|w| w.remove_upgrade(upgrade)).unwrap();
+    assert!(status_box_view(c, true, true) == EeScreensHudUnit::default());
     drop(selection);
 }

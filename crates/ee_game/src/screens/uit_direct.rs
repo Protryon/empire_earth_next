@@ -233,21 +233,24 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
-    with_unit(box_unit(call), 0, |u| {
-        u.stats().and_then(|s| s.class()).map_or(0, |c| {
-            let armor = c.unit_class().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).map_or(0, |v| v as i64)
-        })
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    let Some(id) = call.o.mUnit else { return 0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        let class = world.class(stats.class_id()?)?;
+        class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
     })
+    .unwrap_or(0)
 }
-/// `mStats->mArmor[index]` of the status box call's unit (0 past the six).
+/// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
-    with_unit(box_unit(call), 0.0, |u| {
-        u.stats().map_or(0.0, |s| {
-            let armor = s.upgrade().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).unwrap_or(0.0)
-        })
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    let Some(id) = call.o.mUnit else { return 0.0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
     })
+    .unwrap_or(0.)
 }
 pub(crate) fn pt_upgrade_build_scale(up: usize) -> f32 {
     with_stats(up, 0.0, |s| s.upgrade().fields.mBuildTimeScale)
