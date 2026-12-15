@@ -36,8 +36,12 @@ pub(super) struct ClassSlot {
     pub(super) upgrade: u64,
 }
 
-pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
-    crate::world::game_hooks::with_world(|world| {
+pub(super) struct SlotAt(pub usize);
+
+impl PlayerQuery for SlotAt {
+    type Output = ClassSlot;
+    fn read(self, world: &crate::World, player: u64) -> ClassSlot {
+        let index = self.0;
         let table = world.unit_classes();
         let count = table.len();
         let class = u16::try_from(index).ok().and_then(|id| table.get(crate::ids::ClassId::new(id)));
@@ -52,10 +56,54 @@ pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
             details: class.map(|c| (c.fields.mUnitType, c.fields.mIsComplex)),
             upgrade,
         }
-    })
+    }
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
+
+/// Returns the next slot with live media. Re-enter at the following index
+/// after a media callback since the callback can change the table.
+pub(super) struct LoadedMedia(pub usize);
+impl PlayerQuery for LoadedMedia {
+    type Output = Option<(usize, u64)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let upgrades = &w.player_by_handle(player)?.objects.upgrades;
+        let end = w.unit_classes().len().min(upgrades.len());
+        upgrades
+            .get(self.0..end)?
+            .iter()
+            .enumerate()
+            .find_map(|(i, &handle)| (w.upgrade(handle)?.fields.mMediaCount != 0).then_some((self.0 + i, handle)))
+    }
+}
+
+pub(super) struct MissingMedia {
+    pub class: i32,
+    pub buttons: bool,
+}
+impl PlayerQuery for MissingMedia {
+    type Output = Option<Vec<u8>>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let index = self.class as u32 as usize;
+        let slot = SlotAt(index).read(w, player);
+        if slot.upgrade == 0 {
+            return None;
+        }
+        let count = w.upgrade(slot.upgrade).map_or(0, |up| {
+            if self.buttons {
+                up.fields.mButtonLoadCount
+            } else {
+                up.fields.mMediaCount
+            }
+        });
+        if count != 0 {
+            return None;
+        }
+        let name = w.unit_classes().by_handle(slot.handle).map_or(&[][..], |c| c.name_str().as_bytes());
+        let id = w.player_by_handle(player)?.raw_id();
+        Some(super::player_rest::media_warning(name, self.buttons, id))
+    }
+}
 
 /// Lookup by class table position. The linked class of an upgrade may differ
 /// from this class during reload, so the two are resolved independently.

@@ -165,21 +165,30 @@ impl RestHost for World {
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         self.observe(FinishLoad, unit, major as i64, minor as i64);
     }
-    fn class_count(&mut self) -> usize {
-        self.observe(ClassCount, 0, 0, 0);
-        self.stats.len()
-    }
-    fn class_stats(&mut self, _: u64, class: usize) -> u64 {
-        self.observe(ClassStats, 0, class as i64, 0);
-        self.stats.get(class).copied().unwrap_or_default()
-    }
-    fn preload_count(&mut self, stats: u64, buttons: bool) -> i32 {
-        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
-        if buttons {
-            0
-        } else {
-            self.media.iter().find(|v| v.0 == stats).map_or(0, |v| v.1)
+    fn loaded_media(&mut self, _: u64, start: usize) -> Option<(usize, u64)> {
+        for i in start..self.stats.len() {
+            self.observe(ClassCount, 0, 0, 0);
+            self.observe(ClassStats, 0, i as i64, 0);
+            let stats = self.stats[i];
+            if stats != 0 {
+                self.observe(StatsMediaCount, stats, 0, 0);
+                if self.media.iter().any(|v| v.0 == stats && v.1 != 0) {
+                    return Some((i, stats));
+                }
+            }
         }
+        self.observe(ClassCount, 0, 0, 0);
+        None
+    }
+    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+        self.observe(ClassStats, 0, class as i64, 0);
+        let stats = *self.stats.get(class as u32 as usize)?;
+        if stats == 0 {
+            return None;
+        }
+        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
+        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
+            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
     }
     fn load_media(&mut self, stats: u64) {
         self.observe(StatsLoadMedia, stats, 0, 0);
@@ -398,9 +407,6 @@ impl RestHost for World {
     }
     fn unit_player(&mut self, u: u64) -> u64 {
         u & 0xff
-    }
-    fn class_name(&mut self, _: u64, _: i32) -> Vec<u8> {
-        b"Archer".to_vec()
     }
     fn chat_result(&mut self, title: &[u8], line: &[u8]) {
         self.results.push((title.to_vec(), line.to_vec()));

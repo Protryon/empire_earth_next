@@ -999,10 +999,10 @@ pub mod game {
             player_events::clear(player, owned);
         }
         fn unit_class_count(&mut self) -> usize {
-            player_upgrades::class_slot(0, 0).count
+            player_upgrades::SlotAt(0).query(0).count
         }
         fn create_upgrade(&mut self, player: u64, index: usize) {
-            let class = player_upgrades::class_slot(index, 0).handle;
+            let class = player_upgrades::SlotAt(index).query(0).handle;
             let upgrade = if class == 0 { 0 } else { upgrade_media::game::create_upgrade(class) };
             with_player_mut(player, |pl| pl.objects.upgrades[index] = upgrade).expect("live player");
         }
@@ -1224,7 +1224,7 @@ pub mod game {
             rec::with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
         }
         fn class_stats(&mut self, player: u64, class: i64) -> u64 {
-            player_upgrades::class_slot(class as u32 as usize, player).upgrade
+            player_upgrades::SlotAt(class as u32 as usize).query(player).upgrade
         }
         fn terrain_mask(&mut self, stats: u64) -> u32 {
             rec::with_stats(stats, |s| s.fields().get().mTerrainMask).unwrap_or_default()
