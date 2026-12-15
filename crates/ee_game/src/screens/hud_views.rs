@@ -505,17 +505,22 @@ pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Opti
     })
 }
 
-/// The read view's `PLAYER` group's airport question: the player `index`'s selected group holds an airport.
-pub(crate) fn airport_selected(index: Option<usize>) -> bool {
-    let t = token();
-    let Some(w) = world(&t) else { return false };
-    let p = match index {
-        Some(i) if i < 17 => w.player(i),
-        Some(_) => None,
-        None => w.current_player(),
-    };
-    let Some(g) = p.and_then(|p| p.selected_group()) else { return false };
-    (0..g.len()).any(|i| unit(&t, g.unit_handle(i) as i64).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT))
+/// Resolve the assigned or staged player from the same arena as its unit.
+/// Copy the requested fields before any action that can reenter the game.
+pub(crate) fn unit_owner<R>(
+    key: crate::gamecpp::records::UnitKey,
+    read: impl FnOnce(&ee_sim::World, &ee_sim::world::unit::Unit, PlayerView<'_>) -> Option<R>,
+) -> Option<R> {
+    crate::gamecpp::records::read_unit(key, |world, unit| {
+        let player = PlayerView::from_slot_in(world, unit.rts.mPlayer?)?;
+        read(world, unit, player)
+    })
+}
+
+/// Inspect the selection of the player already resolved by the game view.
+pub(crate) fn airport_selected(t: &WorldRead, player: PlayerView<'_>) -> bool {
+    let Some(g) = player.selected_group() else { return false };
+    (0..g.len()).any(|i| unit(t, g.unit_handle(i) as i64).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT))
 }
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
