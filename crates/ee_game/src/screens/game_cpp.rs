@@ -1591,7 +1591,6 @@ shims! {
     fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
-    fn mf_has_teams() -> bool = crate::gamecpp::teams::ee_screenscpp_mf_has_teams;
     fn mf_pause_text(rec: &FormCallHead, value: i64) = ui14a_direct::mf_pause_text;
     fn mf_lag_status() -> i64 = uit_world::mf_lag_status;
     fn mf_lag_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_lag_color;

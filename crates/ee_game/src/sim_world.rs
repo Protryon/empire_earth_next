@@ -402,7 +402,7 @@ impl WorldCell {
         );
     }
 
-    fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+    pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
         #[cfg(not(test))]
         {

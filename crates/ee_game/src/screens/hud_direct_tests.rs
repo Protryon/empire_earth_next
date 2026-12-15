@@ -236,6 +236,7 @@ fn the_main_game_events_ops_on_the_form_record() {
     use crate::screens::main_game::*;
     let form = crate::screens::world_form::register_hud(
         crate::screens::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        crate::sim_world::cell(),
         Default::default(),
     );
     with_fields(form as usize, |fields| fields.mUIState = 6);
