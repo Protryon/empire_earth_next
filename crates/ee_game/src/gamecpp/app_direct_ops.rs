@@ -318,7 +318,9 @@ mod imp {
                 AppCmd::StDeleteEffects(p) => {
                     if p != 0 {
                         let b = Box::from_raw(p as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
-                        ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
+                        crate::sim_world::WorldScope::with_current(|scope| {
+                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
+                        });
                     }
                     0
                 }
@@ -326,7 +328,9 @@ mod imp {
                     let old = rec::world(w).mEffectManager as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager;
                     if !old.is_null() {
                         let b = Box::from_raw(old);
-                        ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
+                        crate::sim_world::WorldScope::with_current(|scope| {
+                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
+                        });
                     }
                     rec::world(w).mEffectManager = ptr(mgr);
                     0

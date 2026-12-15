@@ -390,7 +390,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
     }
     fn free_node(&mut self, unit: u64) {
-        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit, id);
+        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
         eu_more::Lifecycle::rts_reset(&mut Simple, unit);

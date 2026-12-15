@@ -65,6 +65,7 @@ fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
 }
 
 struct World {
+    token: ee_sim::world::WorldRead,
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<u64>,
     _class: Box<FClass>,
@@ -195,6 +196,7 @@ fn world(kind: i32) -> World {
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
+        token: ee_sim::world::WorldRead::begin(),
         unit_ids,
         unit_handles,
         _class: class,
@@ -231,11 +233,11 @@ fn refs(w: &World) -> EeGfxEffectRefs {
     }
 }
 
-fn ask<'a>(w: &World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
+fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
     Ask {
         context: std::ptr::null_mut(),
         refs: r,
-        unit: EffectUnit { handle: w.unit_handles[unit], id: Some(w.unit_ids[unit]) },
+        unit: EffectUnit { token: &w.token, handle: w.unit_handles[unit], id: Some(w.unit_ids[unit]) },
     }
 }
 
@@ -265,11 +267,27 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     let handle = w.unit_handles[0];
     let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
     for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
-        let unit = EffectUnit { handle, id };
+        let unit = EffectUnit { token: &w.token, handle, id };
         assert_eq!(unit.read(|_, u| u.unit_id()), Some(w.unit_ids[0]));
     }
-    let missing = EffectUnit { handle: 0, id: Some(w.unit_ids[0]) };
+    let missing = EffectUnit { token: &w.token, handle: 0, id: Some(w.unit_ids[0]) };
     assert!(missing.with_views(|v| v.source().is_none()));
+}
+
+#[test]
+fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
+    let w = world(0x40);
+    let id = w.unit_ids[0];
+    let unit = EffectUnit { token: &w.token, handle: w.unit_handles[0], id: Some(id) };
+    let before = unit.read(|_, u| u.hit_points());
+    ee_sim::world::game_hooks::with_world_mut(|world| {
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints += 1;
+    });
+    assert_eq!(unit.read(|_, u| u.hit_points()), before + 1);
+    ee_sim::world::game_hooks::with_world_mut(|world| {
+        world.units_mut().remove(id).unwrap();
+    });
+    assert!(unit.with_views(|v| v.source().is_none()));
 }
 
 #[test]

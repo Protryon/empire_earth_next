@@ -219,25 +219,6 @@ pub fn ee_gfx_effect_ambient_new(
     effect_state::ambient_new(r, at, n, &mut Ground(ground));
 }
 
-/// The world the damage controller calls into (`context`: the effect).
-pub struct EeGfxDamagedHost {
-    pub context: *mut c_void,
-    /// `CreateUnitEffect(unit, linked effect 1 (or 2: `secondary`), &handle, 0, index, 0)`: the handle
-    pub create: fn(context: *mut c_void, secondary: bool, index: u32) -> u32,
-    pub destroy: fn(context: *mut c_void, handle: u32),
-}
-
-struct Damaged<'a>(&'a EeGfxDamagedHost);
-
-impl DamagedHost for Damaged<'_> {
-    fn create(&mut self, secondary: bool, index: u32) -> u32 {
-        (self.0.create)(self.0.context, secondary, index)
-    }
-    fn destroy(&mut self, handle: u32) {
-        (self.0.destroy)(self.0.context, handle)
-    }
-}
-
 /// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
 ///
 /// # Safety
@@ -245,13 +226,13 @@ impl DamagedHost for Damaged<'_> {
 pub unsafe fn ee_gfx_effect_damaged_step(
     r: *mut EeGfxEffectRecord,
     tick: &EeGfxDamagedTick,
-    host: &EeGfxDamagedHost,
+    host: &mut impl DamagedHost,
 ) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let mut lists = take_lists(r);
         let mut finished = (*r).damaged.finished;
-        let res = effect_state::damaged_step(&mut finished, &mut lists, tick, &mut Damaged(host));
+        let res = effect_state::damaged_step(&mut finished, &mut lists, tick, host);
         (*r).damaged.finished = finished;
         put_lists(r, lists);
         res
