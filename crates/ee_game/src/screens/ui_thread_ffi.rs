@@ -13,8 +13,20 @@ mod sys {
 struct MessageHost(*mut c_void);
 
 impl UiHost for MessageHost {
-    fn discard_chat(&mut self, entry: usize) {
-        super::chat_log_ffi::ee_screens_chat_entry_free(entry);
+    fn take_chat(&mut self, entry: usize) -> Option<super::chat_log::ChatLogEntry> {
+        crate::sim_world::shared().ui.take_chat(entry)
+    }
+
+    fn show_chat(&mut self, line: &super::chat_log::ChatLogEntry) {
+        if super::ui_message_calls::main_form(&mut super::game_cpp::Ffi) != 0 {
+            let name = String::from_utf8_lossy(&line.name).into_owned();
+            let text = String::from_utf8_lossy(&line.text).into_owned();
+            crate::iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
+        }
+    }
+
+    fn log_chat(&mut self, line: super::chat_log::ChatLogEntry) {
+        super::chat_log_ffi::add(line);
     }
 
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {

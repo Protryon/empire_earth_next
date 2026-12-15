@@ -33,6 +33,7 @@ struct World {
     atc: Option<crate::ids::AtcId>,
     requeue_on_reroute: Option<AtcRef>,
     append_on_release: Option<(AtcRef, Unit)>,
+    idle_on_release: Option<Unit>,
     released: Vec<usize>,
     clearance_at_release: Vec<bool>,
 }
@@ -72,6 +73,21 @@ impl PlaneRecords for World {
     fn cruise_altitude(&self, _: &crate::World, unit: Unit) -> f32 {
         self.units[&(unit as usize)].cruise
     }
+    fn hit_points(&self, _: &crate::World, unit: Unit) -> i32 {
+        self.units[&(unit as usize)].hp as i32
+    }
+    fn command_type(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].command
+    }
+    fn family(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].family
+    }
+    fn is_aircraft(&self, _: &crate::World, unit: Unit) -> bool {
+        self.units[&(unit as usize)].aircraft
+    }
+    fn unit_id(&self, _: &crate::World, unit: Unit) -> u32 {
+        unit as usize as u32 + 0x1000
+    }
     fn weight(&self, _: &crate::World, unit: Unit) -> i32 {
         self.units[&(unit as usize)].weight as i32
     }
@@ -101,18 +117,12 @@ impl AtcHost for World {
         self.released.push(unit as usize);
         self.clearance_at_release.push(self.units[&(unit as usize)].clearance);
         self.unit(unit).refs -= 1;
+        if let Some(plane) = self.idle_on_release.take() {
+            self.unit(plane).command = ACTION_IDLE;
+        }
         if let Some((control, airport)) = self.append_on_release.take() {
             add_airport(control, self, airport);
         }
-    }
-    fn hit_points(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).hp as i32
-    }
-    fn family(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).family
-    }
-    fn command_type(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).command
     }
     fn release_exiting(&mut self, airport: Unit, plane: Unit) {
         if self.unit(airport).exiting == Some(plane) {
@@ -132,12 +142,6 @@ impl AtcHost for World {
         if let Some(control) = self.requeue_on_reroute {
             assert_eq!(queue_request(control, self, target, plane, 1), 0);
         }
-    }
-    fn is_aircraft(&mut self, unit: Unit) -> bool {
-        self.unit(unit).aircraft
-    }
-    fn unit_id(&mut self, unit: Unit) -> u32 {
-        unit as usize as u32 + 0x1000
     }
     fn resolve(&mut self, id: u32) -> Unit {
         let n = id as usize - 0x1000;
@@ -247,6 +251,23 @@ fn candidates_are_the_other_airports_with_room_nearest_first() {
     assert_eq!(find_nearest_airport(p, &mut w, u(10)), u(1));
     p.with(|a| a.used_cargo = a.max_cargo + 1);
     assert!(find_nearest_airport(p, &mut w, u(10)).is_null());
+}
+
+#[test]
+fn clearing_departures_observes_command_changes_made_by_release() {
+    let (mut w, p) = world();
+    for n in [10, 11, 12] {
+        assert_eq!(queue_request(p, &mut w, u(1), u(n), 0), 0);
+        w.unit(u(n)).clearance = true;
+    }
+    w.unit(u(11)).command = ACTION_IDLE;
+    w.idle_on_release = Some(u(12));
+    assert!(!clear_airport_queue(p, &mut w, u(1), -1));
+    assert!(clear_airport_queue(p, &mut w, u(1), 0));
+    assert_eq!(w.released, [11, 12]);
+    assert_eq!(w.clearance_at_release, [false, false]);
+    assert_eq!(p.item(0, true, 0).unwrap().unit_ptr(), u(10));
+    assert!(p.item(0, true, 1).is_none());
 }
 
 #[test]

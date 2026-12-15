@@ -361,11 +361,6 @@ fn rts_handle_message(p: P, message: u32) {
 
 type P = usize;
 
-/// `mActiveGroup` of a live player (its `EeUnitsPlayerObjects` record)
-fn active_group(p: P) -> P {
-    objects(p).mActiveGroup.raw()
-}
-
 fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
@@ -1353,23 +1348,23 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
 }
 
 /// `EEPhysicsLog`: the game log's human orders and selections (TEST ONLY; ee_sim units order_log.rs).
-fn physics_log(message: P, time: i32, select: u8) {
-    let player = if crate::game_log::ee_game_log_on() {
-        let slot = crate::lle::nemsg::originating_slot(message);
-        crate::gamecpp::world::ee_gamecpp_world_player_by_slot(world() as *mut c_void, slot) as P
-    } else {
-        0
+fn physics_log(frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
+    if !crate::game_log::ee_game_log_on() {
+        return;
+    }
+    let slot = crate::lle::nemsg::originating_slot(message);
+    let Some(player) =
+        (1..frame.world.num_players() as usize).find_map(|i| frame.world.player(i).filter(|p| p.slot() == slot))
+    else {
+        return;
     };
-    if player != 0 {
-        let group = active_group(player);
-        let kind = crate::lle::nemsg::message_type(message);
-        let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
-        let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-        if let Some(line) =
-            ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select)
-        {
-            crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
-        }
+    let kind = crate::lle::nemsg::message_type(message);
+    let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
+    let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
+    if let Some(line) =
+        ee_sim::units::order_log::ee_units_order_log(frame.token, player, kind, bytes, time as u32, select)
+    {
+        crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }
 
@@ -1459,9 +1454,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
                 crate::gamecpp::mrecord::execute(input, 1);
-                physics_log(input, game_time, 1);
+                physics_log(frame, input, game_time, 1);
             } else {
-                physics_log(input, game_time, 0);
+                physics_log(frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
                     crate::gamecpp::mrecord::execute(input, 2); // ExecuteMessage
                 } else {

@@ -13,9 +13,16 @@ pub(crate) struct Game<'t> {
 }
 
 impl Game<'_> {
+    fn notify_minimap(&self, x: i32, y: i32, on: bool) {
+        let Some(map) = self.world.and_then(|w| w.map()) else { return };
+        if let Some(display) = map.as_map().sight_display.as_ref() {
+            crate::app::minimap::live::count_cell(display, self.world, x, y, on);
+        }
+    }
+
     /// Both visibility paths update the minimap before the matching terrain reference.
     pub(super) fn show_tile(&mut self, x: i32, y: i32, on: bool) {
-        crate::app::minimap::live::count_cell(x, y, on);
+        self.notify_minimap(x, y, on);
         crate::units::rec::MapSource::terrain(0)
             .edit(|m| {
                 if on {
@@ -169,7 +176,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
     }
 
     fn count_cell(&mut self, x: i32, y: i32, on: bool) {
-        crate::app::minimap::live::count_cell(x, y, on);
+        self.game.notify_minimap(x, y, on);
     }
 
     fn reference_tile(&mut self, x: u32, y: u32, on: bool) {

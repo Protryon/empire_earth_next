@@ -162,16 +162,17 @@ impl ae::AreaEffectHost for Owner {
         }
         let Some(owner) = self.0 else { return r };
         let handle = owner.raw() as u64;
-        match call.op {
-            OwnerScale => {
-                r.ok = true;
-                r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
+        r.ok = matches!(call.op, OwnerScale);
+        rec::with_unit_and_class(handle, |world, unit, class| {
+            let stats = || world.upgrade(unit.unit.mStats?.raw_u64());
+            match call.op {
+                OwnerScale => r.x = stats().map_or(0., |s| s.fields.mAreaEffectScale),
+                OwnerHitPoints => r.value = unit.unit.mHitPoints as i32,
+                OwnerLeadership => r.x = stats().map_or(0., |s| s.fields.mLeadership),
+                OwnerGarrisonBonus => r.x = class.map_or(0., |c| c.fields.mGarrisonBonus),
+                _ => unreachable!("not an area owner query"),
             }
-            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints as i32).unwrap_or(0),
-            OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
-            OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
-            _ => unreachable!("not an area owner query"),
-        }
+        });
         r
     }
 }
@@ -903,12 +904,11 @@ mod tests {
     #[test]
     fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
         use crate::units::uc_body::UnitEdit;
-        use crate::world::game_hooks::{area_records, with_world_mut};
-        let records = area_records();
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit, records) = crate::world::game_hooks::with_world_mut(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert(u, false)
+            let (id, unit) = w.units_mut().insert(u, false);
+            (id, unit, w.shared.areas.clone())
         });
         let make = |kind| {
             let effect = records.effects.insert(AreaEffectHead {

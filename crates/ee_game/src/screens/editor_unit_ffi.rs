@@ -64,7 +64,7 @@ impl UnitAction {
     }
 }
 
-struct Host;
+struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld);
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
 /// p1's placeable flags, the tech node p1's data's kind and id, the unit p1's id, the tab p1's gate's and wall's
@@ -217,7 +217,7 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
     0
 }
 
-impl SeplHost for Host {
+impl SeplHost for Host<'_> {
     fn command_press(
         &mut self,
         listener: usize,
@@ -324,12 +324,14 @@ impl SeplHost for Host {
     fn unit_handle(&mut self, request: super::editor_unit::UnitHandle) -> usize {
         use super::editor_unit::{UnitHandle, EE_SCREENS_SEUN_OP_GATE_PLAYER, EE_SCREENS_SEUN_OP_WALL_PLAYER};
         let (op, object) = match request {
-            UnitHandle::Action(kind) => return super::editor_seunx::action(&mut statement, kind),
+            UnitHandle::Action(kind) => {
+                return super::editor_seunx::action(&mut |op, p, i, f, out| statement(self.0, op, p, i, f, out), kind)
+            }
             UnitHandle::GatePlayer(gate) => (EE_SCREENS_SEUN_OP_GATE_PLAYER, gate),
             UnitHandle::WallPlayer(wall) => (EE_SCREENS_SEUN_OP_WALL_PLAYER, wall),
         };
         let mut result = 0;
-        statement(op, [0, object, 0], &mut [0; 4], &mut [0.0; 4], &mut result);
+        statement(self.0, op, [0, object, 0], &mut [0; 4], &mut [0.0; 4], &mut result);
         result
     }
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -342,17 +344,31 @@ impl SeplHost for Host {
             if op < 300 {
                 return super::editor_direct::sepl(op, p, i, f);
             }
-            super::editor_seunx::compose(&mut statement, &mut sew, op, p, i, f)
-                .unwrap_or_else(|| super::editor_sefmx_direct::seunx(op, p, i, f, &mut 0).unwrap_or(0))
+            super::editor_seunx::compose(
+                &mut |op, p, i, f, out| statement(self.0, op, p, i, f, out),
+                &mut sew,
+                op,
+                p,
+                i,
+                f,
+            )
+            .unwrap_or_else(|| super::editor_sefmx_direct::seunx(self.0, op, p, i, f, &mut 0).unwrap_or(0))
         })
     }
 }
 
-fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> i32 {
+fn statement(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    out: &mut usize,
+) -> i32 {
     if let Some(r) = record(op, p, i, f, out) {
         return r;
     }
-    if let Some(r) = super::editor_sefmx_direct::seunx(op, p, i, f, out) {
+    if let Some(r) = super::editor_sefmx_direct::seunx(session, op, p, i, f, out) {
         return r;
     }
     if op == super::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {
@@ -396,13 +412,18 @@ pub const EE_SCREENS_SEUN_GET_LISTED_MODE: u32 = 24;
 pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
-pub(crate) fn ee_screens_seun_new(shell: usize, form: usize, index: &mut u32) -> Arc<UnitTab> {
+pub(crate) fn ee_screens_seun_new(
+    shell: usize,
+    form: usize,
+    index: &mut u32,
+    session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+) -> Arc<UnitTab> {
     let model = crate::screens::editor_form_ffi::building_model(form);
-    Arc::new(UnitTab::new(&mut Host, shell, form, index, model))
+    Arc::new(UnitTab::new(&mut Host(&session), shell, form, index, model, session.clone()))
 }
 
 pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
-    tab.destroy(&mut Host);
+    tab.destroy(&mut Host(&tab.session));
 }
 
 pub(crate) enum UnitEvent {
@@ -458,7 +479,7 @@ pub(crate) fn send_unit_event(group: usize, event: UnitEvent) {
 }
 
 pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent) {
-    let h = &mut Host;
+    let h = &mut Host(&u.session);
     match event {
         UnitEvent::Update => u.update(h),
         UnitEvent::Leave => {

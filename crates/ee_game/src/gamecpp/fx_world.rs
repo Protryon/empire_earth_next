@@ -95,18 +95,6 @@ fn unit_release(u: u64) {
 fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
-fn graphic_effect_reference(e: u64) {
-    crate::sim_world::shared().graphic_effects.retain(e as P);
-}
-fn graphic_effect_release(e: u64) {
-    crate::sim_world::shared().graphic_effects.release(e as P);
-}
-fn graphic_effect_load(e: u64, on_demand: bool) {
-    crate::preload_media::effect_load(e as P, on_demand);
-}
-fn graphic_effect_unload(e: u64) {
-    crate::preload_media::effect_unload(e as P);
-}
 fn graphic_effect_media(table: &ee_sim::world::graphic_effects::GraphicEffects, e: u64) -> u64 {
     crate::preload_media::effect_media_of(table, e as P) as u64
 }
@@ -193,7 +181,6 @@ fn tick() -> EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
-        free_camera: crate::sim_world::shared().camera.free(),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
@@ -299,10 +286,6 @@ fn world() -> EeGfxEffectWorld {
         unit_reference,
         unit_release,
         unit_by_id,
-        graphic_effect_reference,
-        graphic_effect_release,
-        graphic_effect_load,
-        graphic_effect_unload,
         graphic_effect_media,
         media_load,
         media_unload,

@@ -68,9 +68,7 @@ mod live {
         unit_effects::complex_unit,
         world_views::{read_unit, read_world, ScenarioUnit},
     };
-    use crate::tech::{
-        calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects,
-    };
+    use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
     use crate::units::{goal_calls, rec};
     use crate::world::game_hooks::world_unit;
 

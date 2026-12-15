@@ -50,18 +50,6 @@ fn unit_by_id(id: u32) -> u64 {
         0x1000 + u64::from(id)
     }
 }
-fn ge_reference(g: u64) {
-    log(format!("ge+ {g:x}"));
-}
-fn ge_release(g: u64) {
-    log(format!("ge- {g:x}"));
-}
-fn ge_load(g: u64, on_demand: bool) {
-    log(format!("ge load {g:x} {on_demand}"));
-}
-fn ge_unload(g: u64) {
-    log(format!("ge unload {g:x}"));
-}
 fn ge_media(_: &ee_sim::world::graphic_effects::GraphicEffects, g: u64) -> u64 {
     log(format!("ge media {g:x}"));
     MEDIA.load(Ordering::Relaxed) as u64
@@ -120,10 +108,6 @@ fn world_once() {
             unit_reference,
             unit_release,
             unit_by_id,
-            graphic_effect_reference: ge_reference,
-            graphic_effect_release: ge_release,
-            graphic_effect_load: ge_load,
-            graphic_effect_unload: ge_unload,
             graphic_effect_media: ge_media,
             media_load,
             media_unload,
@@ -218,13 +202,43 @@ fn region(x: i64, y: i64) -> Vec<EffectPtr> {
 
 #[test]
 fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
-    let (_l, g, _o) = setup();
+    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicMedia, GraphicTable};
+    struct Media;
+    impl GraphicMedia for Media {
+        fn load_media(&self, load: bool) -> i32 {
+            log(format!("load {load}"));
+            0
+        }
+    }
+
+    let (_l, _g, _o) = setup();
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let table = session.graphic_effects.clone();
+    let graphics = std::sync::Arc::downgrade(&session.graphics);
+    let token = EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &session };
+    let mut rows = GraphicTable::default();
+    let mut owner = GraphicAllocation {
+        record: Default::default(),
+        parts: Default::default(),
+        names: Box::new(std::array::from_fn(|_| Box::default())),
+    };
+    owner.record.fields.mMediaIndex = 1;
+    let mut object = 0;
+    rows.push(owner, |row| {
+        object = std::ptr::from_ref(&row.storage.lock().unwrap().record) as usize;
+        Media
+    });
+    drop(session.graphics.replace(rows, |_| {}));
+    let g = TestEffect::new(&table, Default::default(), object);
     let e = ee_gfx_effect_new();
     assert_eq!((head(e).references, rec(e).kind, rec(e).tile_x), (1, 0, -1));
-    ee_gfx_effect_attach(e, 0x77, g.0 as u64, 0x24, true);
+    ee_gfx_effect_attach(token, e, 0x77, g.0 as u64, 0x24, true);
     assert_eq!(head(e).unit_id, Some(UnitId::from_parts(0x77, 3)));
-    let ge = g.0 as u64;
-    assert_eq!(take(), vec!["unit+ 77".to_string(), format!("ge+ {ge:x}"), format!("ge load {ge:x} true")]);
+    let handle = g.0;
+    drop(g);
+    drop(session);
+    assert_eq!(take(), ["unit+ 77", "load true"]);
+    assert!(table.read(handle, |_| ()).is_some());
     assert_eq!((rec(e).kind, rec(e).keeps_unit, head(e).is_2d), (0x24, true, false));
     ee_gfx_effect_reference(e);
     // SAFETY: a live effect, two references
@@ -232,7 +246,9 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(take().is_empty(), "one reference left");
     // SAFETY: the last reference
     unsafe { ee_gfx_effect_release(e) };
-    assert_eq!(take(), vec![format!("ge unload {ge:x}"), format!("ge- {ge:x}"), "unit- 77".to_string()]);
+    assert_eq!(take(), ["load false", "unit- 77"]);
+    assert!(graphics.upgrade().is_none());
+    assert!(table.read(handle, |_| ()).is_none());
 }
 
 #[test]
@@ -351,8 +367,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let token = EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &session };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
@@ -368,6 +384,9 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     assert_eq!(ee_gfx_effect_base_queue(token, e, true), 0);
     *TILES.lock().unwrap() = 0;
     assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "an unseen tile without a free camera");
+    token.session.camera.set_free(true);
+    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 0, "the session's free camera can see unseen tiles");
+    token.session.camera.set_free(false);
     *TILES.lock().unwrap() = 1;
     rec(e).bounding_radius = 200.0;
     assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "out of view");
@@ -505,7 +524,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
         EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
-    ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);
+    ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
     assert!(head(e).is_2d);
     obj(e).parts.push(Part {
         position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
@@ -599,7 +618,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
-    ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);
+    ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
     rec(e).position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 };
     obj(e).parts.push(Part {
         position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },

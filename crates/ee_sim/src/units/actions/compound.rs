@@ -209,7 +209,8 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let sight = rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.);
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            let sight = FloatField::LineOfSight.live(unit);
             crate::units::uc_rest::find_target_near(&mut crate::units::uc_body::game::Game::default(), unit, sight)
         }
     }

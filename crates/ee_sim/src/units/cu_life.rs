@@ -287,7 +287,7 @@ impl CopyPair<'_> {
             .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
-        Change::RestoreBehavior.apply(self.destination.world, self.destination.handle);
+        self.destination.change(Change::RestoreBehavior);
     }
     fn copy(&mut self, step: CopyStep) {
         let dst = &mut self.destination;
@@ -570,11 +570,11 @@ impl PendingModelRelease {
         }
     }
 
-    fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
+    fn begin(mut step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units_mut().get_mut(key)?;
         LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
-        Change::ResetLinks { has_class }.apply(step.world, step.handle);
+        step.change(Change::ResetLinks { has_class });
         Some(Self {
             key,
             previous: step.world.units().get(key)?.physical_model.model,
@@ -671,13 +671,9 @@ pub fn init<H: CuHost + ?Sized>(
     s.h.pm_set_location(unit, &t);
     s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
-        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
-        if template <= 0 {
-            continue;
+        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+            s.h.install_area_effect(unit, template);
         }
-        let effect = s.h.create_area_effect(s.unit, template);
-        s.h.add_generated_effect(unit, effect);
-        s.h.effect_dereference(s.unit, effect);
     }
 }
 

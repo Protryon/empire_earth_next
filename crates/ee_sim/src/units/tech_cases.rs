@@ -217,7 +217,7 @@ pub trait ResearchHost {
     #[cfg(test)]
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32;
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64;
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate>;
 }
 
 #[cfg(not(test))]
@@ -270,10 +270,12 @@ impl ResearchHost for crate::units::cu_body::game::Game {
         let upgrade = crate::units::player_upgrades::at(player as u64, kind as i32 as usize);
         crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mBuildTimeScale).unwrap_or(0.0)
     }
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
-        let Some(ty) = unit_class(unit).and_then(class_unit_type) else { return 0 };
-        let upgrade = crate::units::player_upgrades::at(player, ty as i32 as usize);
-        crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mAreaEffectTemplates[index] as i64).unwrap_or(0)
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+            let ty = class?.fields.mUnitType as i32 as usize;
+            let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(ty)?;
+            super::cu_body::AreaTemplate::read(world, upgrade, index)
+        })?
     }
 }
 
@@ -323,8 +325,15 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
         f32::from_bits(self.record(Trace::BuildTimeScale, unit, 0, kind, 0, &mut [0.0; 4]) as u32)
     }
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
-        self.record(Trace::UpgradeAreaTemplate, unit, player, index as i64, 0, &mut [0.0; 4])
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        super::cu_body::AreaTemplate::recorded(self.record(
+            Trace::UpgradeAreaTemplate,
+            unit,
+            player,
+            index as i64,
+            0,
+            &mut [0.0; 4],
+        ))
     }
 }
 
