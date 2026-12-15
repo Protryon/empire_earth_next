@@ -462,10 +462,6 @@ mod stubs {
         unreachable!("MeshGetZ: no C++ in the tests")
     }
 
-    pub(crate) fn phys_get_random_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("PhysGetRandom: no C++ in the tests")
-    }
-
     pub(crate) fn phys_random_range_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("PhysRandomRange: no C++ in the tests")
     }
@@ -1817,13 +1813,6 @@ mod imp {
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
-    }
-
-    /// `PhysGetRandom`.
-    #[allow(unused_variables)]
-    pub(crate) fn phys_get_random_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(crate::rts::physics::random(physics()))
     }
 
     /// `PhysRandomRange`.

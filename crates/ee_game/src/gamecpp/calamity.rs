@@ -206,14 +206,6 @@ fn effect(kl: P, n: u32) -> P {
     }) as P
 }
 
-fn random() -> f32 {
-    crate::gamecpp::gameops_direct::phys_get_random_f(0, &[], &[]) as f32
-}
-
-fn generate() -> f32 {
-    crate::gamecpp::physics_random()
-}
-
 fn mesh_valid(x: i64, y: i64) -> bool {
     crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x, y], &[]) != 0
 }
@@ -402,7 +394,7 @@ fn set_area(c: P, kl: P) {
 
 /// EECCEarthquake::CreateCracks 0xb0502 (with SetAffectedArea 0xb06b5 and CreateCrack 0xb071c): the quake's area,
 /// then cracks radiating from the target at roughly even, randomly jittered angles until one fails.
-fn quake_cracks(kl: P, c: P) {
+fn quake_cracks(random: &ee_base::random::RandomStream, kl: P, c: P) {
     let mut t = GeTransformation::IDENTITY;
     let mut direction = GeVector::default();
     let count = klass(kl).mCrackCount;
@@ -411,8 +403,8 @@ fn quake_cracks(kl: P, c: P) {
     let center = target_location(c);
     let mut i: u32 = 0;
     while i < count as u32 {
-        direction.y = generate() - 0.5 + klass(kl).mRadius;
-        t.rotate(((generate() * 0.5 - 0.25) * step) + step, 0.0, 0.0);
+        direction.y = random.generate() - 0.5 + klass(kl).mRadius;
+        t.rotate(((random.generate() * 0.5 - 0.25) * step) + step, 0.0, 0.0);
         let offset = t.apply_vector(direction);
         let to = Ge3DPoint::new(center.x + offset.x, offset.y + center.y, 0.0);
         if eff_between(&center, &to, effect(kl, 1)) != 0 {
@@ -516,12 +508,12 @@ fn apply_effect(areas: &AreaRecords, host: P, kl: P, c: P) {
 
 /// EECCLeprosy::ShowEffects 0xb1cca: the leprosy effect from the caster (or the target without one; 0xb1a52) to a
 /// random point on every affected tile.
-fn leprosy_effects(areas: &AreaRecords, host: P, kl: P, c: P) {
+fn leprosy_effects(random: &ee_base::random::RandomStream, areas: &AreaRecords, host: P, kl: P, c: P) {
     let tiles = affected_tiles(areas, host, kl, c, false);
     let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
     for t in tiles {
-        let x = t[0] as f32 + (random() - 0.5) + 0.5;
-        let y = t[1] as f32 + (generate() - 0.5) + 0.5;
+        let x = t[0] as f32 + (random.generate() - 0.5) + 0.5;
+        let y = t[1] as f32 + (random.generate() - 0.5) + 0.5;
         let z = crate::gamecpp::gameops_direct::tile_height_f(
             crate::gamecpp::gameops_direct::map_tile(0, &[t[0] as i64, t[1] as i64], &[]) as usize,
             &[],
@@ -879,10 +871,10 @@ fn bomb_disable(kl: P, c: P) {
 
 /// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
 /// target, diving onto that point.
-fn launch_meteor(kl: P, c: P) {
+fn launch_meteor(random: &ee_base::random::RandomStream, kl: P, c: P) {
     let at = target_location(c);
-    let offset_x = (0.5 - random()) * klass(kl).mRadius;
-    let offset_y = (0.5 - random()) * klass(kl).mRadius;
+    let offset_x = (0.5 - random.generate()) * klass(kl).mRadius;
+    let offset_y = (0.5 - random.generate()) * klass(kl).mRadius;
     let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
     let start = Ge3DPoint::new(at.x + offset_x, offset_y + (at.y + 7.0), at.z + 7.0);
     let goal_at = Ge3DPoint::new(start.x, at.y + offset_y, at.z);
@@ -981,6 +973,7 @@ fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
 
 /// The run's objects.
 struct Run<'a> {
+    random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
     areas: &'a AreaRecords,
     host: P,
@@ -1030,7 +1023,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             }
         }
     } else if is(kind::CAL_K_LEPROSY, 1) {
-        leprosy_effects(r.areas, r.host, kl, c);
+        leprosy_effects(r.random, r.areas, r.host, kl, c);
     } else if is(kind::CAL_K_VOLCANO, 1) {
         // the placed effect at the volcano, then the highest ground around it
         let at = Ge3DPoint::new(call.x, call.y, call.z);
@@ -1186,7 +1179,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let helper = super::calamity_objects::contagion_helper(call.index as i32);
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
             if helper != 0 {
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(helper as *mut c_void, call.x);
+                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(r.random, helper as *mut c_void, call.x);
             }
         }
         C::Sound => {
@@ -1274,17 +1267,17 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             }
         }
         C::Random => {
-            let x = random();
+            let x = r.random.generate();
             capture(cap::CAL_W_RANDOM, 0, 0, x, 0.0);
             out.x = x;
         }
         C::RandomGenerate => {
-            let x = generate();
+            let x = r.random.generate();
             capture(cap::CAL_W_RANDOM, 0, 0, x, 0.0);
             out.x = x;
         }
         C::RandomRange => {
-            let x = crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[call.x, call.y]) as f32;
+            let x = r.random.generate() * (call.y - call.x) + call.x;
             capture(cap::CAL_W_RANDOM, 1, 0, x, 0.0);
             out.x = x;
         }
@@ -1358,7 +1351,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::ClassStep => return class_step(r, call, out),
         C::Cracks => {
             capture(cap::CAL_W_CRACKS, 0, 0, 0.0, 0.0);
-            quake_cracks(kl, c);
+            quake_cracks(r.random, kl, c);
         }
         C::CameraDistance => {
             // the earthquake's UpdateEpicenterFactor: the distance from the camera to the target, in the view plane
@@ -1409,7 +1402,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::LaunchMeteor => {
             capture(cap::CAL_W_LAUNCH_METEOR, 0, 0, 0.0, 0.0);
-            launch_meteor(kl, c);
+            launch_meteor(r.random, kl, c);
         }
         C::CreateVolcano => {
             create_volcano(host, kl, c);
@@ -1547,7 +1540,14 @@ pub fn calamity_call(
     call: &EeCalamityCall,
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
-    let r = Run { table: env.graphic_effects(), areas: &env.areas, host: host_p, kl: host.class, c: host.calamity };
+    let r = Run {
+        random: &env.random,
+        table: env.graphic_effects(),
+        areas: &env.areas,
+        host: host_p,
+        kl: host.class,
+        c: host.calamity,
+    };
     state_to(state, r.c);
     let mut out = EeCalamityReply::default();
     let answered = answer(&r, call, &mut out);
