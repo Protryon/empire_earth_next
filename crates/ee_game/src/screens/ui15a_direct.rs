@@ -1290,9 +1290,7 @@ pub(crate) fn mf_has_instructions() -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32);
-    call.o.mCalamity = class;
+    call.o.mCalamity = sbt_calamity_class(calamity) as *mut c_void;
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32) -> bool {
@@ -1528,13 +1526,16 @@ pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
 
 pub(crate) fn sbt_node_calamity_class(node: usize) -> usize {
     let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mCalamity;
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, cal) as usize
+    sbt_calamity_class(i64::from(cal))
 }
 
 pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32) as usize
+    super::ui_objects::ui().map_or(0, |ui| {
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
+            &ui.session.environment.calamities,
+            calamity as u32,
+        ) as usize
+    })
 }
 
 use ee_sim::units::player::current_upgrade_name as class_upgrade_name;

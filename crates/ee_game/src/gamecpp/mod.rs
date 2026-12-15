@@ -503,8 +503,14 @@ pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
 }
 
 /// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
-pub(crate) fn calamity_io_call(calamity: P, file: P, loading: bool) -> i32 {
+pub(crate) fn calamity_io_call(
+    db: &ee_sim::tech::calamity_record::Calamities,
+    calamity: P,
+    file: P,
+    loading: bool,
+) -> i32 {
     calamity_io::ee_gamecpp_calamity_io(
+        db,
         core::ptr::with_exposed_provenance_mut(calamity),
         core::ptr::with_exposed_provenance_mut(file),
         loading,

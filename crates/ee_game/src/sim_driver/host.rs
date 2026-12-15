@@ -219,7 +219,11 @@ impl Game for CppGame {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()
     }
     fn cast_calamities(&self, n: i32) {
-        crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(n)
+        if let Some(env) =
+            crate::gamecpp::persist_parts::calamity_owner(crate::gamecpp::records::g_fields().mCalamityHelper as usize)
+        {
+            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(&env, n);
+        }
     }
     fn capture_minute(&self) {
         super::sim_host::capture_minute()

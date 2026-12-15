@@ -748,11 +748,18 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 {
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64).map_or(0, |class| class.mCost as i64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
+        .map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
     let calamity = rec.o.mCalamity;
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {

@@ -334,7 +334,8 @@ fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_
         fn snapshot(&self) -> ClassSnapshot {
             ClassSnapshot { handle: self.handle, kind: kind::VOLCANO, ..Default::default() }
         }
-        fn start(&self, request: ResolvedCast) {
+        fn start(&self, owner: &Calamities, request: ResolvedCast) {
+            assert!(std::ptr::eq(owner, self.db.as_ptr()));
             assert_eq!(request.player, 5);
             assert!(matches!(request.target, Destination::Location(_)));
             let db = self.db.upgrade().unwrap();
@@ -366,7 +367,8 @@ fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_
     db.replace_classes(vec![row(31), None, row(11)]);
     let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
     let (class, cast) = db.prepare(&world, order).unwrap();
-    let worker = thread::spawn(move || class.start(cast));
+    let owner = db.clone();
+    let worker = thread::spawn(move || class.start(&owner, cast));
     let worker_id = worker.thread().id();
     worker.join().unwrap();
     assert_eq!(*log.lock().unwrap(), [(11, worker_id)]);

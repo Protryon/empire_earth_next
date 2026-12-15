@@ -363,7 +363,9 @@ pub fn dump_state(path: &str) {
         dump_unit(&mut o, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
-    dump_calamities(&mut o);
+    if let Some(env) = gc::persist_parts::calamity_owner(gc::records::g_fields().mCalamityHelper as usize) {
+        dump_calamities(&mut o, &env.calamities);
+    }
     dump_regions(&mut o);
 }
 
@@ -571,12 +573,11 @@ fn dump_unit(o: &mut Out, u: usize) {
 }
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
-fn dump_calamities(o: &mut Out) {
-    let manager = gc::calamity_objects::calamity_manager();
-    if manager == 0 {
+fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) {
+    if !db.loaded() {
         return;
     }
-    let list = gc::calamity_objects::mgr(manager).active_handles();
+    let list = db.active_handles();
     for (i, k) in list.into_iter().enumerate() {
         if k == 0 {
             continue;
