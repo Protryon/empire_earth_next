@@ -271,11 +271,6 @@ pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
     at_head(uc, 0)
 }
 
-/// Raw pointer to a `UnitClassUpgrade` from its handle (null for 0).
-pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
-    at_head(up, 0)
-}
-
 /// A player's `RTSPlayer` record.
 pub fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
     at_head(pl, core::mem::offset_of!(Player, rts))
@@ -458,11 +453,6 @@ pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
         let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
         Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
     })
-}
-
-/// Resolves an `Option<ClassId>` to its class handle (`0` when `None` or absent) without locking `World`.
-pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
-    cid.and_then(|c| ee_sim::world::unit_class::class_handle_at(c.index())).unwrap_or(0) as P
 }
 
 /// Read the class while its unit and class table are borrowed together.
