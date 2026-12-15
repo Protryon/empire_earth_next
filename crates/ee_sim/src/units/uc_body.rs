@@ -439,27 +439,17 @@ pub struct PlacementWorld {
 pub trait UcHost {
     fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
         // Graphics lookups can re-enter the simulation. Copy the clock inputs first.
-        let snapshot = crate::units::rec::with_world_unit(unit, |w, u| {
-            let tick = crate::world::WorldView::from_world(w)?.tick_ms() as u32;
-            crate::units::uc_anim::AnimationSnapshot::read(w, u, class, tick)
-        })??;
-        crate::units::rec::with_graphic_fields(snapshot.model, |g| snapshot.input(g))
+        let snapshot = crate::units::uc_anim::AnimationSnapshot::sample(class, unit);
+        crate::units::rec::with_graphic_fields(snapshot.model?, |g| snapshot.input(g))
     }
-    fn animation_time(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAnimationTime).unwrap_or_default()
+    fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         crate::units::rec::with_read(|t| {
             Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
         })
         .unwrap_or_default()
-    }
-    fn animation_speeds(&mut self, class: u64, unit: u64) -> (f32, f32, f32) {
-        crate::world::game_hooks::with_world(|w| {
-            let yaw = crate::units::rec::unit_in(w, unit).map_or(0.0, |u| u.complex.mAngularVelocity.yaw);
-            let Some(k) = w.unit_classes().by_handle(class) else { return (0.0, yaw, 0.0) };
-            (k.fields.mMaxVelocity, yaw, k.fields.mMaxAngularVelocity)
-        })
     }
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()

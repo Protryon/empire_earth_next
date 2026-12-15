@@ -94,8 +94,10 @@ impl UcHost for Mock {
     fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
         None
     }
-    fn animation_time(&mut self, _: u64) -> u32 {
-        0
+    fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        input.tick_ms = self.tick_ms() as u32;
+        input.time = 0;
+        input.frame = self.animation_frame(unit);
     }
     fn healing_points(&mut self, unit: u64) -> i32 {
         self.healing_reads.push(unit);
