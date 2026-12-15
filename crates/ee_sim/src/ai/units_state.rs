@@ -280,6 +280,47 @@ impl super::CpHandle {
     }
 }
 
+/// Take a plain-data copy for Lua before charging the script budget. The
+/// live queue must remain untouched if charging or writing the table raises.
+pub(super) struct BindingEntry<'a> {
+    pub player: super::CpHandle,
+    pub used: bool,
+    pub events: Option<&'a mut [UnitsEvent; MAX_EVENTS]>,
+}
+
+impl BindingEntry<'_> {
+    fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
+        let key = self.player.ensure_units(w);
+        let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
+        state.used |= self.used;
+        let n = state.events.len();
+        if let Some(out) = self.events {
+            out[..n].copy_from_slice(&state.events);
+        }
+        (key, n)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for BindingEntry<'_> {
+    type Output = (UnitsStateId, usize);
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        self.begin_in(w)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) struct LoadUnits<'a>(pub super::CpHandle, pub &'a [u8]);
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for LoadUnits<'_> {
+    type Output = bool;
+    fn apply_in(self, w: &mut crate::World) -> bool {
+        let key = self.0.ensure_units(w);
+        w.ai_units_states_mut().get_mut(key).expect("live UnitsState").load(self.1)
+    }
+}
+
 /// Find the next active seat without caching references across a script.
 pub(super) fn next_seat(
     world: &crate::World,
@@ -1166,6 +1207,24 @@ mod tests {
         assert!(world.ai_units_states().get(key).is_none());
         assert!(old.units_state(&world).is_none());
         assert!(!cp.held_for_reflex(&world, 42));
+    }
+
+    #[test]
+    fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, n) = BindingEntry { player, used: false, events: None }.begin_in(&mut world);
+        assert_eq!(n, 0);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
+        let mut events = [UnitsEvent::default(); MAX_EVENTS];
+        let (same, n) = BindingEntry { player, used: true, events: Some(&mut events) }.begin_in(&mut world);
+        assert_eq!((same, n), (key, 1));
+        let state = player.units_in(&world).unwrap();
+        assert!(state.used);
+        assert_eq!(state.events, events[..n]);
+        assert_eq!(events[0].unit, 123);
     }
 
     #[test]
