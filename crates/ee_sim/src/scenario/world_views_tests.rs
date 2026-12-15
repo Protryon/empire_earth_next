@@ -94,7 +94,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let unit = UnitView::of(t, f.soldier_addr as u64).unwrap();
         let complex = unit.complex_unit().unwrap();
         assert!(complex.container_id().is_some());
-        assert_eq!(unit.class().unwrap().category(), 6);
+        assert_eq!(read_world(|world| unit.class_in(world).unwrap().category()), 6);
         assert_eq!(complex.goal().unwrap().0, 11);
     });
     let transform = unit_transform(f.soldier_addr as u64).unwrap();
@@ -129,7 +129,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(tree.complex_unit_handle(), 0);
     let soldier = tree.next().unwrap();
     assert_eq!(soldier.handle(), f.soldier_addr as u64);
-    assert_eq!(soldier.class().unwrap().handle(), f.class_addr as u64);
+    assert_eq!(read_world(|world| soldier.class_in(world).unwrap().handle()), f.class_addr as u64);
     assert_eq!(soldier.id() as i64, SOLDIER);
     assert_eq!(world.map().unwrap().size(), 2);
 }
