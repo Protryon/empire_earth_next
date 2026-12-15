@@ -919,13 +919,24 @@ pub mod game {
             rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
         }
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // Terrain validity is immutable during the standability check. Release the
-            // map view before asking the unit, which can enter the World itself.
-            let valid = rec::with_published_map(|map| {
-                let tile = map.tile(i64::from(x), i64::from(y))?;
-                tile.as_tile().is_units_empty().then(|| map.as_map().terrain.is_valid_tile(x as u32, y as u32))
+            // The original occupancy check used the published map. The movement
+            // check additionally requires that map to be the active one.
+            let (valid, record, tile) = super::super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+                let map = crate::world::WorldView::from_world(world)?.map()?;
+                let tile = map.tile(x.into(), y.into())?;
+                if !tile.as_tile().is_units_empty() {
+                    return None;
+                }
+                let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+                let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
+                let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
+                Some((valid, record, if active { tile.handle() } else { 0 }))
             })??;
-            (crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0).then_some(valid)
+            // Terrain movement and capture can both re-enter the simulation.
+            crate::units::uu_ffi::stand_check([x, y], unit, || {
+                crate::units::uu::stand_on_tile(&mut crate::units::uu_host::Game, [x, y], unit, record, tile)
+            })
+            .then_some(valid)
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
