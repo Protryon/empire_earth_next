@@ -1206,7 +1206,6 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// TEST ONLY (EE_AI_TEST_SPAWN=1): `ai.test_spawn(type, x, y, player)` -> true: the cheat's unit (EEMHackANewUnit)
 /// is made. Off: false
 pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let on = test_spawn_on();
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let unit_type = class_arg(l, s, 1);
@@ -1214,7 +1213,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     };
-    if !on
+    if !g.me.player().ai_session().inputs().test_spawn
         || unit_type < 0
         || s.read(|world, _| unit_type as usize >= world.unit_classes().len())
         || !is_int(l, 2)
