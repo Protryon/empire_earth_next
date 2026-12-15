@@ -1012,24 +1012,12 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
     if dump {
         dump_out_of_synch(p, flags);
     }
-    let mut sum: u32 = 0;
+    let (mut sum, mut unit) = ee_sim::units::ffi::unit_checksum_inputs(flags);
     let add = |sum: &mut u32, v: i64| *sum = sum.wrapping_add(v as u32);
-    if flags & 3 != 0 {
-        let (first, second) = ee_sim::units::ffi::store_checksums();
-        if flags & 1 != 0 {
-            add(&mut sum, first as i64);
-        }
-        if flags & 2 != 0 {
-            add(&mut sum, second as i64);
-        }
-    }
     let unit_flags = flags & !3;
-    if unit_flags & (0x20 | 8) != 0 {
-        let mut unit = crate::gamecpp::records::world_units_first();
-        while unit != 0 {
-            add(&mut sum, sys::checksum(unit as u64, unit_flags as u32) as i32 as i64);
-            unit = hp(O::UnitNext, unit, &[]);
-        }
+    while unit != 0 {
+        add(&mut sum, sys::checksum(unit as u64, unit_flags) as i32 as i64);
+        unit = hp(O::UnitNext, unit, &[]);
     }
     if flags & (0x200 | 0x40) != 0 {
         for i in 0..num_players() {

@@ -114,8 +114,8 @@ pub(crate) fn restore_loaded_contacts(
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::{observe, Appearance, RecordEdit};
-    use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut};
+    use crate::units::dop_records::{Appearance, ModelView, Observation, RecordEdit, RecordUpdate};
+    use crate::units::obj_fields::with_doppelganger;
     use crate::units::{dm_body::game::Game, dm_dop, rec};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
 
@@ -155,7 +155,7 @@ pub(crate) mod game {
         let Some(mut fields) = linked.complex else { return 0 };
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
-        with_doppelganger_mut(dop, |d| d.complex = fields);
+        RecordEdit::Model(ModelView::Decoded(fields)).commit(dop);
         i64::from(status)
     }
     pub fn save(dop: u64, mut file: CppFile) -> i64 {
@@ -172,7 +172,7 @@ pub(crate) mod game {
 
     pub fn initialize_copy(dop: u64, other: u64, player: u64) {
         if dm_dop::initialize_copy(&mut Game::default(), dop, other, player) {
-            RecordEdit::CopyView(other).commit(dop);
+            RecordEdit::Model(ModelView::Copy(other)).commit(dop);
         }
     }
 
@@ -204,7 +204,7 @@ pub(crate) mod game {
             let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
             Appearance::Simple { scale, position }
         };
-        let graphic = crate::world::game_hooks::with_world_mut(|w| observe(w, dop, unit, model, appearance));
+        let graphic = Observation { unit, model, appearance }.commit(dop);
         if let Some(graphic) = graphic {
             crate::units::upgrade_media::object_media(graphic.raw(), true);
         }

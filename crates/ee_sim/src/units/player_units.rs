@@ -226,7 +226,7 @@ const TYPE_CAPITOL: u32 = 0x29;
 const TYPE_HOUSE: u32 = 0x25;
 /// `kUnitCategoryGate`, `kUnitCategoryFortress`
 const CATEGORY_GATE: u32 = 0x19;
-const CATEGORY_FORTRESS: i32 = 0x1d;
+pub(super) const CATEGORY_FORTRESS: i32 = 0x1d;
 /// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
 const TECH_SETTLEMENT: i64 = 1028;
 const TECH_TOWN_CENTER: i64 = 1025;
@@ -386,9 +386,24 @@ pub struct PendingPlacements {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct PendingPlacement {
-    pub unit: u64,
-    pub linked: bool,
+struct PendingPlacement {
+    unit: u64,
+    linked: bool,
+}
+
+#[cfg(not(test))]
+struct QueuePending<'a> {
+    pending: &'a mut PendingPlacements,
+    map: u64,
+    effects: bool,
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for QueuePending<'_> {
+    type Output = Option<u64>;
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        self.pending.queue_in(w, self.map, self.effects)
+    }
 }
 
 impl PendingPlacements {
@@ -396,10 +411,22 @@ impl PendingPlacements {
         Self { player, index: 0 }
     }
 
-    /// Update the tile against the map supplied by the loaded state, which
-    /// need not be the active map. The area effects run after this returns.
-    pub fn next_on(&mut self, map: u64) -> Option<PendingPlacement> {
-        crate::world::game_hooks::with_world_mut(|w| self.next_in(w, map))
+    /// Update tiles on the supplied map and retain each queued unit. Stop
+    /// before queuing any linked unit that needs area effects. The caller
+    /// runs those effects and queues that unit before resuming the walk.
+    #[cfg(not(test))]
+    pub fn queue_until_effect(&mut self, map: u64, effects: bool) -> Option<u64> {
+        QueuePending { pending: self, map, effects }.apply()
+    }
+
+    fn queue_in(&mut self, w: &mut crate::World, map: u64, effects: bool) -> Option<u64> {
+        while let Some(next) = self.next_in(w, map) {
+            if effects && next.linked {
+                return Some(next.unit);
+            }
+            super::placement::Change::Queue(0).apply_in(w, next.unit);
+        }
+        None
     }
 
     fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
@@ -543,6 +570,82 @@ impl Roster {
     }
 }
 
+/// Use the exact handles from the requested world. A staged player can
+/// already be in the game roster before it is installed in its final slot.
+struct ActivePopulation<'a>(&'a [u64]);
+impl super::player::PlayerQuery for ActivePopulation<'_> {
+    type Output = u32;
+    fn read(self, w: &crate::World, _: u64) -> u32 {
+        self.0.iter().filter_map(|&handle| w.player_by_handle(handle)).filter(|p| p.is_active()).count() as u32
+    }
+}
+
+pub fn active_player_count(players: &[u64]) -> u32 {
+    use super::player::PlayerQuery;
+    ActivePopulation(players).query(0)
+}
+
+#[derive(Default)]
+struct Population {
+    units: i32,
+    end_of_game: i32,
+    vital_buildings: i32,
+}
+impl Population {
+    fn count(&mut self, u: &EeUnitsPlayerUnit, fortress: bool) {
+        if u.hit_points <= 0 {
+            return;
+        }
+        if !fortress {
+            self.units = self.units.wrapping_add(u.population);
+        }
+        if u.vital && u.first_part && (!u.land_building || u.built) {
+            self.end_of_game = self.end_of_game.wrapping_add(1);
+        }
+        if u.land_building && u.vital {
+            self.vital_buildings = self.vital_buildings.wrapping_add(1);
+        }
+    }
+    fn save(self, s: &mut EeUnitsPlayerSaved) {
+        s.mPopulationCount = self.units;
+        s.mEndOfGameCount = self.end_of_game;
+        s.mNumVitalBuildings = self.vital_buildings;
+    }
+}
+
+struct CountPopulation;
+impl super::player::PlayerQuery for CountPopulation {
+    type Output = Population;
+    fn read(self, w: &crate::World, player: u64) -> Population {
+        let mut result = Population::default();
+        let Some(p) = w.player_by_handle(player) else {
+            return result;
+        };
+        if p.objects.mLastUnit.raw() == 0 {
+            return result;
+        }
+        let units = w.units();
+        let mut link = units.id_of_handle(p.objects.mFirstUnit.raw() as u64);
+        // As in NextComplexUnit, skip non-complex units and continue from
+        // the resolved complex unit, which can differ from the source.
+        while let Some(unit) = link.and_then(|id| units.get(id)) {
+            let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) else {
+                link = unit.rts.mNext;
+                continue;
+            };
+            link = complex.rts.mNext;
+            let info = crate::units::player_views::unit_info(w, complex.as_handle());
+            let fortress = info.container != 0
+                && units
+                    .get_by_handle(info.container)
+                    .and_then(|u| w.class(u.unit.mUnitClass?))
+                    .is_some_and(|class| class.fields.mCategory as i32 == CATEGORY_FORTRESS);
+            result.count(&info, fortress);
+        }
+        result
+    }
+}
+
 pub(super) struct ImprovedUnits(pub u32);
 impl super::player::PlayerQuery for ImprovedUnits {
     type Output = Vec<(u64, EeUnitsPlayerUnit)>;
@@ -560,9 +663,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `unit`'s record now
     fn unit(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.h.unit_info(unit)
-    }
-    fn container_category(&mut self, container: u64) -> i32 {
-        self.h.container_category(container)
     }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
@@ -822,28 +922,27 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::RecountPopulation`: over the living complex units, the population (but the units in a fortress),
     /// the end-of-game count (the first parts of the vital units, the buildings built) and the vital buildings.
     pub fn recount_population(&mut self) {
-        let (mut population, mut count, mut buildings): (i32, i32, i32) = (0, 0, 0);
-        let mut x = self.h.next_complex(0);
-        while x != 0 {
-            let u = self.unit(x);
-            if u.hit_points > 0 {
-                if u.container == 0 || self.container_category(u.container) != CATEGORY_FORTRESS {
-                    population = population.wrapping_add(u.population);
+        use super::player::{PlayerBacking, PlayerQuery};
+        let count = match &self.backing {
+            PlayerBacking::World(handle) => CountPopulation.query(*handle),
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => {
+                let mut result = Population::default();
+                let mut unit = self.h.next_complex(0);
+                while unit != 0 {
+                    let info = self.unit(unit);
+                    let fortress = info.hit_points > 0
+                        && info.container != 0
+                        && self.h.container_category(info.container) == CATEGORY_FORTRESS;
+                    result.count(&info, fortress);
+                    unit = self.h.next_complex(unit);
                 }
-                if u.vital && u.first_part && (!u.land_building || u.built) {
-                    count = count.wrapping_add(1);
-                }
-                if u.land_building && u.vital {
-                    buildings = buildings.wrapping_add(1);
-                }
+                result
             }
-            x = self.h.next_complex(x);
-        }
-        self.saved_mut(|s| {
-            s.mPopulationCount = population;
-            s.mEndOfGameCount = count;
-            s.mNumVitalBuildings = buildings;
-        });
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        };
+        self.saved_mut(|s| count.save(s));
     }
 
     /// a hero technology: the node of `tech` makes a unit class that is a hero
@@ -893,21 +992,32 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
     /// units in a fortress.
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
-        let mut result = self.saved_ref(|s| s.mPopulationCount);
-        if pending {
-            result = result.wrapping_add(self.h.pending_population());
-        }
-        if !garrisoned {
-            return result;
-        }
-        let mut previous = 0;
-        while let Some((x, u)) = self.h.next_unit_info(previous) {
-            previous = x;
-            if u.complex != 0 && u.container != 0 && self.container_category(u.container) == CATEGORY_FORTRESS {
-                result = result.wrapping_add(u.population);
+        use super::player::{PlayerBacking, PlayerQuery};
+        match &self.backing {
+            PlayerBacking::World(handle) => super::player_views::TotalPopulation { pending, garrisoned }.query(*handle),
+            #[cfg(test)]
+            PlayerBacking::Test { saved, .. } => {
+                let mut result = saved.borrow().mPopulationCount;
+                if pending {
+                    result = result.wrapping_add(self.h.pending_population());
+                }
+                if garrisoned {
+                    let mut previous = 0;
+                    while let Some((x, u)) = self.h.next_unit_info(previous) {
+                        previous = x;
+                        if u.complex != 0
+                            && u.container != 0
+                            && self.h.container_category(u.container) == CATEGORY_FORTRESS
+                        {
+                            result = result.wrapping_add(u.population);
+                        }
+                    }
+                }
+                result
             }
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
         }
-        result
     }
 
     /// `EEPlayer::GetNumHeroes`: the living heroes and/or those in production.

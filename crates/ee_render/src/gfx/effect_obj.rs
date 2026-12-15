@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::UnitId;
-use ee_sim::world::{UnitView, WorldView};
+use ee_sim::world::UnitView;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
@@ -136,6 +136,8 @@ pub struct EeGfxEffectTick {
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
     pub free_camera: bool,
+    /// The local viewer at this phase of queue construction.
+    pub viewer: i32,
     /// `gPhysics->mSpeed`
     pub speed: f32,
     /// `gWorld.GetGameSpeed()`
@@ -552,16 +554,6 @@ pub(crate) fn unit_location(e: EffectPtr) -> Ge3DPoint {
     })
 }
 
-fn current_player_in(world: &ee_sim::World) -> (u64, i64) {
-    // (no world: the unit tests')
-    WorldView::from_world(world)
-        .map_or((0, -1), |w| (w.current_player_in(world).map_or(0, |p| p.handle()), w.current_player_index()))
-}
-
-fn current_player() -> (u64, i64) {
-    ee_sim::world::game_hooks::with_world(current_player_in)
-}
-
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
@@ -607,7 +599,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
 pub fn ee_gfx_effect_base_queue(e: EffectPtr, in_view: bool) -> i32 {
     let w = world();
     let r = rec(e);
-    if r.local_only && i64::from(r.player) != current_player().1 {
+    if r.local_only && r.player != (w.tick)().viewer {
         return 10;
     }
     if !in_view {
@@ -1608,13 +1600,12 @@ fn a_emitter_place(context: *mut c_void) {
 }
 
 /// The 3D kinds' answers for one call: this module's and the C++'s.
-fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEffect3DHost {
+fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64) -> EeGfxEffect3DHost {
     let w = world();
     let c = &w.answers3d;
     EeGfxEffect3DHost {
         context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
-        player,
         refs: refs(e),
         move_to: a_move_to,
         create_line: a_line,
@@ -1662,12 +1653,11 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
 }
 
 /// The 2D kinds' answers for one call: this module's and the C++'s.
-fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64, is_confirm: bool) -> EeGfxEffect2DHost {
+fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, is_confirm: bool) -> EeGfxEffect2DHost {
     let c = &world().answers2d;
     EeGfxEffect2DHost {
         context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
-        player,
         refs: refs(e),
         base_queue: if is_confirm { a_effect_queue } else { a_base_queue_3d },
         queue: a_queue,
@@ -1712,9 +1702,12 @@ pub fn ee_gfx_effect_part_object(e: EffectPtr, index: u32) -> u64 {
     obj(e).parts[index as usize].object
 }
 
-fn unit_and_player(e: EffectPtr) -> (u64, u64) {
-    let unit = if head(e).unit_is_saved_id { 0 } else { head(e).unit };
-    (unit, current_player().0)
+fn attached_unit(e: EffectPtr) -> u64 {
+    if head(e).unit_is_saved_id {
+        0
+    } else {
+        head(e).unit
+    }
 }
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
@@ -1726,16 +1719,16 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
         arg,
         pending_queues: (op == EeGfxEffect3DOp::Queue).then(|| std::cell::RefCell::new(Vec::new())),
     };
-    let (unit, player) = unit_and_player(e);
+    let unit = attached_unit(e);
     let g = facts(e);
     let res = if head(e).is_2d {
         // SAFETY: the registered raster table
         let raster = unsafe { &*w.raster };
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
-        let h = host2d(e, &ask, unit, player, is_confirm);
+        let h = host2d(e, &ask, unit, is_confirm);
         raster.drawn(op.draws(), |l| effect_2d::effect2d(op, rec(e), &g, &mut &h, l))
     } else {
-        let h = host3d(e, &ask, unit, player);
+        let h = host3d(e, &ask, unit);
         // SAFETY: the registered raster table and live effect record
         unsafe {
             let raster = &*w.raster;
@@ -1745,7 +1738,7 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
     if let Some(pq) = ask.pending_queues {
         let pending = pq.into_inner();
         if !pending.is_empty() {
-            let snapshot = QueuedEffect::snapshot(e, unit, player, g);
+            let snapshot = QueuedEffect::snapshot(e, g);
             let mut queues = QUEUES.lock();
             for (index, texture) in pending {
                 queues[index as usize].push(texture, Box::into_raw(Box::new(snapshot.clone())) as usize);
@@ -1758,13 +1751,13 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, major: u32, minor: u32) -> i32 {
     let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut(), pending_queues: None };
-    let (unit, player) = unit_and_player(e);
+    let unit = attached_unit(e);
     if head(e).is_2d {
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
-        let h = host2d(e, &ask, unit, player, is_confirm);
+        let h = host2d(e, &ask, unit, is_confirm);
         on_copy(e, |r| effect_2d::effect2d_file(op, r, &mut File(f), major, minor, &mut &h))
     } else {
-        let h = host3d(e, &ask, unit, player);
+        let h = host3d(e, &ask, unit);
         on_copy(e, |r| effect_rising::effect3d_file(op, base, r, &mut File(f), major, minor, &mut &h))
     }
 }
@@ -1799,7 +1792,7 @@ struct QueuedEffect {
 }
 
 impl QueuedEffect {
-    fn snapshot(e: EffectPtr, _unit: u64, _player: u64, facts: EeGfxGraphicFacts) -> Self {
+    fn snapshot(e: EffectPtr, facts: EeGfxGraphicFacts) -> Self {
         let h = head(e);
         let mut record = copy(e);
         // SAFETY: `e` is live on the Pass-0 thread under the World read guard while physics is excluded
@@ -1898,9 +1891,8 @@ impl RenderQueue {
 static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
 fn queue_push(index: u32, texture: u64, e: EffectPtr) {
-    let (unit, player) = unit_and_player(e);
     let g = facts(e);
-    let snapshot = Box::new(QueuedEffect::snapshot(e, unit, player, g));
+    let snapshot = Box::new(QueuedEffect::snapshot(e, g));
     QUEUES.lock()[index as usize].push(texture, Box::into_raw(snapshot) as usize);
 }
 
@@ -1951,13 +1943,13 @@ pub unsafe fn ee_gfx_effect_queues_fill(rows: *const i64, count: usize) {
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
-    let current = current_player().1;
+    let current = (world().tick)().viewer;
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
                 let r = rec(e);
-                if r.local_only && i64::from(r.player) != current {
+                if r.local_only && r.player != current {
                     continue;
                 }
                 if ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0 {

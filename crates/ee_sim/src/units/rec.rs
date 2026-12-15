@@ -315,18 +315,16 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
         .flatten()
 }
 
-/// `gWorld.mLoadingSavedGame`.
-pub(crate) fn loading_saved_game() -> bool {
-    let t = read_token();
-    WorldView::global(&t).is_some_and(|w| w.loading_saved_game())
-}
-
-/// Runs `f` mutably on `gWorld`'s `EeWorldFields` record on the simulation thread.
-pub(crate) fn with_world_fields_mut<R>(f: impl FnOnce(&mut crate::records::EeWorldFields) -> R) -> Option<R> {
-    let t = read_token();
-    let ptr = WorldView::global(&t)?.fields().ptr().cast_mut();
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    Some(f(unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }))
+/// Apply the edit even during save restoration. Only return follow-up work
+/// (such as rescaling live units) during normal play. Callers run it after
+/// releasing the world so callbacks can acquire their own borrows.
+#[track_caller]
+pub(crate) fn edit_before_live_update<R>(edit: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let update = edit(world)?;
+        let loading = WorldView::from_world(world).is_some_and(|view| view.loading_saved_game());
+        (!loading).then_some(update)
+    })
 }
 
 /// Tick data used by unit updates, searches and captures. Copy the clock values

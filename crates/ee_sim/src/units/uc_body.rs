@@ -1420,26 +1420,22 @@ pub trait UcHost {
         panic!("unexpected panel check on {unit}");
     }
 
-    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
-        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            Some(crate::combat::EeCombatRegenerateIn {
-                timer: u.complex.mRegenerationTimer,
-                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
-                hit_points: u.unit.mHitPoints,
-                regeneration: stats.fields.mRegeneration,
-                max_hit_points: stats.fields.mMaxHitPoints,
-                interval: 0,
-            })
-        })
-        .flatten()
-        .unwrap_or_default();
-        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-        input
-    }
-
-    fn healing_points(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_stats(unit, |stats| stats.mHealingPoints).unwrap_or_default()
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        #[cfg(not(test))]
+        {
+            let mut input = crate::units::step::UnitStep::live(unit, |step| {
+                let world = crate::world::WorldView::from_world(step.world);
+                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                    return None;
+                }
+                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                step.regeneration(garrison, tick_ms)
+            })?;
+            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+            Some(input)
+        }
+        #[cfg(test)]
+        panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
     /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.

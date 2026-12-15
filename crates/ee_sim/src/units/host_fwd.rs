@@ -569,9 +569,30 @@ pub(super) struct PlacementUpgrade {
     creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(player: i64, unit_type: i32, center: Option<[f32; 2]>) -> PlacementUpgrade {
+pub(super) fn placement_upgrade(
+    player: i64,
+    source: crate::units::uh_body::Creation,
+    center: Option<[f32; 2]>,
+) -> PlacementUpgrade {
+    use crate::units::uh_body::Creation;
     crate::world::game_hooks::with_world(|world| {
         let view = crate::world::WorldView::from_world(world);
+        let local = center.is_none()
+            && player
+                == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
+        let unit_type = match source {
+            Creation::Unit(kind) => kind,
+            Creation::Building(unit) => {
+                let creation_sound = if local {
+                    crate::units::rec::unit_in(world, unit)
+                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                        .map_or(0, |u| u.links.mCreationSound.raw() as u64)
+                } else {
+                    0
+                };
+                return PlacementUpgrade { origin: None, creation_sound: Some(creation_sound) };
+            }
+        };
         let player = view.as_ref().and_then(|w| w.player(player as usize));
         let class = world.unit_classes().at(unit_type as usize);
         let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
@@ -585,14 +606,15 @@ pub(super) fn placement_upgrade(player: i64, unit_type: i32, center: Option<[f32
             let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
             crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
         });
-        let creation_sound = player.map(|_| upgrade.map_or(0, |u| u.links.mCreationSound.raw() as u64));
+        let creation_sound =
+            player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
         PlacementUpgrade { origin, creation_sound }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
-        placement_upgrade(player, unit_type, None).creation_sound.expect("live player")
+    fn local_creation_sound(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
+        placement_upgrade(player, source, None).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
@@ -626,21 +648,6 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
     include_gather
         && goal_cast(goal, K::kGoalGather) != 0
         && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
-}
-
-pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
-    let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
-        let source = w.units().get_by_handle(unit);
-        let target = w.units().get_by_handle(a);
-        let player = |u: &crate::world::Unit| {
-            let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-            w.player_by_handle(h).map_or(0, |p| p.raw_id())
-        };
-        let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
-        let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
-        (ammo, class, source.map_or(0, player), target.map_or(0, player))
-    });
-    crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player)
 }
 
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {

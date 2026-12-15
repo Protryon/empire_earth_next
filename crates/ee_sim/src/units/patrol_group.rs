@@ -468,14 +468,16 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 pub fn new_group() -> u64 {
-    with_patrol_groups_mut(|pg| {
-        let g = EeUnitsPatrolGroup {
-            refs: 1,
-            points: Vec::new(),
-            fields: GroupFields { id: pg.take_id(), is_loop: false, is_town_patrol: false },
-        };
-        pg.alloc(g).to_raw()
-    })
+    with_patrol_groups_mut(new_group_in)
+}
+
+pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
+    let g = EeUnitsPatrolGroup {
+        refs: 1,
+        points: Vec::new(),
+        fields: GroupFields { id: pg.take_id(), is_loop: false, is_town_patrol: false },
+    };
+    pg.alloc(g).to_raw()
 }
 
 /// `Reference()`

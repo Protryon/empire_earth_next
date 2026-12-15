@@ -32,6 +32,7 @@ struct World {
     units: Vec<Unit>,
     acts: Vec<String>,
     near: Vec<u64>,
+    loading: bool,
     group: Vec<u64>,
     path: Option<Tile>,
     map_reads: u32,
@@ -361,11 +362,9 @@ impl UuWorld for World {
     fn clear_ambient(&mut self, unit: u64) {
         self.acts.push(format!("clear {}", h_of(unit)));
     }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
         self.acts.push(format!("regions {x} {y} {size} {} {add}", h_of(complex)));
-    }
-    fn loading_saved_game(&mut self) -> bool {
-        false
+        add && !self.loading
     }
     fn step_aside(&mut self, complex: u64, _player: u64, _class: u64, x: i32, y: i32, force: bool) {
         self.acts.push(format!("aside {} {x} {y} {force}", h_of(complex)));
@@ -554,6 +553,10 @@ fn a_footprint_is_linked_tile_by_tile_its_own_tile_first() {
     w.acts.clear();
     building_region(&mut w, fort, false);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 false"]);
+    w.acts.clear();
+    w.loading = true;
+    building_region(&mut w, fort, true);
+    assert_eq!(w.acts, vec!["regions 6 6 2 0 true"]);
     let _ = tree;
 }
 

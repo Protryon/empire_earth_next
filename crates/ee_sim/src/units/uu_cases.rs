@@ -127,15 +127,7 @@ pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::w
 }
 
 fn gate_tail<'a>(world: &'a World, unit: &'a crate::world::Unit) -> &'a crate::world::Unit {
-    let mut head = unit;
-    while let Some(id) = head.complex.mPreviousPart {
-        let Some(previous) = world.units().get(id) else {
-            // OutermostCarrier returns its original unit on a stale link.
-            head = unit;
-            break;
-        };
-        head = previous;
-    }
+    let head = crate::units::cu_inline::outermost_carrier(world.units(), unit);
     linked_tail_in(world, head)
 }
 

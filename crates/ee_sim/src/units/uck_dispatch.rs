@@ -42,7 +42,7 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
     }
 }
 
-fn priest_media(kinds: u64) -> bool {
+pub(super) fn priest_media(kinds: u64) -> bool {
     use crate::units::kinds::*;
     kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
 }
@@ -244,9 +244,6 @@ pub mod game {
         } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
             ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
         }
-    }
-    pub(crate) fn class_media(class: u64, player: u64, load: bool) {
-        crate::units::uc_media::base_media(class, player, load, priest_media(kinds(class)));
     }
     pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};

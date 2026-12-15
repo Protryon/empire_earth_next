@@ -592,7 +592,7 @@ pub mod game {
             crate::combat::cg_query::cgq_hit_distance_squared(unit, t, x, y)
         }
         fn attack_factor(&mut self, unit: u64, t: u64) -> f32 {
-            host_fwd::search_attack_factor(unit, t)
+            crate::combat::captured::ee_combat_attack_factor_of(unit, t, None)
         }
         fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool {
             crate::units::uu_line::game::ee_units_lf_line_blocked(

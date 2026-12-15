@@ -156,12 +156,8 @@ impl MoveHost for ClsGame {
         }
         self.edit_cx(unit, |cx| cx.mLastAttacker = None);
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        if goal == 0 {
-            0
-        } else {
-            i32::from(goal_obj::goal_kind_at(goal as usize))
-        }
+    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
+        goal_obj::goal_base(goal).unwrap_or_default()
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -185,15 +181,6 @@ impl MoveHost for ClsGame {
         );
         point(p)
     }
-    fn goal_flag(&mut self, goal: u64, b1d: bool) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            if b1d {
-                goal_obj::goal_b1d_in(w, goal)
-            } else {
-                goal_obj::goal_b1c_in(w, goal)
-            }
-        })
-    }
     fn add_path_attempts(&mut self, goal: u64, n: i32) {
         crate::world::game_hooks::with_world_mut(|w| goal_obj::goal_add_path_attempts_in(w, goal, n));
     }
@@ -206,11 +193,8 @@ impl MoveHost for ClsGame {
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
     }
-    fn auto_waypoint(&mut self, goal: u64) -> bool {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).auto_waypoint
-    }
-    fn group_path_state(&mut self, goal: u64) -> u8 {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).group_path_state
+    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
+        crate::units::goal_calls::ee_units_location_goal_of(goal)
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
         crate::units::goal_calls::set_group_path_state(goal, state);
