@@ -50,9 +50,33 @@ fn token() -> WorldRead {
     crate::gamecpp::records::world_read()
 }
 
-#[cfg(not(test))]
-fn world(t: &WorldRead) -> Option<ee_sim::world::WorldView<'_>> {
-    ee_sim::world::WorldView::global(t)
+/// One synchronous HUD read or game action. The published world is a
+/// fixed-address object. Its player slots, map and units may all be replaced
+/// during dispatch, so read them at the point of use.
+pub(super) struct ScreenWorld<'t> {
+    pub(super) token: &'t WorldRead,
+    pub(super) live: Option<ee_sim::world::WorldView<'t>>,
+}
+
+impl<'t> ScreenWorld<'t> {
+    fn new(token: &'t WorldRead) -> Self {
+        Self { token, live: ee_sim::world::WorldView::global(token) }
+    }
+
+    pub(super) fn in_cinematic(&self) -> bool {
+        self.hud().is_some_and(|w| w.in_cinematic())
+    }
+
+    #[cfg(not(test))]
+    fn hud(&self) -> Option<ee_sim::world::WorldView<'t>> {
+        self.live
+    }
+
+    #[cfg(test)]
+    fn hud(&self) -> Option<HudWorld<'t>> {
+        let (rts, fields) = TEST_WORLD.get()?;
+        Some(HudWorld { rts, fields, token: self.token })
+    }
 }
 
 #[cfg(test)]
@@ -110,15 +134,16 @@ fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldG
     TestWorldGuard(TEST_WORLD.replace(Some((*rts, *fields))))
 }
 
-#[cfg(test)]
-fn world(t: &WorldRead) -> Option<HudWorld<'_>> {
-    let (rts, fields) = TEST_WORLD.get()?;
-    Some(HudWorld { rts, fields, token: t })
+/// One invocation owns its token, including when a nested game action reenters
+/// the HUD. Drop the host before returning to the outer action or releasing the frame.
+pub(super) fn dispatch<R>(run: impl FnOnce(&mut ScreenWorld<'_>) -> R) -> R {
+    let t = token();
+    run(&mut ScreenWorld::new(&t))
 }
 
 /// `gWorld.GetCurrentPlayer()`.
 fn current(t: &WorldRead) -> Option<PlayerView<'_>> {
-    world(t)?.current_player()
+    ScreenWorld::new(t).hud()?.current_player()
 }
 
 fn current_handle(t: &WorldRead) -> u64 {
@@ -146,7 +171,7 @@ pub(crate) fn hot_key_group(index: u32) -> usize {
 
 pub(crate) fn computer_player(index: u32) -> Option<u64> {
     let t = token();
-    let player = world(&t)?.player(index as usize)?;
+    let player = ScreenWorld::new(&t).hud()?.player(index as usize)?;
     player.has_computer_player().then(|| player.computer_player_handle())
 }
 
@@ -185,7 +210,7 @@ fn unit_type(u: &UnitView<'_>) -> u64 {
 /// `gWorld.mCurrentPlayer` (0 without a world).
 pub(crate) fn current_player_index() -> i64 {
     let t = token();
-    world(&t).map_or(0, |w| w.current_player_index())
+    ScreenWorld::new(&t).hud().map_or(0, |w| w.current_player_index())
 }
 
 /// The unit `handle`'s `GetUnitID()` (0 for none).
@@ -199,7 +224,7 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     let t = token();
     let complex = || unit(&t, a).and_then(|u| u.complex_unit());
     Some(match op {
-        EE_SCREENS_MGR_OP_IN_CINEMATIC => world(&t).is_some_and(|w| w.in_cinematic()) as i64,
+        EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(&t).in_cinematic() as i64,
         EE_SCREENS_MGR_OP_SELECTED_COUNT => group(&t).map_or(0, |g| g.len() as i64),
         EE_SCREENS_MGR_OP_SELECTED_UNIT => group(&t).map_or(0, |g| g.unit_handle(a as usize) as i64),
         EE_SCREENS_MGR_OP_VIEWED_UNIT => current(&t).map_or(0, |p| p.selected_viewed_unit_handle() as i64),
@@ -398,8 +423,8 @@ pub(crate) fn main_form(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_MF_OP_RESOURCE => {
             current(&t).map_or(0, |p| p.player().saved.mResourceCaps[(a + 2).clamp(0, 6) as usize] as i64)
         }
-        EE_SCREENS_MF_OP_VICTORY_ENABLED => world(&t).is_some_and(|w| w.victory_enabled()) as i64,
-        EE_SCREENS_MF_OP_IN_CINEMATIC => world(&t).is_some_and(|w| w.in_cinematic()) as i64,
+        EE_SCREENS_MF_OP_VICTORY_ENABLED => ScreenWorld::new(&t).hud().is_some_and(|w| w.victory_enabled()) as i64,
+        EE_SCREENS_MF_OP_IN_CINEMATIC => ScreenWorld::new(&t).in_cinematic() as i64,
         EE_SCREENS_MF_OP_GAME_RESULT => current(&t).map_or(0, |p| p.player().saved.mGameResult as i64),
         _ => return None,
     })
@@ -483,7 +508,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
 /// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
 pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Option<EeScreensDiplomacyPlayer> {
     let t = token();
-    let p = world(&t)?.player(index as usize)?;
+    let p = ScreenWorld::new(&t).hud()?.player(index as usize)?;
     let saved = &p.player().saved;
     let caps: [i32; 7] = saved.mResourceCaps;
     let enemies: [u32; 17] = saved.mEnemies;
@@ -512,32 +537,35 @@ pub(crate) fn unit_owner<R>(
     })
 }
 
-/// The game view and the HUD use the same published roster. Read each world record
-/// once for the world group and resolve just the requested slot for the player group.
-pub(super) fn fill_game_view(group: u32, arg: u32, v: &mut super::game_view::EeScreensGameView) {
-    use super::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
-    let t = token();
-    let Some(w) = world(&t) else { return };
-    if group == EE_SCREENS_VIEW_WORLD {
-        v.ghosts = ee_sim::app::ghosts::count() as u32;
-        #[cfg(not(test))]
-        let (rts, fields) = (w.rts().get(), w.fields().get());
-        #[cfg(test)]
-        let (rts, fields) = (&w.rts, &w.fields);
-        v.current = fields.mCurrentPlayer;
-        v.has_player = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| !p.is_null());
-        v.game_speed = rts.mGameSpeed;
-        v.cinematic = fields.mInCinematic;
-        v.user_paused = fields.mUserPaused;
-        v.players = rts.mNumPlayers;
-        v.teams_locked = fields.mTeamsLocked;
-        v.cheats = fields.mCheatsEnabled;
-    } else if let Some(p) = if arg == EE_SCREENS_VIEW_CURRENT { w.current_player() } else { w.player(arg as usize) } {
-        v.present = true;
-        v.observer = p.observer();
-        v.chat_type = p.player().saved.mChatType;
-        v.colour = p.color();
-        v.airport_selected = airport_selected(&t, p);
+impl ScreenWorld<'_> {
+    /// The game view and the HUD use the same published roster. Read each world record
+    /// once for the world group and resolve just the requested slot for the player group.
+    pub(super) fn fill_game_view(&self, group: u32, arg: u32, v: &mut super::game_view::EeScreensGameView) {
+        use super::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
+        let Some(w) = self.hud() else { return };
+        if group == EE_SCREENS_VIEW_WORLD {
+            v.ghosts = ee_sim::app::ghosts::count() as u32;
+            #[cfg(not(test))]
+            let (rts, fields) = (w.rts().get(), w.fields().get());
+            #[cfg(test)]
+            let (rts, fields) = (&w.rts, &w.fields);
+            v.current = fields.mCurrentPlayer;
+            v.has_player =
+                usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| !p.is_null());
+            v.game_speed = rts.mGameSpeed;
+            v.cinematic = fields.mInCinematic;
+            v.user_paused = fields.mUserPaused;
+            v.players = rts.mNumPlayers;
+            v.teams_locked = fields.mTeamsLocked;
+            v.cheats = fields.mCheatsEnabled;
+        } else if let Some(p) = if arg == EE_SCREENS_VIEW_CURRENT { w.current_player() } else { w.player(arg as usize) }
+        {
+            v.present = true;
+            v.observer = p.observer();
+            v.chat_type = p.player().saved.mChatType;
+            v.colour = p.color();
+            v.airport_selected = airport_selected(self.token, p);
+        }
     }
 }
 
@@ -704,12 +732,13 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
     let t = token();
     Some(match op {
-        EE_SCREENS_UG_OP_NUM_PLAYERS => world(&t).map_or(0, |w| w.num_players() as i64),
+        EE_SCREENS_UG_OP_NUM_PLAYERS => ScreenWorld::new(&t).hud().map_or(0, |w| w.num_players() as i64),
         EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_EXISTS => {
-            world(&t).and_then(|w| w.player(a as usize)).is_some() as i64
+            ScreenWorld::new(&t).hud().and_then(|w| w.player(a as usize)).is_some() as i64
         }
         EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
-            world(&t).and_then(|w| w.player(a as usize)).is_some_and(|p| p.has_computer_player()) as i64
+            ScreenWorld::new(&t).hud().and_then(|w| w.player(a as usize)).is_some_and(|p| p.has_computer_player())
+                as i64
         }
         EE_SCREENS_UG_OP_CIV_CHOSEN => current(&t).is_some_and(|p| p.player().saved.mCivilizationChosen) as i64,
         // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
@@ -814,7 +843,7 @@ pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScre
     v.class_transport = cf!(mTransportCapacity);
     v.class_flight_time = cf!(mFlightTime);
     v.class_garrison = cf!(mGarrisonCapacity);
-    let world = world(&t);
+    let world = ScreenWorld::new(&t).hud();
     if fill && (v.class_transport > 0 || v.class_garrison > 0) {
         let me = world.and_then(|w| w.current_player());
         let owner = u.player();
