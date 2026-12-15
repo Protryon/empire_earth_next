@@ -1163,19 +1163,20 @@ fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
 }
 // ---- the gate's ghost, the goal queues, the target's tile
 
-/// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
-fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
-    // cbindgen:ignore
-    use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
-    // SAFETY: the placement's live class; the world's live player
-    ee_units_ghost_create_gate(0.0, gate.unit_class as *mut c_void, r::g_player(gate.player as usize) as *mut c_void)
+fn gate_ghost(rec: &FormCallHead, gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
+    ee_sim::units::ghost_make::create_gate(
+        &mut crate::gamecpp::ghost_preview::footprint(rec.session.as_deref()),
+        0.0,
+        gate.unit_class as u64,
+        r::g_player(gate.player as usize) as u64,
+    )
 }
 pub(crate) fn mf_gate_create_ghost(rec: &FormCallHead) {
-    gate_ghost(&rec.o.mGate.as_ref().expect("active gate placement").snapshot())
+    gate_ghost(rec, &rec.o.mGate.as_ref().expect("active gate placement").snapshot())
 }
 pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead) {
     if let Some(gate) = super::main_form_fields::gate(form(rec) as usize).map(|p| p.snapshot()) {
-        gate_ghost(&gate);
+        gate_ghost(rec, &gate);
     }
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {

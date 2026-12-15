@@ -33,9 +33,12 @@ impl FormHost for Host<'_, '_> {
                 _ => {}
             }
         }
-        if let Some(Some(value)) = super::main_form_fields::with_fields(self.form() as usize, |fields| {
-            super::main_form_fields::op(fields, op, a, b)
-        }) {
+        if let Some(Some(value)) =
+            super::main_form_fields::with_registered_fields(self.form() as usize, |fields, session| {
+                self.0.session.get_or_insert_with(|| session.clone());
+                super::main_form_fields::op(fields, op, a, b)
+            })
+        {
             return value;
         }
         if let Some(r) = crate::screens::hud_views::main_form(self.0.scope, op, a) {

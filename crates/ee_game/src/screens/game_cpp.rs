@@ -898,7 +898,7 @@ shims! {
     fn mf_wall_build(rec: &FormCallHead) = uit_direct::mf_wall_build;
     fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32) = uit_direct::mf_gate_build;
     fn mf_gate_create_ghost(rec: &FormCallHead) = ui14a_direct::mf_gate_create_ghost;
-    fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) = ui15a_direct::gate_preview;
+    fn gate_preview(rec:&FormCallHead,x: f32, y: f32, direction: EeScreensShimLongOut) = ui15a_direct::gate_preview;
     fn mf_wall_update(rec: &FormCallHead) = ui15a_direct::mf_wall_update;
     fn mf_gate_update(rec: &FormCallHead) = ui15a_direct::mf_gate_update;
     fn mf_group_reset(rec: &FormCallHead) = ui14a_direct::mf_group_reset;
@@ -914,7 +914,7 @@ shims! {
     fn mf_picked_dereference(rec: &FormCallHead) = obj_direct::mf_picked_dereference;
     fn mf_picked_clear(rec: &mut FormCallHead) = uit_direct::mf_picked_clear;
     fn mf_form_gate_create_ghost(rec: &FormCallHead) = ui14a_direct::mf_form_gate_create_ghost;
-    fn gate_preview_at_mouse(direction: EeScreensShimLongOut) = ui15a_direct::gate_preview_at_mouse;
+    fn gate_preview_at_mouse(rec:&FormCallHead,direction: EeScreensShimLongOut) = ui15a_direct::gate_preview_at_mouse;
     fn mf_wall_start_x(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_x;
     fn mf_wall_start_y(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_y;
     fn mf_info_set_text(rec: &FormCallHead) = tk_direct::mf_info_set_text;
@@ -1566,7 +1566,7 @@ shims! {
     fn mf_tiles_add() = ui15a_direct::mf_tiles_add;
     fn mf_preview_wall_call(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_call;
     fn mf_preview_wall_form(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_form;
-    fn mf_preview_placement_mouse() = ui15a_direct::mf_preview_placement_mouse;
+    fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     fn mf_population() -> i64 = ui14a_direct::mf_population;
     fn mf_population_limit() -> i64 = ui15a_direct::mf_population_limit;
     fn mf_label_player_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_label_player_color;
