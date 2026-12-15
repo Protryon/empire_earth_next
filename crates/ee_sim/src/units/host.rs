@@ -108,8 +108,10 @@ pub trait Host {
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef);
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
     fn unit_patrol_group(&mut self, unit: u32) -> HostRef;
-    /// `unit->mUnitClass->mUnitType` read on the object (None: no class), for a unit the store does not hold
-    fn object_unit_type(&mut self, unit: u32) -> Option<u32>;
+    /// The listed type or the saved object's class when the unit has left its list.
+    fn command_unit_type(&mut self, unit: u32) -> i64;
+    /// Compare the dry group's object and store predicates in one read.
+    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32;
     /// `group->mIsQueued = queued`
     fn group_set_queued(&mut self, group: HostRef, queued: bool);
     /// `EEActiveGroup::SpreadAroundResource(target)`
@@ -444,7 +446,7 @@ pub mod game {
 
     impl<C> Host for GameHost<C> {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            crate::units::store::live_record(id)
+            GameGroups.inspect(|world, _| world.unit_record(id))
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
             // Freeze all IDs before an order can change membership.
@@ -552,8 +554,11 @@ pub mod game {
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0))
         }
-        fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
-            view_of(unit, |u| u.class().map(|c| c.unit_class().fields.mUnitType)).flatten()
+        fn command_unit_type(&mut self, unit: u32) -> i64 {
+            GameGroups.inspect(|world, _| world.command_unit_type(unit))
+        }
+        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
+            GameGroups.inspect(|world, _| filter.check(world, ids))
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             group_fields(group, |f| f.mIsQueued = queued)
@@ -1434,9 +1439,17 @@ pub(crate) mod tests {
             self.calls.push(Call::Route(unit));
             HostRef(self.routes.get(&unit).copied().unwrap_or(0) as *mut c_void)
         }
-        fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
+        fn command_unit_type(&mut self, unit: u32) -> i64 {
+            if let Some(record) = self.unit(unit) {
+                return record.unit_type;
+            }
             self.calls.push(Call::ObjectType(unit));
-            self.object_types.get(&unit).copied()
+            self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
+        }
+        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
+            // The dry fixture models commandable non-citizens able to attack ground.
+            let object = !matches!(filter, crate::units::group::MemberFilter::Citizens);
+            filter.retain(ids, |id| (self.units.get(&id).copied(), object))
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             self.calls.push(Call::Queued(group, queued));
