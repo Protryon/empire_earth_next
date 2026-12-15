@@ -124,8 +124,6 @@ pub const EE_SCREENS_SEFM_OP_OPEN_WORLD: u32 = 836;
 pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
 /// The editor's exit action posted.
 pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
-/// Update the placement ghost at the pointer.
-pub const EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT: u32 = 840;
 /// The edge scroll p0 updated at the mouse.
 pub const EE_SCREENS_SEFM_OP_EDGE_SCROLL: u32 = 842;
 /// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
@@ -363,6 +361,7 @@ pub enum EditorHandle<'a> {
 pub trait EditorFormHost: SeplHost {
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self) -> usize;
+    fn preview_placement(&mut self, session: &ee_sim::world::game_hooks::SharedWorld);
     fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
@@ -753,12 +752,12 @@ impl EditorForm {
     }
 
     /// Keep edge scrolling active throughout a brush stroke, except in full-view tabs.
-    pub fn copy_data<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn copy_data<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
-        op(h, EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, [0; 3], [0; 4], [0.0; 4]);
+        h.preview_placement(&self.session);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4]);
         if !self.current_tab().full_view {
             op(h, EE_SCREENS_SEFM_OP_EDGE_SCROLL, [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0], [0; 4], [0.0; 4]);
