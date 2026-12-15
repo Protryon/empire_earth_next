@@ -753,11 +753,10 @@ fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassVi
 /// Resolve linked fields under the same borrow as the unit. No host calls or
 /// independent arena lookups may run inside the read.
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R) -> R {
-    crate::units::rec::with_world_unit(unit, |world, id, _| {
-        let view = crate::world::UnitView::from_world_id(world, id).expect("validated unit");
-        f(world, &view)
+    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let view = target.view().expect("a unit handle");
+        f(target.world, &view)
     })
-    .expect("a unit handle")
 }
 
 fn same_player(unit: u64, other: u64) -> bool {

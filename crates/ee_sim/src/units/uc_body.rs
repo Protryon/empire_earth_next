@@ -971,7 +971,7 @@ pub trait UcHost {
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        super::rec::ClassUnit::inspect(class, unit, |site| site.spawn())
+        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
@@ -980,14 +980,14 @@ pub trait UcHost {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        use crate::units::rec::ClassUnit;
-        ClassUnit::inspect(class, unit, |site| site.remains())
+        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.remains())
     }
     fn place_death_class(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            use crate::units::rec::ClassUnit;
-            if let Some((death, owner, tile)) = ClassUnit::inspect(class, unit, |site| site.immediate()) {
+            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
+                .inspect_target(|target| target.dispatch()?.immediate())
+            {
                 crate::units::uck_dispatch::game::create_unit(death, 0, tile, owner, false);
             }
         }

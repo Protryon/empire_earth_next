@@ -473,16 +473,6 @@ pub(super) struct ClassUnit<'w> {
     pub unit: Option<&'w Unit>,
 }
 
-impl<'w> ClassUnit<'w> {
-    pub(super) fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
-        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: unit_in(world, unit) })
-    }
-
-    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(ClassUnit<'_>) -> Option<R>) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| read(ClassUnit::resolve(world, class, unit)?))
-    }
-}
-
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
 /// the callers pass a live node).
 pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
@@ -565,7 +555,7 @@ mod terrain_tests {
 
     #[test]
     fn class_projection_resolves_slots_and_links_in_the_same_catalog() {
-        use super::{ClassProjection, ClassQuery, ClassRef, ClassUnit, UnitClass, UnitClassTable};
+        use super::{ClassProjection, ClassQuery, ClassRef, UnitClass, UnitClassTable};
         use crate::ids::ClassId;
 
         let mut world = crate::World::new();
@@ -580,11 +570,12 @@ mod terrain_tests {
         for key in [ClassRef::Handle(handle), ClassRef::Slot(source)] {
             assert_eq!(ClassProjection { key, project }.read(world.unit_classes()), Some(Some(projectile)));
         }
-        assert!(ClassUnit::resolve(&world, handle, 0).unwrap().unit.is_none());
+        let query = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
+        assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
         world.unit_classes_mut().set_slot(target, 0);
         assert_eq!(ClassProjection { key: ClassRef::Slot(source), project }.read(world.unit_classes()), Some(None));
         world.clear_unit_classes();
-        assert!(ClassUnit::resolve(&world, handle, 0).is_none());
+        assert!(query.resolve(&world).dispatch().is_none());
         assert_eq!(ClassProjection { key: ClassRef::Handle(handle), project }.read(world.unit_classes()), None);
     }
 
