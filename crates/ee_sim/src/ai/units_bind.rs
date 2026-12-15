@@ -83,11 +83,6 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
-/// The player's state id (`EECPUnitsGet`).
-fn state_of(me: CpHandle) -> UnitsStateId {
-    crate::ai::ai_world_mut(|world| me.ensure_units(world))
-}
-
 /// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
 /// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
 #[derive(Clone, Copy)]
@@ -95,7 +90,25 @@ struct StateRef(UnitsStateId);
 
 impl StateRef {
     fn of(me: CpHandle) -> Self {
-        Self(state_of(me))
+        Self::acquire(me, false)
+    }
+
+    /// When a binding charges on entry, create the state and mark it used
+    /// together. A Lua budget error can longjmp, so release World first.
+    fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
+        let state = Self::acquire(me, true);
+        l.charge(amount);
+        state
+    }
+
+    fn acquire(me: CpHandle, used: bool) -> Self {
+        crate::ai::ai_world_mut(|world| {
+            let key = me.ensure_units(world);
+            if used {
+                world.ai_units_states_mut().get_mut(key).expect("live UnitsState").used = true;
+            }
+            Self(key)
+        })
     }
 
     fn with<R>(&self, f: impl FnOnce(&UnitsState) -> R) -> R {
@@ -951,8 +964,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.map()`
 fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let s = StateRef::of(input.player);
-    charge(l, s, COST_CALL);
+    StateRef::charged(l, input.player, COST_CALL);
     l.new_table();
     let (w, h) = host_ops::map_size(input.map().is_some());
     set_int(l, c"width", w);
@@ -1192,8 +1204,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
 /// `ai.unit(id)`
 fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_RECORD);
+    let s = StateRef::charged(l, me_ptr, COST_RECORD);
     let Some(g) = input.game() else {
         l.push_nil();
         return 1;
@@ -1397,8 +1408,7 @@ fn lua_events(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.reach(x1, y1, x2, y2)`: both tiles on one land mass (a tile on none takes its nearest within 3)
 fn lua_reach(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::of(me_of(l));
-    charge(l, s, COST_TILE * 2);
+    StateRef::charged(l, me_of(l), COST_TILE * 2);
     for i in 1..=4 {
         if !is_int(l, i) {
             l.push_boolean(false);
@@ -1460,8 +1470,7 @@ fn lua_release(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.reflex{naval_flee, danger, militia, held, memory_ms}`
 fn lua_reflex(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::of(me_of(l));
-    charge(l, s, COST_CALL);
+    let s = StateRef::charged(l, me_of(l), COST_CALL);
     let (nf, dg, ml, hd) = s.with(|st| (st.reflex_naval_flee, st.reflex_danger, st.reflex_militia, st.reflex_held));
     let nf = opt_bool(l, 1, c"naval_flee", nf);
     let dg = opt_bool(l, 1, c"danger", dg);
@@ -1483,8 +1492,7 @@ fn lua_reflex(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.config{memory_ms}` -> memory_ms (30 s to 30 minutes)
 fn lua_config(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::of(me_of(l));
-    charge(l, s, COST_CALL);
+    let s = StateRef::charged(l, me_of(l), COST_CALL);
     let mut v: i32 = 0;
     let has = opt_int(l, 1, c"memory_ms", &mut v);
     let cur = s.with_mut(|st| {
@@ -1509,8 +1517,7 @@ fn layer_arg(l: LuaCtx<'_>, index: i32) -> Option<Layer> {
 
 /// `ai.danger(x, y[, layer])`
 fn lua_danger(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::of(me_of(l));
-    charge(l, s, COST_TILE);
+    let s = StateRef::charged(l, me_of(l), COST_TILE);
     let layer = layer_arg(l, 3);
     match layer {
         Some(layer) if is_int(l, 1) && is_int(l, 2) => {
@@ -1545,8 +1552,7 @@ fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.mark(x, y, r, value, ms)`: the script's own danger (at most 64)
 fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let s = StateRef::of(input.player);
-    charge(l, s, COST_CALL);
+    let s = StateRef::charged(l, input.player, COST_CALL);
     for i in 1..=5 {
         if !is_int(l, i) {
             l.push_boolean(false);
@@ -2430,8 +2436,7 @@ fn lua_farm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.replant(granary)` -> ok: the granary's missing field foundations laid again
 fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_COMMAND);
+    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) {
         let raw = int_at(l, 1);
@@ -2575,8 +2580,7 @@ fn tile_size(c: &ClassView<'_>) -> i32 {
 /// a granary too), its tile distance and its centre x, y; nil when it has none
 fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, 500);
+    StateRef::charged(l, me_ptr, 500);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -2617,8 +2621,7 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// only for an AI that "sees_all"
 fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
+    let s = StateRef::charged(l, me_ptr, COST_CALL);
     if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
@@ -2664,8 +2667,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// (every unit alive, seen or not); only for an AI that "sees_all"
 fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
+    let s = StateRef::charged(l, me_ptr, COST_CALL);
     if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
@@ -2751,8 +2753,7 @@ fn test_spawn_on() -> bool {
 /// (fog ignored); off: nil
 fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
+    StateRef::charged(l, me_ptr, COST_CALL);
     let Some(g) = input.game() else { return 0 };
     if !test_spawn_on() || !is_int(l, 1) || l.to_integer(1) < 0 || l.to_integer(1) as u64 >= g.world.num_players() {
         return 0;
@@ -3038,7 +3039,7 @@ unsafe extern "C-unwind" fn traced<E: CommandExecutor + Copy + Default, const K:
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
 pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_>, player: *mut c_void) {
-    state_of(CpHandle::from_ptr(player));
+    StateRef::of(CpHandle::from_ptr(player));
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
     if trace {
