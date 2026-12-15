@@ -326,8 +326,12 @@ pub(crate) fn sbt_class_population(class: usize) -> i64 {
     r::uc(class).mWeight as i64
 }
 /// `gUnitSetManager.GetSet(0x2f)->Contains(unit)` (false without the set).
-pub(crate) fn sbt_in_fanatic_set(unit: i64) -> bool {
-    ee_sim::app::unit_sets::ee_unit_sets_contains(0x2f, unit as u32 as u32)
+pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool {
+    rec.owner.is_some_and(|owner| {
+        owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::app::unit_sets::contains_in(world, 0x2f, unit as u32)
+        })
+    })
 }
 pub(crate) fn sbt_main_group_l1c(value: i64) {
     update_group(main_game_form(), |group| group.mL1C = value as i32)
@@ -339,7 +343,7 @@ pub(crate) fn sbt_main_group_reset() {
 // ---- the main panel group's (EEUIFMGMainGroup.cpp)
 
 pub(crate) fn mg_unit_in_fanatic_set(unit: usize) -> bool {
-    ee_sim::app::unit_sets::ee_unit_sets_contains(0x2f, r::uc(class_of(unit)).mUnitType as u32)
+    ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.read()
 }
 pub(crate) fn mg_player_human(player: usize) -> bool {
     r::player_is_human(player)

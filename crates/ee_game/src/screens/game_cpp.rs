@@ -1087,7 +1087,7 @@ shims! {
     fn sbt_class_naval_building(class: usize) -> bool = uit_direct::sbt_class_naval_building;
     fn sbt_class_upgrade_named(class: usize) -> bool = ui15a_direct::sbt_class_upgrade_named;
     fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
-    fn sbt_in_fanatic_set(unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
+    fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
     fn sbt_node_hot_key(node: usize) -> usize = uit_globals::sbt_node_hot_key;
     fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;

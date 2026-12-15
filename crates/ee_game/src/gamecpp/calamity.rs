@@ -483,8 +483,8 @@ fn apply_effect(run: &Run<'_>) {
     let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
     for &u in units.iter().rev() {
         let u = u as P;
-        let unit_type = ucf(unit_class(u)).mUnitType as i64;
-        if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(kl).mUnitSet as i64], &[]) == 0 {
+        let member = ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
+        if !member.read() {
             continue;
         }
         if leprosy {
@@ -1287,10 +1287,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 2;
             } else if enemy(storm_player, player_id(player)) != 0 {
                 out.flags |= 4;
-                let unit_type = ucf(unit_class(u)).mUnitType as i64;
-                if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(kl).mUnitSet as i64], &[])
-                    != 0
-                {
+                let member =
+                    ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
+                if member.read() {
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;

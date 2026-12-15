@@ -921,7 +921,7 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
 pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
     let set =
         super::records::at_head_mut::<ee_sim::tech::contagion_functor::EeContagionFunctorFields>(functor, 0).mUnitSet;
-    super::records::unit_in_set(unit, set as usize)
+    ee_sim::units::UnitMembership { unit: unit as u64, index: set as usize }.read()
 }
 
 // ---- the contagion functors

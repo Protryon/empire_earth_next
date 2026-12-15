@@ -34,7 +34,7 @@ pub(crate) fn call(c: &mut impl Cpp, rec: &mut FormCallHead, op: u32, a: i64, b:
             let calamity = c.sbt_calamity_class(a);
             return c.sbt_calamity_cost(calamity);
         }
-        EE_SCREENS_SB_OP_IN_FANATIC_SET => return c.sbt_in_fanatic_set(a) as i64,
+        EE_SCREENS_SB_OP_IN_FANATIC_SET => return c.sbt_in_fanatic_set(rec, a) as i64,
         EE_SCREENS_SB_OP_UNIT_CLOAKED => {
             let unit = c.sbt_unit(a);
             return c.sbt_unit_cloaked(unit) as i64;
