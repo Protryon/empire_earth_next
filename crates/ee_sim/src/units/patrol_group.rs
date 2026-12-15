@@ -11,6 +11,7 @@
 
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
+
 fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
@@ -33,6 +34,14 @@ pub struct GroupFields {
     pub id: u32,
     pub is_loop: bool,
     pub is_town_patrol: bool,
+}
+
+/// Immutable save data, gathered before any file operation.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PatrolSave {
+    pub fields: GroupFields,
+    pub ids: Vec<u32>,
+    pub next_id: u32,
 }
 
 /// The C++ the bodies call (the FFI adapter; the tests' mock).
@@ -63,8 +72,9 @@ pub trait PatrolGroupHost {
     fn remove_from_player(&mut self, unit: u64, group: u64);
     /// the player's `TrySelectUnit(unit, flag)`
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool;
-    /// a point's `mUnitID`; the world's complex unit of an id (`EEUnitCast<EEComplexUnit>(GetUnit(id))`, 0: none)
-    fn unit_id(&mut self, unit: u64) -> u32;
+    /// The route, point IDs and counter together, in file order.
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave;
+    /// The world's complex unit of an ID (0 for none).
     fn find_unit(&mut self, id: u32) -> u64;
     /// `EESaveHasLiveState(major, minor)`
     fn live_state(&mut self, major: u32, minor: u32) -> bool;
@@ -84,8 +94,8 @@ pub fn reset_ids() {
     with_patrol_groups_mut(|_| (), |pg, ()| pg.next_id = 0);
 }
 
-/// The counter (the saved game's copy; the tests).
-pub fn current_id() -> u32 {
+#[cfg(test)]
+fn current_id() -> u32 {
     with_patrol_groups(|pg, _| pg.next_id)
 }
 
@@ -360,21 +370,19 @@ pub fn repair_pointers(group: u64, host: &mut dyn PatrolGroupHost) -> i32 {
 /// `Save` (0x160ce4): the id, the point unit ids, the loop flag; from save 0.254 the town flag and the id counter.
 /// The first write error.
 pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
-    let f = host.fields(group);
+    let PatrolSave { fields: f, ids, next_id } = host.save_snapshot(group);
     let mut result = host.write_u32(f.id);
     if result != OK {
         return result;
     }
-    let points = host.points(group);
-    result = host.write_u32(points.len() as u32);
+    result = host.write_u32(ids.len() as u32);
     if result != OK {
         return result;
     }
-    for &unit in &points {
+    for id in ids {
         if result != OK {
             break;
         }
-        let id = host.unit_id(unit);
         result = host.write_u32(id);
     }
     if result == OK {
@@ -383,7 +391,7 @@ pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
     if result == OK && host.live_state(major, minor) {
         result = host.write_bool(f.is_town_patrol);
         if result == OK {
-            result = host.write_u32(current_id());
+            result = host.write_u32(next_id);
         }
     }
     result
@@ -528,6 +536,16 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
 }
 
 impl EeUnitsPatrolGroup {
+    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
+    fn snapshot(&self, world: &crate::World) -> PatrolSave {
+        let units = world.units();
+        PatrolSave {
+            fields: self.fields,
+            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.mUnitID as u32)).collect(),
+            next_id: world.patrol_groups().next_id,
+        }
+    }
+
     pub(crate) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
         nearest_by(&self.points, |handle| {
             let location = units.get_by_handle(handle).map_or([0.0; 2], |unit| {
@@ -709,10 +727,8 @@ impl PatrolGroupHost for Ffi {
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
     }
-    // `c_ulong` is 64 bits off Windows: the cast is needed there
-    #[allow(clippy::unnecessary_cast)]
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        with_unit_or(unit, |u| u.rts.mUnitID as u32)
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
+        try_group(group, EeUnitsPatrolGroup::snapshot).unwrap_or_default()
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         crate::world::game_hooks::world_complex(id)

@@ -49,6 +49,7 @@ pub(crate) fn handle_of(node: Option<TechNodeId>) -> usize {
 }
 
 /// The node a UI or host handle names (the callers pass a live one).
+#[cfg(not(test))]
 pub(crate) fn live(handle: usize) -> TechNodeId {
     node_of_handle(handle).expect("a live tech node")
 }

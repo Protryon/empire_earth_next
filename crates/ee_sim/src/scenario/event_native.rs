@@ -77,24 +77,8 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn node_class(&mut self, node: TechNodeId) -> u32 {
         to::with_node_data(node, |d| d.fields.mUnitClass as u32).expect("live node data")
     }
-    fn node_kind(&mut self, node: TechNodeId) -> i32 {
-        to::with_node_data(node, |d| d.fields.mKind).expect("live node data")
-    }
-    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
-        if walk.start.is_none() && walk.restore.is_none() {
-            return walk.units.next().map(|u| (u, self.unit_state(u)));
-        }
-        crate::world::game_hooks::with_world_mut(|world| {
-            if let Some((source, to, mode)) = walk.start.take() {
-                walk.class = prepare_conversion(world, source, to, mode);
-            }
-            // This write is required even when the last unit has already
-            // been replaced. A stale replacement leaves the arena unchanged.
-            if let Some(unit) = walk.restore.take() {
-                crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(world, unit);
-            }
-            walk.units.next().map(|u| (u, EventUnit::read(world, u)))
-        })
+    fn conversion_source(&mut self, player: u64, source: ConversionSource) -> Option<(u32, bool)> {
+        source.query(player)
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
         to::walk_node(node, crate::tech::nodes::EeTechNodeOp::Research, 0, false, 0)
@@ -199,9 +183,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             0,
         );
     }
-    fn set_contains(&mut self, set: u32, unit_type: u32) -> bool {
-        crate::scenario::world_views::read_world(|w| crate::app::unit_sets::contains_in(w, set as usize, unit_type))
-    }
     fn change_max_hp(
         &mut self,
         upgrade: Option<StatsHandle>,
@@ -218,9 +199,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             let factor = crate::units::player_civ::variant_factor(world, unit_type);
             change_max_hp(world.upgrade_mut(handle).map(|u| &mut u.fields), base, factor, values)
         })
-    }
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
-        crate::scenario::world_views::write_world(|world| convert_levels(world, source, to))
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         crate::units::uu_body::replace_queued_technology(

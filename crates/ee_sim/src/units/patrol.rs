@@ -8,7 +8,7 @@
 //! The group and the point are reference-counted C++ objects held by handle (their addresses); between `Load` and
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
-use crate::units::goal_obj::{detach, with_goals};
+use crate::units::goal_obj::detach;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
@@ -37,10 +37,11 @@ impl Patrol {
 }
 
 fn get(goal: u64) -> Patrol {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Patrol(p)) => *p,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Patrol(state) => state,
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
-    })
+    }
 }
 
 fn put(goal: u64, state: Patrol) {
@@ -353,36 +354,69 @@ pub fn debug_text(goal: u64, host: &mut dyn PatrolHost) {
     host.append(" )\n");
 }
 
+/// These operations consume the current body immediately. None can read
+/// the goal after first invoking a callback.
+pub(super) enum PatrolRead {
+    Clone,
+    Location,
+    Destination,
+    PatrolTarget,
+    PatrolGroup,
+}
+impl PatrolRead {
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
+        Some(match action {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Location => Self::Location,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::PatrolTarget => Self::PatrolTarget,
+            GoalAction::PatrolGroup => Self::PatrolGroup,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn run(self, p: Patrol, (a, b): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
+        use crate::units::rust_goal::*;
+        match self {
+            Self::Clone => {
+                let group = p.group.object();
+                let start = if group != 0 { host.group_previous(group, p.target.object()) } else { 0 };
+                let copy = host.new_goal(GOAL_PATROL, b != 0);
+                create(copy, group, start, host);
+                return copy as i64;
+            }
+            Self::Location | Self::Destination => {
+                let target = p.target_handle();
+                if target != 0 {
+                    let p = host.unit_position(target);
+                    io.f[..3].copy_from_slice(&p);
+                }
+                if matches!(self, Self::Destination) {
+                    host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
+                }
+            }
+            Self::PatrolTarget => return p.target_handle() as i64,
+            Self::PatrolGroup => return p.group_handle() as i64,
+        }
+        0
+    }
+}
+
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
     use crate::units::rust_goal::*;
+    if let Some(read) = PatrolRead::for_action(op) {
+        return read.run(get(goal), (a, b), io, host);
+    }
     match op {
         GoalAction::PatrolNewEmpty => create_empty(goal, host),
         GoalAction::NewPatrol => create(goal, a, b, host),
         GoalAction::Destroy => destroy(goal, host),
         GoalAction::PatrolSetGroup => set_group(goal, a, host),
-        GoalAction::Clone => {
-            let p = get(goal);
-            let group = p.group.object();
-            let start = if group != 0 { host.group_previous(group, p.target.object()) } else { 0 };
-            let copy = host.new_goal(GOAL_PATROL, b != 0);
-            create(copy, group, start, host);
-            return copy as i64;
-        }
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),
         GoalAction::DebugText => debug_text(goal, host),
-        GoalAction::Location | GoalAction::Destination => {
-            let target = target(goal);
-            if target != 0 {
-                let p = host.unit_position(target);
-                io.f[..3].copy_from_slice(&p);
-            }
-            if op == GoalAction::Destination {
-                host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
-            }
-        }
         GoalAction::StartAction => return ACTION_GET_NEXT_PATROL_POINT,
         GoalAction::Step => step(goal, a, host),
         GoalAction::Start => start(goal, a, host),
@@ -390,8 +424,6 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::Load => return i64::from(load(goal, host)),
         GoalAction::Repair => return i64::from(repair(goal, host)),
         GoalAction::Evaluate => return i64::from(base_condition(b as i64)),
-        GoalAction::PatrolTarget => return target(goal) as i64,
-        GoalAction::PatrolGroup => return self::group(goal) as i64,
         _ => {}
     }
     0

@@ -435,7 +435,7 @@ pub mod game {
             return None;
         }
         read_world_view(|t| {
-            let u = crate::world::UnitView::by_id(t, id)?;
+            let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })
     }

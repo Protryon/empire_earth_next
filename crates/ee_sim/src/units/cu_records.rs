@@ -254,6 +254,32 @@ impl RecordQuery for FloatField {
     }
 }
 
+/// A cargo death checks the passenger's part link but classifies the
+/// transport's replacement. Only the leading part can affect statistics.
+#[derive(Clone, Copy)]
+pub(super) struct DeathSwap(pub Option<u64>);
+
+impl RecordQuery for DeathSwap {
+    type Value = Option<i32>;
+
+    fn resolve(self, world: &World, unit: u64) -> Self::Value {
+        if Query::PreviousPart.get(world, self.0.unwrap_or(unit)) != 0
+            || ee_base::util::system::ee_util_shutdown_in_progress()
+        {
+            return None;
+        }
+        Some(crate::app::active::swap_kind(world, unit))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
+        if Query::PreviousPart.recorded(self.0, &mut read) != 0 || read(Trace::ShuttingDown, 0, 0) != 0 {
+            return None;
+        }
+        Some(read(Trace::SwapKind, 0, 0) as i32)
+    }
+}
+
 impl RecordQuery for Query {
     type Value = i64;
     #[cfg(test)]
@@ -1555,6 +1581,30 @@ pub use recording::Trace;
 mod tests {
     use super::*;
     use crate::world::{Unit, UnitClassUpgrade};
+
+    #[test]
+    fn cargo_checks_the_passenger_then_classifies_the_carrier() {
+        let mut reads = Vec::new();
+        let kind = DeathSwap(Some(71)).recorded(None, |key, unit, arg| {
+            reads.push((key, unit, arg));
+            if key == Trace::SwapKind {
+                5
+            } else {
+                0
+            }
+        });
+        assert_eq!(kind, Some(5));
+        assert_eq!(reads, [Query::PreviousPart.trace(Some(71)), (Trace::ShuttingDown, 0, 0), (Trace::SwapKind, 0, 0),]);
+        let mut unit_reads = Vec::new();
+        assert_eq!(
+            DeathSwap(None).recorded(None, |key, unit, arg| {
+                unit_reads.push((key, unit, arg));
+                1
+            }),
+            None
+        );
+        assert_eq!(unit_reads, [Query::PreviousPart.trace(None)]);
+    }
 
     #[test]
     fn removing_a_contact_reports_only_the_first_release() {

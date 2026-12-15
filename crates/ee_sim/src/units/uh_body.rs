@@ -426,7 +426,7 @@ pub(crate) fn targetable_input(
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
-/// UnitView::by_id's saved index and store fallback, even across reload.
+/// UnitView::of's saved index and store fallback, even across reload.
 pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
     if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
         return false;

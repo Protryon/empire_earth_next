@@ -231,7 +231,7 @@ pub(super) struct Game<'t> {
 
 impl<'t> Game<'t> {
     fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of_id(self.t, id)
+        UnitView::of(self.t, id)
     }
 
     pub(super) fn unit(&self, handle: u64) -> Option<UnitView<'t>> {

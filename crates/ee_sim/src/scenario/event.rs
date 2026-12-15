@@ -197,6 +197,26 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
     }
 }
 
+/// A kind-3 research event can select the source class from the supplied
+/// unit instead of the event row. Membership must use that same source.
+pub struct ConversionSource {
+    pub technology: i32,
+    pub unit: u64,
+    pub set: u32,
+}
+
+impl crate::units::player::PlayerQuery for ConversionSource {
+    type Output = Option<(u32, bool)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node = crate::tech::nodes::PlayerTechnology(self.technology).read(world, player)?;
+        if world.tech().node_data(node).expect("live node data").fields.mKind != 3 {
+            return None;
+        }
+        let from = EventUnit::read(world, self.unit).view.unit_type as u32;
+        Some((from, crate::app::unit_sets::contains_in(world, self.set as usize, from)))
+    }
+}
+
 /// A unit class in one player's upgrade table.
 #[derive(Clone, Copy)]
 pub struct ClassTarget {
@@ -230,26 +250,6 @@ pub(super) fn prepare_conversion(
     target.map_or(0, |t| t.0)
 }
 
-/// Snapshot the source levels before touching the destination. Both slots may
-/// reference the same upgrade, and either class may be missing from an old save.
-/// The caller replaces queued technology only after releasing the world borrow.
-pub(super) fn convert_levels(world: &mut crate::World, source: ClassTarget, to: u32) -> (u64, i32) {
-    let Some(player) = world.player_by_handle(source.player) else { return (0, 0) };
-    let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
-    let target = slot(to);
-    let origin = slot(source.unit_type);
-    if let Some(levels) = world.upgrade(origin).map(|upgrade| upgrade.levels) {
-        if let Some((upgrade, classes)) = world.upgrade_and_class_table_mut(target) {
-            let own = upgrade.class_id().and_then(|id| classes.get(id));
-            let projectile = own.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
-            let mut record = crate::units::improvement::Record { upgrade, classes: (own, projectile), file: () };
-            crate::units::improvement::copy_levels_to(&mut record, &levels);
-        }
-    }
-    let class = |handle| world.upgrade(handle)?.class_id().and_then(|id| world.class(id));
-    (class(origin).map_or(0, crate::world::UnitClass::as_handle), class(target).map_or(0, |c| c.fields.mTechnology))
-}
-
 pub(super) fn change_max_hp(
     upgrade: Option<&mut EeUnitsUnitClassUpgradeFields>,
     base: i32,
@@ -273,6 +273,15 @@ pub struct ConversionWalk {
     pub(super) units: std::vec::IntoIter<u64>,
 }
 
+impl ConversionWalk {
+    fn next<H: EvHost + ?Sized>(&mut self, h: &mut H) -> Option<(u64, EventUnit)> {
+        if self.start.is_none() && self.restore.is_none() {
+            return self.units.next().map(|unit| (unit, h.unit_state(unit)));
+        }
+        h.edit_upgrades(|records| records.advance_conversion(self))
+    }
+}
+
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
@@ -288,8 +297,7 @@ pub trait EventEffects {
     fn pending(&mut self, player: u64, index: usize) -> Option<u64>;
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn node_class(&mut self, node: TechNodeId) -> u32;
-    fn node_kind(&mut self, node: TechNodeId) -> i32;
-    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)>;
+    fn conversion_source(&mut self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn research(&mut self, node: TechNodeId) -> i32;
     fn tree_media(&mut self, player: u64, media: i32);
     fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)>;
@@ -310,9 +318,7 @@ pub trait EventEffects {
     fn play(&mut self, sound: NonZeroUsize);
     fn obsolete(&mut self, player: u64, technology: i32);
     fn prerequisite(&mut self, player: u64, technology: i32, id: i32);
-    fn set_contains(&mut self, set: u32, unit_type: u32) -> bool;
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
 }
@@ -382,6 +388,8 @@ pub trait EvHost: EventEffects {
 /// Plain upgrade edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait UpgradeEdits {
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
+    fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)>;
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields>;
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
     fn unit_types_in_set(&mut self, set: u32) -> Vec<u32>;
@@ -401,6 +409,37 @@ impl ClassTarget {
 }
 
 impl UpgradeEdits for crate::World {
+    /// Snapshot the source levels before touching the destination. Both slots may
+    /// reference the same upgrade, and either class may be missing from an old save.
+    /// The caller replaces queued technology only after releasing the world borrow.
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
+        let Some(player) = self.player_by_handle(source.player) else { return (0, 0) };
+        let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
+        let target = slot(to);
+        let origin = slot(source.unit_type);
+        if let Some(levels) = self.upgrade(origin).map(|upgrade| upgrade.levels) {
+            if let Some((upgrade, classes)) = self.upgrade_and_class_table_mut(target) {
+                let own = upgrade.class_id().and_then(|id| classes.get(id));
+                let projectile = own.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
+                let mut record = crate::units::improvement::Record { upgrade, classes: (own, projectile), file: () };
+                crate::units::improvement::copy_levels_to(&mut record, &levels);
+            }
+        }
+        let class = |handle| self.upgrade(handle)?.class_id().and_then(|id| self.class(id));
+        (class(origin).map_or(0, crate::world::UnitClass::as_handle), class(target).map_or(0, |c| c.fields.mTechnology))
+    }
+
+    fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
+        if let Some((source, to, mode)) = walk.start.take() {
+            walk.class = prepare_conversion(self, source, to, mode);
+        }
+        // Restore the last replacement even if there is no next unit.
+        if let Some(unit) = walk.restore.take() {
+            crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(self, unit);
+        }
+        walk.units.next().map(|u| (u, EventUnit::read(self, u)))
+    }
+
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields> {
         Some(&mut self.upgrade_mut(upgrade?.raw_u64())?.fields)
     }
@@ -635,19 +674,20 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `ConvertEventUnits`.
     fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, id: i32, unit: u64) -> i32 {
         let p = self.h.player(index);
-        let mut from = e.mUnitClass as u32;
-        let mut in_set = false;
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
-        if unit != 0 && p != 0 && self.h.tree_node(p, id).is_some_and(|node| self.h.node_kind(node) == 3) {
-            from = self.h.unit_state(unit).view.unit_type as u32;
-            in_set = self.h.set_contains(e.mUnitSet as u32, from);
-        }
+        let source = if unit != 0 && p != 0 {
+            self.h.conversion_source(p, ConversionSource { technology: id, unit, set: e.mUnitSet as u32 })
+        } else {
+            None
+        };
+        let (from, in_set) = source.unwrap_or((e.mUnitClass as u32, false));
         let conversion = effects::conversion(unit != 0, in_set, true, id as i32);
         let units = if conversion.single {
             vec![unit]
         } else {
-            let (from_class, technology) = self.h.convert_levels(ClassTarget { player: p, unit_type: from }, to);
+            let (from_class, technology) =
+                self.h.edit_upgrades(|records| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
         };
@@ -659,7 +699,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 units: units.into_iter(),
             };
             let mut new = 0;
-            while let Some((u, state)) = self.h.next_conversion(&mut walk) {
+            while let Some((u, state)) = walk.next(self.h) {
                 let step = effects::conversion_unit(&state.view);
                 if step == 0 {
                     self.step(state, false, 0);
