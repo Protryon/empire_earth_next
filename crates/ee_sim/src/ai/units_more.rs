@@ -1264,7 +1264,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
     let near = if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) {
-        crate::ai::next_game::next_site_threat(me_ptr.as_ptr(), x, y, false).0 != 0
+        crate::ai::next_game::enemy_near(&g, x, y)
     } else {
         world_ops::enemy_near_all(&g, &map, x, y) > 0
     };

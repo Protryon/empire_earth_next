@@ -192,7 +192,7 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 /// Only the token and ephemeral views cross into a callback, never a locked
 /// World or a reference into its arenas. Reentrant calls receive a fresh input.
 #[derive(Clone, Copy)]
-struct BindingWorld<'t> {
+pub(super) struct BindingWorld<'t> {
     commands: Option<&'t dyn CommandExecutor>,
     token: &'t WorldRead,
     world: Option<WorldView<'t>>,
@@ -200,7 +200,7 @@ struct BindingWorld<'t> {
 }
 
 impl<'t> BindingWorld<'t> {
-    fn new(token: &'t WorldRead, player: CpHandle) -> Self {
+    pub(super) fn new(token: &'t WorldRead, player: CpHandle) -> Self {
         Self { token, world: WorldView::global(token), player, commands: None }
     }
 
@@ -212,19 +212,19 @@ impl<'t> BindingWorld<'t> {
         self.world.map_or(0, |w| w.game_time() as i32)
     }
 
-    fn game(self) -> Option<Game<'t>> {
+    pub(super) fn game(self) -> Option<Game<'t>> {
         let world = self.world?;
         let me = crate::ai::player_view(self.token, self.player)?;
         Some(Game { commands: self.commands, t: self.token, world, me, me_ptr: self.player })
     }
 }
 
-struct Game<'t> {
+pub(super) struct Game<'t> {
     commands: Option<&'t dyn CommandExecutor>,
-    t: &'t WorldRead,
-    world: WorldView<'t>,
-    me: PlayerView<'t>,
-    me_ptr: CpHandle,
+    pub(super) t: &'t WorldRead,
+    pub(super) world: WorldView<'t>,
+    pub(super) me: PlayerView<'t>,
+    pub(super) me_ptr: CpHandle,
 }
 
 impl<'t> Game<'t> {
@@ -232,7 +232,7 @@ impl<'t> Game<'t> {
         UnitView::of_id(self.t, id)
     }
 
-    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
+    pub(super) fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
         UnitView::of(self.t, handle)
     }
 
@@ -241,7 +241,7 @@ impl<'t> Game<'t> {
     }
 
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
-    fn is_ally(&self, other: &PlayerView<'_>) -> bool {
+    pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         other.handle() == self.me.handle() || self.me.enemy(other.id() as usize) == 0
     }
 
@@ -1072,7 +1072,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 continue;
             }
             let Some(key) = passes(&u, &f, u.class(), || Game::on_map(&u)) else { continue };
-            if room && !crate::ai::next_game::next_has_room(g.me_ptr, u.handle()) {
+            if room && !crate::ai::next_game::has_room(&g, &u) {
                 continue;
             }
             sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
@@ -1108,8 +1108,8 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        set_int(l, c"workers", crate::ai::next_game::next_assigned(g.me_ptr, u.handle()));
-        set_bool(l, c"has_room", crate::ai::next_game::next_has_room(g.me_ptr, u.handle()));
+        set_int(l, c"workers", crate::ai::next_game::assigned(g, u.handle()));
+        set_bool(l, c"has_room", crate::ai::next_game::has_room(g, u));
         return;
     }
     set_int(l, c"hp", u.hit_points() as i32);
