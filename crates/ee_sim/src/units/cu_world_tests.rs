@@ -470,3 +470,46 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
     assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
     assert!(UnitStep::new(&mut world, handle, false).detach_contacts().is_none());
 }
+
+#[test]
+fn production_reset_releases_before_removal_and_checks_again() {
+    let mut h = Mock::default().sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0]);
+    clear_production(&mut h, U);
+    assert_eq!(
+        h.ops(),
+        [
+            Trace::SetClearQueue,
+            Trace::Read(Query::TargetCount),
+            Trace::CitizenFrontDereference,
+            Trace::SetRemoveTarget,
+            Trace::Read(Query::TargetCount),
+            Trace::CitizenFrontDereference,
+            Trace::SetRemoveTarget,
+            Trace::Read(Query::TargetCount),
+            Trace::SetClearShiftQueued
+        ]
+    );
+}
+
+#[test]
+fn build_target_drain_preserves_production_unless_reset_and_skips_retired_links() {
+    use crate::units::step::UnitStep;
+    let mut w = crate::World::new();
+    let (target, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut builder = Box::new(crate::world::Unit::new(true));
+    builder.complex.mBuildQueue.push(Default::default());
+    builder.complex.mCitizenBuildQueue.extend([Some(target), Some(target)]);
+    builder.complex.mHasShiftQueuedBuild = true;
+    let (id, b) = w.units_mut().insert(builder, true);
+    assert_eq!(UnitStep::new(&mut w, b, false).build_queue(BuildQueueStep::Start), Some(handle));
+    let cx = &w.units().get(id).unwrap().complex;
+    assert_eq!(cx.mBuildQueue.len(), 1);
+    assert_eq!(cx.mCitizenBuildQueue.len(), 2);
+    assert!(cx.mHasShiftQueuedBuild);
+    w.units_mut().remove(target);
+    assert_eq!(UnitStep::new(&mut w, b, false).build_queue(BuildQueueStep::RemoveFront), Some(0));
+    assert_eq!(UnitStep::new(&mut w, b, false).build_queue(BuildQueueStep::RemoveFront), None);
+    assert!(!w.units().get(id).unwrap().complex.mHasShiftQueuedBuild);
+    assert_eq!(UnitStep::new(&mut w, b, false).build_queue(BuildQueueStep::ResetProduction), None);
+    assert!(w.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+}

@@ -360,8 +360,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::BuildTarget(index as usize).live(unit) as u64;
         crate::units::cu_fwd_view::unit_dereference(target);
     }
-    fn citizen_front_dereference(&mut self, unit: u64) {
-        let target = crate::units::cu_records::Query::BuildTarget(0).live(unit) as u64;
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
+        crate::units::step::UnitStep::live(unit, |u| u.build_queue(step))
+    }
+    fn citizen_front_dereference(&mut self, _unit: u64, target: u64) {
         crate::units::cu_fwd_view::unit_dereference(target);
     }
     fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
