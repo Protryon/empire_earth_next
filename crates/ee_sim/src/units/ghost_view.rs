@@ -96,10 +96,10 @@ mod live {
             (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
-            ghosts::clear();
+            ghosts::clear(self.owner);
         }
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
-            crate::units::ghost_more::construct(class, player, no_media)
+            crate::units::ghost_more::construct(self.owner, class, player, no_media)
         }
         fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
             use crate::units::uu::PlacementRead;

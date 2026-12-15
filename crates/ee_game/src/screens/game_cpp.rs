@@ -1578,7 +1578,7 @@ shims! {
     fn mf_tile_x(x: i64) = obj_direct::mf_tile_x;
     fn mf_tile_y(y: i64) = obj_direct::mf_tile_y;
     fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool = ui15a_direct::mf_find_gate_wall;
-    fn mf_clear_ghosts() = cpp_direct::world_clear_ghosts;
+    fn mf_clear_ghosts(rec: &FormCallHead) = cpp_direct::world_clear_ghosts;
     fn mf_tiles_clear() = ui15a_direct::mf_tiles_clear;
     fn mf_tiles_add() = ui15a_direct::mf_tiles_add;
     fn mf_preview_wall_call(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_call;

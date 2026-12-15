@@ -37,7 +37,7 @@ impl ui_game::UiQueue for GameHost<'_> {
     }
 
     fn update_interface(&mut self) {
-        super::ui_calls_ffi::ee_screens_ui_update_interface(&self.0.session);
+        super::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session);
     }
 
     fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {

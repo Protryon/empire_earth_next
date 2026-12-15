@@ -62,7 +62,7 @@ impl UnitAction {
     }
 }
 
-struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld, &'a crate::sim_world::WorldCell);
+struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld, &'static crate::sim_world::WorldCell);
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
 /// p1's placeable flags, the tech node p1's data's kind and id, the unit p1's id, the tab p1's gate's and wall's
@@ -193,7 +193,11 @@ fn record(
 }
 
 /// The placement action's calls (`ee_screens_sew_*`, editor_whole_ffi.rs) for the composed ops.
-fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::editor_seunx::SewCall) -> i32 {
+fn sew(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    call: crate::screens::editor_seunx::SewCall,
+) -> i32 {
     use crate::screens::editor_seunx::SewCall;
     use crate::screens::editor_whole_ffi::*;
     let action = UnitAction::lookup(match call {
@@ -211,20 +215,32 @@ fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::e
             ee_screens_sew_wall(payload, x0, y0, x1, y1, player, tech);
         }
         SewCall::Gate(_, x, y, player, tech, direction) => {
-            ee_screens_sew_gate(payload, x, y, player, tech, direction, session);
+            ee_screens_sew_gate(
+                payload,
+                x,
+                y,
+                player,
+                tech,
+                direction,
+                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
+            );
         }
         SewCall::Moving(_) => return ee_screens_sew_moving(payload) as i32,
         SewCall::Cancel(_) => {
             ee_screens_sew_cancel(payload);
         }
         SewCall::PickUp(_, id) => {
-            ee_screens_sew_pick_up(payload, id, session);
+            ee_screens_sew_pick_up(payload, id, crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session));
         }
         SewCall::PutDown(_) => {
-            ee_screens_sew_put_down(payload, session);
+            ee_screens_sew_put_down(payload, crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session));
         }
         SewCall::PlaceUnit(_, player) => {
-            ee_screens_sew_place_unit(payload, player, session);
+            ee_screens_sew_place_unit(
+                payload,
+                player,
+                crate::gamecpp::ghost_preview::PlacementOwner::new(owner, session),
+            );
         }
     }
     0
@@ -378,13 +394,13 @@ impl SeplHost for Host<'_> {
             }
             super::editor_seunx::compose(
                 &mut |op, p, i, f, out| statement(self, op, p, i, f, out),
-                &mut |call| sew(self.0, call),
+                &mut |call| sew(self.1, self.0, call),
                 op,
                 p,
                 i,
                 f,
             )
-            .unwrap_or_else(|| super::editor_sefmx_direct::seunx(self.0, op, p, i, f, &mut 0).unwrap_or(0))
+            .unwrap_or_else(|| super::editor_sefmx_direct::seunx(self.1, self.0, op, p, i, f, &mut 0).unwrap_or(0))
         })
     }
 }
@@ -393,7 +409,7 @@ fn statement(host: &Host<'_>, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
     if let Some(r) = record(host.1, op, p, i, f, out) {
         return r;
     }
-    if let Some(r) = super::editor_sefmx_direct::seunx(host.0, op, p, i, f, out) {
+    if let Some(r) = super::editor_sefmx_direct::seunx(host.1, host.0, op, p, i, f, out) {
         return r;
     }
     if op == super::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {

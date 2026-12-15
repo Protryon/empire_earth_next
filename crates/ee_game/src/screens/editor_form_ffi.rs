@@ -21,14 +21,23 @@ impl EditorFormHost for Host {
         super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
 
-    fn preview_placement(&mut self, session: &ee_sim::world::game_hooks::SharedWorld) {
+    fn preview_placement(
+        &mut self,
+        owner: &'static crate::sim_world::WorldCell,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
         crate::gamecpp::ghost_preview::preview_at(
+            owner,
             session,
             ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
         );
     }
-    fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
-        super::editor_selt_direct::new(session)
+    fn load_thread(
+        &mut self,
+        owner: &'static crate::sim_world::WorldCell,
+        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> usize {
+        super::editor_selt_direct::new(owner, session)
     }
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
         super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)

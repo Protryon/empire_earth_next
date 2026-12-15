@@ -284,7 +284,7 @@ pub struct SewActionRef(std::sync::Arc<std::sync::Mutex<PostedAction>>);
 #[derive(Default)]
 struct PostedAction {
     value: Option<SewAction>,
-    preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
+    preview: Option<crate::gamecpp::ghost_preview::PlacementOwner>,
 }
 
 impl SewActionRef {
@@ -297,11 +297,11 @@ impl SewActionRef {
         Self(Default::default())
     }
 
-    pub(crate) fn retain_placement(&self, preview: &std::sync::Arc<ee_sim::app::ghosts::GhostPreview>) {
+    pub(crate) fn retain_placement(&self, preview: &crate::gamecpp::ghost_preview::PlacementOwner) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).preview = Some(preview.clone());
     }
 
-    pub(crate) fn placement(&self) -> Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>> {
+    pub(crate) fn placement(&self) -> Option<crate::gamecpp::ghost_preview::PlacementOwner> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).preview.clone()
     }
 
@@ -330,12 +330,20 @@ fn posted_move_retains_the_section_after_pickup_returns() {
     let action = SewActionRef::from_action(SewAction { owner: 1, kind: SewKind::MoveUnit(SepMove::default()) });
     let queued = action.clone();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
-    action.with(|_| action.retain_placement(&session.ghost_units)).unwrap();
+    action
+        .with(|_| {
+            action.retain_placement(&crate::gamecpp::ghost_preview::PlacementOwner::new(
+                crate::sim_world::cell(),
+                &session,
+            ))
+        })
+        .unwrap();
     drop(action);
     let preview = queued.placement().unwrap();
-    assert!(std::sync::Arc::ptr_eq(&preview, &session.ghost_units));
+    assert!(std::ptr::eq(preview.world, crate::sim_world::cell()));
+    assert!(std::sync::Arc::ptr_eq(&preview.preview, &session.ghost_units));
     drop(session);
-    let _guard = preview.section.lock();
+    let _guard = preview.preview.section.lock();
 }
 
 impl core::fmt::Debug for SewActionRef {

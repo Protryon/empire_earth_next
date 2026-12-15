@@ -24,6 +24,9 @@ pub fn ee_screens_ui_pause_graphics() {
 }
 
 /// `EEUserInterface::UpdateInterface`.
-pub fn ee_screens_ui_update_interface(session: &ee_sim::world::game_hooks::SharedWorld) {
-    ui_calls::update_interface(&mut Ffi, |_| super::actions_ffi::ee_screens_actions_process(session));
+pub fn ee_screens_ui_update_interface(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    ui_calls::update_interface(&mut Ffi, |_| super::actions_ffi::ee_screens_actions_process(owner, session));
 }

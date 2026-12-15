@@ -335,7 +335,12 @@ fn ghost_set(g: usize, f: impl FnOnce(&mut ee_sim::units::obj_fields::EeUnitsGho
 /// The ghosts put on the tile (X, Y) as EEPreviewPlacement puts them under the mouse over the map: each on the tile
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
-fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32) {
+fn put_ghosts(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    tx: i32,
+    ty: i32,
+) {
     let guard = session.ghost_units.section.lock();
     session.ghost_units.set_visible(true);
     let n = h(O::GhostCount, 0, &[]) as u32;
@@ -361,7 +366,7 @@ fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32
             }
         }
         hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
-        gc::ghost_preview::fill_ghost_square(session, ghost as u64);
+        gc::ghost_preview::fill_ghost_square(owner, session, ghost as u64);
         hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
         let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
         if h(O::MapGetTile, 0, &[gx, gy]) == 0 {
@@ -390,10 +395,10 @@ fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
 }
 
 /// The ghosts cleared (the move's and the placement's end).
-fn clear_ghosts(session: &ee_sim::world::game_hooks::SharedWorld) {
+fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let guard = session.ghost_units.section.lock();
     #[cfg(not(test))]
-    crate::gamecpp::world::clear_ghosts();
+    crate::gamecpp::world::clear_ghosts(owner);
     drop(guard);
 }
 
@@ -465,8 +470,12 @@ pub fn step(w: &[String]) -> Step {
     })
 }
 
-pub(super) fn execute(w: &[String], session: &ee_sim::world::game_hooks::SharedWorld) -> Step {
-    with_command(w, Some(session), |mut code| {
+pub(super) fn execute(
+    w: &[String],
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> Step {
+    with_command(w, Some((owner, session)), |mut code| {
         let mut out = Vec::new();
         code(&mut out);
         Step::Done(out)
@@ -475,7 +484,7 @@ pub(super) fn execute(w: &[String], session: &ee_sim::world::game_hooks::SharedW
 
 fn with_command(
     w: &[String],
-    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    session: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::game_hooks::SharedWorld)>,
     run: impl FnOnce(Code<'_>) -> Step,
 ) -> Step {
     let l = |i: usize| if i < w.len() { c_atol(&w[i]) } else { 0 };
@@ -484,7 +493,9 @@ fn with_command(
     let w1 = w.get(1).map_or("", |s| s.as_str());
     // Command probing constructs a closure but never executes it. Only the
     // thread that actually runs the command supplies a placement session.
-    let owner = || session.expect("editor commands execute on their UI session");
+    let target = || session.expect("editor commands execute on their UI session");
+    let owner = || target().1;
+    let placement = || crate::gamecpp::ghost_preview::PlacementOwner::new(target().0, owner());
     let code: Code = match c {
         "tab" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -608,7 +619,7 @@ fn with_command(
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, owner());
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, placement());
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -628,7 +639,7 @@ fn with_command(
             }
             drop(guard);
             x::ee_screens_seun_set_under_mouse(x::unit_tab(), -1);
-            x::ee_screens_sew_put_down(x::sea_action(a), owner());
+            x::ee_screens_sew_put_down(x::sea_action(a), placement());
         }),
         "wall" => Box::new(|_: &mut Vec<String>| {
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
@@ -648,7 +659,7 @@ fn with_command(
                 l(1) as i32,
                 l(2) as i32,
                 l(5) as i32,
-                owner(),
+                placement(),
             );
             x::deref(a);
         }),
@@ -685,18 +696,18 @@ fn with_command(
             if (0..17).contains(&slot) {
                 let player = gc::records::g_player(slot as usize);
                 ee_sim::units::ghost_make::create(
-                    &mut gc::ghost_preview::footprint(&owner().ghost_units),
+                    &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),
                     player as u64,
                     f(5),
                     false,
                 );
             }
-            put_ghosts(owner(), l(3), l(4));
+            put_ghosts(target().0, owner(), l(3), l(4));
             out.push(ghost_text(owner()));
         }),
         "ghostat" => Box::new(|out: &mut Vec<String>| {
-            put_ghosts(owner(), l(1), l(2));
+            put_ghosts(target().0, owner(), l(1), l(2));
             out.push(ghost_text(owner()));
         }),
         "placeghost" | "drop" => Box::new(|out: &mut Vec<String>| {
@@ -710,14 +721,14 @@ fn with_command(
             if c == "drop" {
                 let a = MOVE.load(Ordering::Relaxed);
                 if a != 0 {
-                    x::ee_screens_sew_put_down(x::sea_action(a), owner());
+                    x::ee_screens_sew_put_down(x::sea_action(a), placement());
                 }
             } else {
                 let a = kept(&PLACE, SEA_PLACE_UNIT);
-                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32, owner()) != 0;
+                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32, placement()) != 0;
             }
             x::ee_screens_seun_set_under_mouse(screen, -1);
-            clear_ghosts(owner());
+            clear_ghosts(target().0, owner());
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_: &mut Vec<String>| {
@@ -726,7 +737,7 @@ fn with_command(
                 // SAFETY: the action's Rust record
                 x::ee_screens_sew_cancel(x::sea_action(a));
             }
-            clear_ghosts(owner());
+            clear_ghosts(target().0, owner());
         }),
         // check ID 0|1: SetChecked, which fires the box's checked or unchecked event. The hide-UI box (0x12) shows
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls
