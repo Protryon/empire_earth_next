@@ -83,6 +83,12 @@ impl<'a> FormCallHead<'a> {
     pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
         Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
+    /// Copy the requested facts from the catalog retained by this form's owner.
+    pub(super) fn class_at<R>(&self, index: i64, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
+        let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
+        self.owner?.inspect(std::panic::Location::caller(), |world| world.class(slot).map(read))
+    }
+
     /// The first operation on a live form retains its placement session across
     /// reentry. Stale forms cannot start a new placement in another session.
     pub(super) fn with_fields<R>(

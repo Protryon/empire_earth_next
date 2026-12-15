@@ -460,10 +460,6 @@ pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
 
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
-/// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
-fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    usize::try_from(index).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |c| f(&c))).unwrap_or(default)
-}
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
     records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
@@ -487,11 +483,8 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
         })
         .unwrap_or(false)
 }
-pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
-    ee_sim::units::rec::with_class_ref(class as u64, |c, _| {
-        c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32
-    })
-    .unwrap_or(false)
+pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool {
+    rec.class_at(index, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32).unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
@@ -511,7 +504,7 @@ pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     let class = node_data!(node, -1, mUnitClass) as i64;
-    with_class_at(class, false, |_| true)
+    rec.class_at(class, |_| ()).is_some()
 }
 
 // A call may point at the editor's tools instead of the main form's own
@@ -577,7 +570,7 @@ pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
+    let class = rec.class_at(node_data!(node, -1, mUnitClass) as i64, |c| c.as_handle() as usize).unwrap_or(0);
     form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]

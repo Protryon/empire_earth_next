@@ -314,8 +314,8 @@ pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
     send(M::kMessageRemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
-pub(crate) fn sbt_class(index: i64) -> usize {
-    r::uc_at(index as usize)
+pub(crate) fn sbt_class(rec: &FormCallHead, index: i64) -> usize {
+    rec.class_at(index, |c| c.as_handle() as usize).unwrap_or(0)
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {

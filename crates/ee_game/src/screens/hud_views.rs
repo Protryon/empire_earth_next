@@ -37,7 +37,7 @@ use crate::screens::upgrade::*;
 /// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryGate` (ee/EEUnitClassIDs.h).
 const CATEGORY_LAND_CITIZEN: u64 = 6;
 const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const CATEGORY_GATE: u64 = 0x19;
+pub(super) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = 0x42;
 const TYPE_MARKET_CP: u64 = 0x321;
@@ -328,21 +328,13 @@ pub(crate) fn upgrade(op: u32) -> Option<i64> {
     })
 }
 
-/// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's and the class table's reads.
+/// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's reads.
 pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
     let selected = || group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64));
     Some(match op {
         EE_SCREENS_SB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
         EE_SCREENS_SB_OP_UNIT => selected().is_some() as i64,
         EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
-        EE_SCREENS_SB_OP_CLASS_PRESENT | EE_SCREENS_SB_OP_CLASS_GATE | EE_SCREENS_SB_OP_CLASS_NAME_ID => {
-            crate::gamecpp::records::with_class_at(a as usize, |class| match op {
-                EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
-                EE_SCREENS_SB_OP_CLASS_GATE => i64::from(class.category() == CATEGORY_GATE),
-                _ => class.unit_class().fields.mNameStringID as i64,
-            })
-            .unwrap_or(0)
-        }
         _ => return None,
     })
 }
