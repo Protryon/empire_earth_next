@@ -129,10 +129,15 @@ impl ConstructionHost for Mock {
             self.source.clone()
         }
     }
-    fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32) {
-        (self.purchases(self.placement(unit).player), 3, 5)
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        Some(AdaptationSource {
+            purchases: self.purchases(self.placement(unit).player),
+            power_count: 3,
+            category: 5,
+            random: Default::default(),
+        })
     }
-    fn shuffle(&mut self, upgrades: &mut [u32]) {
+    fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
     }

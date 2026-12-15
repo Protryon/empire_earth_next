@@ -132,6 +132,15 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// Copy the stream together with the source purchases. The caller draws
+/// only after power resolution, outside the world borrow.
+pub struct AdaptationSource {
+    purchases: Purchases,
+    power_count: u32,
+    category: u32,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
 /// Copy the purchased list once, then resolve its powers outside the world borrow.
 #[derive(Default, Clone)]
 pub struct Purchases {
@@ -221,8 +230,8 @@ impl AdaptationGrant {
 pub trait ConstructionHost: UbHost {
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
     fn purchases(&self, player: u64) -> Purchases;
-    fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32);
-    fn shuffle(&mut self, upgrades: &mut [u32]);
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
+    fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
     fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]);
@@ -711,7 +720,10 @@ impl DamageTransfer {
 /// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
 /// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
 fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, recipient: &Purchases) -> bool {
-    let (mut source, power_count, category) = h.adaptation_source(unit);
+    let Some(AdaptationSource { purchases: mut source, power_count, category, random }) = h.adaptation_source(unit)
+    else {
+        return false;
+    };
     let first = crate::tech::civ::POWER_FIRST as u32;
     let missing =
         (first..first.wrapping_add(power_count)).find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
@@ -719,7 +731,7 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
         Acquisition::Power { power, category }
     } else {
         // Always shuffle the whole original list before filtering purchased entries.
-        h.shuffle(&mut source.upgrades);
+        h.shuffle(&mut source.upgrades, &random);
         let Some(upgrade) = source.upgrades.into_iter().find(|v| !recipient.upgrades.contains(v)) else {
             return false;
         };
@@ -1182,26 +1194,25 @@ pub mod game {
                 .map(Purchases::resolve_powers)
                 .unwrap_or_default()
         }
-        fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32) {
-            let Some((purchases, count, category)) = crate::units::player_units::UnitQuery::Unit(unit)
+        fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+            let mut source = crate::units::player_units::UnitQuery::Unit(unit)
                 .read(|world, handle| {
                     let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
                     let player = world.player(owner)?;
                     let tables = &world.tech().civ;
-                    Some((
-                        Purchases::copy_from(&player.civilization),
-                        tables.powers.len() as u32,
-                        tables.powers_category,
-                    ))
+                    Some(AdaptationSource {
+                        purchases: Purchases::copy_from(&player.civilization),
+                        power_count: tables.powers.len() as u32,
+                        category: tables.powers_category,
+                        random: world.shared.random.clone(),
+                    })
                 })
-                .flatten()
-            else {
-                return Default::default();
-            };
-            (purchases.resolve_powers(), count, category)
+                .flatten()?;
+            source.purchases = source.purchases.resolve_powers();
+            Some(source)
         }
-        fn shuffle(&mut self, upgrades: &mut [u32]) {
-            crate::units::uu_direct::ai_random_shuffle(upgrades, crate::units::uc_view::physics_random_range)
+        fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
+            crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
         }
         fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>) {
             use crate::tech::civ;
@@ -1553,9 +1564,9 @@ pub mod game {
             let mut tiles = Vec::new();
             let mut units = Vec::new();
             crate::units::uu_ffi::resource_spots(unit, &mut tiles);
-            crate::units::uu_ffi::units_on(&tiles, &mut units);
+            let stream = crate::units::uu_ffi::units_on(&tiles, &mut units);
             // The random draw is required even when the list is empty.
-            let random = crate::units::uc_view::physics_generate();
+            let random = stream.generate();
             Some((units, random))
         }
 
