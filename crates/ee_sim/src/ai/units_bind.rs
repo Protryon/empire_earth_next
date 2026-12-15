@@ -246,6 +246,10 @@ pub(super) struct Game<'t> {
 }
 
 impl<'t> Game<'t> {
+    pub(super) fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.commands.map_or(&crate::astar::world_view::RegisteredWorld, |(_, owner)| owner)
+    }
+
     fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
         UnitView::of(self.t, id)
     }
@@ -690,19 +694,49 @@ impl MicroScan {
 
 use crate::units::player_native::PlayerMutation;
 
+/// Player-level script notification payload.
+pub struct PlayerEvent {
+    pub ev_kind: i32,
+    pub player: i32,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Unit damage notification payload.
+pub(crate) struct DamageNotice {
+    pub attacker_player: i32,
+    pub amount: i32,
+    pub unit: u64,
+}
+
 /// Transfer held IDs before the player updates its resource centres.
-pub(crate) fn on_swaps(me: CpHandle, swaps: &[(u64, u64)]) {
-    Notification::To(me, Event::Swaps(swaps)).apply();
+pub(crate) fn on_swaps_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, swaps: &[(u64, u64)]) {
+    owner.update(|world| Notification::To(me, Event::Swaps(swaps)).apply_in(world));
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
-pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
-    Notification::To(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 })).apply();
+pub(crate) fn on_damage_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, hit: DamageNotice) {
+    owner.update(|world| {
+        Notification::To(
+            me,
+            Event::Unit(hit.unit, Notice::Damage { attacker_player: hit.attacker_player, amount: hit.amount, lost: 0 }),
+        )
+        .apply_in(world);
+    });
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
+pub(crate) fn on_dealt_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    attacker: crate::ids::PlayerId,
+    amount: i32,
+    victim: u64,
+) {
+    owner.update(|world| Notification::Dealt { attacker, amount, victim }.apply_in(world));
+}
+
 pub(crate) fn on_dealt(attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
-    Notification::Dealt { attacker, amount, victim }.apply();
+    on_dealt_in(&crate::astar::world_view::RegisteredWorld, attacker, amount, victim);
 }
 
 /// Placed, completed (buildings only) and idle (held only).
@@ -711,18 +745,25 @@ pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerM
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
+pub fn on_player_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, event: PlayerEvent) {
+    owner.update(|world| {
+        Notification::To(me, Event::Player { kind: event.ev_kind, player: event.player, x: event.x, y: event.y })
+            .apply_in(world);
+    });
+}
+
 pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    Notification::To(me, Event::Player { kind: ev_kind, player, x, y }).apply();
+    on_player_in(&crate::astar::world_view::RegisteredWorld, me, PlayerEvent { ev_kind, player, x, y });
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
-pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
-    units_on_player(me, EV_FLARE, player, pos.0, pos.1);
+pub(crate) fn on_flare_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, player: i32, pos: (i32, i32)) {
+    on_player_in(owner, me, PlayerEvent { ev_kind: EV_FLARE, player, x: pos.0, y: pos.1 });
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn on_taken(me: CpHandle, unit: u64) {
-    Notification::To(me, Event::Unit(unit, Notice::Taken)).apply();
+pub(crate) fn on_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
+    owner.update(|world| Notification::To(me, Event::Unit(unit, Notice::Taken)).apply_in(world));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2498,7 +2539,11 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     };
-    if !crate::cp::player_game::ee_cp_pl_can_afford(g.me_ptr.0, node.to_raw(), 0x20, 1) {
+    if !crate::cp::player_game::can_afford_in(
+        s.owner,
+        g.me_ptr.0,
+        crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 },
+    ) {
         trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
@@ -2577,7 +2622,9 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
+    if !crate::ai::next_game::capabilities_in(s.owner, me_ptr).is_some_and(|e| e.sees_all)
+        || !(1..=4).all(|i| is_int(l, i))
+    {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2625,7 +2672,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
+    if !crate::ai::next_game::capabilities_in(s.owner, me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };

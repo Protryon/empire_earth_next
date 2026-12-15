@@ -77,16 +77,13 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
     capture_record::fnv(FNV_BASIS, bytes)
 }
 
-/// Reads a live player by stable address through `world` when supplied, else the `cp` world boundary.
+/// Reads a live player by stable address through `owner`.
 fn with_player_in<R>(
-    world: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     f: impl FnOnce(&Player) -> R,
 ) -> Option<R> {
-    match world {
-        Some(owner) => owner.inspect(|w| super::Owner::Installed(player).select_in(w).map(f)),
-        None => super::Owner::Installed(player).read(|_, p| f(p)),
-    }
+    owner.inspect(|w| super::Owner::Installed(player).select_in(w).map(f))
 }
 
 impl EeCpPlaceScope {
@@ -107,7 +104,7 @@ impl EeCpPlaceScope {
         }
     }
     /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
-    fn player_state(&mut self, world: Option<&dyn crate::world::game_hooks::GameWorld>) {
+    fn player_state(&mut self, world: &dyn crate::world::game_hooks::GameWorld) {
         let Some((h, lists, town)) = with_player_in(world, self.player, |p| {
             let cp = p.computer()?;
             Some((
@@ -131,9 +128,9 @@ impl EeCpPlaceScope {
     }
 }
 
-/// Opens a scope of `method` for the computer player `player` against an explicit simulation owner when supplied.
+/// Opens a scope of `method` for the computer player `player` against an explicit simulation owner.
 pub(crate) fn scope_begin_in(
-    world: Option<&dyn crate::world::game_hooks::GameWorld>,
+    world: &dyn crate::world::game_hooks::GameWorld,
     owner: &Arc<Recording>,
     player: u64,
     method: u32,
@@ -149,11 +146,11 @@ pub(crate) fn scope_begin_in(
 /// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
 pub fn scope_begin(owner: &Arc<Recording>, player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
-    scope_begin_in(None, owner, player, method, events)
+    scope_begin_in(&crate::astar::world_view::RegisteredWorld, owner, player, method, events)
 }
 
 pub(crate) fn scope_end_in(
-    world: Option<&dyn crate::world::game_hooks::GameWorld>,
+    world: &dyn crate::world::game_hooks::GameWorld,
     scope: Option<EeCpPlaceScope>,
     events: bool,
 ) {
@@ -168,21 +165,17 @@ pub(crate) fn scope_end_in(
 
 /// Closes a scope: a recording one appends the player's state (CPEV) and commits its record.
 pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
-    scope_end_in(None, scope, events);
+    scope_end_in(&crate::astar::world_view::RegisteredWorld, scope, events);
 }
 
 impl EeCpPlaceScope {
     /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
     pub fn record_unit(&mut self, unit: u64) {
-        self.record_unit_in(None, unit);
+        self.record_unit_in(&crate::astar::world_view::RegisteredWorld, unit);
     }
 
-    pub(crate) fn record_unit_in(&mut self, world: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
-        let id = match world {
-            Some(owner) => owner.inspect(|w| crate::cp::read_unit_in(w, unit, |_, u| u.id())),
-            None => crate::cp::read_unit(unit, |_, u| u.id()),
-        }
-        .unwrap_or(0xffff_fffe);
+    pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let id = world.inspect(|w| crate::cp::read_unit_in(w, unit, |_, u| u.id())).unwrap_or(0xffff_fffe);
         self.word(id);
     }
 
@@ -193,10 +186,10 @@ impl EeCpPlaceScope {
 
     /// Every resource centre of the computer player `player`: their count and FNV-1a 64.
     pub fn record_centers(&mut self, player: u64) {
-        self.record_centers_in(None, player);
+        self.record_centers_in(&crate::astar::world_view::RegisteredWorld, player);
     }
 
-    pub(crate) fn record_centers_in(&mut self, world: Option<&dyn crate::world::game_hooks::GameWorld>, player: u64) {
+    pub(crate) fn record_centers_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, player: u64) {
         let Some(digest) =
             with_player_in(world, player, |p| p.computer().map(|cp| centers_digest(cp.fields.lists()))).flatten()
         else {
