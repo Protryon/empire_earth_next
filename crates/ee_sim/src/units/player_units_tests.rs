@@ -838,5 +838,7 @@ fn player_unit_uses_the_staged_owners_bucket_and_never_crosses_its_boundary() {
     assert_eq!(lookup(0x0200_00ff), Some(second.1));
     assert_eq!(lookup(0x0200_0080), Some(last.1));
     assert_eq!(lookup(0x0200_0001), Some(0));
+    assert_eq!(player_unit_in(&w, player, 0x0200_00ff).unwrap().as_handle(), second.1);
+    assert!(player_unit_in(&w, player, 0x0200_0001).is_none());
     assert_eq!(UnitQuery::Previous(last.1).resolve(&w), Some(second.1));
 }
