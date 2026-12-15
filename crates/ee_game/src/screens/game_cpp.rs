@@ -1146,9 +1146,6 @@ shims! {
     fn mm_bounds_edge(edge: u32) -> f32 = mm_direct::mm_bounds_edge;
     fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
-    fn mm_map_width() -> i32 = uit_direct::mm_map_width;
-    fn mm_map_height() -> i32 = uit_direct::mm_map_height;
-    fn mm_map_size() -> i32 = uit_direct::mm_map_size;
     fn mm_update_map_to_pixel(row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
     fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
     fn mm_set_transformation() = mm_direct::mm_set_transformation;
