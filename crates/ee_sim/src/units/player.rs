@@ -1148,6 +1148,13 @@ pub fn with_player_mut<R>(
     crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
 }
 
+/// The player and its registered host. Resolve the live statistics only when
+/// requested, so constructing a host context never retains a world pointer to them.
+pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
+    let host = PLAYER_HOST.get().copied()?;
+    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host })
+}
+
 /// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
 /// [`refs_of`] of a made player.
 pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
