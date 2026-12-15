@@ -14,14 +14,6 @@ use crate::world::unit::Unit;
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
-#[cfg(test)]
-/// Runs `f` on the world's [`Units`](crate::world::unit::Units) arena.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
-#[inline]
-pub(crate) fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.units()))
-}
-
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
@@ -103,6 +95,12 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
         return None;
     }
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
+}
+
+/// Update the complex fields of this exact record. This does not follow
+/// the mComplexUnit link to a different part of a multi-part unit.
+pub(crate) fn write_complex(unit: u64, edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
+    with_unit_mut(unit, |u| edit(&mut u.complex));
 }
 
 /// A runtime handle or a retained generation. Neither is a serialized unit ID.

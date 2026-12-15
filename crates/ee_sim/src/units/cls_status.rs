@@ -105,7 +105,8 @@ pub trait StatusHost {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
-    fn clock(&mut self) -> Clock;
+    /// Snapshot the unit again after cloak detection has run its callbacks.
+    fn fade_state(&mut self, unit: u64) -> (StatusFields, i32, Clock);
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -190,12 +191,10 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
         return;
     }
     h.cloak_detection(class, unit);
-    let status = h.status(unit);
+    let (status, power, clock) = h.fade_state(unit);
     let before = status.opacity;
     let cloaked = status.cloakable && status.cloaked;
-    let power = h.stats(unit).mPower;
     let pulse = unit_type == T_CAPITOL && power > 0 && !h.cloaked_enemy(unit) && status.pulse;
-    let clock = h.clock();
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
     if h.noting() {
         let words = [
@@ -381,6 +380,8 @@ mod tests {
         notes: Vec<(u32, Vec<u32>)>,
     }
 
+    const TEST_CLOCK: Clock = Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000, cinematic: false };
+
     impl StatusHost for Mock {
         fn status(&mut self, _obj: u64) -> StatusFields {
             StatusFields::from(&*self.cx)
@@ -437,12 +438,12 @@ mod tests {
                 timer: self.cx.mCamouflageTimer,
                 second: self.cx.mU32C,
                 no_vital: false,
-                tick_ms: self.clock().tick_ms,
+                tick_ms: TEST_CLOCK.tick_ms,
                 events: self.events.clone(),
             }
         }
-        fn clock(&mut self) -> Clock {
-            Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000, cinematic: false }
+        fn fade_state(&mut self, unit: u64) -> (StatusFields, i32, Clock) {
+            (self.status(unit), self.stats.mPower, TEST_CLOCK)
         }
         fn cloaked_enemy(&mut self, _unit: u64) -> bool {
             self.enemy

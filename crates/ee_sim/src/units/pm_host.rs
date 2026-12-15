@@ -194,7 +194,7 @@ impl PmHost for Game {
         crate::units::rec::with_unit(obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
+        crate::units::rec::write_complex(obj, f);
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
         read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()

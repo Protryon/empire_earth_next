@@ -62,8 +62,10 @@ pub(super) fn candidate(w: &crate::World, observer: &crate::world::Unit, t: u64)
     }
 }
 
-pub(super) fn neighbor(units: &crate::world::unit::Units, unit: &crate::world::unit::Unit, prev: bool) -> u64 {
-    let links = crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(unit.rts.mTileNode))
+pub(super) fn neighbor(units: &crate::world::unit::Units, unit: u64, prev: bool) -> u64 {
+    let links = units
+        .get_by_handle(unit)
+        .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
         .and_then(|id| units.get(id)?.tile_node);
     links.map_or(0, |links| if prev { links.prev as u64 } else { links.next as u64 })
 }
@@ -530,7 +532,9 @@ pub mod game {
             host_fwd::unit_location(unit)
         }
         fn neighbor(&mut self, unit: u64, prev: bool) -> u64 {
-            rec::with_world_unit(unit, |w, _, unit| neighbor(w.units(), unit, prev)).unwrap_or(0)
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|w, handle| neighbor(w.units(), handle, prev))
+                .unwrap_or(0)
         }
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)
