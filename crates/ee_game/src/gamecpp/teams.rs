@@ -153,12 +153,12 @@ pub fn ee_screenscpp_team_wonder_countdown(team: u32, value: &mut u32) -> usize 
 
 /// `gWorld.GetNumTeams()`.
 pub fn ee_screenscpp_mf_num_teams() -> i64 {
-    teams::count() as i64
+    teams::summary().count as i64
 }
 
 /// `gWorld.mTeams.size() > 0`.
 pub fn ee_screenscpp_mf_has_teams() -> bool {
-    teams::count() > 0
+    teams::summary().count > 0
 }
 
 #[cfg(test)]
