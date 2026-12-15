@@ -152,22 +152,6 @@ fn with_player_objects<R>(
     crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
-/// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
-pub(crate) fn attack_frame_set(unit: u64) -> i32 {
-    crate::units::host_fwd::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-        let Some(class) = u.class() else { return 0 };
-        let Some(stats) = u.stats() else { return 0 };
-        let cx = u.complex_fields();
-        crate::units::cu_wheel::ee_units_cu_attack_frame_set(
-            cx.mIsSpecialAttack,
-            class.unit_type() as u32,
-            stats.upgrade().fields.mCanFireOverWalls,
-            cx.mIsFiringHigh,
-        )
-    })
-}
-
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's
 /// registered effects)
 pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
