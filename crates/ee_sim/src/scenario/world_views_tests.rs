@@ -321,8 +321,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     let state = capture_player(player, 0);
     assert_eq!((state.available, state.maximum), (13, 27));
     assert_eq!(capture_player(0, 0).maximum, 0);
-    assert_eq!(capture_placed_after(None), soldier);
-    assert_eq!(capture_placed_after(Some(soldier)), f.tree_addr as u64);
+    use std::ops::ControlFlow::{Break, Continue};
+    assert_eq!(capture_placed_after(None), Continue(soldier));
+    assert_eq!(capture_placed_after(Some(soldier)), Continue(f.tree_addr as u64));
+    assert_eq!(capture_placed_after(Some(f.tree_addr as u64)), Break(0));
     let complex = capture_unit(soldier).complex.unwrap();
     assert_eq!(complex.location[2][3], 14.25);
     let queues = complex.queues;

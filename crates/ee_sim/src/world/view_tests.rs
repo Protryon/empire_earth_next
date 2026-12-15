@@ -842,3 +842,19 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     assert_eq!(manager.last_serial, 55);
     assert_eq!([51, 52, 53, 54, 55].map(|id| manager.tables().area(id)), [h2, h1, t2, t1, h3]);
 }
+
+#[test]
+fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
+    let mut record = FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    player.saved.mResourceCaps[2..7].copy_from_slice(&[0, 0, 0, 0, 5]);
+    let handle = world.register_unplaced_player(player);
+    record.rts.mNumPlayers = 2;
+    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(handle).unwrap()).cast_mut().cast();
+    assert_eq!(crate::ai::checksum(&world), 0);
+    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    assert_eq!(crate::ai::checksum(&world), 15);
+    assert_eq!(crate::ai::checksum(&crate::World::new()), 0);
+}

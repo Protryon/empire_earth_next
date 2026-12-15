@@ -637,14 +637,19 @@ pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
     })
 }
 
-pub(super) fn capture_placed_after(previous: Option<u64>) -> u64 {
+pub(super) fn capture_placed_after(previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
     read_world(|world| {
         let units = world.units();
-        match previous {
+        let next = match previous {
             None => units.first_placed().map_or(0, |unit| unit.as_handle()),
             Some(handle) => {
                 units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64)
             }
+        };
+        if next == 0 {
+            std::ops::ControlFlow::Break(crate::ai::checksum(world))
+        } else {
+            std::ops::ControlFlow::Continue(next)
         }
     })
 }

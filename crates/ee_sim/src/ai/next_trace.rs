@@ -679,83 +679,39 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
     }
 }
 
-/// A regular tick only samples checksums when the trace is due. Explicit
-/// synchronization requests always include players, even outside a game tick.
-pub(super) enum SyncRequest<'a> {
-    Tick { time: u32, log: bool, inputs: &'a i32 },
-    Checksum(Option<&'a mut Vec<u8>>),
-}
-
-#[derive(Default)]
-pub(super) struct Sample {
-    pub(super) tick: Option<schedule::Tick>,
-    checksum: u32,
-    trace: Option<crate::ai::next_sync::TraceHash>,
-}
-
-/// One publication supplies both the current physics tick and the roster
-/// for the checksum. A tick with no hash due needs neither.
-pub(super) struct SyncInputs<'w, 'a> {
-    sample: Sample,
-    published: Option<WorldView<'w>>,
-    dump: Option<&'a mut Vec<u8>>,
-}
-
-impl<'a> Selection for SyncRequest<'a> {
-    type Matched<'w> = SyncInputs<'w, 'a>;
-
-    fn select_in(self, w: &crate::World) -> Option<SyncInputs<'_, 'a>> {
-        let mut sample = Sample::default();
-        match self {
-            Self::Checksum(dump) => Some(SyncInputs { sample, published: WorldView::from_world(w), dump }),
-            Self::Tick { time, log, inputs } => {
-                let (tick, trace_hash) = schedule::Tick::start_in(w, time, log)?;
-                sample.tick = Some(tick);
-                if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
-                    return Some(SyncInputs { sample, published: None, dump: None });
-                }
-                let (count, units) = crate::units::us_check::chain_hash(w);
-                let published = WorldView::from_world(w);
-                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
-                sample.trace = Some(crate::ai::next_sync::TraceHash {
-                    time,
-                    units: [tick, count, units],
-                    seed: w.shared.random.seed(),
-                    inputs: *inputs,
-                });
-                Some(SyncInputs { sample, published, dump: None })
-            }
-        }
+/// Unit checksums precede physics counters and AI checksum. Only the
+/// formatted line crosses the borrow boundary to the debugger.
+pub(super) fn tick_in(
+    world: &crate::World,
+    time: u32,
+    log: bool,
+    inputs: &i32,
+) -> Option<(schedule::Tick, Option<String>)> {
+    let (tick, trace_hash) = schedule::Tick::start_in(world, time, log)?;
+    if !trace_hash || !trace_on(&world.ai_session) || !with_stats(&world.ai_session, |s| s.hash_due(time)) {
+        return Some((tick, None));
     }
-}
-
-impl SyncRequest<'_> {
-    pub(super) fn sample(self) -> Sample {
-        let sample = self
-            .read(|w, SyncInputs { mut sample, published, dump }| {
-                if let Some(view) = published {
-                    let players = view.published_players().map(|player| player.handle());
-                    sample.checksum = crate::ai::next_sync::sync_state_in(w, players, dump);
-                }
-                sample
-            })
-            .unwrap_or_default();
-        if let Some(hash) = &sample.trace {
-            debug_out(&cstr(hash.line(sample.checksum).as_bytes()));
-        }
-        sample
-    }
-}
-
-/// Computer players' share of the out-of-synch checksum, in unsigned long arithmetic.
-pub fn ee_ai_out_of_synch_checksum() -> u32 {
-    SyncRequest::Checksum(None).sample().checksum
+    let (count, units) = crate::units::us_check::chain_hash(world);
+    let published = WorldView::from_world(world);
+    let current = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
+    let hash = crate::ai::next_sync::TraceHash {
+        time,
+        units: [current, count, units],
+        seed: world.shared.random.seed(),
+        inputs: *inputs,
+    };
+    Some((tick, Some(hash.line(crate::ai::checksum(world)))))
 }
 
 /// Per-player checksum inputs for EE-SIM's state dump.
-pub fn out_of_synch_dump() -> Vec<u8> {
+pub fn out_of_synch_dump(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
     let mut text = next_host::areas_line();
-    SyncRequest::Checksum(Some(&mut text)).sample();
+    owner.read(std::panic::Location::caller(), &mut |world| {
+        if let Some(view) = WorldView::from_world(world) {
+            let players = view.published_players().map(|player| player.handle());
+            crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));
+        }
+    });
     text
 }
 

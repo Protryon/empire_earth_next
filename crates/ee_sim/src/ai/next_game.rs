@@ -32,6 +32,7 @@ use ee_base::math::um;
 /// Saved games persist the AI id and script, and resolve capabilities again on open.
 #[derive(Clone, Copy)]
 pub struct ScriptInputs<'a> {
+    pub(crate) owner: &'static dyn crate::world::game_hooks::GameWorld,
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     open: lua_host::OpenFn,
@@ -42,11 +43,12 @@ impl<'a> ScriptInputs<'a> {
     /// Specialize the Lua bindings when the script opens. No input reference
     /// survives in the persistent interpreter or its command closures.
     pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
+        owner: &'static dyn crate::world::game_hooks::GameWorld,
         token: &'a WorldRead,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token }
+        Self { owner, game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token }
     }
 }
 

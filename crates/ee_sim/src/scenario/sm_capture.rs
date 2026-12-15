@@ -112,9 +112,9 @@ pub trait CaptureWorld {
     fn last_checksum(&mut self) -> u32;
     fn checksum(&mut self, flags: u32) -> u32;
     fn restore_checksum(&mut self, sum: u32);
-    fn cp_checksum(&mut self) -> u32;
-    /// Read the head or resume from the previous unit after its checksum callback.
-    fn placed_after(&mut self, previous: Option<u64>) -> u64;
+    /// Read the head or resume after each unit callback. At the end sample
+    /// the computer player checksum from the arena containing the last link.
+    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64>;
     fn unit_checksum(&mut self, unit: u64) -> u32;
     fn find_unit(&mut self, id: u32) -> u64;
     fn behavior_index(&mut self, behavior: u64) -> i32;
@@ -596,16 +596,20 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     r.u32(sum as u32);
     r.w.restore_checksum(saved);
     let (mut units, mut count) = (0u32, 0u32);
-    let mut u = r.w.placed_after(None);
-    while u != 0 {
-        units = units.wrapping_add(r.w.unit_checksum(u) as u32);
-        count = count.wrapping_add(1);
-        u = r.w.placed_after(Some(u));
-    }
+    let mut previous = None;
+    let cp = loop {
+        match r.w.placed_after(previous) {
+            std::ops::ControlFlow::Continue(unit) => {
+                units = units.wrapping_add(r.w.unit_checksum(unit) as u32);
+                count = count.wrapping_add(1);
+                previous = Some(unit);
+            }
+            std::ops::ControlFlow::Break(sum) => break sum,
+        }
+    };
     r.u32(count);
     r.u32(units);
-    let cp = r.w.cp_checksum();
-    r.u32(cp as u32);
+    r.u32(cp);
     // the units of the objects an effect names
     for index in [e.mObject, e.mTaskObject, e.mPlaceObject, e.mTargetObject, e.mLocationObject] {
         effect_object(&mut r, m, index);
