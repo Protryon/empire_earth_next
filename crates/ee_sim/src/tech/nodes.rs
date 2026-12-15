@@ -1714,6 +1714,13 @@ pub enum EeTechNodeOp {
     Media = 8,
 }
 
+/// Arguments resolved before a tree walk can invoke gameplay callbacks.
+/// Research keeps the arena generation. Media operations use the player directly.
+pub struct WalkActor {
+    pub researcher: Option<crate::ids::UnitId>,
+    pub player: usize,
+}
+
 /// A node's (or an epoch's) operation of the tree `t` (`ctx`); its answer, else 0.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_tech_walk_node(
@@ -1723,7 +1730,7 @@ pub fn ee_tech_walk_node(
     n: TechNodeId,
     a: i32,
     b: bool,
-    unit: usize,
+    actor: WalkActor,
 ) -> i32 {
     let t = Tree(t);
     let h = &mut WalkHost::new(game, t);
@@ -1732,13 +1739,11 @@ pub fn ee_tech_walk_node(
         EeTechNodeOp::IsObsolete => return i32::from(is_obsolete(h, t, n)),
         EeTechNodeOp::SetPrerequisite => crate::tech::nodes_capture::set_prerequisite(h, t, n, a),
         EeTechNodeOp::MakeAvailable => node_make_available(h, n),
-        EeTechNodeOp::Research => {
-            return crate::tech::nodes_capture::research_node(h, t, n, crate::units::rec::unit_id(unit as u64))
-        }
+        EeTechNodeOp::Research => return crate::tech::nodes_capture::research_node(h, t, n, actor.researcher),
         EeTechNodeOp::SetEditorObsoleted => node_set_editor_obsoleted(h, n, a != 0, b),
         EeTechNodeOp::SetObsolete => node_set_obsolete(h, n, a != 0, b),
         EeTechNodeOp::DependsOn => return i32::from(node_depends_on(h, n, a)),
-        EeTechNodeOp::Media => crate::tech::node_media::node_media(h, n, unit, a != 0),
+        EeTechNodeOp::Media => crate::tech::node_media::node_media(h, n, actor.player, a != 0),
     }
     0
 }
@@ -1775,7 +1780,7 @@ pub fn ee_tech_walk_epoch(
     e: TechNodeId,
     a: i32,
     b: bool,
-    unit: usize,
+    actor: WalkActor,
 ) -> i32 {
     let t = Tree(t);
     let h = &mut WalkHost::new(game, t);
@@ -1788,10 +1793,8 @@ pub fn ee_tech_walk_epoch(
         EeTechEpochOp::ResearchSelf => epoch_research_self(h, e),
         EeTechEpochOp::ResearchAll => epoch_research_all(h, e, b),
         EeTechEpochOp::ResearchKind => epoch_research_kind(h, e, a, b),
-        EeTechEpochOp::Research => {
-            return crate::tech::nodes_capture::research_epoch(h, t, e, a, crate::units::rec::unit_id(unit as u64))
-        }
-        EeTechEpochOp::MediaOfKind => crate::tech::node_media::epoch_media_of_kind(h, e, a, b, unit),
+        EeTechEpochOp::Research => return crate::tech::nodes_capture::research_epoch(h, t, e, a, actor.researcher),
+        EeTechEpochOp::MediaOfKind => crate::tech::node_media::epoch_media_of_kind(h, e, a, b, actor.player),
     }
     0
 }

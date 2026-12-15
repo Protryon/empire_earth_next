@@ -31,12 +31,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
-/// Resolves a transitional `u64` handle to a [`UnitId`](crate::ids::UnitId) via the global `Units` arena.
-#[inline]
-pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
-    with_world_unit(handle, |_, id, _| id)
-}
-
 /// Read the unit's complex part from its own arena.
 pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
     with_world_unit(unit, |world, _, unit| world.units().get(unit.unit.mComplexUnit?).map(f))?

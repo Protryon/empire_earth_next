@@ -171,7 +171,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             crate::tech::nodes::EeTechTreeOp::MakeObsolete,
             technology,
             0,
-            0,
+            None,
         );
     }
     fn prerequisite(&mut self, player: u64, technology: i32, id: i32) {
@@ -180,7 +180,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             crate::tech::nodes::EeTechTreeOp::SetPrerequisite,
             technology,
             id,
-            0,
+            None,
         );
     }
     fn change_max_hp(

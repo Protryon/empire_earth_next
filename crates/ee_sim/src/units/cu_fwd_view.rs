@@ -44,17 +44,15 @@ pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub(crate) fn release_unit_ref(unit: u64) {
-    let (remaining, complex) = with_unit_id_mut(unit, |units, id| {
+    let Some((Some(0), complex, id)) = with_unit_id_mut(unit, |units, id| {
         let remaining = units.release_holder(id);
         let complex = units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
-        (remaining, complex)
-    })
-    .unwrap_or((None, false));
-    if remaining.is_none_or(|n| n > 0) {
+        (remaining, complex, id)
+    }) else {
         return;
-    }
+    };
     if complex {
-        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, id);
     } else {
         eu_more::last_dereference(&mut Simple, unit);
     }

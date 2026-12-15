@@ -7,7 +7,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
-use crate::ids::TechNodeId;
+use crate::ids::{TechNodeId, TechTreeId, UnitId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
@@ -94,10 +94,34 @@ fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
     n.and_then(crate::tech::store::data_fields).unwrap_or_default()
 }
 
+struct ResearchOwner {
+    unit: UnitId,
+    tree: Option<TechTreeId>,
+}
+
+impl ResearchOwner {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let unit = rec::unit_id_in(world, handle)?;
+        let player = rec::player_handle_in(world, world.units().get(unit)?.rts.mPlayer);
+        if player == 0 {
+            return None;
+        }
+        let tree = world
+            .player_id_of_addr(player as usize)
+            .and_then(|id| world.player(id))
+            .and_then(|p| p.objects.mTechnologies);
+        Some(Self { unit, tree })
+    }
+
+    fn research(self, technology: i64) {
+        research(to::tree_raw(self.tree), technology, Some(self.unit));
+    }
+}
+
 /// Read the queued task, including its output slot and any civilization
 /// prerequisite, before research completion may mutate the tree.
 struct Research {
-    tree: usize,
+    owner: ResearchOwner,
     technology: i32,
     node: Option<TechNodeId>,
     product: Option<u64>,
@@ -106,17 +130,9 @@ struct Research {
 
 impl Research {
     fn read(world: &crate::World, handle: u64) -> Option<Self> {
-        let u = rec::unit_in(world, handle)?;
-        let player = rec::player_handle_in(world, u.rts.mPlayer);
-        if player == 0 {
-            return None;
-        }
-        let tree = world
-            .player_id_of_addr(player as usize)
-            .and_then(|id| world.player(id))
-            .and_then(|p| p.objects.mTechnologies);
-        let technology = u.complex.mCurrentResearch;
-        let node = tree.and_then(|t| world.tech().tree_get(t, technology));
+        let owner = ResearchOwner::read(world, handle)?;
+        let technology = world.units().get(owner.unit)?.complex.mCurrentResearch;
+        let node = owner.tree.and_then(|t| world.tech().tree_get(t, technology));
         let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
         let product = fields.filter(|f| f.mMakesUnit).map(|f| class_slot(world, f.mUnitClass).unwrap_or(0));
         let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
@@ -125,7 +141,7 @@ impl Research {
                 && f.mKind == 3
                 && world.tech().civ.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
         });
-        Some(Self { tree: to::tree_raw(tree), technology, node, product, bundeswehr })
+        Some(Self { owner, technology, node, product, bundeswehr })
     }
 }
 
@@ -136,8 +152,8 @@ pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
 }
 
 pub(crate) fn research_unit(unit: u64, tech: i64) {
-    if let Some(p) = unit_player(unit) {
-        research(tree(p), tech, unit as usize);
+    if let Some(owner) = super::player_units::UnitQuery::Unit(unit).read(ResearchOwner::read).flatten() {
+        owner.research(tech);
     }
 }
 
@@ -181,8 +197,7 @@ impl PlayerQuery for TechnologyClass {
 }
 
 /// `tree->Research(id, unit)`.
-fn research(t: usize, id: i64, unit: usize) {
-    // SAFETY: a live tree
+fn research(t: usize, id: i64, unit: Option<UnitId>) {
     to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit);
 }
 
@@ -319,7 +334,7 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 pub(super) fn complete_research(unit: u64) -> Option<u64> {
     let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
     if r.product.is_none() {
-        research(r.tree, i64::from(r.technology), unit as usize);
+        r.owner.research(i64::from(r.technology));
     }
     r.product
 }
@@ -418,7 +433,7 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
         GoalOp::PlayerTech | GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
         GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
         GoalOp::ResearchClass => {
-            research(tree(a as usize), class_technology(unit_class(b)?)?, 0);
+            research(tree(a as usize), class_technology(unit_class(b)?)?, None);
             0
         }
         GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
@@ -481,6 +496,27 @@ pub(super) fn space_wall_available(player: u64) -> bool {
 #[cfg(test)]
 mod slot_tests {
     use super::*;
+    #[test]
+    fn queued_research_keeps_the_original_unit_generation() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(player);
+        unit.complex.mCurrentResearch = 42;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        assert!(Research::read(&world, handle).is_none());
+        world.set_player(player, Box::new(crate::world::Player::new()));
+        let task = Research::read(&world, handle).unwrap();
+        assert_eq!(task.technology, 42);
+        assert_eq!(task.owner.unit, id);
+        let old = world.units_mut().remove(id).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        assert_ne!(replacement, task.owner.unit);
+        assert!(world.units().get(task.owner.unit).is_none());
+        assert!(ResearchOwner::read(&world, handle).is_none());
+        drop(old);
+    }
+
     #[test]
     fn missing_slots_do_not_trigger_the_negative_gate_fallback() {
         let mut w = crate::World::new();

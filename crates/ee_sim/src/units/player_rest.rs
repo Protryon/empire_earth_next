@@ -901,7 +901,7 @@ pub mod game {
             });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
-            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, 0) as u32
+            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
         }
         fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
             if let Some((tb, tree)) = tree_for(player) {
@@ -1058,12 +1058,12 @@ pub mod game {
         }
         fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
             if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, 0);
+                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, None);
             }
         }
         fn apply_saved_tech(&mut self, player: u64, research: bool) {
             if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), 0);
+                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
             }
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {
