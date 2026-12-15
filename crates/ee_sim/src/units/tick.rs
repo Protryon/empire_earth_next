@@ -116,10 +116,22 @@ pub fn run_ordered_units(update_player: &mut dyn FnMut(u32), step: &mut dyn FnMu
     for i in 0..num_players {
         update_player(i);
     }
-    let n = crate::world::game_hooks::with_world(|world| world.update_order.len());
-    for j in (0..n).rev() {
-        let (id, address) = crate::world::game_hooks::with_world(|world| step_target(world, j));
+    // Freeze the count with the first target after the player callbacks.
+    // Later steps re-resolve the current contents of each original slot.
+    let mut remaining = None;
+    loop {
+        let Some((index, (id, address))) = crate::world::game_hooks::with_world(|world| {
+            let count = remaining.unwrap_or_else(|| world.update_order.len());
+            let index = count.checked_sub(1)?;
+            Some((index, step_target(world, index)))
+        }) else {
+            break;
+        };
         step(id, address);
+        if index == 0 {
+            break;
+        }
+        remaining = Some(index);
     }
 }
 
