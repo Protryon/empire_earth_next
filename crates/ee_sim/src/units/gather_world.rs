@@ -12,7 +12,7 @@ const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const UNIT_TYPE_FARM: i32 = 0x2a;
+pub(super) const UNIT_TYPE_FARM: i32 = 0x2a;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the animal id of a class that is no animal (a mine's)
@@ -22,6 +22,23 @@ const GATHER_RANGE_SQUARED: f32 = 16.0;
 /// `FindResourceOfKind`'s rings and kind for the search near a drop site (a mine: kind 1)
 const NEAR_BUILDING_RANGE: i32 = 6;
 const NEAR_BUILDING_KIND: i32 = 1;
+
+/// Side tiles contribute two spaces and corners one. Blocked tiles and units
+/// subtract one apiece using the simulation's wrapping unsigned arithmetic.
+#[derive(Clone, Copy)]
+pub struct GatherSpace(u32);
+
+impl GatherSpace {
+    fn around(sides: usize, corners: usize) -> Self {
+        Self((sides as u32).wrapping_mul(2).wrapping_add(corners as u32))
+    }
+    fn block(&mut self) {
+        self.0 = self.0.wrapping_sub(1);
+    }
+    fn available(self, users: u32, mining_limit: u32) -> bool {
+        users < self.0.min(mining_limit)
+    }
+}
 
 /// The world calls of the searches beyond the build goals' (the FFI adapter; the tests' mock).
 pub trait GatherWorldHost: WorldHost {
@@ -43,11 +60,10 @@ pub trait GatherWorldHost: WorldHost {
         taken: &[u64],
         farms: bool,
     ) -> u64;
-    /// a class's `mIsTree` and `mAnimalID`; a player's `GetMiningLimit()`
-    fn resource_class(&mut self, class: u64) -> (bool, i32);
-    fn mining_limit(&mut self, player: u64) -> i32;
-    /// `GetResourceUsers(unit)` (unsigned)
-    fn users_of(&mut self, resource: u64) -> u32;
+    /// Reject a mine once its user count reaches the player's limit.
+    fn mine_full(&mut self, player: u64, resource: u64) -> bool;
+    /// Check available tiles and the worker's mining limit after tile callbacks.
+    fn open_spot(&mut self, worker: u64, resource: u64, space: GatherSpace) -> bool;
     /// `EEAIRandomShuffle` of the units
     fn shuffle_units(&mut self, units: &mut [u64]);
     /// `complex->DistanceSquaredToUnit(other)`
@@ -128,6 +144,50 @@ pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
     work_farm(h, complex, unit);
 }
 
+impl super::step::UnitStep<'_> {
+    pub(super) fn mine_full(self, player: u64) -> bool {
+        let Some(class) = self
+            .key
+            .and_then(|id| self.world.units().get(id))
+            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|id| self.world.class(id))
+        else {
+            return false;
+        };
+        if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
+            return false;
+        }
+        let users = self.world.units_mut().resource_users(self.handle);
+        let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mMiningLimit as u32);
+        users >= limit
+    }
+
+    pub(super) fn open_spot(self, worker: u64, space: GatherSpace) -> bool {
+        let mining = crate::units::rec::unit_in(self.world, worker)
+            .and_then(|u| u.rts.mPlayer)
+            .and_then(|id| self.world.player(id))
+            .map_or(0, |p| p.fields.mMiningLimit as u32);
+        space.available(self.world.units_mut().resource_users(self.handle), mining)
+    }
+
+    pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
+        let users = self.world.units_mut().resource_users(self.handle) as i32;
+        let kind = self
+            .key
+            .and_then(|id| self.world.units().get(id))
+            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|id| self.world.class(id))
+            .map(|class| u64::from(class.fields.mUnitType));
+        (users, kind)
+    }
+}
+
+/// Read both inputs before starting the AI's living-unit scan.
+#[cfg(not(test))]
+pub(crate) fn workers_and_type(resource: u64) -> (i32, Option<u64>) {
+    super::step::UnitStep::live(resource, |step| step.workers_and_type())
+}
+
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's
 /// worker limit (then a random one of those). The original repeats the identical first search when it finds none:
 /// both searches are kept.
@@ -143,9 +203,7 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
     let player = h.build_unit(unit).player;
     let mut done = false;
     while !done && resource != 0 {
-        let class = h.build_unit(resource).unit_class;
-        let (tree, animal) = h.resource_class(class);
-        if !tree && animal == NO_ANIMAL && h.users_of(resource) >= h.mining_limit(player) as u32 {
+        if h.mine_full(player, resource) {
             rejected.push(resource);
             resource = search(h, &rejected);
         } else {
@@ -202,41 +260,33 @@ pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
 /// corner tiles, less those off the map or under a unit that is no citizen and does not let the gatherer pass,
 /// capped by the player's mining limit (the counts unsigned, as the original's).
 pub fn has_gather_room(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
-    let r = h.build_unit(resource);
-    let limit = if r.unit_type == UNIT_TYPE_FARM {
-        1u32
-    } else {
-        let sides = h.side_tiles(r.tile_x, r.tile_y, r.tile_size);
-        let corners = h.corner_tiles(r.tile_x, r.tile_y, r.tile_size);
-        let mut count = (sides.len() as u32).wrapping_mul(2).wrapping_add(corners.len() as u32);
-        for (x, y) in sides.into_iter().chain(corners) {
-            match h.map_tile_units(x, y) {
-                None => count = count.wrapping_sub(1),
-                Some(units) => {
-                    for other in units {
-                        if other == 0 {
-                            continue;
-                        }
-                        let category = h.build_unit(other).category;
-                        if category != CATEGORY_LAND_CITIZEN
-                            && category != CATEGORY_NAVAL_CITIZEN
-                            && !h.passable_by(other, unit)
-                        {
-                            count = count.wrapping_sub(1);
-                        }
+    let (r, users) = h.work_target(resource);
+    if r.unit_type == UNIT_TYPE_FARM {
+        return users < 1;
+    }
+    let sides = h.side_tiles(r.tile_x, r.tile_y, r.tile_size);
+    let corners = h.corner_tiles(r.tile_x, r.tile_y, r.tile_size);
+    let mut space = GatherSpace::around(sides.len(), corners.len());
+    for (x, y) in sides.into_iter().chain(corners) {
+        match h.map_tile_units(x, y) {
+            None => space.block(),
+            Some(units) => {
+                for other in units {
+                    if other == 0 {
+                        continue;
+                    }
+                    let category = h.build_unit(other).category;
+                    if category != CATEGORY_LAND_CITIZEN
+                        && category != CATEGORY_NAVAL_CITIZEN
+                        && !h.passable_by(other, unit)
+                    {
+                        space.block();
                     }
                 }
             }
         }
-        let player = h.build_unit(unit).player;
-        let mining = h.mining_limit(player) as u32;
-        if count < mining {
-            count
-        } else {
-            mining
-        }
-    };
-    h.users_of(resource) < limit
+    }
+    h.open_spot(unit, resource, space)
 }
 
 #[cfg(test)]
@@ -276,14 +326,11 @@ mod tests {
             self.log.push(format!("search {range} {kind} {}", taken.len()));
             self.footprint_units.iter().copied().find(|r| !taken.contains(r)).unwrap_or(0)
         }
-        fn resource_class(&mut self, class: u64) -> (bool, i32) {
-            (false, if class == 0x900 { NO_ANIMAL } else { 0 })
+        fn mine_full(&mut self, _player: u64, resource: u64) -> bool {
+            self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3
         }
-        fn mining_limit(&mut self, _p: u64) -> i32 {
-            3
-        }
-        fn users_of(&mut self, _r: u64) -> u32 {
-            self.users as u32
+        fn open_spot(&mut self, _worker: u64, _resource: u64, space: GatherSpace) -> bool {
+            space.available(self.users as u32, 3)
         }
         fn shuffle_units(&mut self, units: &mut [u64]) {
             units.reverse();
@@ -391,5 +438,48 @@ mod tests {
         assert!(!at_resource_spot(&mut w, 0xa, 0));
         *w.unit(0xa) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
         assert!(!at_resource_spot(&mut w, 0xa, 0x50));
+    }
+    #[test]
+    fn blocking_a_full_set_wraps_before_the_mining_limit() {
+        let mut space = GatherSpace::around(1, 1);
+        for _ in 0..3 {
+            space.block();
+        }
+        assert!(!space.available(0, 2));
+        space.block();
+        assert!(space.available(1, 2));
+        assert!(!space.available(2, 2));
+    }
+
+    #[test]
+    fn mine_capacity_uses_the_selected_player_and_rechecks_after_tile_callbacks() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(3);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 17;
+        class.fields.mAnimalID = NO_ANIMAL;
+        world.unit_classes_mut().insert(id, class);
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.fields.mMiningLimit = 1;
+        world.set_player(pid, player);
+        let p = world.player_handle(pid);
+        let mut resource = Box::new(crate::world::Unit::new(false));
+        resource.unit.mUnitClass = Some(id);
+        let (key, r) = world.units_mut().insert(resource, false);
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mPlayer = Some(pid);
+        worker.complex.mGatheredResource = Some(key);
+        let (_, h) = world.units_mut().insert(worker, true);
+        assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
+        assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(0)));
+        assert!(UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(1)));
+        world.units_mut().set_gathering(h, true);
+        assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
+        assert!(UnitStep::new(&mut world, r, false).mine_full(p));
+        assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(2)));
+        world.class_mut(id).unwrap().fields.mIsTree = true;
+        assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
     }
 }

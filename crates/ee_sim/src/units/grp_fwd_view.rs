@@ -5,18 +5,20 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::ffi::UnitLookup;
 use crate::units::goal_spec::resolve;
 use crate::units::uai_fwd_view::{action_changed, start_action};
+use crate::units::{group_host::GameGroups, group_obj::GroupHost};
 
 /// Resolve a command's unit and its related records before issuing an action.
 /// A missing actor still has a default tile for the town patrol search.
-struct Order<'a> {
-    world: &'a crate::World,
+pub(super) struct Order<'a> {
+    pub(super) world: &'a crate::World,
     handle: u64,
 }
 
 impl Order<'_> {
-    fn unit(&self) -> Option<&crate::world::Unit> {
+    pub(super) fn unit(&self) -> Option<&crate::world::Unit> {
         self.world.units().get_by_handle(self.handle)
     }
 
@@ -25,11 +27,7 @@ impl Order<'_> {
     }
 
     fn target(&self, id: u32) -> u64 {
-        if id == crate::units::host::EE_UNIT_ID_NONE {
-            0
-        } else {
-            self.world.unit_ids.resolve(id, false) as u64
-        }
+        self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
     }
 
     fn class(&self, handle: u64) -> u64 {
@@ -41,9 +39,9 @@ impl Order<'_> {
     }
 }
 
-fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
-    crate::units::ffi::with_resolved_id(id, false, |world, handle| {
-        let handle = if id == crate::units::host::EE_UNIT_ID_NONE { 0 } else { handle as u64 };
+pub(super) fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
+    GameGroups.inspect(|world, _| {
+        let handle = world.unit_ids.resolve(id, UnitLookup::Live) as u64;
         read(Order { world, handle })
     })
 }

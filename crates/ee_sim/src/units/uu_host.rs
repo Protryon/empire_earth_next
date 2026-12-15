@@ -241,9 +241,8 @@ impl UuHost for Game {
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
         crate::units::ucn_noted::facing_quarter(x, y)
     }
-    fn resource_users(&mut self, unit: u64) -> i32 {
-        // SAFETY: a live unit
-        crate::units::host_fwd::resource_users(unit)
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        super::step::UnitStep::live(unit, |step| step.farm_candidate(player, free_only))
     }
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         // SAFETY: the physics' generator

@@ -460,7 +460,7 @@ mod tests {
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
-            assert_eq!(w.unit_ids.resolve(id, false), unit as usize);
+            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit as usize);
         }
         let pl = w.player_by_handle_mut(p).unwrap();
         assert_eq!(pl.rts.mNextUniqueID, 0x81);

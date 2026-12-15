@@ -47,7 +47,7 @@ impl UnitIds {
         }
     }
 
-    pub(crate) fn resolve(&self, id: u32, referenced: bool) -> usize {
+    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> usize {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
         }
@@ -57,7 +57,7 @@ impl UnitIds {
             }
         }
         let live = self.live.get(&id).copied().unwrap_or(0);
-        if live != 0 || !referenced {
+        if live != 0 || matches!(lookup, UnitLookup::Live) {
             return live;
         }
         self.dying.iter().rev().find(|&&(key, _)| key == id).map_or(0, |&(_, unit)| unit)
@@ -83,17 +83,8 @@ pub fn ee_units_world_clearing(on: bool) {
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
 /// The registry may retain a deferred address, so validate membership in the same arena.
 pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
-    if id == crate::units::host::EE_UNIT_ID_NONE {
-        return None;
-    }
-    let handle = world.unit_ids.resolve(id, false);
+    let handle = world.unit_ids.resolve(id, UnitLookup::Live);
     world.units().get_by_handle(handle as u64)
-}
-
-/// Read an RTS id and its related records without releasing the World
-/// between resolving the registry entry and following the link.
-pub(super) fn with_resolved_id<R>(id: u32, referenced: bool, read: impl FnOnce(&crate::World, usize) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| read(w, w.unit_ids.resolve(id, referenced)))
 }
 
 /// Live lookups ignore invalidated units. A holder of a reference may keep
@@ -110,7 +101,7 @@ impl UnitLookup {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
         }
-        with_resolved_id(id, matches!(self, Self::Held), |_, handle| handle)
+        crate::world::game_hooks::with_world(|world| world.unit_ids.resolve(id, self))
     }
 }
 
@@ -447,10 +438,10 @@ mod tests {
         a.unit_ids.register(1, 123);
         b.unit_ids.register(1, 456);
         assert!(a.unit_ids.unregister(1, 123));
-        assert_eq!(a.unit_ids.resolve(1, true), 123);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 123);
         a.clear();
-        assert_eq!(a.unit_ids.resolve(1, true), 0);
-        assert_eq!(b.unit_ids.resolve(1, false), 456);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 0);
+        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), 456);
     }
 
     #[test]

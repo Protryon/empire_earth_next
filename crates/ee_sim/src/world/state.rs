@@ -112,7 +112,7 @@ pub struct World {
     /// Paused during load and when entering the scenario editor.
     pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
-    pub(crate) teams: crate::app::teams::Teams,
+    pub(crate) teams: std::sync::Arc<crate::app::teams::Teams>,
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
     pub(crate) formations: crate::formations::units::FormationStore,
     /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
@@ -220,7 +220,7 @@ impl Default for World {
             app_ghosts: Vec::new(),
             ghost_units_changed: false,
             sight_updates_enabled: true,
-            teams: Vec::new(),
+            teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Default::default(),
             rmap_space_terrain: 0,

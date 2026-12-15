@@ -603,15 +603,15 @@ impl CondHost for ClsGame {
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
         crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
     }
-    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
-        let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goals::game_time_now().wrapping_sub(start) >= ms
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+        self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        crate::units::waypoints::next_auto(unit)
+        self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
+            && crate::units::waypoints::can_advance_auto_path(unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(unit, check)

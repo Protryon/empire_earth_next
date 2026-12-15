@@ -825,10 +825,6 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     geometry::SCREEN_LINE.set(line);
 }
 
-pub(crate) fn improvement_stats(unit: i64) -> Option<ee_sim::ids::StatsHandle> {
-    r::try_with_unit(unit as usize, |u| u.unit.mStats).flatten()
-}
-
 pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
     let fields = r::read_unit(r::UnitKey::Handle(unit as usize), |world, u| {
         let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
@@ -837,10 +833,10 @@ pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
     ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
 }
 
-pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i32, attr: i32) -> String {
-    let handle = ee_sim::ids::StatsHandle::opt_u64(stats);
-    ee_sim::world::unit_class_upgrade::with_upgrade_class(handle, |up, class| {
-        let class = class?;
+pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32) -> String {
+    r::read_unit(unit, |world, u| {
+        let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        let class = world.class(up.class_id()?)?;
         let table = class.links.mImprovements;
         let table = (!table.is_null()).then(|| r::ref_of(table.as_ptr()));
         Some(ee_sim::units::improve::ee_units_improve_gain_records(
@@ -852,7 +848,6 @@ pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i
             attr,
         ))
     })
-    .flatten()
     .map(|gain| format!(" + {gain}"))
     .unwrap_or_default()
 }

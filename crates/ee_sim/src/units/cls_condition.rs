@@ -98,6 +98,8 @@ pub enum Focus {
     Unit,
     Terrain,
     Orders,
+    AutoWaypoint,
+    GoalClock(u64),
     Attack,
     Contact,
     Target(u64),
@@ -120,6 +122,8 @@ pub struct TriggerState {
     pub attack: Option<AttackGoal>,
     pub mine_depleted: bool,
     pub location_queued: bool,
+    pub auto_waypoint_queued: bool,
+    pub elapsed: u32,
     pub fighter_goal: bool,
     pub secondary_target: bool,
 }
@@ -182,9 +186,26 @@ impl TriggerState {
             });
             return TriggerState { herd, ..Default::default() };
         }
+        // Evaluating an active goal may replace it or change its start time.
+        // Read the original generation against the current simulation clock.
+        if let Focus::GoalClock(goal) = focus {
+            let start = crate::units::goal_obj::goal_start_time_in(world, goal);
+            let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+            return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
+        }
         // Orders are also available for simple units.
-        if matches!(focus, Focus::Orders) {
+        if matches!(focus, Focus::Orders | Focus::AutoWaypoint) {
             let Some(u) = world.units().get_by_handle(unit) else { return TriggerState::default() };
+            if matches!(focus, Focus::AutoWaypoint) {
+                let automatic = u
+                    .complex
+                    .mGoalState
+                    .is_some_and(|goal| crate::units::goals::auto_waypoint_in(world.goals(), goal.to_raw()));
+                return TriggerState {
+                    auto_waypoint_queued: automatic && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1),
+                    ..Default::default()
+                };
+            }
             return TriggerState {
                 location_queued: u.owned_goal_queue(0).is_some_and(|queue| {
                     queue.goals.iter().any(|&id| Goal::from_world(world, id).is_unforced_location())
@@ -241,7 +262,7 @@ impl TriggerState {
                     state.distance_squared = crate::units::unit_geom::distance_squared_to(&view, &other);
                 }
             }
-            Focus::Unit | Focus::Orders | Focus::Herd => {}
+            Focus::Unit | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
         }
         state
     }

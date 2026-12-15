@@ -39,11 +39,9 @@ impl GhostHost for Mock {
         assert!(self.locked.get());
         self.changed = on;
     }
-    fn count(&self) -> usize {
-        self.ghosts.len()
-    }
-    fn at(&self, i: usize) -> u64 {
-        self.ghosts[i]
+    fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
+        let tail = self.ghosts.get(i..).unwrap_or_default();
+        (self.ghosts.len(), std::array::from_fn(|n| tail.get(n).copied().unwrap_or(0)))
     }
     fn clear(&mut self) {
         assert!(self.locked.get());

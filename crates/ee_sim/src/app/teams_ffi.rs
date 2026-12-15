@@ -3,31 +3,31 @@
 
 use super::teams::{self, Teams};
 use crate::world::game_hooks::{with_world, with_world_mut};
-
-fn with_teams_read<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    with_world(f)
-}
+use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).
 pub fn count_in(world: &crate::World) -> usize {
     world.teams.len()
 }
 
-/// The HUD needs only the count. Victory checks also need members when
-/// exactly one team remains, even if the remaining team is empty.
-pub struct TeamSummary {
-    pub count: usize,
-    pub sole_team: Option<Vec<u32>>,
+/// Team membership and the matching save counters at a single instant.
+/// A subsequent diplomatic change copies the lists only if a reader still holds them.
+pub struct TeamSnapshot {
+    pub teams: Arc<Teams>,
+    pub area_ids: crate::units::player_areas::AreaIds,
 }
 
-pub fn summary() -> TeamSummary {
-    with_teams_read(|world| TeamSummary {
-        count: count_in(world),
-        sole_team: match world.teams.as_slice() {
-            [team] => Some(team.clone()),
+impl TeamSnapshot {
+    pub fn sole_team(&self) -> Option<&[u32]> {
+        match self.teams.as_slice() {
+            [team] => Some(team),
             _ => None,
-        },
-    })
+        }
+    }
+}
+
+pub fn snapshot() -> TeamSnapshot {
+    with_world(|world| TeamSnapshot { teams: Arc::clone(&world.teams), area_ids: world.area_ids })
 }
 
 /// Player slots for this team, empty when absent.
@@ -78,7 +78,7 @@ pub fn standings(team: Option<usize>, needed: u32) -> Vec<Standing> {
     if needed == 0 {
         return Vec::new();
     }
-    with_teams_read(|world| standings_in(world, team, needed as usize))
+    with_world(|world| standings_in(world, team, needed as usize))
 }
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
@@ -91,12 +91,6 @@ pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
 /// Borrow team membership in match order.
 pub fn all_in(world: &crate::World) -> &Teams {
     &world.teams
-}
-
-/// The world save header takes both the team lists and the running area
-/// counters before writing any fields to disk.
-pub fn save_snapshot() -> (Teams, crate::units::player_areas::AreaIds) {
-    with_teams_read(|w| (all_in(w).clone(), w.area_ids))
 }
 
 /// A Lua call must never skip the destructor of an owned team list. Keep
@@ -166,26 +160,28 @@ impl Stances {
 /// `EEWorld::AddAlliance`.
 pub fn ally_in(world: &mut crate::World, pair: (u32, u32)) {
     let s = Stances::from_world(world);
-    teams::add_alliance(&mut world.teams, pair.0, pair.1, &|x, y| s.enemy(x, y));
+    teams::add_alliance(Arc::make_mut(&mut world.teams), pair.0, pair.1, &|x, y| s.enemy(x, y));
 }
 
 /// `EEWorld::BreakAlliance`.
 pub fn break_alliance_in(world: &mut crate::World, pair: (u32, u32)) {
     let s = Stances::from_world(world);
-    teams::break_alliance(&mut world.teams, pair.0, pair.1, &|p| s.present(p), &|x, y| s.enemy(x, y));
+    teams::break_alliance(Arc::make_mut(&mut world.teams), pair.0, pair.1, &|p| s.present(p), &|x, y| s.enemy(x, y));
 }
 
 /// `EEWorld::RemovePlayerFromTeams`.
 pub fn remove_player_in(world: &mut crate::World, player: u32) {
     let s = Stances::from_world(world);
-    teams::remove_player(&mut world.teams, player, &|p| s.present(p), &|x, y| s.enemy(x, y));
+    teams::remove_player(Arc::make_mut(&mut world.teams), player, &|p| s.present(p), &|x, y| s.enemy(x, y));
 }
 
 /// Regroup the active players using their current stances.
 pub fn rebuild_in(world: &mut crate::World, player_count: u32) {
     let s = Stances::from_world(world);
     world.teams =
-        teams::rebuild(player_count, &|i| s.observer.get(i as usize).copied().unwrap_or(false), &|a, b| s.enemy(a, b));
+        Arc::new(teams::rebuild(player_count, &|i| s.observer.get(i as usize).copied().unwrap_or(false), &|a, b| {
+            s.enemy(a, b)
+        }));
 }
 
 /// Team edits requested by the game. A rebuild reads its players and installs
@@ -205,22 +201,27 @@ pub fn change(edit: TeamChange) {
         TeamChange::Break(a, b) => break_alliance_in(world, (a, b)),
         TeamChange::Remove(p) => remove_player_in(world, p),
         TeamChange::Rebuild(n) => rebuild_in(world, n),
-        TeamChange::Append(teams) => world.teams.extend(teams),
+        TeamChange::Append(teams) => Arc::make_mut(&mut world.teams).extend(teams),
         TeamChange::Clear => clear_in(world),
     });
 }
 
 /// Clear the teams for a new game or world reset.
 pub fn clear_in(world: &mut crate::World) {
-    world.teams.clear();
+    if let Some(teams) = Arc::get_mut(&mut world.teams) {
+        teams.clear();
+    } else {
+        world.teams = Arc::default();
+    }
 }
 
 /// Replace a team in the supplied world, allowing empty slots before it.
 pub fn set_team_in(world: &mut crate::World, team: usize, players: &[u32]) {
-    if team >= world.teams.len() {
-        world.teams.resize(team + 1, Vec::new());
+    let teams = Arc::make_mut(&mut world.teams);
+    if team >= teams.len() {
+        teams.resize(team + 1, Vec::new());
     }
-    world.teams[team] = players.to_vec();
+    teams[team] = players.to_vec();
 }
 
 #[cfg(test)]
@@ -232,8 +233,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut present = [false; PLAYERS];
         present[1..=3].fill(true);
-        world.teams = vec![vec![2, 3], vec![1, 0, 4, 3, u32::MAX], vec![1, 2, 3, 2]];
-        world.teams.extend((0..29).map(|_| vec![2, 1]));
+        world.teams = Arc::new(vec![vec![2, 3], vec![1, 0, 4, 3, u32::MAX], vec![1, 2, 3, 2]]);
+        Arc::make_mut(&mut world.teams).extend((0..29).map(|_| vec![2, 1]));
         let page = Allies::read(&world, 1, &present, 0);
         assert!(page.more);
         assert_eq!(&page.slots[..4], &[3, 2, 3, 2]);
@@ -247,15 +248,16 @@ mod tests {
     fn the_store_answers_count_players_and_membership() {
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
-        assert_eq!(summary().count, 2);
-        assert_eq!(summary().sole_team, None);
+        assert_eq!(snapshot().teams.len(), 2);
+        assert_eq!(snapshot().sole_team(), None);
         assert!(standings(None, 0).is_empty());
-        with_teams_read(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
-        assert_eq!(save_snapshot().0, vec![vec![1, 3], vec![2]]);
+        with_world(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
+        let saved = snapshot();
         change(TeamChange::Clear);
-        assert_eq!(summary().count, 0);
+        assert!(snapshot().teams.is_empty());
+        assert_eq!(*saved.teams, vec![vec![1, 3], vec![2]]);
         change(TeamChange::Append(vec![vec![]]));
-        assert_eq!(summary().sole_team, Some(vec![]));
+        assert_eq!(snapshot().sole_team(), Some([].as_slice()));
         change(TeamChange::Clear);
     }
 
@@ -307,17 +309,17 @@ mod tests {
         }
         rebuild_in(&mut world, 5);
         let expected = teams::rebuild(5, &|p| p == 4, &|a, b| (a == 3) != (b == 3));
-        assert_eq!(world.teams, expected);
-        assert_eq!(world.teams, [vec![3], vec![1, 2]]);
+        assert_eq!(*world.teams, expected);
+        assert_eq!(*world.teams, [vec![3], vec![1, 2]]);
         let one = PlayerId::new(1).unwrap();
         world.player_mut(one).unwrap().saved.mEnemies[2] = 1;
         break_alliance_in(&mut world, (1, 2));
-        assert_eq!(world.teams, [vec![3], vec![2], vec![1]]);
+        assert_eq!(*world.teams, [vec![3], vec![2], vec![1]]);
         world.player_mut(one).unwrap().saved.mEnemies[2] = 0;
         ally_in(&mut world, (1, 2));
-        assert_eq!(world.teams, expected);
+        assert_eq!(*world.teams, expected);
         remove_player_in(&mut world, 3);
-        assert_eq!(world.teams, [vec![1, 2]]);
+        assert_eq!(*world.teams, [vec![1, 2]]);
         let stances = Stances::from_world(&world);
         assert!(!stances.present(0) && !stances.present(17) && !stances.present(400));
     }
