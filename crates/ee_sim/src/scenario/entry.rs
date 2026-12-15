@@ -737,7 +737,8 @@ pub mod game {
         location: &mut [f32; 2],
         random: bool,
     ) -> bool {
-        let (obj_fields, record) = store::current_lists(|lists| {
+        let (obj_fields, record) = scene.owner().inspect(|world| {
+            let lists = store::ScenarioLists::new(world.scenario(), scene.manager());
             let fields = lists.object_by_id(elem_id(o)).expect("live object").mFields;
             let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
             (fields, area)
@@ -1006,10 +1007,10 @@ pub mod game {
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
         view: crate::world::WorldView<'_>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
     ) {
-        let scene =
-            v::ScenarioContext { view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) };
+        let scene = v::ScenarioContext::live(view, owner, shared);
         let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), scene);
         crate::scenario::round::update(&mut host);
     }
@@ -1034,11 +1035,11 @@ pub mod game {
 
     pub fn prepare_and_apply_pending<G: ScenarioGame>(
         view: crate::world::WorldView<'_>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
         prepare: bool,
     ) {
-        let scene =
-            v::ScenarioContext { view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) };
+        let scene = v::ScenarioContext::live(view, owner, shared);
         if prepare {
             prepare_manager::<G>(scene);
         }

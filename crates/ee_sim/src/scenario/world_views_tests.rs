@@ -256,7 +256,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert!(matching_player_units(arena, None, &[1], &filter).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
-    assert_eq!(unit_tile(soldier as u64), (1, 1));
+    assert_eq!(read_world(|world| unit_tile(world, soldier as u64)), (1, 1));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;

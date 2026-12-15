@@ -1447,6 +1447,7 @@ pub(crate) mod direct {
             let view = scope.view().expect("live scenario world");
             ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
                 view,
+                scope.owner.expect("live scenario owner"),
                 shared,
                 !crate::screens::ui_objects::in_scenario_editor(),
             );

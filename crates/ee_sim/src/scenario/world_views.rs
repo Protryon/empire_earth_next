@@ -406,8 +406,8 @@ pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     (r.mL195610 as i32, r.mL195614 as i32)
 }
 
-pub(super) fn unit_tile(handle: u64) -> (i32, i32) {
-    read_unit(handle, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+pub(super) fn unit_tile(world: &crate::World, handle: u64) -> (i32, i32) {
+    world.units().get_by_handle(handle).map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
 }
 
 pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
@@ -539,6 +539,9 @@ pub(super) fn read_from(
 /// stable world address and read individual fields at the point of use.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
+    // Only live triggers and pending effects access the unit arena.
+    // Media, text and snapshot contexts can run without a live world.
+    pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
@@ -549,6 +552,62 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
+    #[cfg(not(test))]
+    pub(super) fn live(
+        view: WorldView<'w>,
+        owner: &'w dyn crate::world::game_hooks::GameWorld,
+        shared: &'w crate::world::game_hooks::SharedWorld,
+    ) -> Self {
+        Self { owner: Some(owner), view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) }
+    }
+    pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
+        self.owner.expect("live scenario effect requires its session owner")
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn saved_unit<R>(self, id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
+        self.owner().inspect(|world| {
+            let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
+            inspect(world, handle)
+        })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn complex<R>(
+        self,
+        source: impl Into<ScenarioUnit>,
+        inspect: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R,
+    ) -> Option<R> {
+        self.owner().inspect(|world| {
+            let (handle, id) = source.into().complex_in(world)?;
+            world.units().get(id).map(|unit| inspect(world, handle, unit))
+        })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn edit_complex(
+        self,
+        source: impl Into<ScenarioUnit>,
+        edit: impl FnOnce(&mut crate::world::unit::Unit),
+    ) {
+        self.owner().update(|world| {
+            let Some((_, id)) = source.into().complex_in(world) else { return };
+            if let Some(unit) = world.units_mut().get_mut(id) {
+                edit(unit);
+            }
+        });
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn complex_unit(self, id: u32) -> u64 {
+        self.complex(ScenarioUnit::PlayerBucket(id), |_, handle, _| handle).unwrap_or_default()
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn tile<R>(self, x: i32, y: i32, inspect: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
+        self.owner().inspect(|world| world.map()?.tile(x.into(), y.into()).map(inspect))
+    }
+
     pub fn capturing(self) -> bool {
         self.recording.is_some_and(crate::app::capture::Recording::active)
     }
@@ -891,7 +950,12 @@ fn scenario_draws_only_advance_the_selected_session() {
     let a = crate::World::new();
     let b = crate::World::new();
     let expected = ee_base::random::RandomStream::default();
-    let ctx = ScenarioContext { view: None, random: Some(&a.shared.random), recording: Some(&a.shared.recording) };
+    let ctx = ScenarioContext {
+        owner: None,
+        view: None,
+        random: Some(&a.shared.random),
+        recording: Some(&a.shared.recording),
+    };
     let before = b.shared.random.seed();
     assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));
     assert_eq!(a.shared.random.seed(), expected.seed());

@@ -1267,7 +1267,11 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
         let shared = object(p).shared.clone();
         ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
-            manager, difficulty, view, &shared,
+            manager,
+            difficulty,
+            view,
+            frame.owner,
+            &shared,
         );
     }
     let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };

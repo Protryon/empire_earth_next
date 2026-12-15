@@ -293,7 +293,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::tech_native::technology_available(player, technology)
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::object_unit)
+        self.scene.saved_unit(id, crate::scenario::world_views::object_unit)
     }
 
     fn continent_center(&mut self, continent: i32) -> (i32, i32) {
@@ -302,35 +302,39 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
-        crate::scenario::world_views::read_world(|w| {
-            let t =
-                crate::units::player_lists::town_area_in(w, self.scene.player(player as usize)?, town as u32 as usize)?;
-            Some((t.hull_center.x, t.hull_center.y))
-        })
-        .unwrap_or_default()
+        self.scene
+            .owner()
+            .inspect(|w| {
+                let t = crate::units::player_lists::town_area_in(
+                    w,
+                    self.scene.player(player as usize)?,
+                    town as u32 as usize,
+                )?;
+                Some((t.hull_center.x, t.hull_center.y))
+            })
+            .unwrap_or_default()
     }
 
     fn context_tile(&mut self) -> (i32, i32) {
-        crate::scenario::world_views::unit_tile(self.ctx.host().unit as u64)
+        self.scene.owner().inspect(|world| crate::scenario::world_views::unit_tile(world, self.ctx.host().unit as u64))
     }
 
     fn previous_tile(&mut self) -> (i32, i32) {
-        crate::scenario::world_views::read_complex(self.ctx.host().unit as u64, |_, _, u| {
-            (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32)
-        })
-        .unwrap_or_default()
+        self.scene
+            .complex(self.ctx.host().unit as u64, |_, _, u| (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32))
+            .unwrap_or_default()
     }
 
     fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
         // Object-parent recursion and RNG both run outside this borrow.
-        super::world_views::read_world(|world| {
-            super::object::eligible_classes(&mut super::world_views::Catalog(world), family)
-        })
+        self.scene
+            .owner()
+            .inspect(|world| super::object::eligible_classes(&mut super::world_views::Catalog(world), family))
     }
 
     fn rebuild_player_units(&mut self, players: &[i32], filter: &super::object::EeScenarioObjectFilter) {
         let object = super::entry::opt_elem_id(self.ctx.host().object).expect("live scenario object");
-        super::world_views::write_world(|world| {
+        self.scene.owner().update(|world| {
             let ids = super::world_views::matching_player_units(world, self.scene.view, players, filter);
             let target =
                 world.scenario_mut().element_mut(object).and_then(|o| o.as_object_mut()).expect("live scenario object");
@@ -343,20 +347,20 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        crate::scenario::world_views::read_saved_unit(id, |world, handle| {
+        self.scene.saved_unit(id, |world, handle| {
             world.units().get_by_handle(handle).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
         })
     }
 
     fn line_of_sight(&mut self, id: i32) -> f32 {
-        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::line_of_sight)
+        self.scene.saved_unit(id, crate::scenario::world_views::line_of_sight)
     }
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
         use super::lists::ScenarioElementKind;
         let view = self.scene.view.expect("placement world");
         let manager = self.scene.manager().expect("placement manager");
-        super::world_views::read_world(|world| {
+        self.scene.owner().inspect(|world| {
             let store = world.scenario();
             let id =
                 store.manager(manager).expect("live manager").lists.list(ScenarioElementKind::Objects)[object as usize];
@@ -366,21 +370,20 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        let unit = crate::scenario::world_views::read_saved_unit(id, |_, unit| unit);
+        let unit = self.scene.saved_unit(id, |_, unit| unit);
         let (mut tx, mut ty) = (0, 0);
         crate::units::uu_adapt::ee_units_uu_footprint_distance(unit, x, y, &mut tx, &mut ty)
     }
 
     fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        let (unit, other) = crate::scenario::world_views::read_saved_unit(id, |world, unit| {
-            (unit, crate::units::uu_cases::world_unit_in(world, other as u32))
-        });
+        let (unit, other) =
+            self.scene.saved_unit(id, |world, unit| (unit, crate::units::uu_cases::world_unit_in(world, other as u32)));
         let (mut x, mut y) = (0, 0);
         crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(unit, other, &mut x, &mut y);
         (x, y)
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        crate::scenario::world_views::read_tile(x, y, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        self.scene.tile(x, y, crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
@@ -429,7 +432,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             }
             PlayerChange::PendingPopulation(id, amount) => {
                 let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                crate::scenario::world_views::write_world(|world| {
+                self.scene.owner().update(|world| {
                     let manager = crate::scenario::entry::current_manager_in(world).expect("live manager");
                     crate::scenario::read_compose::pending_population(
                         world.scenario_mut(),
@@ -499,10 +502,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::entry::area_center::<G>(self.scene, index)
     }
     fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-        crate::scenario::world_views::read_tile(x, y, crate::world::Tile::height)
+        self.scene.tile(x, y, crate::world::Tile::height)
     }
     fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
-        crate::scenario::world_views::read_saved_unit(id as i32, crate::scenario::world_views::flare_tile)
+        self.scene.saved_unit(id as i32, crate::scenario::world_views::flare_tile)
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
@@ -525,20 +528,22 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         G::weather(tiles, graphic)
     }
     fn place_graphic(&mut self, graphic: usize, (x, y): (i32, i32)) {
-        use crate::scenario::world_views::{placement_point, read_tile};
-        let point = read_tile(x, y, |tile| placement_point(x, y, tile.height(), tile.terrain_type()))
+        use crate::scenario::world_views::placement_point;
+        let point = self
+            .scene
+            .tile(x, y, |tile| placement_point(x, y, tile.height(), tile.terrain_type()))
             .unwrap_or_else(|| placement_point(x, y, 0., 0));
         self.ctx.run_state_mut().expect("effect run").mPoint = point;
         G::placed(&point, graphic);
     }
     fn graphic_between(&mut self, graphic: usize, ids: [u32; 2]) {
-        let units = crate::scenario::world_views::read_saved_unit(ids[0] as i32, |world, first| {
-            [first, crate::units::uu_cases::world_unit_in(world, ids[1])]
-        });
+        let units = self
+            .scene
+            .saved_unit(ids[0] as i32, |world, first| [first, crate::units::uu_cases::world_unit_in(world, ids[1])]);
         G::between(units, graphic)
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
-        G::on_unit(crate::scenario::world_views::read_saved_unit(id as i32, |_, unit| unit), graphic)
+        G::on_unit(self.scene.saved_unit(id as i32, |_, unit| unit), graphic)
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         crate::scenario::world_views::effect_unit(id)
