@@ -105,10 +105,11 @@ impl Writer for Context {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let unit = self.unit;
-        let n = with_unit(unit, |u| u.complex.mCitizenBuildQueue.len()).unwrap_or_default();
-        dop_save::citizens(self, n, |slot| {
-            crate::world::game_hooks::with_world(|w| dop_save::citizen_id(w, unit, slot))
+        let counts = self
+            .project(|w, u| Some(dop_save::citizen_count(w, &u.complex_fields().mCitizenBuildQueue)))
+            .unwrap_or_default();
+        dop_save::citizens(self, counts, |ctx, slot| {
+            ctx.project(|w, u| dop_save::citizen_id(w, u.complex_fields().mCitizenBuildQueue[slot]))
         })
     }
     fn save_waypoints(&mut self) -> i32 {
@@ -221,22 +222,28 @@ impl Loader for Context {
     fn start_action(&mut self, action: u32) {
         let unit = self.unit;
         if let Some(value) = saved_action(action, |id| {
-            with_unit(unit, |u| u.unit.mUnitClass.is_some()).unwrap_or(false)
-                && crate::units::goal_fwd_view::find_action(crate::units::uai_fwd_view::class_of(unit), i64::from(id))
-                    != 0
+            self.project(|world, u| {
+                let script = u.class_in(world)?.unit_class().links.mAIScript.raw() as u64;
+                Some(crate::units::script::find_action_in(&world.scripts, script, id as i32) != 0)
+            })
+            .unwrap_or(false)
         }) {
             crate::units::cu_body::start_action(&mut Game::default(), unit, value);
         }
     }
     fn release_attacker(&mut self) {
-        if let Some(id) = with_unit(self.unit, |u| u.complex.mLastAttacker).flatten() {
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        if let Some(handle) =
+            self.project(|w, u| u.complex_fields().mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or_default()))
+        {
+            crate::units::cu_fwd_view::unit_dereference(handle);
         }
         self.edit(UnitEdit::ClearLastAttacker);
     }
     fn release_owner(&mut self) {
-        if let Some(id) = with_unit(self.unit, |u| u.complex.mOwner).flatten() {
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        if let Some(handle) =
+            self.project(|w, u| u.complex_fields().mOwner.map(|id| w.units().handle_of(id).unwrap_or_default()))
+        {
+            crate::units::cu_fwd_view::unit_dereference(handle);
         }
         self.edit(UnitEdit::ClearOwner);
     }

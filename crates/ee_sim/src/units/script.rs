@@ -368,14 +368,16 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
-    crate::world::game_hooks::with_world(|w| {
-        w.scripts
-            .by_name
-            .values()
-            .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
-            .and_then(|s| s.actions.get(&id))
-            .map_or(0, |a| action_addr(a))
-    })
+    crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
+}
+
+pub(crate) fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
+    scripts
+        .by_name
+        .values()
+        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
+        .and_then(|s| s.actions.get(&id))
+        .map_or(0, |a| action_addr(a))
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
