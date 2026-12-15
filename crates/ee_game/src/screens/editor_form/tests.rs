@@ -141,6 +141,9 @@ impl EditorFormHost for Rec {
         0x100
     }
 
+    fn preview_placement(&mut self, _session: &ee_sim::world::game_hooks::SharedWorld) {
+        self.log.push("preview placement".into());
+    }
     fn load_thread(&mut self, _session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
         self.next += 1;
         self.log.push(format!("LoadThread {:?} -> {:#x}", [0; 4], 0x200 + self.next));
@@ -278,13 +281,14 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     form.copy_data(&mut host);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);
-    assert!(host.log[0].starts_with("840 "));
+    assert_eq!(host.log[0], "preview placement");
     assert!(host.log[1].starts_with("821 0x300"));
     assert!(host.log[2].starts_with("842 0x44"));
     form.model().current_tab = 5;
     host.log.clear();
     form.copy_data(&mut host);
     assert_eq!(host.log.len(), 2);
+    assert_eq!(host.log[0], "preview placement");
     assert!(host.log[1].starts_with("821 "));
 }
 

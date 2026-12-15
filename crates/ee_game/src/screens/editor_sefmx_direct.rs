@@ -210,10 +210,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 crate::screens::game_actions_ffi::ee_screens_ga_set_location(fields, i[0], i[1])
             });
         }
-        EE_SCREENS_SEFMX_PREVIEW_PLACEMENT => crate::gamecpp::ghost_preview::preview_at(
-            None,
-            ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        ),
         EE_SCREENS_SEFMX_SCROLL_UPDATE => {
             let at = crate::gamecpp::msg_direct::mouse_position();
             with_fields(p[0], |fields| {

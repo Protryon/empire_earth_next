@@ -153,8 +153,6 @@ pub const EE_SCREENS_SEFMX_FORM_OPEN: u32 = 149;
 /// `new EESEARust(kSEAExit)`; `gUserInterface->PostAction(p0)`.
 pub const EE_SCREENS_SEFMX_NEW_EXIT_ACTION: u32 = 151;
 pub const EE_SCREENS_SEFMX_POST_ACTION: u32 = 152;
-/// Update the placement preview at the current mouse position.
-pub const EE_SCREENS_SEFMX_PREVIEW_PLACEMENT: u32 = 153;
 /// The edge scroll p0's `Update(gMouse->mPosition)`.
 pub const EE_SCREENS_SEFMX_SCROLL_UPDATE: u32 = 155;
 /// `gISKeyboard->GetEntity(key i0, sSefxKey)`, its `JustPressed()`, `GetValue() != 0`.
@@ -529,7 +527,6 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             on(x, EE_SCREENS_SEFMX_DEREF_ACTION, a, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT => on(x, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT, 0, 0),
         EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),
         EE_SCREENS_SEFM_OP_KEY => {
             st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none);
