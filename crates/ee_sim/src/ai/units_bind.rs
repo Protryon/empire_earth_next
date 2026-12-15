@@ -340,36 +340,38 @@ impl<'t> Game<'t> {
 
     /// `EECPUnitsKnown`: a unit the player may know of
     fn known(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
-        s.read(|world, state| {
-            let forwarded = state.forward_id(id);
-            let live = self.alive_in(world, forwarded);
-            let u = if let Some(unit) = live {
-                unit
-            } else {
-                if let Some(p) = self.pending_in(world, forwarded) {
-                    if p.class_in(world).is_some() && p.complex_unit_handle_in(world) != 0 {
-                        return Some(p); // The player's own foundation may still lack an owner.
-                    }
+        s.read(|world, state| self.known_in(world, state, id))
+    }
+
+    fn known_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitView<'t>> {
+        let forwarded = state.forward_id(id);
+        let live = self.alive_in(world, forwarded);
+        let u = if let Some(unit) = live {
+            unit
+        } else {
+            if let Some(p) = self.pending_in(world, forwarded) {
+                if p.class_in(world).is_some() && p.complex_unit_handle_in(world) != 0 {
+                    return Some(p); // The player's own foundation may still lack an owner.
                 }
-                // A worked mine can have zero hit points. Use the original id.
-                self.lookup_in(world, id).filter(|u| u.valid())?
-            };
-            let class = u.class_in(world)?;
-            let owner = u.player_in(world);
-            let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
-            if self.is_resource(&u, owner) {
-                return tile().is_some_and(|t| self.tile_explored(&t)).then_some(u);
             }
-            if live.is_none() || projectile_class(Some(class)) {
-                return None;
-            }
-            let mine = owner.is_some_and(|p| p.handle() == self.me.handle());
-            if !mine && u.complex_unit_in(world).is_some_and(|c| contained(world, &c)) {
-                return None;
-            }
-            let ally = owner.is_some_and(|p| p.handle() != self.gaia() && self.is_ally(&p));
-            (mine || ally || tile().is_some_and(|t| self.tile_seen(&t))).then_some(u)
-        })
+            // A worked mine can have zero hit points. Use the original id.
+            self.lookup_in(world, id).filter(|u| u.valid())?
+        };
+        let class = u.class_in(world)?;
+        let owner = u.player_in(world);
+        let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+        if self.is_resource(&u, owner) {
+            return tile().is_some_and(|t| self.tile_explored(&t)).then_some(u);
+        }
+        if live.is_none() || projectile_class(Some(class)) {
+            return None;
+        }
+        let mine = owner.is_some_and(|p| p.handle() == self.me.handle());
+        if !mine && u.complex_unit_in(world).is_some_and(|c| contained(world, &c)) {
+            return None;
+        }
+        let ally = owner.is_some_and(|p| p.handle() != self.gaia() && self.is_ally(&p));
+        (mine || ally || tile().is_some_and(|t| self.tile_seen(&t))).then_some(u)
     }
 }
 
@@ -379,11 +381,6 @@ fn category(u: &UnitView<'_>) -> u64 {
 
 fn projectile_class(class: Option<ClassView<'_>>) -> bool {
     class.is_some_and(|c| matches!(c.category(), 9 | 0xb | 0xc | 0x14))
-}
-
-/// `EECPUnitsIsProjectile`
-fn is_projectile(u: &UnitView<'_>) -> bool {
-    projectile_class(u.class())
 }
 
 fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
@@ -1252,8 +1249,7 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_table(result);
     }
     for k in 0..n {
-        let id = s.with(|st| st.ids[k]);
-        let Some(u) = g.known(s, id) else { continue };
+        let Some(u) = s.read(|world, st| g.known_in(world, st, st.ids[k])) else { continue };
         push_record(l, &g, s, &u);
         let record = l.get_top();
         for f in 1..=fields {
@@ -1444,13 +1440,9 @@ fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let n = read_ids(l, 1, s);
     charge(l, s, COST_CALL + n as i64 * COST_FIELD);
-    let mut sum: i64 = 0;
-    for k in 0..n {
-        let id = s.with(|st| st.ids[k]);
-        if let Some(u) = g.known(s, id) {
-            sum += strength(&u) as i64;
-        }
-    }
+    let sum: i64 = s.read(|world, st| {
+        st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u))).sum()
+    });
     l.push_integer(sum as i64);
     1
 }
@@ -1765,35 +1757,6 @@ fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
     c.stats().map(|s| s.upgrade().fields.mMaxVelocity)
 }
 
-/// `EECPUnitsMobile`
-fn mobile(c: &UnitView<'_>) -> bool {
-    !c.class().is_some_and(|k| is_building(&k)) && stats_velocity(c).is_some_and(|v| v > 0.0)
-}
-
-/// `EECPUnitsCanAttack`: mobile or armed, or a missile base holding its ICBM
-fn can_attack(g: &Game<'_>, c: &UnitView<'_>) -> bool {
-    if mobile(c) || armed(c) {
-        return true;
-    }
-    (0..c.cargo_len())
-        .any(|i| g.unit(c.cargo_handle(i)).and_then(|k| k.class()).is_some_and(|k| k.family() == FAMILY_ICBM))
-}
-
-fn citizen(c: &UnitView<'_>) -> bool {
-    let k = category(c);
-    k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN
-}
-
-fn built_building(c: &UnitView<'_>) -> bool {
-    c.class().is_some_and(|k| is_building(&k)) && c.is_built()
-}
-
-fn gate_piece(c: &UnitView<'_>) -> bool {
-    use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-    c.class()
-        .is_some_and(|k| k.category() < 256 && EE_UNIT_CLASS_KINDS[k.category() as usize] & EE_CLASS_KIND_GATE != 0)
-}
-
 #[derive(Clone, Copy)]
 enum Test {
     Any,
@@ -1804,49 +1767,66 @@ enum Test {
     Gate,
 }
 
-fn passes_test(g: &Game<'_>, c: &UnitView<'_>, t: Test) -> bool {
+fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'_>>, t: Test) -> bool {
+    let mobile = || !class.is_some_and(|k| is_building(&k)) && stats_velocity(c).is_some_and(|v| v > 0.0);
     match t {
         Test::Any => true,
-        Test::Mobile => mobile(c),
-        Test::CanAttack => can_attack(g, c),
-        Test::Citizen => citizen(c),
-        Test::Building => built_building(c),
-        Test::Gate => gate_piece(c),
+        Test::Mobile => mobile(),
+        Test::CanAttack => {
+            // A missile base can also attack while holding its ICBM.
+            mobile()
+                || armed(c)
+                || (0..c.cargo_len()).any(|i| {
+                    c.cargo_id(i)
+                        .and_then(|id| UnitView::from_world_id(world, id))
+                        .and_then(|cargo| cargo.class_in(world))
+                        .is_some_and(|k| k.family() == FAMILY_ICBM)
+                })
+        }
+        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
+        Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
+        Test::Gate => {
+            use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+            class.is_some_and(|k| {
+                k.category() < 256 && EE_UNIT_CLASS_KINDS[k.category() as usize] & EE_CLASS_KIND_GATE != 0
+            })
+        }
     }
 }
 
-/// `EECPUnitsOwnUnits`: `ids` -> `ids2`, the player's own living units on the map (or inside, with `inside`)
-/// that pass the test -> the first reason one failed
-fn own_units(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> i32 {
-    let n = s.with_mut(|st| {
-        st.ids2.clear();
-        st.ids.len()
-    });
+/// No command fires until the whole selection has been filtered. Record
+/// the first refusal but keep later eligible ids in their original order.
+fn own_units(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> (i32, i32) {
+    let mut selected = s.with_mut(|st| std::mem::take(&mut st.ids2));
+    selected.clear();
     let mut reason = OK;
-    for k in 0..n {
-        let id = s.with(|st| st.ids[k]);
-        let Some(c) = g.own(s, id).filter(|c| !is_projectile(c)) else {
-            if reason == OK {
-                reason = NOT_OWN;
+    s.read(|world, st| {
+        for &id in &st.ids {
+            let unit = g.own_in(world, st, id).map(|c| (c, c.class_in(world)));
+            let Some((c, class)) = unit.filter(|(_, class)| !projectile_class(*class)) else {
+                if reason == OK {
+                    reason = NOT_OWN;
+                }
+                continue;
+            };
+            if c.complex_fields().mIsDisabled
+                || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
+                || !passes_test(world, &c, class, test)
+            {
+                if reason == OK {
+                    reason = CANNOT_DO;
+                }
+                continue;
             }
-            continue;
-        };
-        let disabled: bool = c.complex_fields().mIsDisabled;
-        if disabled || (!inside && (c.container_handle() != 0 || c.tile_xy().0 == NO_TILE)) || !passes_test(g, &c, test)
-        {
-            if reason == OK {
-                reason = CANNOT_DO;
+            let cid = c.id() as i32;
+            if !selected.contains(&cid) {
+                selected.push(cid);
             }
-            continue;
         }
-        let cid = c.id() as i32;
-        s.with_mut(|st| {
-            if !st.ids2.contains(&cid) {
-                st.ids2.push(cid);
-            }
-        });
-    }
-    reason
+    });
+    let n = selected.len() as i32;
+    s.with_mut(|st| st.ids2 = selected);
+    (reason, n)
 }
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
@@ -1878,8 +1858,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
     }
     let n = s.with(|st| st.ids2.len());
     for k in 0..n {
-        let id = s.with(|st| st.ids2[k]);
-        let c = g.own(s, id);
+        let c = s.read(|world, st| g.own_in(world, st, st.ids2[k]));
         if let Some(c) = c {
             // Re-read the group each time. Group updates can call back into the game.
             let group = g.me.player().objects.mActiveGroup.cast();
@@ -1897,8 +1876,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
 fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, verb: &str) -> Option<i32> {
     let ids_count = read_ids(l, 1, s) as i64;
     charge(l, s, COST_COMMAND + ids_count * COST_ORDERED);
-    let reason = own_units(g, s, inside, test);
-    let ids2_len = s.with(|st| st.ids2.len() as i32);
+    let (reason, ids2_len) = own_units(g, s, inside, test);
     if ids2_len == 0 {
         let r = if reason == OK { BAD_ARGUMENT } else { reason };
         trace_cmd(g, s, verb, r, 0, 0, 0);
