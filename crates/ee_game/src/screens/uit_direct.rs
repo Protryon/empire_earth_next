@@ -424,8 +424,10 @@ pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
     !rec.o.mMedia.is_null()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
-pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
-    ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
+pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 {
+    rec.owner.map_or(0.0, |owner| {
+        owner.inspect(std::panic::Location::caller(), |world| world.unit_classes().damage_factor(a as i32, b as i32))
+    })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
     rec.o.mPicked.is_some()

@@ -1637,7 +1637,7 @@ shims! {
     fn md_can_be_attacked(rec: &FormCallHead) -> bool = ui14a_direct::md_can_be_attacked;
     fn md_has_picked(rec: &FormCallHead) -> bool = uit_direct::md_has_picked;
     fn md_in_wonder_set(rec: &FormCallHead) -> bool = ui14a_direct::md_in_wonder_set;
-    fn md_damage(a: i64, b: i64) -> f32 = uit_direct::md_damage;
+    fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 = uit_direct::md_damage;
     fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     fn md_in_range_set(value: bool) = obj_direct::md_in_range_set;
     fn md_can_convert(rec: &FormCallHead, unit: i64) -> bool = ui15a_direct::md_can_convert;
