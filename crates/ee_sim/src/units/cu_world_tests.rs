@@ -536,3 +536,54 @@ fn borrowed_growth_caps_a_small_sphere_but_preserves_nan_and_missing_spheres() {
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mGrowth, cx.mCollisionRadius), (1.25, 0.25));
 }
+
+#[test]
+fn held_units_recheck_the_slot_after_clearing_a_reciprocal_link() {
+    use crate::world::Unit;
+    let mut w = crate::World::new();
+    let mut insert = || w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (owner, _) = insert();
+    let (a, first) = insert();
+    let (b, last) = insert();
+    let (c, replacement) = insert();
+    let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
+    cx.mHeldUnits = vec![Some(a), None, Some(b)];
+    cx.mFireEffect.mValue = 23;
+    w.units_mut().get_mut(b).unwrap().complex.mHolder = Some(owner);
+    let pending = HeldRelease::next(&mut w, owner, usize::MAX, true).unwrap();
+    assert_eq!((pending.index, pending.target, pending.reciprocal), (2, last, Some(b)));
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits[2] = Some(c);
+    assert_eq!(pending.clear_holder(&mut w), replacement);
+    assert!(w.units().get(b).unwrap().complex.mHolder.is_none());
+    let pending = HeldRelease::next(&mut w, owner, pending.index, true).unwrap();
+    assert_eq!((pending.index, pending.target, pending.reciprocal), (0, first, None));
+    assert_eq!(w.units().get(owner).unwrap().complex.mFireEffect.mValue, 23);
+    assert!(HeldRelease::next(&mut w, owner, pending.index, true).is_none());
+    let cx = &w.units().get(owner).unwrap().complex;
+    assert!(cx.mHeldUnits.is_empty());
+    assert_eq!(cx.mFireEffect.mValue, 0);
+}
+
+#[test]
+fn a_replacement_unit_in_the_same_slot_is_never_released() {
+    use crate::world::Unit;
+    let mut w = crate::World::new();
+    let (owner, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (held, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits.push(Some(held));
+    w.units_mut().get_mut(held).unwrap().complex.mHolder = Some(owner);
+    let pending = HeldRelease::next(&mut w, owner, usize::MAX, false).unwrap();
+    w.units_mut().remove(held);
+    let mut u = Box::new(Unit::new(true));
+    u.complex.mHolder = Some(owner);
+    let (next, _) = w.units_mut().insert(u, true);
+    assert_ne!(next, held);
+    assert_eq!(pending.clear_holder(&mut w), 0);
+    assert_eq!(w.units().get(next).unwrap().complex.mHolder, Some(owner));
+    w.units_mut().remove(owner);
+    let mut replacement = Box::new(Unit::new(true));
+    replacement.complex.mHeldUnits = vec![Some(next)];
+    let (id, _) = w.units_mut().insert(replacement, true);
+    assert!(HeldRelease::next(&mut w, owner, 0, true).is_none());
+    assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [Some(next)]);
+}

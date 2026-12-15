@@ -622,7 +622,80 @@ pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> boo
     true
 }
 
+/// Resolve exactly one live link before running a destructor. The slot may
+/// point to a different unit after the reciprocal reference has been released.
+pub(super) struct HeldRelease {
+    pub(super) owner: crate::ids::UnitId,
+    index: usize,
+    target: u64,
+    reciprocal: Option<crate::ids::UnitId>,
+}
+
+impl HeldRelease {
+    pub(super) fn next(
+        world: &mut crate::World,
+        owner: crate::ids::UnitId,
+        before: usize,
+        reset: bool,
+    ) -> Option<Self> {
+        let held = &world.units().get(owner)?.complex.mHeldUnits;
+        for (index, &link) in held.iter().take(before).enumerate().rev() {
+            let Some((key, target)) = link.and_then(|key| world.units().get(key).map(|unit| (key, unit))) else {
+                continue;
+            };
+            return Some(Self {
+                owner,
+                index,
+                target: target.as_handle(),
+                reciprocal: (target.complex.mHolder == Some(owner)).then_some(key),
+            });
+        }
+        let cx = &mut world.units_mut().get_mut(owner)?.complex;
+        cx.mHeldUnits.clear();
+        if reset {
+            super::cu_life::reset_after_release(cx);
+        }
+        None
+    }
+
+    fn clear_holder(&self, world: &mut crate::World) -> u64 {
+        if let Some(held) = self.reciprocal.and_then(|id| world.units_mut().get_mut(id)) {
+            held.complex.mHolder = None;
+        }
+        let link =
+            world.units().get(self.owner).and_then(|owner| owner.complex.mHeldUnits.get(self.index)).copied().flatten();
+        world.units().handle_of_opt(link)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn run(mut self, unit: u64, reset: bool) {
+        use super::{cu_fwd_view::unit_dereference, step::UnitStep};
+        loop {
+            if self.reciprocal.is_some() {
+                unit_dereference(unit);
+                self.target = UnitStep::live(unit, |step| self.clear_holder(step.world));
+            }
+            if self.target != 0 {
+                unit_dereference(self.target);
+            }
+            let Some(next) = UnitStep::live(unit, |step| Self::next(step.world, self.owner, self.index, reset)) else {
+                return;
+            };
+            self = next;
+        }
+    }
+}
+
 /// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
+#[cfg(not(test))]
+pub fn release_held_units<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    let first = super::step::UnitStep::live(unit, |step| HeldRelease::next(step.world, step.key?, usize::MAX, false));
+    if let Some(release) = first {
+        release.run(unit, false);
+    }
+}
+
+#[cfg(test)]
 pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     let mut i = s.h.read_record(s.unit, Query::HeldCount) - 1;

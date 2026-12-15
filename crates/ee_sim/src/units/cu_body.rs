@@ -32,7 +32,9 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub trait UnitProperties {
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
+    #[cfg(test)]
     fn held_clear_holder(&mut self, unit: u64, index: i64);
+    #[cfg(test)]
     fn held_dereference(&mut self, unit: u64, index: i64);
     fn build_target_dereference(&mut self, unit: u64, index: i64);
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
@@ -391,7 +393,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             Some((id, change.apply_to_unit(u)))
         });
         if let Some((id, cleanup)) = pending {
-            cleanup.release(id);
+            cleanup.release(unit, id, false);
         }
     }
 

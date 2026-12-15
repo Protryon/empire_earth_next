@@ -571,8 +571,9 @@ fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues:
     use super::step::UnitStep;
     let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
     let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
-    let cleanup = UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues));
-    cleanup.release(reset.key);
+    let cleanup =
+        UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key));
+    cleanup.release(unit, reset.key, true);
 }
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
@@ -604,9 +605,9 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
         );
         s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
         s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
+        crate::units::cu_world::release_held_units(s.h, unit);
+        s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
     }
-    crate::units::cu_world::release_held_units(s.h, unit);
-    s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
 
 /// `Init(class, placement, player, goal_queues)`: a new unit from its class (collision, hiding, tile, scale, area
@@ -1091,13 +1092,25 @@ pub(super) enum QueueCleanup {
     Done,
     Removed(Vec<Box<crate::units::goals::EeUnitsGoalQueue>>),
     Excess(Box<crate::units::goals::EeUnitsGoalQueue>, usize),
+    Held(super::cu_world::HeldRelease),
 }
 
 impl QueueCleanup {
+    /// Resolve the first held reference in the same borrow that sees the
+    /// queues complete. Empty lists can finish the reset immediately.
+    fn after_reset(self, world: &mut crate::World, id: crate::ids::UnitId) -> Self {
+        match self {
+            Self::Done => {
+                super::cu_world::HeldRelease::next(world, id, usize::MAX, true).map_or(Self::Done, Self::Held)
+            }
+            pending => pending,
+        }
+    }
+
     /// The original generation, never the reusable address, identifies the
     /// next queue after a destructor reenters the simulation.
     #[cfg(not(test))]
-    pub(super) fn release(mut self, id: crate::ids::UnitId) {
+    pub(super) fn release(mut self, unit: u64, id: crate::ids::UnitId, reset: bool) {
         loop {
             match self {
                 Self::Done => return,
@@ -1109,13 +1122,20 @@ impl QueueCleanup {
                 }
                 Self::Excess(mut queue, count) => {
                     queue.clear_owned(&mut crate::units::goals::Goals);
-                    if count == 0 {
+                    if count == 0 && !reset {
                         return;
                     }
-                    self = super::rec::with_units_mut(|units| {
-                        units.get_mut(id).map_or(Self::Done, |unit| Self::pop(unit, count))
+                    self = super::step::UnitStep::live(unit, |step| {
+                        let Some(owner) = step.world.units_mut().get_mut(id) else { return Self::Done };
+                        let next = if count == 0 { Self::Done } else { Self::pop(owner, count) };
+                        if reset {
+                            next.after_reset(step.world, id)
+                        } else {
+                            next
+                        }
                     });
                 }
+                Self::Held(held) => return held.run(unit, true),
             }
         }
     }

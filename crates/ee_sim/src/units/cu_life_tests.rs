@@ -817,3 +817,20 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     assert!(!records.shared_queue(0));
     assert_eq!(records.goal(0, 0), None);
 }
+
+#[test]
+fn reset_defers_held_units_until_the_last_queue_destructor() {
+    let mut w = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    crate::units::goals::resize_unit_goal_queues(&mut u, 1);
+    let (owner, _) = w.units_mut().insert(u, true);
+    let (held, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = w.units_mut().get_mut(owner).unwrap();
+    u.complex.mHeldUnits = vec![Some(held)];
+    let first = QueueCleanup::pop(u, 1).after_reset(&mut w, owner);
+    let QueueCleanup::Excess(queue, 0) = first else { panic!("expected one queue") };
+    drop(queue);
+    let next = QueueCleanup::Done.after_reset(&mut w, owner);
+    let QueueCleanup::Held(pending) = next else { panic!("expected the first held link") };
+    assert_eq!(pending.owner, owner);
+}
