@@ -678,11 +678,19 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 
 #[test]
 fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
-    let record = FakeWorld::default();
+    let mut record = FakeWorld::default();
+    record.rts.mNumPlayers = 7;
+    record.fields.mCurrentPlayer = 4;
+    record.options.mIsScenarioGame = true;
     let mut owner = crate::World::new();
     let standalone = crate::World::new();
-    owner.published_rts = addr(&record) as u64;
-    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), owner.published_rts);
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let view = WorldView::from_world(&owner).unwrap();
+    assert_eq!(view.handle(), addr(&record) as u64);
+    assert_eq!(view.num_players(), 7);
+    assert_eq!(view.current_player_index(), 4);
+    assert!(view.game_options().get().mIsScenarioGame);
+    assert!(!view.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::from_world(&standalone).is_none());
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);

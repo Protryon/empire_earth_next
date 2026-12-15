@@ -22,6 +22,7 @@ use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
+use crate::world::game_hooks::SharedWorld;
 use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
@@ -371,11 +372,15 @@ pub trait GroupHost {
     /// `TMGetTime()`
     fn time(&mut self) -> i32;
     /// `gUserInterface->PostMessage424Once()`
-    fn post_selection(&mut self);
-    /// `if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup(index)`
-    fn post_saved_group(&mut self, index: i32);
-    fn current_player(&mut self) -> u64 {
-        self.inspect(|_, records| records.current_selection().map_or(0, |(player, _)| player))
+    fn post_selection(&mut self, owner: &SharedWorld);
+    fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
+
+    /// Resolve the interface only after releasing the records that established
+    /// who owns the selection. The local-player check also applies to player 0.
+    fn selection_owner(&self, player: u64) -> Option<std::sync::Arc<SharedWorld>> {
+        self.inspect(|world, records| {
+            (player == records.current_selection().map_or(0, |(player, _)| player)).then(|| world.shared.clone())
+        })
     }
     /// the player's `mGroups[index]` (0 past them)
     fn player_group(&mut self, player: u64, index: i64) -> u64;
@@ -718,9 +723,12 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
                 return;
             }
             base_add(h, g, unit);
-            let (first, index) = with_group_ref(g, |gr| (gr.units.first().copied().unwrap_or(0), gr.index));
-            if unit == first {
-                h.post_saved_group(index);
+            let notice = try_group(raw_of(g), |gr, world| {
+                (unit == gr.units.first().copied().unwrap_or(0)).then(|| (world.shared.clone(), gr.index))
+            })
+            .expect("live saved group");
+            if let Some((owner, index)) = notice {
+                h.post_saved_group(&owner, index);
             }
         }
         GroupKind::Selected => add_if_absent(h, g, unit, true),
@@ -751,6 +759,13 @@ fn base_clear<H: GroupHost>(h: &mut H, g: G) {
 /// active group first unlinks its units (their `mActiveGroup` released) and recomputes its speeds after.
 pub fn clear<H: GroupHost>(h: &mut H, g: G) {
     clear_kind(h, g, with_group_ref(g, |gr| gr.kind));
+}
+
+pub(super) fn clear_saved_button<H: GroupHost>(h: &mut H, g: G, button: i32) {
+    let (kind, owner) =
+        try_group(raw_of(g), |group, world| (group.kind, world.shared.clone())).expect("live saved group");
+    clear_kind(h, g, kind);
+    h.post_saved_group(&owner, button);
 }
 
 fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
@@ -818,20 +833,23 @@ fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
 /// left empty). The unit is held across (the original's use after free of a dead unit's last reference).
 pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let (kind, player, first, index) =
-        with_group_ref(g, |gr| (gr.kind, gr.player, gr.units.first().copied().unwrap_or(0), gr.index));
+    let (kind, player, notice) = try_group(raw_of(g), |gr, world| {
+        let refresh = gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0);
+        (gr.kind, gr.player, refresh.then(|| (world.shared.clone(), gr.index)))
+    })
+    .expect("live group handle");
     match kind {
         GroupKind::Saved => {
-            if unit == first {
-                h.post_saved_group(index);
+            if let Some((owner, index)) = notice {
+                h.post_saved_group(&owner, index);
             }
             base_remove_unit(h, g, unit);
         }
         GroupKind::Selected => {
             base_remove_unit(h, g, unit);
             refresh_selection_areas(h, g, unit);
-            if player == h.current_player() {
-                h.post_selection();
+            if let Some(owner) = h.selection_owner(player) {
+                h.post_selection(&owner);
             }
             let now = h.time() as i32;
             with_group(g, |gr| {
@@ -1534,9 +1552,9 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
 
 fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
     while !pending.is_empty() {
-        let Some((offset, mut action)) =
-            h.inspect(|world, records| records.next_validation(world.groups(), pending, 0))
-        else {
+        let Some(((offset, mut action), owner)) = h.inspect(|world, records| {
+            records.next_validation(world.groups(), pending, 0).map(|action| (action, world.shared.clone()))
+        }) else {
             break;
         };
         let group = pending[offset];
@@ -1575,7 +1593,7 @@ fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
             }
         }
         if let Some(index) = button {
-            h.post_saved_group(index);
+            h.post_saved_group(&owner, index);
         }
     }
 }
@@ -1587,8 +1605,8 @@ fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
 pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
     sort_units(h, selection);
     copy_units(h, g, selection);
-    let index = with_group(g, |gr| gr.index);
-    h.post_saved_group(index);
+    let (owner, index) = try_group(raw_of(g), |gr, world| (world.shared.clone(), gr.index)).expect("live saved group");
+    h.post_saved_group(&owner, index);
     with_group(selection, |gr| gr.saved_group = raw_of(g));
 }
 
@@ -1614,8 +1632,8 @@ pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
         gr.needs_sort |= sort;
         gr.player
     });
-    if player == h.current_player() {
-        h.post_selection();
+    if let Some(owner) = h.selection_owner(player) {
+        h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
     }
     let now = h.time() as i32;

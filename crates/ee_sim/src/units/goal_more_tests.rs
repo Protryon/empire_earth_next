@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// (0 by default); X_BOARDING_FIND writes `point` into f[3..6].
 #[derive(Default)]
 struct Mock {
+    beams: Vec<(u64, [f32; 3], usize)>,
     log: Vec<(GoalOp, u64, u64, i64, [f32; 3])>,
     answers: BTreeMap<(GoalOp, i64), i64>,
     point: [f32; 3],
@@ -23,6 +24,11 @@ impl Mock {
 }
 
 impl GoalSplitHost for Mock {
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
+        let at = self.position(resource);
+        self.beams.push((unit, at, self.log.len()));
+        0
+    }
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         self.log.push((op, a, b, io.i[0], [io.f[0], io.f[1], io.f[2]]));
         if op == GoalOp::SurroundingFill {
@@ -99,7 +105,7 @@ fn resource_searches_take_the_handed_units() {
 fn the_mining_beam_starts_at_the_resource() {
     let mut h = Mock::default();
     split_more(&mut h, GoalOp::MiningBeam, 1, 6, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log[1].2, 0);
-    assert_eq!(h.log[0], (GoalOp::MiningBeamEffect, 1, 0, 0, [6.0, 2.0, 3.0]));
-    assert_eq!(h.ops(), &[GoalOp::MiningBeamEffect, GoalOp::SetFireEffect]);
+    assert_eq!(h.beams, [(1, [6.0, 2.0, 3.0], 0)]);
+    assert_eq!(h.log[0].2, 0);
+    assert_eq!(h.ops(), &[GoalOp::SetFireEffect]);
 }

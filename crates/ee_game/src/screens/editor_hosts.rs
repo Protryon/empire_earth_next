@@ -201,9 +201,6 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
             let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
             call.found(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
         }
-        EE_SCREENS_SEETX_GRAPHIC => {
-            call.found(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
-        }
         _ => return seetx_set(op, i).unwrap_or(0),
     }
     0
@@ -249,7 +246,6 @@ pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>) -> i3
             crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager()).class_count()
                 as i32
         }
-        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
         EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
         _ => 0,
     }

@@ -520,9 +520,9 @@ pub mod game {
         type Value = (Option<i64>, Arc<crate::world::game_hooks::SharedWorld>);
         fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
             let epoch = crate::world::UnitView::from_world_handle(world, unit)
-                .and_then(|u| u.player())
-                .and_then(|p| p.tech_tree())
-                .map(|t| t.current_epoch());
+                .and_then(|u| u.player_in(world))
+                .and_then(|p| p.player().objects.mTechnologies)
+                .map(|id| world.tech().tree_fields(id).mCurrentEpoch as i64);
             (epoch, world.shared.clone())
         }
     }

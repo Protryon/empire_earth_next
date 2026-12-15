@@ -33,7 +33,7 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn post_jit(&mut self) {
+    fn post_jit(&mut self, _: ProductionNotice) {
         self.jit_at = Some(self.log.len());
     }
 
@@ -296,4 +296,17 @@ fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     let slot = UnloadSlot::At(0).resolve(&world, carrier).unwrap();
     assert_eq!(slot.cargo, 0);
     assert_eq!(slot.check.unwrap().complex, 0);
+}
+
+#[test]
+fn production_tail_reads_the_current_entry_and_handles_a_retired_unit() {
+    use crate::units::cu_records::{production_entry, RecordQuery};
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.complex.mBuildQueue.push(production_entry(-77, 0));
+    let (_, handle) = world.units_mut().insert(u, false);
+    assert!(matches!(QueueTail.resolve(&world, handle), Tail::Technology(-77)));
+    Change::Field(Field::PopQueue).apply(&mut world, handle);
+    assert!(matches!(QueueTail.resolve(&world, handle), Tail::Empty(_)));
+    assert!(matches!(QueueTail.resolve(&world, 0), Tail::Empty(_)));
 }

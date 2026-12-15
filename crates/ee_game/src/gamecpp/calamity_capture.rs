@@ -71,10 +71,11 @@ fn effect(r: &mut Record, e: P) {
         r.i32(-1);
         return;
     }
-    r.i32(ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(e as *const c_void) as i32);
-    r.u32(gfx_effect(e).mDuration as u32);
-    r.f32(crate::gamecpp::gameops_direct::gfx_effect_size_f(e, &[], &[]) as f32);
-    r.u32(gfx_effect(e).mTime1 as u32);
+    r.i32(effect_index(e));
+    let fields = gfx_effect(e);
+    r.u32(fields.mDuration as u32);
+    r.f32(fields.mSize);
+    r.u32(fields.mTime1 as u32);
 }
 
 fn sound(r: &mut Record, s: P) {
@@ -941,7 +942,7 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
 
 /// Snapshot of the graphic effect retained by this calamity.
 pub(super) fn gfx_effect(e: P) -> ee_data::tables::EeDataGraphicEffectFields {
-    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
+    crate::sim_world::shared().graphic_effects.read(e, |r| r.fields).unwrap_or_default()
 }
 
 #[cfg(test)]

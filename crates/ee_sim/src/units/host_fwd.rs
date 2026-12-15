@@ -8,7 +8,6 @@
 use crate::units::audio::{self, Playback};
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
@@ -16,15 +15,6 @@ use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::goal_obj::invoke;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
-
-/// `unit->mStats->mModel` (`EEModel*`).
-pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
-    with_world_read(|t| {
-        crate::units::rec::unit_view(t, unit)
-            .and_then(|u| u.stats())
-            .map_or(null_mut(), |s| s.links().mModel.as_ptr().cast())
-    })
-}
 
 /// Player handles also cover players still under construction or destruction.
 pub(crate) fn player_view<'t>(
@@ -169,7 +159,7 @@ pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
-pub(super) struct UnitModel {
+pub(crate) struct UnitModel {
     pub assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     pub handle: u64,
     pub animation: usize,
@@ -177,27 +167,29 @@ pub(super) struct UnitModel {
     pub frame: u32,
 }
 
-pub(super) fn unit_model_state(unit: u64) -> UnitModel {
+impl UnitModel {
+    pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
+        Self {
+            assets: world.shared.clone(),
+            handle,
+            animation: record.map_or(0, |u| u.complex.mAnimation as usize),
+            weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
+            frame: record.map_or(0, |u| u.physical_model.frame),
+        }
+    }
+}
+
+pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
     super::player_units::UnitQuery::Unit(unit)
         .read(|world, handle| {
             let record = world.units().get_by_handle(handle);
-            UnitModel {
-                assets: world.shared.clone(),
-                handle: record.map_or(0, |u| {
-                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                    crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
-                }),
-                animation: record.map_or(0, |u| u.complex.mAnimation as usize),
-                weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
-                frame: record.map_or(0, |u| u.physical_model.frame),
-            }
+            let model = record.map_or(0, |u| {
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
+            });
+            UnitModel::from_record(world, record, model)
         })
         .expect("model query on a registered game")
-}
-
-pub(crate) fn unit_model(unit: u64) -> u64 {
-    with_unit_and_class(unit, |w, u, class| crate::units::uu_body::linked_graphic(w, u, class).raw() as u64)
-        .unwrap_or_default()
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
@@ -264,11 +256,6 @@ pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> cr
         graphic_effect: effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
     })
-}
-
-/// `EEGraphicEffect::Get(index)`.
-pub(crate) fn graphic_effect(index: u32) -> u64 {
-    crate::world::game_hooks::shared().graphic_effects.get(index) as u64
 }
 
 pub(super) use super::uu_cases::linked_tail_in;

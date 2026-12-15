@@ -120,6 +120,19 @@ impl GraphicEffects {
     pub fn get(&self, index: u32) -> usize {
         self.rows.read().unwrap().indices.get(index as usize).copied().unwrap_or_default()
     }
+    /// Scenario editor selection rows follow database order and exclude
+    /// gaps, hidden entries and rows retained from a previous table.
+    pub fn scenario_choices(&self) -> Vec<(u32, u32)> {
+        let table = self.rows.read().unwrap();
+        table
+            .indices
+            .iter()
+            .filter_map(|handle| {
+                let f = &table.records.get(handle)?.fields;
+                f.mIsScenarioListed.then_some((f.mID as u32, f.mNameStringId as u32))
+            })
+            .collect()
+    }
     pub fn fields(&self, index: u32) -> Option<EeDataGraphicEffectFields> {
         let table = self.rows.read().unwrap();
         table.records.get(table.indices.get(index as usize)?).map(|r| r.fields)

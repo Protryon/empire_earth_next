@@ -17,7 +17,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj, world, EffectPtr};
-use crate::gfx::effect_reads::{self, Gobj, GraphicEffect};
+use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
 use crate::gfx::ffi_manager::EeGfxEffectArgs;
@@ -141,7 +141,7 @@ fn weapon_point(unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
-fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
+fn start_particle(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     obj::ee_gfx_effect_set_position(e, at);
     let r = rec(e);
     r.particle.draw_position = at;
@@ -150,7 +150,7 @@ fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     }
     r.particle.last_time = (world().tick)().game_clock;
     // SAFETY: a live effect
-    let g = GraphicEffect(unsafe { (*e).graphic_effect } as usize);
+    let g = token.graphic(unsafe { (*e).graphic_effect } as usize);
     r.particle.duration = g.fields().mDuration as f32;
 }
 
@@ -159,12 +159,12 @@ fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
 fn place_at(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint) {
     let kind = rec(e).kind;
     if kind == PARTICLE_2D {
-        start_particle(e, at, None);
+        start_particle(token, e, at, None);
         return;
     }
     if kind == DECAL {
         // SAFETY: a live effect
-        let f = GraphicEffect(unsafe { (*e).graphic_effect } as usize).fields();
+        let f = token.graphic(unsafe { (*e).graphic_effect } as usize).fields();
         let n = EeGfxAmbientNew {
             start_size: f.mStartSize,
             size: f.mSize,
@@ -216,7 +216,7 @@ fn on_unit(
                 Ge3DPoint { x, y, z }
             }
         };
-        start_particle(e, at, None);
+        start_particle(token, e, at, None);
         return;
     }
     attach(e, if kind == MULTI_EFFECT { 0 } else { unit }, g, kind, kind == LIGHT_GLOW && keeps);
@@ -389,7 +389,7 @@ pub(crate) fn construct(
             let d = line.direction;
             let velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
             if kind == PARTICLE_2D {
-                start_particle(e, line.start, Some(velocity));
+                start_particle(token, e, line.start, Some(velocity));
                 return e;
             }
             if kind == VELOCITY_PARTICLE {

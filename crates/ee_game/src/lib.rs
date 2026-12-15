@@ -120,17 +120,17 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
             )
         },
         world: sim_world::cell(),
-        world_address: gamecpp::records::g_world() as u64,
-        world_rts_fields: |w| {
-            core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
+        records: {
+            use gamecpp::global_objects::WorldM;
+            let object = gamecpp::records::g_world();
+            ee_sim::world::view::WorldRecords {
+                object,
+                rts: object + core::mem::offset_of!(WorldM, rts),
+                fields: object + core::mem::offset_of!(WorldM, fields),
+                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+            }
         },
-        world_fields: |w| {
-            core::ptr::with_exposed_provenance_mut(
-                w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, fields),
-            )
-        },
-        world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
-        world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
         tech_host: &tech_tree::host::Game,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {

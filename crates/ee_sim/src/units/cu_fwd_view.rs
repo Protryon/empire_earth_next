@@ -11,7 +11,6 @@ use std::os::raw::c_void;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
-use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::with_unit;
 use crate::units::step::UnitStep;
@@ -452,13 +451,29 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
-    fn disband_effect(&mut self, unit: u64) {
-        // kGraphicEffectDisbandUnitEmitter, kept by its unit
-        unit_effect(unit, graphic_effect(188), true);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+        })??;
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        Some(owner)
     }
-    fn teleport_in_effect(&mut self, _unit: u64, cargo: u64) {
-        // kGraphicEffectCalamityTeleportIn
-        unit_effect(cargo, graphic_effect(180), false);
+
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use super::cu_records::{ClassField, Query};
+        let arrival = super::player_units::UnitQuery::Unit(unit).read(|world, carrier| {
+            (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
+                .then(|| super::uu_cases::Attachment::capture(world, cargo))
+        });
+        if let Some(Some(target)) = arrival {
+            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
