@@ -276,11 +276,14 @@ mod reads {
         if route.is_null() {
             return [0, crate::units::host::EE_UNIT_ID_NONE];
         }
-        let points = crate::units::patrol_group::host_points(route as u64);
-        let first = points.first().copied().filter(|&p| p != 0).map_or(crate::units::host::EE_UNIT_ID_NONE, |p| {
-            crate::units::rec::with_unit(p, |u| u.rts.mUnitID).unwrap_or(crate::units::host::EE_UNIT_ID_NONE)
-        });
-        [points.len() as u32 + 1, first]
+        GameGroups.inspect(|world, _| {
+            let points = world.patrol_groups().get_raw(route as u64).map_or(&[][..], |route| route.points());
+            let first = points
+                .first()
+                .and_then(|&handle| world.units().get_by_handle(handle))
+                .map_or(crate::units::host::EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
+            [points.len() as u32 + 1, first]
+        })
     }
 }
 

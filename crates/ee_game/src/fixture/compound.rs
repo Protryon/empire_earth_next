@@ -209,11 +209,12 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             let town = go(Op::FxNearestTown, c.h, &[]) as u64;
             let route = if town != 0 { go(Op::FxTownPatrolGroup, town, &[]) as u64 } else { 0 };
             let point = if route != 0 {
-                let (x, y) = (
-                    (crate::gamecpp::records::rts(c.h as usize).mTileX as i64),
-                    (crate::gamecpp::records::rts(c.h as usize).mTileY as i64),
-                );
-                ee_sim::units::patrol_group::ee_units_pg_nearest(route, (x as i32, y as i32))
+                use crate::gamecpp::records::{read_unit, UnitKey};
+                read_unit(UnitKey::Handle(c.h as usize), |world, unit| {
+                    let route = world.patrol_groups().get_raw(route)?;
+                    Some(route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]))
+                })
+                .unwrap_or(0)
             } else {
                 0
             };
