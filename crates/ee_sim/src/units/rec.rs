@@ -17,7 +17,7 @@ use ee_data::tables::EeDataGraphicObjectFields;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Do not call a host function or reacquire the world inside `f`.
-#[inline]
+#[cfg(test)]
 pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
 }
