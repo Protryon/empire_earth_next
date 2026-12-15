@@ -183,27 +183,29 @@ pub fn ee_app_capture_active() -> bool {
     active_recording().is_some()
 }
 
+impl Recording {
+    pub fn only(&self, tags: &[u32]) {
+        self.with_stream(|s| s.filters.set_only(current().id(), tags));
+    }
+    pub fn exclusive(&self, on: bool) {
+        self.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+    }
+    pub fn close(&self) {
+        self.with_stream(|s| s.filters.closed = true);
+    }
+    pub fn hold(&self, on: bool) {
+        self.with_stream(|s| s.filters.held = on);
+    }
+}
 pub fn ee_app_capture_only(tags: &[u32]) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.set_only(current().id(), tags));
+        owner.only(tags);
     }
 }
 
 pub fn ee_app_capture_exclusive(on: bool) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
-    }
-}
-
-pub fn ee_app_capture_close() {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.closed = true);
-    }
-}
-
-pub fn ee_app_capture_hold(on: bool) {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.held = on);
+        owner.exclusive(on);
     }
 }
 
