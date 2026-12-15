@@ -74,6 +74,17 @@ pub struct Session {
 }
 
 impl Session {
+    pub(crate) fn with_shared(shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> Self {
+        Self {
+            shared,
+            traces: Default::default(),
+            reflexes: Default::default(),
+            inbox: Default::default(),
+            names: Default::default(),
+            llm: Default::default(),
+        }
+    }
+
     pub(crate) fn clear(&self) {
         self.inbox.clear();
         self.llm.clear();
