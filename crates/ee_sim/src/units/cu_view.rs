@@ -133,6 +133,21 @@ pub(super) struct Ownership {
 }
 
 #[derive(Clone, Copy)]
+struct ObstacleWait;
+impl RecordQuery for ObstacleWait {
+    type Value = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let record = rec::unit_in(world, unit);
+        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+            return None;
+        }
+        let goal = record.and_then(|u| u.complex.mActiveGoal).map_or(0, GoalId::to_raw);
+        Some((goal, world.shared.random.clone()))
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct LocalOwnership;
 impl RecordQuery for LocalOwnership {
     type Value = Ownership;
@@ -191,14 +206,9 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
     fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
         use crate::units::uai_cond::ObstacleState;
-        with_unit(unit, |u| {
-            if u.complex.mBlockingUnit.is_some() {
-                ObstacleState::Blocked
-            } else {
-                ObstacleState::Waiting { goal: u.complex.mActiveGoal.map_or(0, GoalId::to_raw) }
-            }
-        })
-        .unwrap_or(ObstacleState::Waiting { goal: 0 })
+        let Some((goal, stream)) = ObstacleWait.live(unit) else { return ObstacleState::Blocked };
+        let random = stream.generate() * (1.25 - 0.75) + 0.75;
+        ObstacleState::Waiting { goal, random }
     }
     fn is_land_building(&mut self, target: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
@@ -257,9 +267,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
             ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
         );
         dist > max
-    }
-    fn random(&mut self, low: f32, high: f32) -> f32 {
-        crate::units::uc_view::physics_generate() * (high - low) + low
     }
     fn motion(&mut self, unit: u64) -> crate::units::uai_cond::Motion {
         rec::with_unit_and_class(unit, |_, u, cls| crate::units::uai_cond::Motion {
@@ -671,9 +678,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn unit_player(&mut self, unit: u64) -> u64 {
         U(unit).player()
-    }
-    fn has_player(&mut self, unit: u64) -> bool {
-        U(unit).player() != 0
     }
     fn location_x(&mut self, unit: u64) -> f32 {
         U(unit).location(0)
