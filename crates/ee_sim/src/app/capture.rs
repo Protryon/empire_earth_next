@@ -204,18 +204,6 @@ impl Recording {
         self.with_stream(|s| s.filters.held = on);
     }
 }
-pub fn ee_app_capture_only(tags: &[u32]) {
-    if let Some(owner) = recording() {
-        owner.only(tags);
-    }
-}
-
-pub fn ee_app_capture_exclusive(on: bool) {
-    if let Some(owner) = recording() {
-        owner.exclusive(on);
-    }
-}
-
 pub fn ee_app_capture_keeps(tag: u32) -> bool {
     recording().is_some_and(|owner| owner.keeps(tag))
 }
