@@ -201,5 +201,5 @@ pub(crate) fn allowed(node: TechNodeId) -> bool {
 }
 
 pub(crate) fn set_allowed(node: TechNodeId, value: bool) {
-    update(node, |n| n.mIsAllowed = value);
+    ee_sim::tech::store::update(node, |n| n.mIsAllowed = value);
 }
