@@ -248,7 +248,7 @@ pub fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u3
 /// `EESaveTowns` on the saved game's `FSFile` (`file`).
 #[cfg(not(test))]
 pub fn save_file(file: usize) -> i32 {
-    save(&mut crate::units::town_split::game::host(file, 0))
+    save(&mut crate::units::town_split::game::writer(file))
 }
 
 /// `EELoadTowns` from the saved game's `FSFile` (`file`): on success the towns are pending (true when they are;
