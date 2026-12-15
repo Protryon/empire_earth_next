@@ -93,10 +93,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             GoalOp::CpActiveGroup => {
                 crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)
             }
-            GoalOp::WorkTimeFactor => {
-                io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
-                0
-            }
             GoalOp::HighTechTools => {
                 let epoch = crate::units::host_fwd::unit_epoch(a);
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))

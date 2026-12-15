@@ -263,7 +263,7 @@ pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps
 /// TNMT has no steps or tree trailer. Record the same world and node that
 /// supplied the result, even when there is no game host installed.
 pub(super) fn node_walk(world: &crate::World, kind: i32, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
-    if !world.recording.active() {
+    if !world.shared.recording.active() {
         return;
     }
     let s = world.tech();
@@ -271,7 +271,7 @@ pub(super) fn node_walk(world: &crate::World, kind: i32, node: Option<TechNodeId
         let n = s.fields(id);
         (n, s.node_data(id).map(|d| &d.fields), n.mTree.map(|tree| s.tree_fields(tree)))
     });
-    walk_record(&world.recording, kind, -1, s.epochs.count, None, snapshot, a, b, result, &[]);
+    walk_record(&world.shared.recording, kind, -1, s.epochs.count, None, snapshot, a, b, result, &[]);
 }
 
 #[cfg(test)]

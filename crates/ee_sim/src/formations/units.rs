@@ -106,7 +106,8 @@ fn place_into_in(
     out: &mut [EeFormationUnitSlot],
 ) {
     let radii: Vec<f32> = units.iter().map(|&u| outer_radius_in(world, u)).collect();
-    let Some(slots) = place(&world.recording, kind, min_radius, frame, &radii, &|j, k| units[j] == units[k]) else {
+    let Some(slots) = place(&world.shared.recording, kind, min_radius, frame, &radii, &|j, k| units[j] == units[k])
+    else {
         return;
     };
     debug_assert!(slots.len() == units.len(), "a Place fills one slot per unit");
@@ -343,7 +344,7 @@ impl<'a> PathFormation<'a> {
     pub(crate) fn new(w: &crate::World, formation: u64, units: &'a [u64]) -> Self {
         let f = formation_fields_in(w, formation);
         Self {
-            recording: w.recording.clone(),
+            recording: w.shared.recording.clone(),
             kind: f.mType,
             min_radius: f.mMinRadius,
             frame: frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading),
@@ -421,7 +422,7 @@ struct FormationSweep {
 
 impl crate::world::view::PlayerUnitScan for FormationSweep {
     fn begin(&mut self, world: &crate::World, _published: Option<&crate::world::WorldView<'_>>) -> bool {
-        self.owner = world.recording.active().then(|| world.recording.clone());
+        self.owner = world.shared.recording.active().then(|| world.shared.recording.clone());
         self.owner.is_some()
     }
     fn player<'a>(

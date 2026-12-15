@@ -95,7 +95,7 @@ fn sum_record(world: &World, tree: TechTreeId, id: i32, class: i32) -> [i32; 7] 
     for c in costs {
         r.i32(c.into());
     }
-    world.recording.commit(tag(b"TSUM"), &r.0);
+    world.shared.recording.commit(tag(b"TSUM"), &r.0);
     costs
 }
 
@@ -127,7 +127,7 @@ impl Sweep {
         head.u32(0);
         head.0.extend(tree_bytes(fields, fields.mPlayerIndex).0);
         head.u32(ids.len() as u32);
-        Some((Self { tree, slot, ids, head, recording: world.recording.clone() }, s.tree_checksum(tree)))
+        Some((Self { tree, slot, ids, head, recording: world.shared.recording.clone() }, s.tree_checksum(tree)))
     }
 
     pub fn write_header(&mut self, checksum: u32) {

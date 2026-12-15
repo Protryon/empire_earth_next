@@ -242,7 +242,7 @@ pub fn check([handle, caster, target]: [u64; 3], at: &[f32; 3], [x, y]: [u32; 2]
         let db = &w.shared.environment.calamities;
         let class = db.class(ClassKey::Handle(handle))?;
         let outermost = db.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-        Some((Cast::read(w, class, caster, target, true), outermost, w.recording.clone()))
+        Some((Cast::read(w, class, caster, target, true), outermost, w.shared.recording.clone()))
     }) else {
         return 1;
     };

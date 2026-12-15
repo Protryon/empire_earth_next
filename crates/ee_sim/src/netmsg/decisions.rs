@@ -246,11 +246,11 @@ impl PlayerQuery for PlayerSweeps {
     type Output = Option<UnitSweep>;
 
     fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        if !w.recording.active() {
+        if !w.shared.recording.active() {
             return None;
         }
         let mut sweep =
-            UnitSweep { owner: w.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
+            UnitSweep { owner: w.shared.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
         if let Some(view) = WorldView::from_world(w) {
             sweep.players = player_decisions(w, view);
             sweep.selection = crate::units::pick_sweep::SelectionInputs::read(w, view).records(w);

@@ -420,8 +420,8 @@ impl UuWorld for World {
     fn can_take(&mut self, _container: u64, _unit: u64, kind: u32) {
         self.acts.push(format!("take {kind}"));
     }
-    fn deposit_factor(&mut self) -> f32 {
-        1.5
+    fn deposit_site(&mut self, container: u64) -> (f32, EeUnitsUuUnit) {
+        (1.5, self.unit(container))
     }
     type DepositTarget = u64;
     fn last_resource(&mut self, unit: u64) -> (u64, u64) {
