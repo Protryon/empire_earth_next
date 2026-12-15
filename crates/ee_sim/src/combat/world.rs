@@ -297,7 +297,7 @@ pub trait WorldHost: QueryHost {
     fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::wall_spot(unit, target, point)
+            crate::combat::cg_world::wall_spot(self.world_owner(), unit, target, point)
         }
         #[cfg(test)]
         {
@@ -390,7 +390,9 @@ pub trait WorldHost: QueryHost {
     fn model_offset(&mut self, target: u64) -> Option<[f32; 3]> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model_state(target);
+            let model = crate::combat::world_views::inspect_or_global(self.world_owner(), |w| {
+                crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(target))
+            });
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.map(|_| part.default_point)
         }
@@ -451,7 +453,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let m = self.location(unit);
-            crate::units::uu_ffi::units_near([m.x(), m.y(), m.z()], 5.)
+            crate::combat::cg_world::nearby_allies(self.world_owner(), [m.x(), m.y(), m.z()], 5.)
         }
         #[cfg(test)]
         {
@@ -1247,27 +1249,29 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
-        use crate::astar::cm::EeAStarCmTable;
-        let Some((r, x, y)) = crate::astar::world_view::with_manager(|world, manager| {
-            let r = manager.record()?;
+        use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint, world_view::RegisteredManager};
+        crate::combat::world_views::inspect_or_global(self.world_owner(), |world| {
+            let r = RegisteredManager::in_world(world).record()?;
             let unit = world.units().get_by_handle(unit)?;
-            Some((r, unit.rts.mTileX, unit.rts.mTileY))
-        }) else {
-            return 0;
-        };
-        if x as u32 >= r.width || y as u32 >= r.height {
-            return 0;
-        }
-        match r.continent_id_at(x, y) {
-            0 => 0,
-            id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
-        }
+            let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
+            if x as u32 >= r.width || y as u32 >= r.height {
+                return None;
+            }
+            match r.continent_id_at_in(world, EePoint { x, y }) {
+                0 => None,
+                id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
+            }
+        })
+        .unwrap_or(0)
     }
     #[cfg(not(test))]
     fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
-        let Some(r) = crate::astar::world_view::cm() else { return false };
-        let id = |handle| crate::astar::objects::with_continent(handle, |c| c.id).unwrap_or(0) as usize;
-        r.adjacent(id(from), id(to))
+        crate::combat::world_views::inspect_or_global(self.world_owner(), |world| {
+            let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+            let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
+            Some(r.adjacent(id(from), id(to)))
+        })
+        .unwrap_or(false)
     }
     #[cfg(not(test))]
     fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {

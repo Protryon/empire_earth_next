@@ -258,41 +258,40 @@ pub mod game {
     pub fn action_changed(class: u64, unit: u64) {
         action_in_scope(CaptureScope::default(), class, unit);
     }
+    pub fn action_changed_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        action_in_scope_in(owner, CaptureScope::default(), class, unit);
+    }
     pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
-        action_in_scope_for_owner(None, scope, class, unit);
+        action_in_scope_in(&crate::astar::world_view::RegisteredWorld, scope, class, unit);
     }
 
-    pub(crate) fn action_in_scope_for_owner(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    pub(crate) fn action_in_scope_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         scope: CaptureScope,
         class: u64,
         unit: u64,
     ) {
-        let flags = match owner {
-            Some(owner) => owner.inspect(|world| {
-                crate::world::ClassView::from_world_handle(world, class)
-                    .map_or(0, |c| class_kinds_of(c.category() as u32))
-            }),
-            None => kinds(class),
-        };
+        let flags = owner.inspect(|world| {
+            crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| class_kinds_of(c.category() as u32))
+        });
         dispatch_action(scope, owner, class, unit, action_for(flags));
     }
 
     pub(crate) fn action_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-        action_in_scope_for_owner(Some(owner), CaptureScope::default(), class, unit);
+        action_changed_in(owner, class, unit);
     }
 
     fn dispatch_action(
         scope: CaptureScope,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
         unit: u64,
         action: Action,
     ) {
         match action {
-            Action::Missile => shots::missile_action_for_owner(owner, scope, class, unit),
-            Action::Projectile => shots::projectile_action_for_owner(owner, scope, class, unit),
-            Action::Sequence(kind) => upd_entry::UpdateTarget::action_changed(owner, unit, class, kind),
+            Action::Missile => shots::missile_action_for_owner(Some(owner), scope, class, unit),
+            Action::Projectile => shots::projectile_action_for_owner(Some(owner), scope, class, unit),
+            Action::Sequence(sequence) => upd_entry::UpdateTarget::action_changed(owner, unit, class, sequence),
         }
     }
 

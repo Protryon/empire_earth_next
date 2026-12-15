@@ -233,6 +233,9 @@ impl Shot<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
+    fn world_owner(&self) -> &dyn GameWorld {
+        self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)
+    }
     pub(super) fn splash(&self, effects: Provider, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
         effects.create(&EffectRequest { graphic_effect: effect, place });
@@ -260,7 +263,12 @@ impl Shot<'_> {
         cu_body::set_animation(&mut cu_body::game::Game::default(), self.unit, i64::from(index), -1, false);
     }
     pub(super) fn drop_path(&self) {
-        crate::units::waypoints::ee_units_waypoints_drop(self.unit);
+        self.edit_unit(|u| {
+            u.complex.mCollisionResolutionCount = 0.;
+            if let Some(list) = u.waypoints.as_deref_mut() {
+                list.clear();
+            }
+        });
     }
     pub(super) fn unload(&self, x: i32, y: i32) {
         crate::units::cu_cargo::unload_cargo_at_tile(
@@ -287,27 +295,27 @@ impl Shot<'_> {
         cu_body::start_action(&mut cu_body::game::Game::default(), self.unit, i64::from(action));
     }
     pub(super) fn action_changed(&self) {
-        crate::units::uck_kinds::game::action_in_scope_for_owner(self.owner, self.capture, self.class, self.unit);
+        crate::units::uck_kinds::game::action_in_scope_in(self.world_owner(), self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
         crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
-        crate::units::goal_obj::invoke(goal, GoalAction::SetTarget, (target, 0));
+        crate::units::goal_obj::invoke_in(self.world_owner(), goal, GoalAction::SetTarget, (target, 0));
     }
     pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
         let goal = self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.goal_handle()));
         let mut at = [0.; 3];
-        crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut at, true);
-        (at, crate::units::goal_obj::goal_b1c(goal))
+        crate::units::goal_calls::goal_point_in(self.world_owner(), GoalAction::Location, goal, 0, &mut at, true);
+        (at, self.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal)))
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        let goal = crate::units::goal_calls::attack_ground(flag, point);
-        crate::units::goals::ee_units_unit_set_goal(self.unit, goal, false, 0);
+        let goal = crate::units::goal_calls::attack_ground_in(self.world_owner(), flag, point);
+        crate::units::goals::set_goal(self.unit, goal, false, 0, &mut crate::units::goals::ScopedGoals(self.owner));
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
-            self.owner,
+            self.world_owner(),
             self.unit,
             self.class,
             crate::units::actions::ActionSequence::Base,

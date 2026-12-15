@@ -34,11 +34,30 @@ mod game {
             .unwrap_or_default();
         Ge3DPoint { x, y, z }
     }
-    pub(crate) fn wall_spot(unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
+    pub(crate) fn wall_spot(_owner: Option<&dyn GameWorld>, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_ffi::wall_spot(unit, target, &mut p);
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
+    }
+    pub(crate) fn nearby_allies(owner: Option<&dyn GameWorld>, center: [f32; 3], radius: f32) -> Vec<u64> {
+        use crate::units::uu_reads;
+        let mut out = Vec::new();
+        inspect_or_global(owner, |world| {
+            let Some(map) = crate::astar::world_view::published_map(world) else { return };
+            let Some(regions) = map.unit_regions_ref() else { return };
+            let footprint = |handle| {
+                let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+                let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+                ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+            };
+            let keep = |handle| {
+                let pos = UnitView::from_world_handle(world, handle).map_or([0.; 3], |u| u.location_in(world));
+                uu_reads::in_circle(pos, center, radius)
+            };
+            uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
+        });
+        out
     }
     pub(crate) fn firing_ring(
         owner: Option<&dyn GameWorld>,

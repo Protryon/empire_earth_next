@@ -150,10 +150,26 @@ impl ActionReads<'_> {
                 .host
                 .inspect_link(|_, u| u.map(|u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading)))
             {
-                let goal = crate::units::goal_calls::ee_units_goal_new_location(
-                    false, at.x, at.y, at.z, false, true, heading, false, 0,
+                let goal = crate::units::goal_calls::goal_new_location_in(
+                    self.owner,
+                    false,
+                    crate::units::location::EeUnitsLocationGoal {
+                        location: [at.x, at.y, at.z],
+                        yaw: heading,
+                        forced_move: false,
+                        should_face: true,
+                        auto_waypoint: false,
+                        group_path_state: 0,
+                        group_movement: false,
+                    },
                 );
-                crate::units::goals::ee_units_unit_set_goal(unit, goal, queue, 0);
+                crate::units::goals::set_goal(
+                    unit,
+                    goal,
+                    queue,
+                    0,
+                    &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+                );
             }
         }
     }
@@ -171,10 +187,7 @@ impl ActionReads<'_> {
                     Some((next.as_handle(), class))
                 })
                 .unwrap_or_default();
-            match self.owner {
-                Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, part),
-                None => live::action_changed(class, part),
-            }
+            crate::units::uck_kinds::game::action_changed_in(self.owner, class, part);
         }
     }
     pub(super) fn kill_unit_and_parts(&mut self) {
@@ -191,7 +204,11 @@ impl ActionReads<'_> {
                         Some((rec::player_handle_in(world, source.and_then(|u| u.rts.mPlayer)), part))
                     })
                 },
-                |owner, part| crate::units::player_units::kill_unit(owner, part, false),
+                |player, part| {
+                    self.owner.update(|world| {
+                        crate::units::player_units::queue_kill_in(world, player, part, false);
+                    });
+                },
             );
         }
     }
@@ -201,19 +218,14 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(unit, i64::from(super::ACTION_IDLE));
-            match self.owner {
-                Some(owner) => {
-                    let class = owner.inspect(|world| {
-                        self.host
-                            .resolve(world)
-                            .unit()
-                            .and_then(|u| world.class(u.unit.mUnitClass?))
-                            .map_or(0, crate::world::UnitClass::as_handle)
-                    });
-                    crate::units::uck_kinds::game::action_for_owner(owner, class, unit);
-                }
-                None => live::action_changed(live::class_of(unit), unit),
-            }
+            let class = self.owner.inspect(|world| {
+                self.host
+                    .resolve(world)
+                    .unit()
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, crate::world::UnitClass::as_handle)
+            });
+            crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit);
         }
     }
     pub(super) fn find_healee(&mut self) -> Option<u64> {
@@ -236,8 +248,14 @@ impl ActionReads<'_> {
         let _ = healee;
         #[cfg(not(test))]
         {
-            let goal = crate::units::goal_calls::heal(false, healee);
-            crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, queue, 0);
+            let goal = crate::units::goal_calls::heal_in(self.owner, false, healee);
+            crate::units::goals::set_goal(
+                self.host.unit,
+                goal,
+                queue,
+                0,
+                &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+            );
         }
     }
     pub(super) fn play_death_sound(&mut self) {
@@ -255,8 +273,14 @@ impl ActionReads<'_> {
         {
             let storage = ucn_noted::ee_units_ucn_find_storage(self.host.class, self.host.unit, any);
             if storage != 0 {
-                let goal = crate::units::goal_calls::gather(false, 0, storage);
-                crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, false, 0);
+                let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage);
+                crate::units::goals::set_goal(
+                    self.host.unit,
+                    goal,
+                    false,
+                    0,
+                    &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+                );
             }
         }
     }
@@ -276,7 +300,7 @@ impl ActionReads<'_> {
             if let Some((goal, target)) = attack {
                 let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target);
                 if building != 0 {
-                    crate::units::goal_obj::invoke(goal, GoalAction::SetTarget, (building, 0));
+                    crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (building, 0));
                 }
             }
         }

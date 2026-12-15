@@ -95,18 +95,12 @@ impl ActionReads<'_> {
     pub(super) fn herd_attack_back(&mut self) {
         self.note(ActionNote::HerdAttackBack, 0, 0);
         #[cfg(not(test))]
-        match self.owner {
-            Some(owner) => crate::cp::herd_game::unit_herd_act_in(owner, self.host.unit, true),
-            None => crate::cp::herd_game::unit_herd_act(self.host.unit, true),
-        }
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, true);
     }
     pub(super) fn herd_unit_hit(&mut self) {
         self.note(ActionNote::HerdUnitHit, 0, 0);
         #[cfg(not(test))]
-        match self.owner {
-            Some(owner) => crate::cp::herd_game::unit_herd_act_in(owner, self.host.unit, false),
-            None => crate::cp::herd_game::unit_herd_act(self.host.unit, false),
-        }
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, false);
     }
     pub(super) fn cancel_paths(&mut self) {
         self.note(ActionNote::CancelPaths, 0, 0);
@@ -121,7 +115,14 @@ impl ActionReads<'_> {
     pub(super) fn unit_next_waypoint(&mut self) {
         self.note(ActionNote::UnitNextWaypoint, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::advance_waypoint(self.host.unit);
+        self.host.step(|step| {
+            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                u.complex.mCollisionResolutionCount = 0.;
+                if let Some(list) = u.waypoints.as_deref_mut() {
+                    list.pop_front();
+                }
+            }
+        });
     }
     pub(super) fn death_effect(&mut self) {
         self.note(ActionNote::DeathEffect, 0, 0);

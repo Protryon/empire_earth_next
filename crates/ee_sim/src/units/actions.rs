@@ -262,7 +262,7 @@ const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
 struct ActionReads<'a> {
     host: ActionHost<'a>,
     #[cfg(not(test))]
-    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     #[cfg(not(test))]
     random: &'a ee_base::random::RandomStream,
     #[cfg(not(test))]
@@ -304,14 +304,17 @@ impl ActionReads<'_> {
         (self.record)()
             .and_then(|r| {
                 #[cfg(not(test))]
-                if let Some(owner) = self.owner {
-                    return owner.inspect(|w| {
+                {
+                    self.owner.inspect(|w| {
                         crate::units::rec::unit_in(w, r.object)?
                             .owned_goal_queue(0)
                             .map(crate::units::goals::EeUnitsGoalQueue::len)
-                    });
+                    })
                 }
-                crate::units::goals::queue_len(r.object, 0)
+                #[cfg(test)]
+                {
+                    crate::units::goals::queue_len(r.object, 0)
+                }
             })
             .map_or_else(|| self.host.queued_goals(), |n| n > 1)
     }
@@ -319,11 +322,14 @@ impl ActionReads<'_> {
         (self.record)()
             .and_then(|r| {
                 #[cfg(not(test))]
-                if let Some(owner) = self.owner {
-                    return owner
-                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)));
+                {
+                    self.owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)))
                 }
-                crate::units::stats::stats_of(r.stats)
+                #[cfg(test)]
+                {
+                    crate::units::stats::stats_of(r.stats)
+                }
             })
             .map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
     }
@@ -331,11 +337,14 @@ impl ActionReads<'_> {
         (self.record)()
             .and_then(|r| {
                 #[cfg(not(test))]
-                if let Some(owner) = self.owner {
-                    return owner
-                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)));
+                {
+                    self.owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)))
                 }
-                crate::units::stats::stats_of(r.stats)
+                #[cfg(test)]
+                {
+                    crate::units::stats::stats_of(r.stats)
+                }
             })
             .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
@@ -1152,7 +1161,7 @@ impl ActionSequence {
     pub(super) fn run<'a>(
         self,
         host: ActionHost<'a>,
-        #[cfg(not(test))] owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        #[cfg(not(test))] owner: &'a dyn crate::world::game_hooks::GameWorld,
         #[cfg(not(test))] random: &'a ee_base::random::RandomStream,
         #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
         record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
