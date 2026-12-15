@@ -255,18 +255,7 @@ pub mod game {
         }
         fn dealt(&mut self, player: u32, damage: i32) {
             let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
-            let computer = crate::world::game_hooks::with_world(|w| {
-                let count = crate::world::WorldView::from_world(w)?.rts().get().mNumPlayers;
-                if player >= count {
-                    return None;
-                }
-                let p = w.player(pid)?;
-                p.computer()?.objects.mUnitsState?;
-                Some(p.objects.mComputerPlayer.raw() as u64)
-            });
-            if let Some(id) = computer.filter(|&id| id != 0 && self.0 != 0) {
-                crate::ai::units_bind::ee_ai_units_on_dealt(id, damage, self.0);
-            }
+            crate::ai::units_bind::on_dealt(pid, damage, self.0);
         }
         fn attack_event(&mut self, attacker: u64) {
             let Some((player, (x, y), from)) = rec::with_world_unit(self.0, |w, u| {

@@ -27,6 +27,31 @@ pub(super) enum Event {
     Player { kind: i32, player: i32, x: i32, y: i32 },
 }
 
+/// Unlike direct notifications, damage credit arrives as a player slot.
+/// Check the published player count, then resolve the installed player and
+/// its AI state in the same World that will record the event.
+pub(super) enum Notification {
+    To(CpHandle, Event),
+    Dealt { attacker: crate::ids::PlayerId, victim: u64, amount: i32 },
+}
+
+impl Notification {
+    pub(super) fn resolve(self, world: &World, player_count: u64) -> Option<(CpHandle, Event)> {
+        match self {
+            Self::To(cp, event) => Some((cp, event)),
+            Self::Dealt { attacker, victim, amount } => {
+                if victim == 0 || u64::from(attacker.raw()) >= player_count {
+                    return None;
+                }
+                let player = world.player(attacker)?;
+                player.computer()?.objects.mUnitsState?;
+                let receiver = player.objects.mComputerPlayer.raw() as u64;
+                (receiver != 0).then_some((CpHandle(receiver), Event::Unit(victim, Notice::Dealt(amount))))
+            }
+        }
+    }
+}
+
 impl Event {
     pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: u64, now: i32) {
         match self {
@@ -131,6 +156,27 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, TilePos};
     use crate::world::{Map, Player, Unit, UnitClass};
+
+    #[test]
+    fn damage_credit_requires_a_published_player_and_live_computer_state() {
+        use crate::units::player_objects::ComputerPlayerHandle;
+        let mut world = World::new();
+        let slot = PlayerId::new(2).unwrap();
+        let mut player = Box::new(Player::new_computer());
+        let cp = CpHandle(player.as_handle());
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
+        world.set_player(slot, player);
+        let dealt = || Notification::Dealt { attacker: slot, victim: 12, amount: 7 };
+        assert!(dealt().resolve(&world, 3).is_none());
+        cp.ensure_units(&mut world);
+        assert!(dealt().resolve(&world, 2).is_none());
+        let (receiver, event) = dealt().resolve(&world, 3).unwrap();
+        assert_eq!(receiver, cp);
+        assert!(matches!(event, Event::Unit(12, Notice::Dealt(7))));
+        assert!(Notification::To(cp, event).resolve(&world, 0).is_some());
+        world.set_player(slot, Box::new(Player::new()));
+        assert!(dealt().resolve(&world, 3).is_none());
+    }
 
     #[test]
     fn player_events_keep_flare_coordinates_and_ignore_absent_state() {
