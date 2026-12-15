@@ -15,8 +15,16 @@ fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R
     crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
-fn with_patrol_groups_mut<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.patrol_groups_mut()))
+/// Resolve inputs (notably a path point's group) against the same unit
+/// generation in which the arena edit will be made.
+fn with_patrol_groups_mut<T, R>(
+    select: impl FnOnce(&crate::World) -> T,
+    f: impl FnOnce(&mut PatrolGroups, T) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let input = select(w);
+        f(w.patrol_groups_mut(), input)
+    })
 }
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
@@ -73,7 +81,7 @@ const OK: i32 = 0;
 
 /// `ResetIDs` (0x160cdc): ids restart at 0.
 pub fn reset_ids() {
-    with_patrol_groups_mut(|pg| pg.next_id = 0);
+    with_patrol_groups_mut(|_| (), |pg, ()| pg.next_id = 0);
 }
 
 /// The counter (the saved game's copy; the tests).
@@ -453,12 +461,21 @@ impl PatrolGroups {
     }
 }
 
-/// The group behind a handle, for one access (no lock outlives the closure, so a host call may come back).
-fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup, &mut u32) -> R) -> R {
-    with_patrol_groups_mut(|pg| {
-        let record =
-            PatrolGroupId::from_raw(group).and_then(|id| pg.arena.get_mut(id)).expect("live patrol group handle");
-        f(record, &mut pg.next_id)
+fn by_handle(group: u64) -> impl FnOnce(&crate::World) -> Option<PatrolGroupId> {
+    let id = PatrolGroupId::from_raw(group).expect("live patrol group handle");
+    move |_| Some(id)
+}
+
+/// Resolve the group and edit it before any callback can release the handle.
+/// A town with no matching path point selects no group.
+fn with_group<R>(
+    select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
+    f: impl FnOnce(PatrolGroupId, &mut EeUnitsPatrolGroup, &mut u32) -> R,
+) -> Option<R> {
+    with_patrol_groups_mut(select, |pg, id| {
+        let id = id?;
+        let record = pg.arena.get_mut(id).expect("live patrol group handle");
+        Some(f(id, record, &mut pg.next_id))
     })
 }
 
@@ -468,7 +485,7 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 pub fn new_group() -> u64 {
-    with_patrol_groups_mut(new_group_in)
+    with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
 }
 
 pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
@@ -482,22 +499,31 @@ pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
 
 /// `Reference()`
 pub fn reference(group: u64) {
-    with_group(group, |g, _| g.refs = g.refs.wrapping_add(1));
+    reference_matching(by_handle(group));
+}
+
+/// Retain the first matching patrol before releasing its world.
+pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
+    with_group(select, |id, g, _| {
+        g.refs = g.refs.wrapping_add(1);
+        id
+    })
 }
 
 /// `Dereference()`: at 0 the destructor's body (`~EEPPatrolGroup`), then the object freed; true when freed. A
 /// reference given back while the body runs (a point's `SetPatrolGroup(NULL)`) wraps the count past 0, as the
 /// original's `unsigned long` did, and frees nothing.
 pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
-    let left = with_group(group, |g, _| {
+    let left = with_group(by_handle(group), |_, g, _| {
         g.refs = g.refs.wrapping_sub(1);
         g.refs
-    });
+    })
+    .expect("selected by handle");
     if left != 0 {
         return false;
     }
     destroy(group, host);
-    with_patrol_groups_mut(|pg| pg.remove_raw(group));
+    with_patrol_groups_mut(|_| group, |pg, handle| pg.remove_raw(handle));
     true
 }
 
@@ -570,13 +596,13 @@ pub fn group_points(group: u64) -> Vec<u64> {
     try_group(group, |g, _| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
-    with_group(group, |g, _| g.points = points.to_vec());
+    with_group(by_handle(group), |_, g, _| g.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
     try_group(group, |g, _| g.fields).unwrap_or_default()
 }
 fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
-    with_group(group, |g, next_id| {
+    with_group(by_handle(group), |_, g, next_id| {
         *next_id = (*next_id).max(next_id_floor);
         g.fields = fields;
     });
@@ -624,7 +650,7 @@ impl PatrolGroupHost for Ffi {
         group_fields(group)
     }
     fn make_loop(&mut self, group: u64) {
-        with_group(group, |g, _| g.fields.is_loop = true);
+        with_group(by_handle(group), |_, g, _| g.fields.is_loop = true);
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
         load_group_fields(group, fields, next_id_floor);
@@ -723,7 +749,7 @@ pub fn game_dereference(group: u64) {
 /// `mIsTownPatrol = value` (EETown's patrols)
 #[cfg(not(test))]
 pub fn set_town_patrol(group: u64, value: bool) {
-    with_group(group, |g, _| g.fields.is_town_patrol = value);
+    with_group(by_handle(group), |_, g, _| g.fields.is_town_patrol = value);
 }
 
 /// `AddPoint(point, player)`
