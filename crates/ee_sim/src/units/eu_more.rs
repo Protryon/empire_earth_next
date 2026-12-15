@@ -13,6 +13,12 @@ use record::UnitEdit;
 pub(super) trait UnitRecords {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
 }
+impl UnitRecords for crate::World {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        change(self)
+    }
+}
+
 pub(super) trait Lifecycle: UnitRecords {
     fn rts_reset(&mut self, unit: u64) {
         self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
@@ -370,6 +376,7 @@ pub(super) fn unlink_unit(
     units.remove(id)
 }
 
+#[derive(Default)]
 pub(crate) struct Game;
 impl UnitRecords for Game {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
