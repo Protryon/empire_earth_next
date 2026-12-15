@@ -1021,7 +1021,7 @@ pub mod game {
         let mut ctx = EeScenarioHostContext::default();
         let token = v::token();
         let mut sh = host::<G>(&mut ctx, v::ScenarioContext::new(&token));
-        lists::prepare_media(&mut LiveLists::new(manager), &mut sh);
+        lists::prepare_media(sh.scene, &mut LiveLists::new(manager), &mut sh);
     }
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn transfer_text<F: crate::scenario::text_file::FormatError>(

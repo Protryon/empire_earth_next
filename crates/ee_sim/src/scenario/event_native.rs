@@ -47,18 +47,18 @@ impl UpgradeSource {
     }
 }
 
-impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<C> {
+impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<'_, C> {
     fn loading(&mut self) -> bool {
-        crate::units::rec::loading_saved_game()
+        self.scene.view.is_some_and(|w| w.loading_saved_game())
     }
     fn player(&mut self, index: i32) -> u64 {
-        crate::scenario::world_views::player_handle(i64::from(index)).unwrap_or_default()
+        self.scene.player(index as usize).unwrap_or_default()
     }
     fn player_id(&mut self, player: u64) -> u32 {
         crate::units::host_fwd::player_id_of(player)
     }
     fn current_player(&mut self) -> u64 {
-        crate::units::cu_view::current_player().unwrap_or_default()
+        self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
     }
     fn class_info(&mut self, index: u32) -> Option<EventClass> {
         crate::scenario::world_views::read_world(|w| w.unit_classes().at(index as usize).map(EventClass::from))

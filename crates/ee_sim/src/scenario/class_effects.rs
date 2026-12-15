@@ -190,7 +190,7 @@ fn change_sight(
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::world_views::{player_handle, with_read, write_world};
+    use crate::scenario::world_views::{with_read, write_world, ScenarioContext};
     use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class, with_upgrade_mut};
     use crate::world::view::{PlayerView, UnitView};
 
@@ -199,8 +199,8 @@ mod live {
         upgrade: u64,
     }
     impl Target {
-        fn resolve(slot: i32, ty: Option<u32>) -> Self {
-            let player = player_handle(i64::from(slot)).unwrap_or(0);
+        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>) -> Self {
+            let player = scene.player(slot as usize).unwrap_or(0);
             let upgrade = ty
                 .filter(|_| player != 0)
                 .map_or(0, |ty| crate::units::player_upgrades::at(player, ty as i32 as usize));
@@ -241,7 +241,7 @@ mod live {
 
     impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
         fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
-            let target = Target::resolve(slot, Some(ty));
+            let target = Target::resolve(self.scene, slot, Some(ty));
             if target.upgrade == 0 {
                 return false;
             }
@@ -267,14 +267,14 @@ mod live {
         }
 
         fn queue_class_change(&mut self, slot: i32, ty: u32, change: AttributeChange) {
-            let target = Target::resolve(slot, Some(ty));
+            let target = Target::resolve(self.scene, slot, Some(ty));
             let unit_type = target.unit_type().unwrap_or(0);
             let id = target.player_id();
             crate::scenario::entry::edit_current_scenario(|s, manager| queue_change(s, manager, id, unit_type, change));
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
-            let target = Target::resolve(slot, ty);
+            let target = Target::resolve(self.scene, slot, ty);
             let id = if target.player == 0 { -1 } else { target.player_id() };
             let args = capture_args(change, id, target.unit_type());
             crate::scenario::entry::ee_scenario_en_cap_unit_change::<G>(

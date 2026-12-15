@@ -56,11 +56,6 @@ pub(crate) fn read_complex<R>(
     })
 }
 
-/// Return only the handle, so callers can release the view before recording statistics.
-pub(super) fn player_handle(index: i64) -> Option<u64> {
-    with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
-}
-
 /// Resolve the published slot first, then validate its handle in this world's player arena.
 #[cfg(not(test))]
 fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
