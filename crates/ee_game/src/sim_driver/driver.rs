@@ -463,6 +463,7 @@ impl Driver {
     /// The end of a game in the tick hook (the physics thread): the capture's end sweeps first, once.
     fn finish_game(
         &self,
+        arena: &dyn ee_sim::world::game_hooks::GameWorld,
         token: &ee_sim::world::WorldRead,
         shared: &ee_sim::world::game_hooks::SharedWorld,
         outcome: &str,
@@ -482,7 +483,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arg, token, shared);
+        self.game.end_sweep(arena, arg, token, shared);
         self.finish(outcome);
     }
 
@@ -768,7 +769,7 @@ impl Driver {
         }
         // the end of the run (tools/harness/ai_game.py's rules)
         if self.game.physics().game_over {
-            self.finish_game(scope.token(), shared, "game-end");
+            self.finish_game(owner, scope.token(), shared, "game-end");
             return;
         }
         if options.no_human_defeat {
@@ -794,7 +795,7 @@ impl Driver {
                 } else if time - run.standing_since >= 1000 {
                     // two harness samples apart
                     drop(run);
-                    self.finish_game(scope.token(), shared, "last-computer-standing");
+                    self.finish_game(owner, scope.token(), shared, "last-computer-standing");
                     return;
                 }
             } else {
@@ -811,12 +812,12 @@ impl Driver {
                 }
             }
             if all {
-                self.finish_game(scope.token(), shared, "game-end");
+                self.finish_game(owner, scope.token(), shared, "game-end");
                 return;
             }
         }
         if time >= (options.game_seconds * 1000.0) as i32 {
-            self.finish_game(scope.token(), shared, "time-cap");
+            self.finish_game(owner, scope.token(), shared, "time-cap");
         }
     }
 

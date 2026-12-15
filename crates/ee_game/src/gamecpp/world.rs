@@ -1190,7 +1190,7 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
 /// environment managers dropped.
-pub fn ee_gamecpp_world_reset(w: *mut c_void) {
+pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_void) {
     let w = w as P;
     super::app_direct::clear_effects(wf(w).mEffectManager as P);
     let owner = super::persist_parts::calamity_owner(wf(w).mCalamityHelper as P);
@@ -1202,7 +1202,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let helper = super::persist_parts::new_calamities();
     super::persist_parts::pch(helper).owner = owner;
     set_calamity_helper(w, helper);
-    world_remove_all_units(w, Lists::world());
+    world_remove_all_units(w, Lists::Session(world));
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);

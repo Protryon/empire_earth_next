@@ -774,7 +774,7 @@ fn pending_entries_are_reloaded_after_each_add() {
         }
     });
     assert_eq!(seen, [11, 12, 13]);
-    assert_eq!(pending_unit(player, 3), None);
+    with_world_mut(|w| assert_eq!(pending_unit(w, player, 3), None));
     with_world_mut(|w| {
         assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
         assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
@@ -807,7 +807,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
         });
     });
     assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
-    assert_eq!(pending_unit(player, 0), None);
+    with_world_mut(|w| assert_eq!(pending_unit(w, player, 0), None));
     crate::units::player::with_player_mut(player, |p| p.group_lists.as_mut().unwrap().pending.push(21));
     visit_pending(player, add, |_, _| panic!("no units queued"));
     with_world_mut(|w| {

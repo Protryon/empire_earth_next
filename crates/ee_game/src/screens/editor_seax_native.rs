@@ -178,10 +178,6 @@ pub(crate) fn native(
             crate::gamecpp::globals::graphics_post_pause();
             0
         }
-        EE_SCREENS_SEAX_WORLD_RESET => {
-            crate::gamecpp::world::ee_gamecpp_world_reset(g_world() as *mut c_void);
-            0
-        }
         EE_SCREENS_SEAX_PLAYER => g_player(i(0) as usize) as isize,
         EE_SCREENS_SEAX_PLAYER_HUMAN => {
             (ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)

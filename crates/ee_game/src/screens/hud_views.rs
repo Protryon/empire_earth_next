@@ -52,7 +52,7 @@ use crate::sim_world::WorldScope;
 /// fixed-address object. Its player slots, map and units may all be replaced
 /// during dispatch, so read them at the point of use.
 pub(super) struct ScreenWorld<'t> {
-    owner: Option<&'t crate::sim_world::WorldCell>,
+    pub(super) owner: Option<&'t crate::sim_world::WorldCell>,
     pub(super) token: &'t WorldRead,
     pub(super) live: Option<ee_sim::world::WorldView<'t>>,
     /// Only queued actions run with the UI thread’s session.
