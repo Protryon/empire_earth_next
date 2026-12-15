@@ -65,6 +65,7 @@ fn target_flags(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> u3
 #[must_use]
 pub struct Cast {
     owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    immunity: super::area_records::AreaSearch,
     class: ClassSnapshot,
     caster: u64,
     #[cfg(not(test))]
@@ -100,6 +101,12 @@ impl Cast {
         let placed = u16::try_from(class.unit_class).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
         Self {
             owner: w.shared.clone(),
+            immunity: if class.cast.blocked_by_immunity {
+                let source = if caster == 0 { 0 } else { player_index as u32 };
+                w.shared.areas.search_in(w, super::area_records::Search::Immunity(3), source, None)
+            } else {
+                Default::default()
+            },
             class,
             caster,
             #[cfg(not(test))]
@@ -176,14 +183,8 @@ impl CalamityHost for Cast {
             }
             Op::AreaEffect => {
                 out.ok = self
-                    .owner
-                    .areas
-                    .find(
-                        super::area_records::Search::Immunity(3),
-                        ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 },
-                        c.value as u32,
-                        None,
-                    )
+                    .immunity
+                    .find(ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
                     .is_some()
             }
             Op::TargetLookup => out.ok = self.target_found,

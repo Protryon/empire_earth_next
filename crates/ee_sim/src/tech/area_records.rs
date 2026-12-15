@@ -111,9 +111,55 @@ pub enum Search {
     Immunity(i32),
 }
 
-fn relation(player: i32, other: i32) -> i32 {
-    crate::scenario::world_views::read_world(|world| relation_in(world, player, other))
+/// Owned search inputs in manager order. Continent tests can inspect the map
+/// and record CNTQ, so they run only after the arena borrow ends.
+#[derive(Default)]
+pub struct AreaSearch(Vec<Candidate>);
+
+struct Candidate {
+    handle: AreaEffectHandle,
+    template: EeAreaEffectTemplateFields,
+    location: ee_base::math::types::Ge2DPoint,
+    scale: f32,
 }
+
+impl Candidate {
+    fn contains(&self, at: ee_base::math::types::Ge2DPoint) -> bool {
+        ae::is_within(&mut Owner(None), &self.template, at, self.location, self.scale, false)
+    }
+}
+
+impl AreaSearch {
+    pub fn find(&self, at: ee_base::math::types::Ge2DPoint) -> Option<AreaEffectHandle> {
+        self.0.iter().find(|candidate| candidate.contains(at)).map(|candidate| candidate.handle)
+    }
+}
+
+pub(crate) struct SpawnCloak {
+    at: ee_base::math::types::Ge2DPoint,
+    checks: Vec<(Candidate, Option<CoverageCheck>)>,
+}
+
+impl SpawnCloak {
+    pub(crate) fn covered(self) -> bool {
+        // Stop at the first area in range even if its owner cannot cloak this unit.
+        self.checks
+            .into_iter()
+            .find(|(area, _)| area.contains(self.at))
+            .and_then(|(_, check)| check)
+            .is_some_and(CoverageCheck::covers)
+    }
+}
+
+struct Relations<'a>(&'a crate::World);
+
+impl ae::AreaEffectHost for Relations<'_> {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        debug_assert_eq!(call.op, ae::EeAreaEffectOp::Relation);
+        ae::EeAreaEffectReply { value: relation_in(self.0, call.a, call.b), ..Default::default() }
+    }
+}
+
 fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     let view = crate::world::WorldView::from_world(world);
     let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
@@ -148,17 +194,10 @@ impl ae::AreaEffectHost for Owner {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         use ae::EeAreaEffectOp::*;
         let mut r = ae::EeAreaEffectReply::default();
-        match call.op {
-            Relation => {
-                r.value = relation(call.a, call.b);
-                return r;
-            }
-            Continent => {
-                const NON_SPACE: i32 = 4;
-                r.value = i32::from(crate::astar::world_view::registered().region_id(call.a, call.b, NON_SPACE));
-                return r;
-            }
-            _ => {}
+        if call.op == Continent {
+            const NON_SPACE: i32 = 4;
+            r.value = i32::from(crate::astar::world_view::registered().region_id(call.a, call.b, NON_SPACE));
+            return r;
         }
         let Some(owner) = self.0 else { return r };
         let handle = owner.raw() as u64;
@@ -179,7 +218,7 @@ impl ae::AreaEffectHost for Owner {
 
 /// The global pass needs only the unit arena. A local continent query can
 /// record a CNTQ event, so its caller must first release the World borrow.
-pub(crate) struct CoverageCheck {
+pub struct CoverageCheck {
     target: Coverage,
     effect: EeAreaEffectFields,
     template: EeAreaEffectTemplateFields,
@@ -188,7 +227,7 @@ pub(crate) struct CoverageCheck {
     point: ee_base::math::types::Ge2DPoint,
 }
 impl CoverageCheck {
-    pub(crate) fn covers(mut self) -> bool {
+    pub fn covers(mut self) -> bool {
         ae::covers(&mut self.target, &self.effect, &self.template, self.player, self.other, self.point)
     }
     pub(crate) fn covers_global(self) -> bool {
@@ -305,33 +344,27 @@ impl AreaRecords {
         (fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.mMedia))
     }
 
-    /// Snapshot the active list without holding the manager lock across unit
-    /// reads or continent queries. Preserve the first match in manager order.
-    pub fn find(
+    /// Resolve the manager, excluded unit, protected owners and diplomacy
+    /// against the same arena. Only interval tests need a later map query.
+    pub fn search_in(
         &self,
+        world: &crate::World,
         search: Search,
-        at: ee_base::math::types::Ge2DPoint,
         player: u32,
         exclude: Option<AreaOwnerHandle>,
-    ) -> Option<AreaEffectHandle> {
+    ) -> AreaSearch {
         let effects = self.manager.lock().unwrap().mEffects.items.clone();
         let excluded = exclude
-            .and_then(|owner| rec::with_unit(owner.raw() as u64, |u| u.complex.mAreaEffects.items.clone()))
-            .unwrap_or_default();
-        effects.into_iter().find(|effect| {
-            let e = self.fields(effect.raw());
-            if excluded.contains(effect)
-                || e.mUnit.is_some_and(|owner| {
-                    rec::with_unit(owner.raw() as u64, |u| {
-                        u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
-                    })
-                    .unwrap_or(false)
-                })
-            {
-                return false;
+            .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
+            .map_or(&[][..], |u| u.complex.mAreaEffects.items.as_slice());
+        let mut matches = Vec::new();
+        for effect in effects {
+            if excluded.contains(&effect) {
+                continue;
             }
+            let e = self.fields(effect.raw());
             let t = self.template(&e);
-            let mut host = Owner(e.mUnit);
+            let mut host = Relations(world);
             let affects = match search {
                 Search::Effect(id) => t.mKind == id && ae::affects_player(&mut host, &t, e.mPlayer, player as i32),
                 Search::Immunity(id) => {
@@ -340,12 +373,43 @@ impl AreaRecords {
                         && ae::affects_player_reversed(&mut host, &t, e.mPlayer, player as i32)
                 }
             };
-            if !affects {
-                return false;
+            if !affects
+                || e.mUnit
+                    .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
+                    .is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c))
+            {
+                continue;
             }
-            let scale = ae::scale(&mut host);
-            ae::is_within(&mut host, &t, at, e.mLocation, scale, false)
-        })
+            matches.push(Candidate {
+                handle: effect,
+                template: t,
+                location: e.mLocation,
+                scale: owner_scale(world, e.mUnit).unwrap_or(1.),
+            });
+            if t.mRadius <= 0. {
+                break;
+            }
+        }
+        AreaSearch(matches)
+    }
+
+    pub(crate) fn spawn_cloak_in(
+        &self,
+        world: &crate::World,
+        unit: u64,
+        player: u32,
+        at: ee_base::math::types::Ge2DPoint,
+    ) -> SpawnCloak {
+        let areas = self.search_in(world, Search::Effect(ae::EE_AREA_EFFECT_CLOAKING), player, None);
+        let checks = areas
+            .0
+            .into_iter()
+            .map(|area| {
+                let check = self.coverage_in(world, area.handle.raw(), unit, None);
+                (area, check)
+            })
+            .collect();
+        SpawnCloak { at, checks }
     }
 
     #[cfg(not(test))]
@@ -469,19 +533,10 @@ impl AreaRecords {
     fn template(&self, e: &EeAreaEffectFields) -> EeAreaEffectTemplateFields {
         self.templates.read(e.mTemplate.expect("live effect template").raw(), |t| t.fields)
     }
-    /// Coverage with the source player and point provided by the caller.
-    pub fn covers(&self, effect: usize, player: i32, unit: u64, point: ee_base::math::types::Ge2DPoint) -> bool {
-        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, Some((player, point))))
-            .is_some_and(CoverageCheck::covers)
-    }
-
-    /// During unit production, the area center comes from the owner's live position.
-    pub fn covers_from_owner(&self, effect: usize, unit: u64) -> bool {
-        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, None))
-            .is_some_and(CoverageCheck::covers)
-    }
-
-    pub(crate) fn coverage_in(
+    /// Copy coverage inputs while the caller has the arena. A missing source
+    /// uses the effect owner's live position during production. Run the
+    /// returned check only after releasing the borrow (continent queries).
+    pub fn coverage_in(
         &self,
         w: &crate::World,
         effect: usize,
@@ -752,7 +807,12 @@ mod tests {
             u.physical_model.location.m[1][3] = 6.;
             w.units_mut().insert(u, false)
         });
-        let covers = |x| records.covers(effect.raw(), 0, unit, Ge2DPoint { x, y: 6. });
+        let covers = |x| {
+            crate::world::game_hooks::with_world(|w| {
+                records.coverage_in(w, effect.raw(), unit, Some((0, Ge2DPoint { x, y: 6. })))
+            })
+            .is_some_and(CoverageCheck::covers)
+        };
         replace_records(&[]);
         assert!(!covers(5.));
         let mut rows = vec![DbUnitSet::default(); 5];
@@ -794,18 +854,47 @@ mod tests {
         let at = Ge2DPoint { x: 3., y: 4. };
         let player = records.fields(a.raw()).mPlayer as u32;
         let other = player.wrapping_add(1);
-        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(a));
-        assert_eq!(records.find(Search::Immunity(immunity), at, player, None), None);
-        assert_eq!(records.find(Search::Immunity(immunity), at, other, owner), Some(b));
+        let find = |search, at, player, exclude| {
+            crate::world::game_hooks::with_world(|w| records.search_in(w, search, player, exclude)).find(at)
+        };
+        assert_eq!(find(Search::Effect(immunity), at, player, None), Some(a));
+        assert_eq!(find(Search::Immunity(immunity), at, player, None), None);
+        assert_eq!(find(Search::Immunity(immunity), at, other, owner), Some(b));
         with_world_mut(|w| {
             let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
             cx.mIsDisabled = true;
             cx.mDisabledReason = 0x1a;
         });
-        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(b));
+        assert_eq!(find(Search::Effect(immunity), at, player, None), Some(b));
         with_world_mut(|w| {
             w.units_mut().remove(id);
         });
+    }
+
+    #[test]
+    fn spawn_cloak_preserves_first_match_even_without_a_valid_owner() {
+        use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let records = &world.shared.areas;
+        let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
+            links: Default::default(),
+        }));
+        records.manager.lock().unwrap().mTemplates.push(template);
+        let create = || records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let first = create();
+        let second = create();
+        records.manager.lock().unwrap().mEffects.items = vec![first, second];
+        let point = Ge2DPoint { x: 1., y: 2. };
+        let check = records.spawn_cloak_in(&world, unit, 0, point);
+        assert_eq!(check.checks.len(), 1);
+        assert_eq!(check.checks[0].0.handle, first);
+        assert!(!check.covered());
+        records.effects.update(first.raw(), |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
+        world.units_mut().remove(id);
+        assert!(!world.shared.areas.spawn_cloak_in(&world, unit, 0, point).covered());
     }
 
     #[test]

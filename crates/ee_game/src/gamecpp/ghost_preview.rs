@@ -54,25 +54,6 @@ impl PlacementQueries for Cursor {
         let mut tile = core::ptr::null_mut();
         super::utilities::ee_gamecpp_point_tile_xy(core::ptr::from_ref(&self.0).cast(), &mut tile, x, y, true);
     }
-
-    #[cfg(test)]
-    fn volcano_blocked(&self, _: &ee_sim::tech::area_records::AreaRecords, _: u32, _: [i32; 2]) -> bool {
-        false
-    }
-
-    #[cfg(not(test))]
-    fn volcano_blocked(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: u32, [x, y]: [i32; 2]) -> bool {
-        areas
-            .find(
-                ee_sim::tech::area_records::Search::Immunity(
-                    ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
-                ),
-                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                player,
-                None,
-            )
-            .is_some()
-    }
 }
 
 #[cfg(not(test))]
