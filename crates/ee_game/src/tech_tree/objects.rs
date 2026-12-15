@@ -288,8 +288,7 @@ pub(crate) fn class_at(i: i64) -> P {
 
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P) -> i64 {
-    use crate::gamecpp::records::{read_class, ClassKey};
-    read_class(ClassKey::Handle(class), |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
+    crate::gamecpp::records::try_with_class(class, |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
 }
 
 /// Class `i`'s `mTechnology` (`kTechNone` without the class).

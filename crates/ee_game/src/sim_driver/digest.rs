@@ -60,7 +60,7 @@ pub fn msvc_a(value: f64) -> String {
 
 /// The map's lines (`map size=.. tiles=..`, `mesh points=..`) and the units' (`unit ..` per unit, `units N hash`);
 /// false (with `map none`) without a map.
-fn world_lines(world: &WorldView, out: &mut Vec<String>) -> bool {
+fn world_lines<'a>(arena: &'a ee_sim::World, world: &WorldView<'a>, out: &mut Vec<String>) -> bool {
     let Some(map) = world.map() else {
         out.push("  map none".into());
         return false;
@@ -100,8 +100,8 @@ fn world_lines(world: &WorldView, out: &mut Vec<String>) -> bool {
     let mut all = Hash::default();
     for i in 0..world.num_players() as usize {
         let Some(player) = world.player(i) else { continue };
-        for u in player.units() {
-            let c = u.complex_unit();
+        for u in player.units_in(arena) {
+            let c = u.complex_unit_in(arena);
             let m = c.map(|c| c.transform());
             let mut h = Hash::default();
             if let Some(m) = m {
@@ -112,9 +112,9 @@ fn world_lines(world: &WorldView, out: &mut Vec<String>) -> bool {
                 }
             }
             let at = |r: usize| m.map(|m| m[r][3] as f64).unwrap_or(0.0);
-            let unit_type = u.class().map(|k| k.unit_type()).unwrap_or(0) as i32;
+            let unit_type = u.class_in(arena).map(|k| k.unit_type()).unwrap_or(0) as i32;
             let (tx, ty) = u.tile_xy();
-            let selected: bool = crate::gamecpp::records::rts(u.handle() as usize).mIsEditorSelected;
+            let selected: bool = u.rts_fields().mIsEditorSelected;
             let line = format!(
                 "  unit {} type={} player={} tile={},{} hp={} sel={} built={} cargo={} at={},{},{} m={}",
                 u.id(),
@@ -142,15 +142,13 @@ fn world_lines(world: &WorldView, out: &mut Vec<String>) -> bool {
 
 /// The world's digest lines (the editor's `Digest`, under the world's write lock: a step); false without a map.
 pub fn world_digest(out: &mut Vec<String>) -> bool {
-    // An editor step already holds the world for writing.
-    let token = crate::gamecpp::records::world_read();
-    match WorldView::global(&token) {
-        Some(world) => world_lines(&world, out),
-        None => {
+    crate::sim_world::with_world(|arena| {
+        let Some(world) = WorldView::from_world(arena) else {
             out.push("  map none".into());
-            false
-        }
-    }
+            return false;
+        };
+        world_lines(arena, &world, out)
+    })
 }
 
 #[cfg(test)]
