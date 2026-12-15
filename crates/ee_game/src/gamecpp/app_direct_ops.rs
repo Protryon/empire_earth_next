@@ -47,7 +47,11 @@ mod stubs {
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
-    pub(crate) fn new_data_preloading() {}
+    pub(crate) fn new_data_preloading(
+        _: &'static crate::sim_world::WorldCell,
+        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+    }
     pub(crate) fn preload_delete() {}
     pub(crate) fn new_user_interface(
         _: &'static crate::sim_world::WorldCell,
@@ -154,7 +158,6 @@ mod imp {
         MousePointerPostSurface,
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        NewDataPreLoading,
         PreloadDelete,
         WDeleteInfluence(P),
         WCreateInfluenceTable(P, P),
@@ -263,10 +266,6 @@ mod imp {
                     if !window.is_null() {
                         *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
                     }
-                    0
-                }
-                AppCmd::NewDataPreLoading => {
-                    g::set!(gDataPreLoading, crate::preload::ee_preload_construct(0));
                     0
                 }
                 AppCmd::PreloadDelete => {
@@ -515,8 +514,11 @@ mod imp {
         exec(AppCmd::WindowClientOrigin(&mut origin));
         origin
     }
-    pub(crate) fn new_data_preloading() {
-        exec(AppCmd::NewDataPreLoading);
+    pub(crate) fn new_data_preloading(
+        owner: &'static crate::sim_world::WorldCell,
+        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        g::set!(gDataPreLoading, crate::preload::ee_preload_construct(owner, shared, 0));
     }
     pub(crate) fn preload_delete() {
         exec(AppCmd::PreloadDelete);
