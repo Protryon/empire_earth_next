@@ -26,36 +26,19 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 
 /// The unit's reads and writes the steps make (the game's: pm_host.rs).
 pub trait FlightHost {
-    /// `mPhysicalModel.GetLocation().mMatrix`, row by row
-    fn location(&mut self, obj: u64) -> [f32; 16];
-    /// `mInitialContactLocation = p`
-    fn set_contact_location(&mut self, obj: u64, p: [f32; 3]);
-    /// `mFlightTime`
-    fn flight_time(&mut self, obj: u64) -> i32;
-    /// `mUnitClass->mAcceleration` (the projectile's gravity)
-    fn class_gravity(&mut self, obj: u64) -> f32;
-    /// `mOrientation`: yaw, pitch, roll
-    fn orientation(&mut self, obj: u64) -> [f32; 3];
-    /// `mUnitClass->mUnitType == kUnitTypeMeteor`
-    fn is_meteor(&mut self, obj: u64) -> bool;
-    /// `GetMaxVelocity()` (its active group's when it moves together)
-    fn max_velocity(&mut self, obj: u64) -> f32;
-    /// `mPlayer->mUnitClassUpgrades[the launcher's (else its own) class's type]->mLaunchSpeed`
-    fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32;
-    /// `mProjectileStart`
-    fn projectile_start(&mut self, obj: u64) -> [f32; 3];
-    /// `gPhysics->mTickSeconds`
-    fn tick_seconds(&mut self) -> f32;
+    /// Copy the current position to the initial contact and return the flight time.
+    fn begin_flight(&mut self, obj: u64) -> i32;
+    fn launch_arc(&mut self, obj: u64, time: i32) -> EeCombatArcIn;
+    fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32);
+    fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn;
+    /// Read the motion and the velocity setter's minimum from the same upgrade.
+    fn missile_motion(&mut self, obj: u64) -> (EeCombatFlightIn, f32);
     /// `gWorld.mMap->GetGroundPoint(p, ground)`'s z
     fn ground_z(&mut self, p: [f32; 3]) -> f32;
-    /// `mVelocity`
-    fn velocity(&mut self, obj: u64) -> f32;
-    /// `mStats->GetMaxVelocity()`, `GetAcceleration()`, `GetMaxAngularVelocity()`
-    fn stats(&mut self, obj: u64) -> [f32; 3];
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
     fn drop_target(&mut self, obj: u64) -> [f32; 3];
     /// `SetVelocity(v)`
-    fn set_velocity(&mut self, obj: u64, v: f32);
+    fn set_velocity(&mut self, obj: u64, bc: f32, v: f32);
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]);
     /// `EECombatCapture(tag, in, out)`: a record of the two byte ranges while the capture runs
@@ -79,6 +62,17 @@ fn position(m: &[f32; 16]) -> [f32; 3] {
     [m[3], m[7], m[11]]
 }
 
+/// Meteor speed replaces the launch speeds. For other classes the launcher's
+/// speed takes precedence, except at or below the threshold (and for NaN).
+pub(super) fn launch_speeds(input: &mut EeCombatArcIn, mut speed: impl FnMut(bool) -> f32) {
+    if input.meteor == 0 {
+        input.launcher_speed = speed(true);
+        if !(input.launcher_speed > 0.001f32) {
+            input.own_speed = speed(false);
+        }
+    }
+}
+
 /// `EECombatArc(in)`: the arc and its CBPA record.
 fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCombatArcOut {
     let out = arc(input);
@@ -89,33 +83,12 @@ fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCom
 /// `EEPMProjectile::Step0`: the launched projectile on its ballistic arc from the launch point for its flight time so
 /// far, nose along the arc (a meteor straight at its top speed, without gravity).
 pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let location = h.location(obj);
-    h.set_contact_location(obj, position(&location));
-    let mut input = EeCombatArcIn {
-        flight_time_ms: h.flight_time(obj),
-        gravity: h.class_gravity(obj),
-        pitch: h.orientation(obj)[1],
-        ..Default::default()
-    };
-    input.meteor = i32::from(h.is_meteor(obj));
-    if input.meteor != 0 {
-        input.max_velocity = h.max_velocity(obj);
-    } else {
-        input.launcher_speed = h.launch_speed(obj, true);
-        if !(input.launcher_speed > 0.001f32) {
-            // read only for the fallback
-            input.own_speed = h.launch_speed(obj, false);
-        }
-    }
+    let time = h.begin_flight(obj);
+    let input = h.launch_arc(obj, time);
     let arc = combat_arc(h, &input);
-    let flight = EeCombatFlightIn {
-        start: h.projectile_start(obj),
-        yaw: h.orientation(obj)[0],
-        move_y: arc.move_y,
-        move_z: arc.move_z,
-        pitch: arc.pitch,
-        ..Default::default()
-    };
+    let (start, yaw) = h.launch_origin(obj);
+    let flight =
+        EeCombatFlightIn { start, yaw, move_y: arc.move_y, move_z: arc.move_z, pitch: arc.pitch, ..Default::default() };
     let out = projectile_launch(&flight);
     capture(h, TAG_LAUNCH, &flight, &out);
     h.update_tile(obj, &out.matrix);
@@ -124,17 +97,10 @@ pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
 /// `EEPMProjectile::Step2`: a tick along the heading, the nose pulled down by the class's gravity; only at or below
 /// height 0 and above the ground point (read only at or below height 0).
 pub fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let location = h.location(obj);
-    let mut input = EeCombatFlightIn {
-        location,
-        gravity: h.class_gravity(obj),
-        step: h.tick_seconds(),
-        speed: h.velocity(obj),
-        ..Default::default()
-    };
-    if !(location[11] > 0.0f32) {
+    let mut input = h.projectile_motion(obj);
+    if !(input.location[11] > 0.0f32) {
         input.ground_read = 1;
-        input.ground_z = h.ground_z(position(&location));
+        input.ground_z = h.ground_z(position(&input.location));
     }
     let out: EeCombatFlightOut = projectile_step(&input);
     capture(h, TAG_PROJECTILE_STEP, &input, &out);
@@ -146,13 +112,11 @@ pub fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
 
 /// `EEPMMissile::Accelerate`: faster along its heading (capped at its top speed), moved by one tick.
 fn missile_accelerate_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let location = h.location(obj);
-    let step = h.tick_seconds();
-    let speed = h.velocity(obj);
-    let [max_speed, accel, _] = h.stats(obj);
-    let input = EeCombatFlightIn { location, step, speed, max_speed, accel, ..Default::default() };
+    let (mut input, bc) = h.missile_motion(obj);
+    // The boost capture did not include the turn rate.
+    input.max_angular = 0.;
     let out = missile_accelerate(&input);
-    h.set_velocity(obj, out.speed);
+    h.set_velocity(obj, bc, out.speed);
     capture(h, TAG_ACCELERATE, &input, &out);
     h.update_tile(obj, &out.matrix);
 }
@@ -161,13 +125,10 @@ fn missile_accelerate_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
 /// off target, moved by one tick.
 fn missile_home_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
     let target = h.drop_target(obj);
-    let location = h.location(obj);
-    let step = h.tick_seconds();
-    let speed = h.velocity(obj);
-    let [max_speed, accel, max_angular] = h.stats(obj);
-    let input = EeCombatFlightIn { location, target, step, speed, max_speed, accel, max_angular, ..Default::default() };
+    let (mut input, bc) = h.missile_motion(obj);
+    input.target = target;
     let out = missile_home(&input);
-    h.set_velocity(obj, out.speed);
+    h.set_velocity(obj, bc, out.speed);
     capture(h, TAG_HOME, &input, &out);
     h.update_tile(obj, &out.matrix);
 }
@@ -175,9 +136,7 @@ fn missile_home_step<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
 /// `EEPMMissile::Step0`: the missile's position as its contact point, then straight on while its boost time lasts,
 /// else homing on its target.
 pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let location = h.location(obj);
-    h.set_contact_location(obj, position(&location));
-    if h.flight_time(obj) > 0 {
+    if h.begin_flight(obj) > 0 {
         missile_accelerate_step(h, obj);
     } else {
         missile_home_step(h, obj);
@@ -308,57 +267,68 @@ mod tests {
     }
 
     impl FlightHost for Unit {
-        fn location(&mut self, _: u64) -> [f32; 16] {
-            self.location
-        }
-        fn set_contact_location(&mut self, _: u64, p: [f32; 3]) {
-            self.contact = Some(p);
-        }
-        fn flight_time(&mut self, _: u64) -> i32 {
+        fn begin_flight(&mut self, _: u64) -> i32 {
+            self.contact = Some(position(&self.location));
             self.flight_time
         }
-        fn class_gravity(&mut self, _: u64) -> f32 {
-            self.gravity
+        fn launch_arc(&mut self, _: u64, time: i32) -> EeCombatArcIn {
+            let mut input = EeCombatArcIn {
+                flight_time_ms: time,
+                gravity: self.gravity,
+                pitch: self.orientation[1],
+                meteor: self.meteor.into(),
+                ..Default::default()
+            };
+            if self.meteor {
+                self.log.push("max_velocity".into());
+                input.max_velocity = self.max_velocity;
+            }
+            launch_speeds(&mut input, |launcher| {
+                self.log.push(format!("launch {launcher}"));
+                if launcher {
+                    self.launcher
+                } else {
+                    self.own
+                }
+            });
+            input
         }
-        fn orientation(&mut self, _: u64) -> [f32; 3] {
-            self.orientation
+        fn launch_origin(&mut self, _: u64) -> ([f32; 3], f32) {
+            (self.start, self.orientation[0])
         }
-        fn is_meteor(&mut self, _: u64) -> bool {
-            self.meteor
-        }
-        fn max_velocity(&mut self, _: u64) -> f32 {
-            self.log.push("max_velocity".into());
-            self.max_velocity
-        }
-        fn launch_speed(&mut self, _: u64, launcher: bool) -> f32 {
-            self.log.push(format!("launch {launcher}"));
-            if launcher {
-                self.launcher
-            } else {
-                self.own
+        fn projectile_motion(&mut self, _: u64) -> EeCombatFlightIn {
+            EeCombatFlightIn {
+                location: self.location,
+                gravity: self.gravity,
+                step: self.tick,
+                speed: self.velocity,
+                ..Default::default()
             }
         }
-        fn projectile_start(&mut self, _: u64) -> [f32; 3] {
-            self.start
-        }
-        fn tick_seconds(&mut self) -> f32 {
-            self.tick
+        fn missile_motion(&mut self, _: u64) -> (EeCombatFlightIn, f32) {
+            let [max_speed, accel, max_angular] = self.stats;
+            (
+                EeCombatFlightIn {
+                    location: self.location,
+                    step: self.tick,
+                    speed: self.velocity,
+                    max_speed,
+                    accel,
+                    max_angular,
+                    ..Default::default()
+                },
+                0.,
+            )
         }
         fn ground_z(&mut self, _: [f32; 3]) -> f32 {
             self.log.push("ground".into());
             self.ground
         }
-        fn velocity(&mut self, _: u64) -> f32 {
-            self.velocity
-        }
-        fn stats(&mut self, _: u64) -> [f32; 3] {
-            self.stats
-        }
         fn drop_target(&mut self, _: u64) -> [f32; 3] {
             self.log.push("drop".into());
             self.target
         }
-        fn set_velocity(&mut self, _: u64, v: f32) {
+        fn set_velocity(&mut self, _: u64, _: f32, v: f32) {
             self.log.push(format!("velocity {v}"));
             self.velocity = v;
         }
@@ -415,6 +385,30 @@ mod tests {
             u.captures[1],
             (TAG_LAUNCH, std::mem::size_of::<EeCombatFlightIn>(), std::mem::size_of::<EeCombatFlightOut>())
         );
+    }
+
+    #[test]
+    fn speed_fallback_keeps_the_launcher_bits_and_queries_own_speed_only_when_needed() {
+        for speed in [0.001f32, f32::from_bits(0x7fc01234), 0.002] {
+            let mut input = EeCombatArcIn::default();
+            let mut reads = Vec::new();
+            launch_speeds(&mut input, |launcher| {
+                reads.push(launcher);
+                if launcher {
+                    speed
+                } else {
+                    20.
+                }
+            });
+            assert_eq!(input.launcher_speed.to_bits(), speed.to_bits());
+            if speed > 0.001 {
+                assert_eq!(reads, [true]);
+                assert_eq!(input.own_speed, 0.);
+            } else {
+                assert_eq!(reads, [true, false]);
+                assert_eq!(input.own_speed, 20.);
+            }
+        }
     }
 
     #[test]
