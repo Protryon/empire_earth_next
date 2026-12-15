@@ -67,7 +67,7 @@ impl Shot {
         });
     }
     pub(super) fn death_effect(&self, effects: Provider, effect: u64) {
-        crate::units::uc_host_fwd::unit_effect(effects, self.unit, effect, false);
+        crate::units::host_fwd::create_unit_effect(effects, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
         let Some(cue) = read_world(|w| {
