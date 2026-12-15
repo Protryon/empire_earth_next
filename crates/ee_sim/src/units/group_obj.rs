@@ -250,6 +250,7 @@ pub trait GroupRecords {
         (facts.hit_points > 0 && !facts.disabled && facts.has_tile).then_some(unit)
     }
     fn snapshot(&self, unit: u64) -> GroupUnit;
+    fn keeps(&self, test: u32, unit: u64) -> bool;
     fn class_count(&self) -> u64;
     fn player_upgrades(&self, player: u64) -> &[u64];
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
@@ -333,8 +334,6 @@ pub trait GroupHost {
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// `ee_units_keeps_non_citizen` (0), `ee_units_keeps_ground_attacker` (1), `ee_units_keeps_citizen` (2)
-    fn keeps(&mut self, test: u32, id: u32) -> bool;
     /// `ee_units_fill_members` and its capture (TEST ONLY)
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
     /// `gWorld.mMap->ClearU1955DC()`
@@ -1751,14 +1750,15 @@ pub fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
 /// `KeepNonCitizens()` (0), `KeepGroundAttackers()` (1), `KeepCitizens()` (2): the units failing the store's test
 /// removed.
 pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
-    let mut i = 0;
-    while let Some(unit) = member_at(g, i) {
-        let id = h.unit(unit).id;
-        if h.keeps(test, id) {
-            i += 1;
-        } else {
-            remove_unit(h, g, unit);
-        }
+    // Scan each retained run together. Removing a unit can post events and
+    // release references, so resume at that index in the resulting group.
+    let mut start = 0;
+    while let Some((index, unit)) = h.inspect(|world, records| {
+        let members = &world.groups().get_raw(raw_of(g))?.units;
+        members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))
+    }) {
+        remove_unit(h, g, unit);
+        start = index;
     }
 }
 
