@@ -756,19 +756,30 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 /// `SetRandomReloadTimer(reload)`: the reload timer set to a reload time scaled by a random factor of the world
 /// table's range (read once per process, as the original's statics).
 pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(f32, f32)>) {
-    let s = &mut S { h, unit };
-    let (minimum, maximum) = *range.get_or_insert_with(|| s.h.reload_range(s.unit));
-    let factor = s.h.random_between(minimum, maximum);
-    let timer = s.h.float_to_long(s.unit, factor * reload as i32 as f32);
-    s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer)));
+    let limits = *range.get_or_insert_with(|| h.reload_range(unit));
+    draw_reload_timer(h, unit, reload, limits);
 }
 
-/// Resolve the cached reload range before drawing the timer and persist it after callbacks.
+fn draw_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, (minimum, maximum): (f32, f32)) {
+    let factor = h.random_between(minimum, maximum);
+    let timer = h.float_to_long(unit, factor * reload as i32 as f32);
+    h.write_record(unit, Change::Field(Field::ReloadTimer(timer)));
+}
+
+/// Only the first live reload reads the data table. Publish the constant range
+/// before drawing so reentrant draws see the same limits. The RNG, rounding
+/// and unit writes all run after releasing the World.
 #[cfg(not(test))]
-pub(crate) fn refresh_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64) {
-    let mut range = crate::world::game_hooks::with_world(|w| w.reload_range);
-    set_random_reload_timer(h, unit, reload, &mut range);
-    crate::world::game_hooks::with_world_mut(|w| w.reload_range = range);
+pub(crate) fn refresh_reload_timer(h: &mut crate::units::cu_body::game::Game, unit: u64, reload: i64) {
+    let limits = crate::world::game_hooks::with_world_mut(|w| {
+        *w.reload_range.get_or_insert_with(|| {
+            let row = ee_data::tables::ee_data_world_entry(
+                ee_data::world_constants::EEWorldConstant::kWorldReloadTimeRandomRange as u32,
+            );
+            (row.mFloatValue, row.mFloatValue2)
+        })
+    });
+    draw_reload_timer(h, unit, reload, limits);
 }
 
 #[cfg(not(test))]

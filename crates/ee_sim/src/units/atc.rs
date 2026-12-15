@@ -23,6 +23,7 @@ use std::ffi::c_void;
 use std::fmt::Write as _;
 
 /// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its id.
+#[cfg(test)]
 pub(crate) fn alloc_atc(state: EeUnitsAtc) -> AtcId {
     crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().insert(state))
 }
@@ -183,31 +184,29 @@ impl AtcRef {
 
 /// The destructor (0x54e8d3): every queued plane and every airport dereferenced, the airports dropped.
 pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
-    destroy_slots(p, h, p.slot_count());
-}
-
-fn destroy_slots<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, mut count: usize) {
     let mut s = 0;
-    while s < count {
-        for takeoff in [true, false] {
-            let mut i = 0;
-            while let Some(item) = p.item(s, takeoff, i) {
-                h.dereference(item.unit_ptr());
-                i += 1;
-            }
-        }
-        let airport = p.with(|a| {
-            let slot = &mut a.slots[s];
-            slot.landing.clear();
-            slot.takeoff.clear();
-            slot.airport_ptr()
-        });
-        h.dereference(airport);
-        // The callback may have changed the remaining slots.
-        count = p.slot_count();
+    while s < p.slot_count() {
+        release_slot(p, h, s);
         s += 1;
     }
     p.with(|a| a.slots.clear());
+}
+
+fn release_slot<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
+    for takeoff in [true, false] {
+        let mut i = 0;
+        while let Some(item) = p.item(s, takeoff, i) {
+            h.dereference(item.unit_ptr());
+            i += 1;
+        }
+    }
+    let airport = p.with(|a| {
+        let slot = &mut a.slots[s];
+        slot.landing.clear();
+        slot.takeoff.clear();
+        slot.airport_ptr()
+    });
+    h.dereference(airport);
 }
 
 /// `AddCargoWeight` (0x54e9a8).
@@ -744,17 +743,33 @@ pub fn update_takeoffs<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> b
 
 use super::atc_views::Live;
 
-/// A new empty control for a player's traffic type.
-pub fn ee_units_atc_new_game() -> AtcId {
-    alloc_atc(EeUnitsAtc::default())
+/// Allocate all traffic types in index order. Nothing can reenter the player
+/// until its technology setup has finished installing the new controls.
+pub(super) fn initialize_player(world: &mut crate::World, player: u64) {
+    let controls = std::array::from_fn(|_| Some(world.atcs_mut().insert(EeUnitsAtc::default())));
+    if let Some(player) = world.player_by_handle_mut(player) {
+        player.objects.mAirTraffic = controls;
+    }
 }
 
 /// The destructor's body over the live units (every queued plane and airport released), then the state
 /// removed from the arena. A control that is gone does nothing.
 pub fn delete(id: AtcId) {
-    let Some(count) = with_atc(id, |a| a.slots.len()) else { return };
-    destroy_slots(AtcRef(id), &mut Live, count);
-    crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().remove(id));
+    let mut s = 0;
+    // Recheck the arena key and remaining slots after every airport callback.
+    // Remove the controller in the same borrow that observes the end.
+    while crate::world::game_hooks::with_world_mut(|w| {
+        let controls = w.atcs_mut();
+        let Some(control) = controls.get(id) else { return false };
+        if s < control.slots.len() {
+            return true;
+        }
+        controls.remove(id);
+        false
+    }) {
+        release_slot(AtcRef(id), &mut Live, s);
+        s += 1;
+    }
 }
 
 // ---- internal methods over the live units

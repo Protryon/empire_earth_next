@@ -179,10 +179,11 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     }
     fn node_bundeswehr(&mut self, node: u64) -> bool {
         let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let t = crate::world::WorldRead::begin();
-        let first =
-            crate::world::tech_view::NodeView::of(&t, node).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
-        crate::tech::civ::with_tables(|t| t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))))
+        let Some(node) = crate::ids::TechNodeId::from_raw(node) else { return false };
+        crate::world::game_hooks::with_world(|w| {
+            let Some(data) = w.tech().node_data(node) else { return false };
+            w.civ_tables.power(bundeswehr).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology)
+        })
     }
     fn current_player_id(&mut self) -> u32 {
         rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| p.rts().get().mPlayerID))
