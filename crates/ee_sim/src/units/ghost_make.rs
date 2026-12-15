@@ -130,14 +130,6 @@ pub mod game {
     pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8) {
         create(&mut Game::default(), kind, player as usize as u64, rotation, is_move != 0);
     }
-
-    /// `EEGhostUnit::CreateGate(rotation, class, player)`.
-    ///
-    /// # Safety
-    /// `class` and `player` are live, on the thread that owns the ghosts.
-    pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void) {
-        create_gate(&mut Game::default(), rotation, class as usize as u64, player as usize as u64);
-    }
 }
 
 #[cfg(test)]

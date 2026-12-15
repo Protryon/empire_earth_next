@@ -72,6 +72,7 @@ pub struct EeScreensFormCallObjects {
 /// All commands within this form action share the enclosing access scope.
 /// Re-resolve IDs after callbacks since they can replace the underlying records.
 pub(crate) struct FormCallHead<'a> {
+    pub(super) session: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CallText,
     pub(super) scope: &'a crate::sim_world::WorldScope,
@@ -79,7 +80,7 @@ pub(crate) struct FormCallHead<'a> {
 
 impl<'a> FormCallHead<'a> {
     pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
-        Self { o: Default::default(), text: Default::default(), scope }
+        Self { session: None, o: Default::default(), text: Default::default(), scope }
     }
 }
 
