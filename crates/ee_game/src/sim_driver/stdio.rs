@@ -157,12 +157,11 @@ pub fn write(stream: i32, bytes: &[u8], flush: bool) {
     let _ = (stream, bytes, flush);
 }
 
-/// HostQuit: the capture and the streams flushed, then the process ended with the code (Windows: TerminateProcess,
+/// HostQuit: flush the standard streams and exit with the code (Windows: TerminateProcess,
 /// so no other thread runs on into the static destructors).
 pub fn quit(code: i32) -> ! {
     #[cfg(not(test))]
     {
-        ee_sim::app::capture::ee_app_capture_flush();
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().flush();
     }

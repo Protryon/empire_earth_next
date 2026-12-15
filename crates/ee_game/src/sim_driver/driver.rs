@@ -4,7 +4,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::host::*;
@@ -107,6 +107,8 @@ impl TextFile {
 }
 
 struct Out {
+    /// The same recording spans a whole batch. Do not keep its session alive.
+    recording: Weak<ee_sim::app::capture::Recording>,
     trace: Option<TextFile>,
     log: Option<TextFile>,
     checksum: Option<TextFile>,
@@ -213,6 +215,7 @@ pub fn install(
     let batch = games.is_some();
     let open = TextFile::create;
     let mut out = Out {
+        recording: Weak::new(),
         trace: None,
         log: None,
         checksum: None,
@@ -347,17 +350,20 @@ impl Driver {
         }
     }
 
-    fn flush_files(&self) {
-        let mut guard = lock(&self.out);
-        let out = &mut *guard;
-        for f in [out.trace.as_mut(), out.log.as_mut(), out.checksum.as_mut()].into_iter().flatten() {
-            let _ = f.flush();
-        }
-    }
-
-    /// The end of the process: the files flushed, then the game's streams and the exit.
+    /// Flush the driver files before the recording and host streams. The
+    /// recording has its own stream lock, so release the output lock first.
     pub fn quit(&self, code: i32) -> ! {
-        self.flush_files();
+        let recording = {
+            let mut guard = lock(&self.out);
+            let out = &mut *guard;
+            for f in [out.trace.as_mut(), out.log.as_mut(), out.checksum.as_mut()].into_iter().flatten() {
+                let _ = f.flush();
+            }
+            out.recording.upgrade()
+        };
+        if let Some(recording) = recording {
+            recording.flush();
+        }
         self.game.quit(code)
     }
 
@@ -1502,6 +1508,7 @@ impl Driver {
     /// the registered recording before any startup activity can emit a record.
     #[cfg(not(test))]
     pub(crate) fn prepare_recording(&self, shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+        lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
         if let Some((ms, path)) = &self.process.rng_trace {
             super::stdio::rng_trace(shared, *ms, path);
         }

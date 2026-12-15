@@ -1101,7 +1101,7 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
 fn tick(p: P, frame: PhysicsFrame<'_>) {
-    if ee_sim::app::capture::ee_app_capture_active() {
+    if object(p).shared.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(0, Some(ticks));
