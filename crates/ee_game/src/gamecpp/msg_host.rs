@@ -154,7 +154,7 @@ impl MsgHost for Network<'_> {
         msg_unit_act(command, unit as P);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
-        msg_player_act(command, player as P);
+        msg_player_act(command, player as P, &self.shared.recording);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
         msg_world_act(message as P, command, self.shared);

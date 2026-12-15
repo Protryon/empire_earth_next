@@ -1224,7 +1224,7 @@ pub fn msg_unit_act(command: UnitCommand, u: P) {
 }
 
 /// a player's one action.
-pub fn msg_player_act(command: PlayerCommand, pl: P) {
+pub fn msg_player_act(command: PlayerCommand, pl: P, recording: &ee_sim::app::capture::Recording) {
     match command {
         PlayerCommand::ShiftMode { enabled } => {
             pfields(pl).mShiftMode = enabled;
@@ -1253,7 +1253,13 @@ pub fn msg_player_act(command: PlayerCommand, pl: P) {
         }
         PlayerCommand::Cheat { code, arg } => {
             let cheats = super::records::ref_of(super::cheats::game_cheats());
-            super::cheats::ee_gamecpp_cheats_apply(cheats, code as i32, prts(pl).mPlayerID as i32, arg as i32);
+            super::cheats::ee_gamecpp_cheats_apply(
+                cheats,
+                code as i32,
+                prts(pl).mPlayerID as i32,
+                arg as i32,
+                recording,
+            );
         }
         PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
         PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,

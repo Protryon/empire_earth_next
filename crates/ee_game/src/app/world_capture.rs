@@ -85,9 +85,9 @@ pub fn ee_app_capture_minimap_snapshot(map: &EeAppMiniMap) {
 }
 
 /// CHLS: one cheat list line, without its terminator.
-pub fn ee_app_capture_cheat_list(line: &std::ffi::CStr) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"CHLS"), line.to_bytes());
+pub fn ee_app_capture_cheat_list(recording: &capture::Recording, line: &std::ffi::CStr) {
+    if recording.active() {
+        recording.commit(tag(b"CHLS"), line.to_bytes());
     }
 }
 
@@ -133,6 +133,6 @@ mod tests {
     fn nothing_without_a_capture() {
         ee_app_capture_map_checksum(1, 2, 3);
         ee_app_capture_minimap_pixels(0, 4, 0, 4, &[], 4);
-        ee_app_capture_cheat_list(c"");
+        ee_app_capture_cheat_list(&capture::Recording::default(), c"");
     }
 }
