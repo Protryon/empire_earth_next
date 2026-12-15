@@ -7,9 +7,14 @@ pub const PREHISTORIC_AGE: i32 = 30145;
 
 impl TechStore {
     /// Database and player trees start with the current catalog's epoch count.
-    pub fn initialize_tree(&mut self, tree: TechTreeId) {
+    pub fn initialize_tree(
+        &mut self,
+        tree: TechTreeId,
+        game: Option<std::sync::Arc<dyn crate::tech::nodes::TechGame>>,
+    ) {
         let count = self.epochs.count;
         *self.tree_fields_mut(tree) = EeTechTreeFields {
+            game,
             mEndEpoch: count - 1,
             mEpochNameID: PREHISTORIC_AGE,
             mEpochsBeforeWonders: 1,
@@ -25,9 +30,12 @@ impl TechStore {
         }
     }
 
-    pub(crate) fn create_player_tree(&mut self) -> TechTreeId {
+    pub(crate) fn create_player_tree(
+        &mut self,
+        game: Option<std::sync::Arc<dyn crate::tech::nodes::TechGame>>,
+    ) -> TechTreeId {
         let id = self.new_tree();
-        self.initialize_tree(id);
+        self.initialize_tree(id, game);
         id
     }
 
@@ -185,7 +193,7 @@ mod tests {
         let mut s = TechStore::default();
         s.epochs.count = 2;
         let source = s.global_tree();
-        s.initialize_tree(source);
+        s.initialize_tree(source, None);
         let original = s.tree_fields(source).epochs()[0];
         s.tree_fields_mut(source).mCurrentEpoch = 1;
         s.tree_fields_mut(source).mPlayerIndex = 5;
@@ -198,7 +206,7 @@ mod tests {
         s.fields_mut(id).mIsResearched = true;
         s.lists_mut(original).unwrap().nodes.insert(1000, id);
 
-        let player = s.create_player_tree();
+        let player = s.create_player_tree(None);
         assert_eq!(s.tree_fields(player).mEpochNameID, PREHISTORIC_AGE);
         assert_eq!(s.tree_fields(player).mEndEpoch, 1);
         assert!(s.begin_copy(player).is_none());

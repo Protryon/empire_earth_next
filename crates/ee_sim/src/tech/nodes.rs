@@ -136,6 +136,9 @@ pub struct EeTechTreeSaved {
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
 #[derive(Debug)]
 pub struct EeTechTreeFields {
+    /// Reentrant game services bound to this specific tree. Never copied
+    /// from the database or serialized as part of saved technology state.
+    pub(crate) game: Option<std::sync::Arc<dyn TechGame>>,
     pub mCurrentEpoch: i32,
     pub mStartEpoch: i32,
     pub mEndEpoch: i32,
@@ -158,6 +161,7 @@ pub struct EeTechTreeFields {
 impl Default for EeTechTreeFields {
     fn default() -> Self {
         EeTechTreeFields {
+            game: None,
             mCurrentEpoch: 0,
             mStartEpoch: 0,
             mEndEpoch: 0,
@@ -190,7 +194,7 @@ pub enum EpochChange {
 }
 
 /// Game operations that may reenter the simulation. All arguments are copied out of the store.
-pub trait TechGame: Sync {
+pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn update_interface(&self, tree: TechTreeId, changed: bool);
     fn on_researched(&self, tree: TechTreeId, id: i32);
@@ -364,27 +368,31 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
 /// The virtual `GetIsAvailable`: an epoch's (available, not obsolete by flag, not researched) or a node's.
 pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    store::with(|s, _| {
-        let node = view(s, n);
-        if tree::is_epoch_id(node.id, count) {
-            tree::epoch_is_available(&node)
-        } else {
-            tree::node_is_available(&node, &state(s, t, count))
-        }
-    })
+    store::with(|s, _| available_in(s, t, n, count))
+}
+
+pub(super) fn available_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i32) -> bool {
+    let node = view(s, n);
+    if tree::is_epoch_id(node.id, count) {
+        tree::epoch_is_available(&node)
+    } else {
+        tree::node_is_available(&node, &state(s, t, count))
+    }
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's flag or its passed obsolete epoch.
 pub fn is_obsolete<H: TreeRecords + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    store::with(|s, _| {
-        let node = view(s, n);
-        if tree::is_epoch_id(node.id, count) {
-            node.obsolete
-        } else {
-            tree::node_is_obsolete(&node, &state(s, t, count))
-        }
-    })
+    store::with(|s, _| obsolete_in(s, t, n, count))
+}
+
+pub(super) fn obsolete_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i32) -> bool {
+    let node = view(s, n);
+    if tree::is_epoch_id(node.id, count) {
+        node.obsolete
+    } else {
+        tree::node_is_obsolete(&node, &state(s, t, count))
+    }
 }
 
 /// `EETechTreeNode::SetPrerequisite`'s body.
@@ -1706,10 +1714,6 @@ pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, 
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeTechNodeOp {
-    /// the virtual `GetIsAvailable` (0/1)
-    IsAvailable = 0,
-    /// the virtual `GetIsObsolete` (0/1)
-    IsObsolete = 1,
     /// `SetPrerequisite(a)`'s body
     SetPrerequisite = 2,
     MakeAvailable = 3,
@@ -1746,8 +1750,6 @@ pub fn ee_tech_walk_node(
     let t = Tree(t);
     let h = &mut WalkHost::new(game, t);
     match op {
-        EeTechNodeOp::IsAvailable => return i32::from(is_available(h, t, n)),
-        EeTechNodeOp::IsObsolete => return i32::from(is_obsolete(h, t, n)),
         EeTechNodeOp::SetPrerequisite => crate::tech::nodes_capture::set_prerequisite(h, t, n, a),
         EeTechNodeOp::MakeAvailable => node_make_available(h, n),
         EeTechNodeOp::Research => return crate::tech::nodes_capture::research_node(h, t, n, actor.researcher),

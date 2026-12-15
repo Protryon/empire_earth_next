@@ -220,31 +220,41 @@ pub fn unload_media(node: TechNodeId, player: usize) {
     walk_node(node, crate::tech::nodes::EeTechNodeOp::Media, 0, false, player);
 }
 
-/// The tree's walks' host (`&EETechHost`, registered via `game_hooks`).
-fn host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
-    crate::world::game_hooks::tech_host()
+/// Keep this tree's game adapter alive across reentrant callbacks without
+/// holding the store. The researcher must resolve in the same world.
+struct WalkInputs {
+    tree: TechTreeId,
+    game: std::sync::Arc<dyn crate::tech::nodes::TechGame>,
+    actor: crate::tech::nodes::WalkActor,
 }
 
-fn walk_inputs(node: TechNodeId, research: bool, raw: usize) -> Option<(TechTreeId, crate::tech::nodes::WalkActor)> {
+fn walk_inputs(node: TechNodeId, research: bool, raw: usize) -> Option<WalkInputs> {
     store::with(|store, world| {
         let tree = store.fields(node).mTree?;
+        let game = store.tree(tree)?.game.clone()?;
         let researcher = if research { crate::units::rec::unit_id_in(world, raw as u64) } else { None };
-        Some((tree, crate::tech::nodes::WalkActor { researcher, player: if research { 0 } else { raw } }))
+        let actor = crate::tech::nodes::WalkActor { researcher, player: if research { 0 } else { raw } };
+        Some(WalkInputs { tree, game, actor })
     })
 }
 
 /// `node->Walk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b: bool, unit: usize) -> i32 {
-    let Some(f) = host() else { return 0 };
-    let Some((tid, actor)) = walk_inputs(n, op == crate::tech::nodes::EeTechNodeOp::Research, unit) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_node(f, op, tid, n, a, b, actor)
+    let Some(WalkInputs { tree, game, actor }) = walk_inputs(n, op == crate::tech::nodes::EeTechNodeOp::Research, unit)
+    else {
+        return 0;
+    };
+    crate::tech::nodes::ee_tech_walk_node(game.as_ref(), op, tree, n, a, b, actor)
 }
 
 /// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
-    let Some(f) = host() else { return 0 };
-    let Some((tid, actor)) = walk_inputs(e, op == crate::tech::nodes::EeTechEpochOp::Research, unit) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_epoch(f, op, tid, e, a, b, actor)
+    let Some(WalkInputs { tree, game, actor }) =
+        walk_inputs(e, op == crate::tech::nodes::EeTechEpochOp::Research, unit)
+    else {
+        return 0;
+    };
+    crate::tech::nodes::ee_tech_walk_epoch(game.as_ref(), op, tree, e, a, b, actor)
 }
 
 /// `tree->Walk(op, a, b, unit)`.
@@ -255,17 +265,28 @@ pub fn walk_tree(
     b: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let Some(f) = host() else { return 0 };
     let Some(tid) = TechTreeId::from_raw(t as u64) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_tree(f, op, tid, a, b, unit)
+    let Some(game) = store::with(|s, _| s.tree(tid)?.game.clone()) else { return 0 };
+    crate::tech::nodes::ee_tech_walk_tree(game.as_ref(), op, tid, a, b, unit)
 }
 
-/// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
+/// Tree predicates use only the selected records, including in headless worlds.
+pub fn is_available(n: TechNodeId) -> bool {
+    store::with(|s, _| {
+        let Some(t) = s.fields(n).mTree else { return false };
+        crate::tech::nodes::available_in(s, crate::tech::nodes::Tree(t), n, s.epochs.count)
+    })
+}
+
 pub fn is_obsolete(n: TechNodeId) -> bool {
-    if is_epoch(n) {
-        return with_node(n, |nf| nf.mIsObsolete);
-    }
-    walk_node(n, crate::tech::nodes::EeTechNodeOp::IsObsolete, 0, false, 0) != 0
+    store::with(|s, _| {
+        let node = s.node(n).expect("a live technology");
+        if node.is_epoch() {
+            return node.fields.mIsObsolete;
+        }
+        let Some(t) = node.fields.mTree else { return false };
+        crate::tech::nodes::obsolete_in(s, crate::tech::nodes::Tree(t), n, s.epochs.count)
+    })
 }
 
 /// `GetUnitClass(i)`: the data's unit class `i`, its default class past the end (0 without data).
@@ -285,6 +306,105 @@ pub(crate) use lifecycle::{copy_database, delete_tree};
 mod tests {
     use super::*;
 
+    use crate::tech::nodes::{EeTechNodeOp, TechGame};
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    struct Probe(TechTreeId);
+
+    impl TechGame for Probe {
+        fn update_interface(&self, tree: TechTreeId, changed: bool) {
+            assert_eq!(tree, self.0);
+            assert!(!changed);
+            // Re-enter the store, retiring this owner while its walk is still in flight.
+            store::remove_tree(tree).unwrap();
+        }
+        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {
+            unreachable!()
+        }
+        fn on_researched(&self, _: TechTreeId, _: i32) {
+            unreachable!()
+        }
+        fn count_research(&self, _: TechTreeId) {
+            unreachable!()
+        }
+        fn count_epoch(&self, _: TechTreeId) {
+            unreachable!()
+        }
+        fn set_epoch_stat(&self, _: TechTreeId, _: i32) {
+            unreachable!()
+        }
+        fn unload_unit_media(&self, _: TechTreeId, _: i32) {
+            unreachable!()
+        }
+        fn is_local(&self, _: TechTreeId) -> bool {
+            unreachable!()
+        }
+        fn show_epoch_name(&self, _: TechTreeId, _: i32) {
+            unreachable!()
+        }
+        fn verify_failed(&self, _: i32) {
+            unreachable!()
+        }
+        fn needs_unit_media(&self, _: TechNodeId) -> bool {
+            unreachable!()
+        }
+        fn media(&self, _: usize, _: crate::tech::node_media::Media, _: i32, _: bool) {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn a_walk_keeps_only_its_own_tree_adapter_alive_across_reentry() {
+        let first = store::new_tree();
+        let second = store::new_tree();
+        let a = Arc::new(Probe(first));
+        let b = Arc::new(Probe(second));
+        let (weak_a, weak_b) = (Arc::downgrade(&a), Arc::downgrade(&b));
+        let node = store::with_mut(|s| {
+            s.tree_fields_mut(first).game = Some(a);
+            s.tree_fields_mut(second).game = Some(b);
+            let node = s.new_node(false);
+            s.fields_mut(node).mTree = Some(second);
+            node
+        });
+        walk_node(node, EeTechNodeOp::MakeAvailable, 0, false, 0);
+        assert!(store::fields(node).mIsAvailable);
+        assert!(weak_b.upgrade().is_none());
+        assert!(weak_a.upgrade().is_some());
+        // A stale tree id cannot select another adapter.
+        with_node_mut(node, |n| n.mIsAvailable = false);
+        walk_node(node, EeTechNodeOp::MakeAvailable, 0, false, 0);
+        assert!(!store::fields(node).mIsAvailable);
+        with_node_mut(node, |n| n.mTree = Some(first));
+        walk_node(node, EeTechNodeOp::MakeAvailable, 0, false, 0);
+        assert!(weak_a.upgrade().is_none());
+        node_free(node);
+    }
+
+    #[test]
+    fn headless_epoch_checks_need_no_game_adapter() {
+        let tree = store::new_tree();
+        let count = store::with_mut(|s| std::mem::replace(&mut s.epochs.count, 1));
+        let epoch = node_new(true);
+        data_new(epoch);
+        store::with_mut(|s| {
+            s.node_data_mut(epoch).unwrap().fields.mID = 0;
+            s.fields_mut(epoch).mTree = Some(tree);
+            s.fields_mut(epoch).mIsAvailable = true;
+            s.fields_mut(epoch).mIsObsolete = false;
+            s.fields_mut(epoch).mIsResearched = false;
+        });
+        assert!(is_available(epoch));
+        assert!(!is_obsolete(epoch));
+        with_node_mut(epoch, |n| n.mIsObsolete = true);
+        assert!(!is_available(epoch));
+        assert!(is_obsolete(epoch));
+        data_delete(epoch);
+        node_free(epoch);
+        store::remove_tree(tree);
+        store::with_mut(|s| s.epochs.count = count);
+    }
     #[test]
     fn an_epoch_reads_its_explicit_owner_before_the_roster_is_installed() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;

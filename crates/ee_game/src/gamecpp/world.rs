@@ -480,7 +480,11 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
+    ee_sim::units::player_save::player_load(
+        new as u64,
+        ee_sim::units::player_save::SaveFile { file, major, minor },
+        crate::tech_tree::host::Game,
+    );
     ee_sim::units::player_roster::kill_all(old as u64);
     drop_queued();
     for i in 0..num_players(w) {

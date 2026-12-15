@@ -121,8 +121,6 @@ pub struct GameHooks {
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::WorldRecords,
-    /// Game operations used by tech walks.
-    pub tech_host: &'static dyn crate::tech::nodes::TechGame,
     /// `gPhysics` pointer (0 before physics exists).
     pub physics_ptr: fn() -> u64,
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
@@ -372,11 +370,6 @@ pub fn world_units_first() -> u64 {
 /// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
-}
-
-/// Game operations used by tech walks (`None` if unregistered).
-pub fn tech_host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
-    hooks().map(|h| h.tech_host)
 }
 
 /// `gPhysics` pointer (0 if unregistered or before physics exists).
