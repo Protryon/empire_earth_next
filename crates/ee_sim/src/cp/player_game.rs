@@ -160,16 +160,20 @@ pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
 }
 
 fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
-    let (session, player_id, placement) = crate::units::player::with_player(player, |p| {
-        let cp = p.computer()?;
-        Some((p.ai_session().clone(), p.raw_id(), cp.objects.placement.clone()))
-    })??;
+    let mut ctx = crate::units::player::with_player(player, context_in)??;
+    ctx.capture = u8::from(capture_record::active());
+    Some(ctx)
+}
+
+fn context_in(player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
+    let cp = player.computer()?;
     Some(EeCpPlaceCtx {
-        session: Some(session),
-        player,
-        player_id,
-        placement,
-        capture: u8::from(capture_record::active()),
+        session: Some(player.ai_session().clone()),
+        player: player.as_handle(),
+        player_id: player.raw_id(),
+        placement: cp.objects.placement.clone(),
+        // Capture is queried only after the world borrow ends.
+        capture: 0,
     })
 }
 
@@ -1173,6 +1177,28 @@ fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'
     crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
+/// Owned facts captured when the schedule selects an active seat.
+pub(crate) struct ScheduledPlayer {
+    ctx: EeCpPlaceCtx,
+    starting: bool,
+    observer: bool,
+}
+
+impl ScheduledPlayer {
+    pub(crate) fn active_in(world: &crate::World, player: u64) -> Option<Self> {
+        if player == 0 {
+            return None;
+        }
+        let p = world.player_by_handle(player).expect("registered player");
+        let fields = &p.computer().expect("computer player").fields;
+        fields.mActive.then(|| Self {
+            ctx: context_in(p).expect("computer player"),
+            starting: !fields.mIsStarted,
+            observer: p.rts.mObserverMode,
+        })
+    }
+}
+
 /// The first update may need a game or user file. Keep the capture scope
 /// open across that load, without retaining any World references.
 pub(crate) struct Update {
@@ -1183,14 +1209,16 @@ pub(crate) struct Update {
 }
 
 impl Update {
-    pub(crate) fn prepare(player: u64, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
-        let cp = Cp::of(player);
+    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
+        let ScheduledPlayer { mut ctx, starting, observer } = seat;
+        let player = ctx.player;
+        ctx.capture = u8::from(capture_record::active());
+        let cp = Cp { ctx };
         let saved = trace_manager(&cp, "cp");
         pc::ee_cp_capture_thread();
-        let starting = !cp.ctx.read_fields(|f| f.mIsStarted);
         let mut choice = None;
         if starting {
-            if !cp.observer() {
+            if !observer {
                 crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
             }
             if cp.cheat_on(ops::CHEAT_REVEAL) {
