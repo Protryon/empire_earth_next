@@ -223,7 +223,8 @@ impl RestHost for World {
         self.observe(TownPatrol, town, 0, 0);
         (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
     }
-    fn can_adopt_patrol(&mut self, player: u64, _: u64, group: u64) -> bool {
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
+        let group = candidate.group;
         let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
             self.observe(TownPatrol, town, 0, 0);
             self.town_patrols.contains(&(town, group))
