@@ -95,7 +95,7 @@ impl Motion<'_> {
 /// The world the movement bodies ask (the game's: cls_move_host.rs). Units, classes and goals are their objects'
 /// addresses; 0 is NULL.
 pub trait MoveHost {
-    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<ee_base::random::RandomStream>);
+    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     /// a class object's record
@@ -126,12 +126,19 @@ pub trait MoveHost {
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool;
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile>;
     fn tile_line(&mut self, from: Tile, to: Tile, ends: bool, thin: bool) -> Vec<Tile>;
-    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2];
-    fn turn_away(&mut self, random: &ee_base::random::RandomStream, direction: i32, spread: bool) -> i32;
+    fn move_in_direction(
+        &mut self,
+        recording: &crate::app::capture::Recording,
+        x: f32,
+        y: f32,
+        direction: i32,
+        distance: i32,
+    ) -> [f32; 2];
+    fn turn_away(&mut self, shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32;
     /// `EEGetPursuerOf(unit)`, `EEGetDirectionTo(from, to)`, the unit's `GetLineOfSight()`, `GetMaxVelocity()`,
     /// `GetMaxAngularVelocity()`, `gPhysics->GetRandom(1, 2)`
     fn pursuer_of(&mut self, unit: u64) -> u64;
-    fn direction_to(&mut self, from: u64, to: u64) -> i32;
+    fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32;
     fn line_of_sight(&mut self, unit: u64) -> f32;
     fn path_stride(&mut self, unit: u64) -> PathStride;
     fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32;
@@ -662,21 +669,21 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64, old_goal: u64) -> bool {
     let distance;
     let mut direction;
-    let (player, random) = h.flee_owner(unit);
+    let (player, shared) = h.flee_owner(unit);
     if player != 0 {
         distance = lrintf(h.line_of_sight(unit) * MV_FLEE_DISTANCE_SCALE);
-        direction = h.direction_to(unit, enemy);
-        direction = h.turn_away(&random, direction, true);
+        direction = h.direction_to(&shared.recording, unit, enemy);
+        direction = h.turn_away(&shared, direction, true);
     } else {
-        distance = h.random_1_2(&random);
-        direction = h.direction_to(unit, enemy);
-        direction = h.turn_away(&random, direction, false);
+        distance = h.random_1_2(&shared.random);
+        direction = h.direction_to(&shared.recording, unit, enemy);
+        direction = h.turn_away(&shared, direction, false);
     }
     let mut count = 0;
     let mut destination;
     loop {
         let here = h.unit(unit).location;
-        destination = h.move_in_direction(here[0], here[1], direction, distance);
+        destination = h.move_in_direction(&shared.recording, here[0], here[1], direction, distance);
         direction = direction.wrapping_add(1) % 8;
         count += 1;
         if count > 7 {

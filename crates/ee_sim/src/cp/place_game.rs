@@ -502,7 +502,17 @@ impl PlaceHost for Game<'_> {
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
         if self.capture() {
-            crate::units::uu_ffi::block_ring(1, t[0], t[1], size, size, tiles, false, true);
+            crate::units::uu_ffi::block_ring(
+                Some(&self.ctx.session.shared.recording),
+                1,
+                t[0],
+                t[1],
+                size,
+                size,
+                tiles,
+                false,
+                true,
+            );
             return;
         }
         *tiles = super::place_host::square_block_ring_all(t[0], t[1], size);
@@ -549,7 +559,14 @@ impl PlaceHost for Game<'_> {
     }
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
         if self.capture() {
-            crate::units::uu_ffi::tiles_in_radius(t[0], t[1], radius, inclusive, tiles);
+            crate::units::uu_ffi::tiles_in_radius(
+                Some(&self.ctx.session.shared.recording),
+                t[0],
+                t[1],
+                radius,
+                inclusive,
+                tiles,
+            );
             return;
         }
         crate::units::uu_tiles::tiles_in_radius(t[0], t[1], radius, inclusive, tiles)
