@@ -459,18 +459,15 @@ fn civ_manager_bytes(t: &civ::CivTables) -> (Bytes, Vec<EeTechCivEntry>) {
 
 /// The recording and the immutable civilization catalogue used by one application.
 /// Neither the stream nor the world stays borrowed over file or upgrade callbacks.
-pub struct CivilizationCapture {
+#[derive(Clone)]
+pub struct CivilizationFiles {
     owner: std::sync::Arc<capture::Recording>,
     tables: std::sync::Arc<civ::CivTables>,
 }
 
-impl CivilizationCapture {
-    pub(super) fn begin(world: &crate::World) -> Option<Self> {
-        world
-            .shared
-            .recording
-            .active()
-            .then(|| Self { owner: world.shared.recording.clone(), tables: world.tech().civ.clone() })
+impl CivilizationFiles {
+    pub fn from_world(world: &crate::World) -> Self {
+        Self { owner: world.shared.recording.clone(), tables: world.tech().civ.clone() }
     }
 
     /// CVMG's head, once per recording. The caller appends the premade files.
@@ -482,9 +479,11 @@ impl CivilizationCapture {
         Some((head.0, entries))
     }
 
-    pub fn matches(&self, file: &[u8], name: &[u8], characters: u32, upgrades: &[u32]) -> (bool, i32) {
-        let chars = if name.is_empty() { Vec::new() } else { civ::character_bytes(name, characters) };
-        self.tables.matches_premade(file, &chars, upgrades)
+    pub fn tables(&self) -> &civ::CivTables {
+        &self.tables
+    }
+    pub fn recording(&self) -> &capture::Recording {
+        &self.owner
     }
 
     pub fn commit(&self, name: &[u8; 4], payload: &[u8]) {
@@ -498,6 +497,20 @@ mod tests {
 
     fn words(b: &[u8]) -> Vec<i32> {
         b.chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect()
+    }
+
+    #[test]
+    fn civilization_files_hold_the_original_tables_and_stream_across_reload() {
+        let mut world = crate::World::new();
+        let files = CivilizationFiles::from_world(&world);
+        let owner = world.shared.recording.clone();
+        world.tech_mut().civ_mut().eras.push(44);
+        assert!(files.tables().eras.is_empty());
+        let changed = CivilizationFiles::from_world(&world);
+        assert_eq!(changed.tables().eras, [44]);
+        drop(world);
+        assert!(std::ptr::eq(files.recording(), owner.as_ref()));
+        assert!(std::ptr::eq(changed.recording(), files.recording()));
     }
 
     #[test]

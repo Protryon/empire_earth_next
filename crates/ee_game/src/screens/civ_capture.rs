@@ -2,7 +2,7 @@
 //! tools/sim_capture.py, every profile; was `EECivCapture.cpp`'s bodies, UI lane round 12) in Rust over the
 //! one-statement shims of that unit. With `EE_SIM_CAPTURE` set:
 //!   CVMG  once, at the first ApplyUpgrade: the manager's and the powers' data and every query over it
-//!         (`CivilizationCapture::manager`), then each premade civilization's file loaded and matched (and matched
+//!         (`CivilizationFiles::manager`), then each premade civilization's file loaded and matched (and matched
 //!         again with an upgrade added), then a match of no file
 //!   CVAP  around one `ApplyUpgrade`: the upgrade, the player, the player's fields the levels change and every class
 //!         upgrade of the category's unit set, before and after; a power level adds the player's loaded media count,
@@ -12,11 +12,7 @@
 //!   CVAF  after one `EEApplyCivilizationFile`: the name, the player's fields, the result, its civilization after
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
-use ee_sim::tech::capture_rec::{civilization_fields, civilization_upgrades, CivilizationCapture, UpgradePhase};
-
-fn tag(name: &[u8; 4]) -> u32 {
-    u32::from_le_bytes(*name)
-}
+use ee_sim::tech::capture_rec::{civilization_fields, civilization_upgrades, CivilizationFiles, UpgradePhase};
 
 const LEVEL_MASK: u32 = 0xffff;
 /// A record's payload.
@@ -61,7 +57,7 @@ fn loaded_name<C: Cpp + ?Sized>(c: &mut C) -> (Vec<u8>, u32) {
 }
 
 /// CVMG. File loads may produce their own records before this one.
-fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationCapture) {
+fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     let Some((head, civs)) = capture.manager() else { return };
     let mut r = Record(head);
     for civ in &civs {
@@ -69,17 +65,17 @@ fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationCapture) {
         c.civc_name_clear();
         let mut list = Vec::new();
         let out_name = c.civc_name_at();
-        r.i32(crate::screens::civ_load::load_civilization(c, &file, false, out_name, &mut list) as i64);
+        r.i32(crate::screens::civ_load::load_civilization(c, capture, &file, false, out_name, &mut list) as i64);
         let (name, characters) = loaded_name(c);
-        let (m, id) = capture.matches(&file, &name, characters, &list);
+        let (m, id) = capture.tables().match_file(&file, &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
         list.push(1);
-        let (m, id) = capture.matches(&file, &name, characters, &list);
+        let (m, id) = capture.tables().match_file(&file, &name, characters, &list);
         r.u32(m as u32);
         r.i32(id as i64);
     }
-    let (m, id) = capture.matches(b"no such file", b"x\0", 1, &[]);
+    let (m, id) = capture.tables().match_file(b"no such file", b"x\0", 1, &[]);
     r.u32(m as u32);
     r.i32(id as i64);
     capture.commit(b"CVMG", &r.0);
@@ -150,11 +146,7 @@ pub(crate) fn load<C: Cpp + ?Sized>(
     result: i32,
     civ_name: &[u8],
     upgrades: &[u32],
-    commit: &mut impl FnMut(u32, &[u8]),
-) {
-    if !c.aec_active() {
-        return;
-    }
+) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
     r.u32(user as u32);
@@ -166,20 +158,11 @@ pub(crate) fn load<C: Cpp + ?Sized>(
     r.i32(result as i64);
     r.text(civ_name);
     r.upgrades(upgrades);
-    commit(tag(b"CVLD"), &r.0);
+    r.0
 }
 
 /// CVAF after `EEApplyCivilizationFile(name, player)`.
-pub(crate) fn apply_file<C: Cpp + ?Sized>(
-    c: &mut C,
-    name: &[u8],
-    player: usize,
-    result: i32,
-    commit: &mut impl FnMut(u32, &[u8]),
-) {
-    if !c.aec_active() {
-        return;
-    }
+pub(crate) fn apply_file(name: &[u8], player: usize, result: i32) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
     if ee_sim::units::player::with_player(player as u64, |p| {
@@ -200,7 +183,7 @@ pub(crate) fn apply_file<C: Cpp + ?Sized>(
         r.i32(-1);
         r.i32(result.into());
     }
-    commit(tag(b"CVAF"), &r.0);
+    r.0
 }
 
 #[cfg(test)]
@@ -218,37 +201,19 @@ mod tests {
     }
 
     #[test]
-    fn off_nothing_is_read() {
-        let mut fake = Fake::default();
-
-        load(&mut fake, b"a", false, 0, b"n", &[], &mut |_, _: &[u8]| panic!());
-        apply_file(&mut fake, b"a", 0, 0, &mut |_, _: &[u8]| panic!());
-        assert_eq!(fake.calls(), "aec_active()\naec_active()");
-    }
-
-    #[test]
     fn a_load_names_the_user_directory_by_a_flag() {
         let mut fake = Fake::default();
-        fake.answer("aec_active", &[1, 1]).text("civl_directory", b"dir");
-        let mut records = Vec::new();
-        load(&mut fake, b"ab", true, 3, b"N", &[7], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
-        load(&mut fake, b"ab", false, 3, b"N", &[], &mut |t, p: &[u8]| records.push((t, p.to_vec())));
-        assert_eq!(records[0].0, tag(b"CVLD"));
-        assert_eq!(
-            records[0].1,
-            [2, 0, 0, 0, b'a', b'b', 1, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, b'N', 1, 0, 0, 0, 7, 0, 0, 0]
-        );
-        assert_eq!(records[1].1[6..17], [0, 0, 0, 0, 3, 0, 0, 0, b'd', b'i', b'r'][..11]);
+        fake.text("civl_directory", b"dir");
+        let user = load(&mut fake, b"ab", true, 3, b"N", &[7]);
+        assert_eq!(fake.calls(), "");
+        let game = load(&mut fake, b"ab", false, 3, b"N", &[]);
+        assert_eq!(user, [2, 0, 0, 0, b'a', b'b', 1, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, b'N', 1, 0, 0, 0, 7, 0, 0, 0]);
+        assert_eq!(game[6..17], [0, 0, 0, 0, 3, 0, 0, 0, b'd', b'i', b'r'][..]);
     }
 
     #[test]
     fn a_file_without_a_player_has_its_hook_record_only() {
-        let mut fake = Fake::default();
-        fake.answer("aec_active", &[1]);
-        let mut records = Vec::new();
-        apply_file(&mut fake, b"x", 0, -2, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
-        assert_eq!(records, [(tag(b"CVAF"), vec![1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff])]);
-        assert_eq!(fake.calls(), "aec_active()");
+        assert_eq!(apply_file(b"x", 0, -2), [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]);
     }
 
     #[test]

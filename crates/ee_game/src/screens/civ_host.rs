@@ -4,6 +4,7 @@
 //! the civilization tables' queries read from `ee_sim::tech::civ` directly. `civ_whole_ffi.rs`' host calls
 //! [`op`] with the FFI shims; the tests run it on the recording fake.
 
+use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 
 use crate::screens::civ_load::load_civilization;
@@ -14,12 +15,16 @@ use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 /// database query. A subsequent operation observes any intervening reload.
 #[derive(Default)]
 pub(crate) struct Host {
-    tables: std::cell::OnceCell<std::sync::Arc<civ::CivTables>>,
+    files: std::cell::OnceCell<CivilizationFiles>,
 }
 
 impl Host {
+    pub(super) fn files(&self) -> &CivilizationFiles {
+        self.files.get_or_init(|| ee_sim::tech::store::with(|_, world| CivilizationFiles::from_world(world)))
+    }
+
     pub(super) fn tables(&self) -> &civ::CivTables {
-        self.tables.get_or_init(civ::catalog)
+        self.files().tables()
     }
 }
 
@@ -273,9 +278,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             c.cbh_string_clear();
             let mut upgrades = Vec::new();
             let name = c.cbh_string_at();
-            let mut result = load_civilization(c, text, false, name, &mut upgrades);
+            let mut result = load_civilization(c, host.files(), text, false, name, &mut upgrades);
             if result != 0 {
-                result = load_civilization(c, text, true, name, &mut upgrades);
+                result = load_civilization(c, host.files(), text, true, name, &mut upgrades);
             }
             c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
             out.values.extend(upgrades.iter().map(|&u| u as i64));
@@ -343,8 +348,11 @@ mod tests {
             calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game),
             "{calls}"
         );
-        assert!(calls.contains("civl_capture(\"x\", false, 3, 21, \"\")"), "{calls}");
-        assert!(calls.ends_with("civl_capture(\"x\", true, 4, 21, \"\")\ncbh_string_out(out)"), "{calls}");
+        assert!(calls.contains("civl_capture(\"x\", false, 3, 21, [], Recording { opened: false })"), "{calls}");
+        assert!(
+            calls.ends_with("civl_capture(\"x\", true, 4, 21, [], Recording { opened: false })\ncbh_string_out(out)"),
+            "{calls}"
+        );
     }
 
     #[test]

@@ -133,14 +133,13 @@ pub trait UpgradeRequest {
 /// `EEApplyCivilizationFile`: the civilization of a file (`file`: its name, as the premade civilizations name their
 /// files), from the game's directory, else the user's, given to the player with its upgrades bought at no cost; a
 /// game file's premade civilization keeps its localized name. The load's result.
-pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8]) -> i32 {
+pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8], tables: &civ::CivTables) -> i32 {
     let mut result = h.load(false);
     if result != 0 {
         result = h.load(true);
     } else {
         let state = h.state();
-        let mut name_id = 0;
-        civ::ee_tech_civ_matches_premade(file, &state.text, state.characters, &state.upgrades, &mut name_id);
+        let (_, name_id) = tables.match_file(file, &state.text, state.characters, &state.upgrades);
         if name_id != 0 {
             h.localize_name(name_id);
         }
