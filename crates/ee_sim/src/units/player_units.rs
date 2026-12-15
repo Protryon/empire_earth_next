@@ -316,6 +316,12 @@ fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUni
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
 }
 
+/// Look up the player's unit in an existing simulation snapshot.
+pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&crate::world::unit::Unit> {
+    let handle = UnitQuery::ById { player, id }.resolve(world)?;
+    world.units().get_by_handle(handle)
+}
+
 /// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
 pub fn player_unit(player: u64, id: u32) -> u64 {
     UnitQuery::ById { player, id }.read(|_, h| h).unwrap_or(0)
