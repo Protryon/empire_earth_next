@@ -42,6 +42,7 @@ pub mod next_state;
 mod next_sync;
 pub mod next_value;
 pub mod personality;
+mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
@@ -65,6 +66,7 @@ mod golden_lua;
 pub struct Session {
     pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
     traces: trace_line::Traces,
+    reflexes: reflex_times::ReflexTimes,
     inbox: chat::Inbox,
     names: names_db::Tables,
     llm: llm::Client,
