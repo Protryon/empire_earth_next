@@ -53,16 +53,6 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
-pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
-    if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
-        let Some(s) = crate::preload_media::sound_obj(sound as usize) else { return u32::MAX };
-        let sm = super::globals::get!(gSoundManager) as usize;
-        return ee_audio::sound::managerobj::ee_sound_manager_play(sm, s.sample(), s.fields().mVolume, 0.0, 1.0, false);
-    }
-    u32::MAX
-}
-
 /// Populates `checksum_handle` (a `*mut *mut EeErrorChecksum`) with `gWorld.Checksum` + UI random seed.
 pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
