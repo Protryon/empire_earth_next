@@ -12,7 +12,7 @@ use ee_sim::ids::TechNodeId;
 use ee_sim::ids::TechTreeId;
 use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::Media;
-use ee_sim::tech::nodes::{EeTechNodeDataFields, TechGame};
+use ee_sim::tech::nodes::TechGame;
 use ee_sim::tech::pricing::PreparedCost;
 use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 
@@ -28,10 +28,6 @@ use ee_sim::tech::store;
 const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i32 = 0x13;
-
-fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
-    ob::nd(node)
-}
 
 fn media(areas: &ee_sim::tech::area_records::AreaRecords, player: P, what: Media, id: i32, load: bool) {
     let id = id as i64;
@@ -190,9 +186,6 @@ impl TechGame for Game {
     fn verify_failed(&self, line: i32) {
         verify_failed(line.into());
     }
-    fn needs_unit_media(&self, node: TechNodeId) -> bool {
-        load::ee_gamecpp_tech_needs_unit_media(node, true)
-    }
     fn media(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: P, kind: Media, id: i32, load: bool) {
         media(areas, player, kind, id, load)
     }
@@ -340,8 +333,7 @@ pub fn node_ids(tree: P) -> Vec<i32> {
 pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) {
     let player = player as P;
     for node in epoch_nodes(epoch) {
-        if load::ee_gamecpp_tech_needs_unit_media(node, true) {
-            let unit_class = node_data(node).mUnitClass;
+        if let Some(unit_class) = store::with(|_, world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
             crate::preload::set_unit_class_media(player, unit_class as i64);
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }

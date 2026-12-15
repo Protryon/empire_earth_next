@@ -29,7 +29,7 @@ fn h(n: Option<TechNodeId>) -> i64 {
 /// `node->GetBuildTime()`.
 fn build_time(n: Option<TechNodeId>) -> i64 {
     #[cfg(not(test))]
-    return to::build_time(n.expect("a live tech node")) as i64;
+    return crate::tech::store::with(|_, world| i64::from(to::build_time(world, n.expect("a live tech node"))));
     #[cfg(test)]
     {
         let _ = n;

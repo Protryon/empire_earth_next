@@ -1,7 +1,6 @@
 //! Game services used by scenario effects. The game supplies a concrete implementation at the
 //! scenario entry point. No registration or shared transient state is needed.
 
-use crate::ids::TechNodeId;
 use ee_base::math::types::Ge3DPoint;
 
 /// Presentation and game services for effects. The caller supplies the game
@@ -45,7 +44,6 @@ pub trait EffectBindings {
     fn placed(point: &Ge3DPoint, graphic: usize);
     fn between(units: [u64; 2], graphic: usize);
     fn on_unit(unit: u64, graphic: usize);
-    fn needs_media(node: TechNodeId) -> bool;
 }
 
 use crate::ids::ScenarioElementId;

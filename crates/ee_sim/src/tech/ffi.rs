@@ -89,17 +89,6 @@ pub fn ee_contagion_fire_burn(burn: i32, max_hit_points: i32) -> i32 {
     contagion::fire_burn(burn, max_hit_points)
 }
 
-/// `EETechTreeNode::NeedsUnitMedia` (`tree::needs_unit_media`).
-pub fn ee_tech_needs_unit_media(
-    has_class: bool,
-    family: i32,
-    editor_obsoleted: bool,
-    obsolete_epoch: i32,
-    start_epoch: i32,
-) -> bool {
-    tree::needs_unit_media(has_class, family, editor_obsoleted, obsolete_epoch, start_epoch)
-}
-
 /// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).
 pub fn ee_tech_epoch_build_time(is_human: i32, build_time: i32) -> i32 {
     tree::epoch_build_time(is_human, build_time)

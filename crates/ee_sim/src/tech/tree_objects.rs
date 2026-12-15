@@ -124,31 +124,46 @@ pub fn tree_player(tree: usize) -> usize {
     TreeOwner(TechTreeId::from_raw(tree as u64).expect("live tech tree")).query(0) as usize
 }
 
-struct BuildTime(TechNodeId);
-impl PlayerQuery for BuildTime {
-    type Output = (i32, Option<bool>);
-    fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        let s = world.tech();
-        let time = s.node_data(self.0).expect("a loaded tech node's data").fields.mBuildTime;
-        let n = s.node(self.0).expect("a live tech node");
-        let human = n.is_epoch().then(|| {
-            let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
-            world
-                .player_by_handle(owner)
-                .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-        });
-        (time, human)
+/// Epochs use the owner's research speed. Ordinary nodes use their recorded time.
+pub fn build_time(world: &crate::World, node: TechNodeId) -> i32 {
+    let s = world.tech();
+    let time = s.node_data(node).expect("a loaded tech node's data").fields.mBuildTime;
+    let n = s.node(node).expect("a live tech node");
+    if !n.is_epoch() {
+        return time;
     }
+    let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
+    let human = i32::from(
+        world
+            .player_by_handle(owner)
+            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+    );
+    let result = crate::tech::tree::epoch_build_time(human, time);
+    crate::tech::nodes_capture::node_walk(world, 6, None, human, time, result);
+    result
 }
 
-/// Epochs use the owner’s research speed. Ordinary nodes use their recorded time.
-pub fn build_time(node: TechNodeId) -> i32 {
-    let (time, human) = BuildTime(node).query(0);
-    let Some(human) = human else { return time };
-    let human = i32::from(human);
-    let result = crate::tech::tree::epoch_build_time(human, time);
-    crate::tech::nodes_capture::ee_tech_capture_node_walk(6, None, None, None, human, time, result);
-    result
+/// Resolve the requested class and emit the media decision from one snapshot.
+/// Slot zero and out-of-range indices do not name a class.
+pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> {
+    let s = world.tech();
+    let n = s.fields(node);
+    let unit_class = s.node_data(node).expect("loaded technology").fields.mUnitClass;
+    let tree = s.tree_fields(n.mTree.expect("live tech tree"));
+    let family = u16::try_from(unit_class)
+        .ok()
+        .filter(|&id| id != 0)
+        .and_then(|id| world.class(crate::ids::ClassId::new(id)))
+        .map(|c| c.fields.mFamily as i32);
+    let needed = crate::tech::tree::needs_unit_media(
+        family.is_some(),
+        family.unwrap_or(-1),
+        n.mScenEditorObsoleted,
+        n.mObsoleteEpoch,
+        tree.mStartEpoch,
+    );
+    crate::tech::nodes_capture::node_walk(world, 10, Some(node), unit_class, family.unwrap_or(-1), i32::from(needed));
+    needed.then_some(unit_class)
 }
 
 /// Swap each affected unit class before replacing the node's own button.
@@ -269,9 +284,6 @@ mod tests {
         fn verify_failed(&self, _: i32) {
             unreachable!()
         }
-        fn needs_unit_media(&self, _: TechNodeId) -> bool {
-            unreachable!()
-        }
         fn media(
             &self,
             _: &crate::tech::area_records::AreaRecords,
@@ -360,10 +372,30 @@ mod tests {
         fields.mTree = Some(t);
         fields.mData = Some(data);
         assert_eq!(TreeOwner(t).read(&w, 0), h);
-        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(true)));
+        assert_eq!(build_time(&w, epoch), 321);
         w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
         assert_eq!(TreeOwner(t).read(&w, 0), 0);
-        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(false)));
+        assert_eq!(build_time(&w, epoch), 160);
+    }
+
+    #[test]
+    fn media_follows_the_owning_world_and_rejects_invalid_class_indices() {
+        let mut w = crate::World::new();
+        let t = w.tech_mut().new_tree();
+        w.tech_mut().tree_fields_mut(t).mStartEpoch = 4;
+        let epoch = w.tech_mut().prepare_epoch(t, 0);
+        let node = w.tech_mut().prepare_node(epoch);
+        w.tech_mut().fields_mut(node).mObsoleteEpoch = 4;
+        w.tech_mut().fields_mut(node).mScenEditorObsoleted = false;
+        let mut building = crate::world::UnitClass::new();
+        building.fields.mFamily = 3;
+        w.unit_classes_mut().insert(crate::ids::ClassId::new(1), building);
+        for index in [-1, 0, 2, 65537, 1] {
+            w.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = index;
+            assert_eq!(needed_unit_media(&w, node), (index == 1).then_some(1));
+        }
+        w.tech_mut().tree_fields_mut(t).mStartEpoch = 5;
+        assert_eq!(needed_unit_media(&w, node), None);
     }
 
     #[test]
