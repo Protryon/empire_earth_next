@@ -312,7 +312,9 @@ pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost) {
             }
         }
         GoalEffect::Done => {}
-        GoalEffect::Restored(_) => unreachable!("passenger edits never restore the base"),
+        GoalEffect::Restored(_) | GoalEffect::Detached(_) | GoalEffect::Destroy(_) => {
+            unreachable!("passenger edits never restore or delete the goal")
+        }
     }
 }
 

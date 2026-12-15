@@ -560,6 +560,8 @@ impl BodySnapshot {
 pub(super) enum GoalEffect {
     Done,
     Restored(BodySnapshot),
+    Detached(crate::world::GoalKind),
+    Destroy(u8),
     Reference(u64),
     Release(u64),
     ReleaseAll(Vec<u64>),
@@ -569,6 +571,12 @@ pub(super) enum GoalEffect {
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    /// Remove only the body, leaving the arena slot to its owner.
+    Detach,
+    /// Start retirement and return any pending callbacks.
+    Delete,
+    /// Finish retirement by generation, after any callbacks.
+    FreeSlot,
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
     Manifest(crate::units::load::Edit),
@@ -577,18 +585,29 @@ pub(super) enum GoalUpdate {
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
     Active(bool),
-    Attempts { value: i32, has_host: bool },
-    Explore { state: crate::units::explore::Explore, reset_attempts: bool },
+    Attempts {
+        value: i32,
+        has_host: bool,
+    },
+    Explore {
+        state: crate::units::explore::Explore,
+        reset_attempts: bool,
+    },
     ExploreTile(crate::astar::continent_grid::EePoint),
 }
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world.goals_mut(), goal))
     }
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
         match self {
+            Self::Detach => return goals.take_kind_state(goal).map_or(GoalEffect::Done, GoalEffect::Detached),
+            Self::Delete => return goal_obj::retire_in(goals, goal),
+            Self::FreeSlot => {
+                goals.remove_raw(goal);
+            }
             Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Manifest(edit) => return edit.apply_in(goals, goal),
