@@ -334,25 +334,13 @@ impl ClassQuery for Membership {
     }
 }
 
-struct Variant<'a> {
-    sets: &'a [i32; 10],
-    unit_type: u32,
-}
-
-impl ClassQuery for Variant<'_> {
-    type Output = Option<usize>;
-    fn read(self, classes: &UnitClassTable) -> Self::Output {
-        let member = classes.set_membership(self.unit_type);
-        self.sets.iter().position(|&index| index > 0 && member(index as usize))
-    }
-}
-
 /// The first enabled set wins, even when its multiplier is zero.
-pub fn variant_factor(unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
+pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
     if !sets.iter().any(|&id| id > 0) {
         return 0.0;
     }
-    Variant { sets, unit_type }.query().map_or(0.0, |i| factors[i])
+    let member = classes.set_membership(unit_type);
+    sets.iter().position(|&index| index > 0 && member(index as usize)).map_or(0.0, |i| factors[i])
 }
 
 /// [`ee_unit_sets_contains`] operating directly on `w`.
@@ -465,21 +453,22 @@ mod tests {
 
     #[test]
     fn variant_ignores_disabled_slots_and_uses_the_first_matching_factor() {
-        replace_records(&[
+        let mut world = crate::World::new();
+        ReplaceSets(&[
             record(1, &[], &[12], 0, 0),
             record(2, &[], &[14], 0, 0),
             record(3, &[], &[12], 0, 0),
             record(4, &[], &[12], 0, 0),
-        ]);
+        ])
+        .apply_in(&mut world);
         let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
         let mut factors = [9.0; 10];
         factors[4] = -0.0;
-        assert_eq!(variant_factor(12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
         factors[4] = 1.75;
-        assert_eq!(variant_factor(12, &sets, &factors), 1.75);
-        assert_eq!(variant_factor(13, &sets, &factors), 0.0);
-        assert_eq!(variant_factor(14, &sets, &factors), 9.0);
-        replace_records(&[]);
+        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors), 1.75);
+        assert_eq!(variant_factor(world.unit_classes(), 13, &sets, &factors), 0.0);
+        assert_eq!(variant_factor(world.unit_classes(), 14, &sets, &factors), 9.0);
     }
 
     #[test]

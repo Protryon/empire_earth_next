@@ -160,6 +160,7 @@ pub enum Query {
     Capitols,
     #[cfg(test)]
     HeroesInProduction,
+    #[cfg(test)]
     HeroLimit,
     JitManufacturing,
     InstantBuild,
@@ -565,6 +566,7 @@ impl Query {
             Self::Capitols => owner().map_or(0, |p| i64::from(p.saved.mNumCapitols)),
             #[cfg(test)]
             Self::HeroesInProduction => owner().map_or(0, |p| i64::from(p.fields.mNumHeroesInProduction)),
+            #[cfg(test)]
             Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.mHeroLimit)),
             Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.mJITManufacturing)),
             Self::InstantBuild => owner().map_or(0, |p| i64::from(p.fields.mInstantBuild)),

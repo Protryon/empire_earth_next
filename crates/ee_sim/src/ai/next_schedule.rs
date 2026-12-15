@@ -207,13 +207,12 @@ pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
 
 /// Run at the original first-tick position. Validate and restore in one
 /// World edit, leaving any diagnostic output until after that edit ends.
-pub fn queue_restore(saved: SavedSchedule) {
-    crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
+pub fn queue_restore(saved: SavedSchedule, fixups: &crate::world::game_hooks::LoadQueue) {
+    fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
         let warning = ScheduleChange::Restore(saved).apply_in(world).err()?;
         Some(Box::new(move || {
             ee_base::error::debug_out(warning.as_bytes());
             None
         }))
-    }))
-    .queue();
+    })));
 }

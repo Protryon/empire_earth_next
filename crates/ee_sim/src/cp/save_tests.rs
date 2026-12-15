@@ -278,3 +278,50 @@ fn a_short_file_keeps_the_first_error_and_the_history_s_first_values_are_read_on
     assert_eq!(history_of(&g), vec![(1, 2), (3, 0), (0, 0)]);
     assert!(!out.favorites_ok && !out.running);
 }
+
+#[test]
+fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player() {
+    use crate::cp::Change;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let new_player = || {
+        let mut p = Box::new(crate::world::Player::new_computer());
+        p.rts.mPlayerID = 2;
+        p.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        p
+    };
+    let p = new_player();
+    let player = p.as_handle();
+    world.set_player(slot, p);
+    let queue = world.shared.fixups.clone();
+    let loaded = || {
+        let mut snapshot = EeCpFields { mFavoriteLandType: 87, mLists: Some(Box::default()), ..Default::default() };
+        snapshot.lists_mut().history.push((3, 4));
+        LoadedPlayer {
+            player,
+            snapshot,
+            loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 88, ..Default::default() },
+            live: true,
+        }
+    };
+    loaded().apply_in(&mut world).enqueue();
+    let f = &mut world.computer_player_mut(slot).unwrap().fields;
+    f.mFavoriteLandType = 1;
+    f.mPopulationCap = 2;
+    f.lists_mut().history.clear();
+    let mut seen = Vec::new();
+    queue.run(|task| {
+        assert!(task.apply(&mut world).is_none());
+        let f = &world.computer_player(slot).unwrap().fields;
+        seen.push((f.mFavoriteLandType, f.mPopulationCap, f.lists().history.clone()));
+    });
+    assert_eq!(seen, [(87, 2, vec![(3, 4)]), (87, 88, vec![(3, 4)])]);
+    loaded().apply_in(&mut world).enqueue();
+    let old = world.set_player(slot, new_player()).unwrap();
+    queue.run(|task| assert!(task.apply(&mut world).is_none()));
+    let f = &world.computer_player(slot).unwrap().fields;
+    assert_ne!(f.mFavoriteLandType, 87);
+    assert_ne!(f.mPopulationCap, 88);
+    assert!(f.lists().history.is_empty());
+    drop(old);
+}

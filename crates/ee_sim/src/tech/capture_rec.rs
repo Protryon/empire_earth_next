@@ -113,26 +113,6 @@ pub fn capture_tree(tree: &EeTechTreeFields, player_index: i32) -> Vec<u8> {
     tree_bytes(tree, player_index).0
 }
 
-/// TCST: a node's (kind 0) or an epoch's (1) GetCost: the kind, the player index, the node's id, the tree's epoch
-/// (-1 without a tree), the resource, the unit class, the scale and the cost.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn ee_tech_capture_cost(
-    owner: &capture::Recording,
-    kind: i32,
-    player_index: i32,
-    id: i32,
-    epoch: i32,
-    resource: i32,
-    unit_class: i32,
-    scale: f32,
-    cost: i32,
-) {
-    let mut r = Bytes::default();
-    r.i32(kind as i64).i32(player_index as i64).i32(id as i64).i32(epoch as i64);
-    r.i32(resource as i64).i32(unit_class as i64).f32(scale).i32(cost as i64);
-    owner.commit(tag(b"TCST"), &r.0);
-}
-
 /// EVHP: one unit's hit points (0) or flight time (1) rescaled by an effect.
 #[cfg(not(test))]
 pub(crate) fn ee_tech_capture_rescale(
@@ -149,22 +129,17 @@ pub(crate) fn ee_tech_capture_rescale(
     owner.commit(tag(b"EVHP"), &r.0);
 }
 
-/// CALC: a calamity created (0 global, 1 location, 2 unit): class, caster, target, x, y, player, result.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn ee_tech_capture_calamity(
-    owner: &capture::Recording,
-    kind: i32,
-    class: u32,
-    caster: u32,
-    target: u32,
-    x: i32,
-    y: i32,
-    player: u32,
-    result: bool,
-) {
+/// CALC: class, caster, target, location, player and creation status.
+pub(super) fn calamity(owner: &capture::Recording, order: super::calamity_record::CastOrder, created: bool) {
+    use super::calamity_record::CastTarget;
+    let (kind, id, x, y) = match order.target {
+        CastTarget::Global => (0, 0, 0, 0),
+        CastTarget::Location(x, y) => (1, 0, x, y),
+        CastTarget::Unit(id) => (2, id, 0, 0),
+    };
     let mut r = Bytes::default();
-    r.i32(kind as i64).u32(class as u32).u32(caster as u32).u32(target as u32);
-    r.i32(x as i64).i32(y as i64).u32(player as u32).u32(result as u32);
+    r.i32(kind).u32(order.class).u32(order.caster).u32(id);
+    r.i32(x.into()).i32(y.into()).u32(order.player).u32(u32::from(created));
     owner.commit(tag(b"CALC"), &r.0);
 }
 

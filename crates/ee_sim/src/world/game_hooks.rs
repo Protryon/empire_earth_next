@@ -93,12 +93,6 @@ pub enum WorldFixup {
 }
 
 impl WorldFixup {
-    pub fn queue(self) {
-        if let Some(h) = hooks() {
-            (h.after_load_world)(self);
-        }
-    }
-
     pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
         match self {
             Self::Apply(f) => {
@@ -125,10 +119,6 @@ pub use load_queue::LoadQueue;
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
     pub effects: super::effects::Provider,
-    /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
-    /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
-    pub after_load_world: fn(WorldFixup),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
@@ -352,18 +342,6 @@ pub fn is_installed() -> bool {
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {
     crate::units::uu_cases::world_unit(id, None)
-}
-
-/// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-    if let Some(h) = hooks() {
-        (h.after_load)(phase, f);
-    }
-}
-
-/// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
-pub fn after_load_world(f: AfterLoadWorldFn) {
-    WorldFixup::Apply(f).queue();
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`

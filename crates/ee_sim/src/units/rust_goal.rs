@@ -601,15 +601,8 @@ pub(super) enum GoalUpdate {
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        self.apply_with_service(goal).1
-    }
-    pub(super) fn apply_with_service(self, goal: u64) -> (Option<goal_obj::GoalServiceFn>, GoalEffect) {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let goals = world.goals_mut();
-            let service = goals.service;
-            let edit = if service.is_none() && matches!(self, Self::Delete) { Self::FreeSlot } else { self };
-            (service, edit.apply_in(goals, goal))
-        })
+        use goal_obj::GoalMutation;
+        (goal, self).commit().1
     }
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;

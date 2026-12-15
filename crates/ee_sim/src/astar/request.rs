@@ -161,17 +161,15 @@ pub fn await_request(id: i64, attach: Attach) {
 pub(super) fn queue_resolve(owner: Option<(i64, Attach)>) {
     // Publish the new owner and mark the queue in one write. A displaced owner's
     // callback can register another request, so drop any replacement outside the borrow.
-    let (queued, replaced) = write_world(|world| {
+    let (fixups, replaced) = write_world(|world| {
         let waits = &mut world.path_waits;
         let replaced = owner.and_then(|(id, attach)| waits.awaited.insert(id, attach));
-        (std::mem::replace(&mut waits.queued, true), replaced)
+        let first = !std::mem::replace(&mut waits.queued, true);
+        (first.then(|| world.shared.fixups.clone()), replaced)
     });
     drop(replaced);
-    if !queued {
-        crate::world::game_hooks::after_load(
-            crate::world::game_hooks::LoadPhase::Resolve,
-            Box::new(ee_path_resolve_graph_searches),
-        );
+    if let Some(fixups) = fixups {
+        fixups.after_load(crate::world::game_hooks::LoadPhase::Resolve, Box::new(ee_path_resolve_graph_searches));
     }
 }
 
@@ -208,7 +206,7 @@ pub(super) fn references(h: u64) -> Option<u32> {
 }
 
 /// Attach graph searches after the owners have restored their saved requests.
-pub(crate) fn ee_path_resolve_graph_searches() {
+fn ee_path_resolve_graph_searches() {
     write_world(|w| w.path_waits.queued = false);
     crate::astar::pm::call(crate::astar::pm::PathCall::ResolveGraphs);
 }
