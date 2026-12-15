@@ -312,7 +312,7 @@ mod game {
             Self::Emission::trail(class).filter(Self::Emission::linked)
         }
         fn ripple(&mut self, class: u64) -> Option<Self::Emission> {
-            Self::Emission::ripple(class).filter(Self::Emission::linked)
+            Self::Emission::ripple(class).0.filter(Self::Emission::linked)
         }
         fn detailed(&mut self, effect: Self::Emission) -> bool {
             effect.detailed()
