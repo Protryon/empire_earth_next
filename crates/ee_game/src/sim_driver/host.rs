@@ -34,20 +34,6 @@ pub struct EeSimDriverSwitches {
     pub scenario_dialogs: bool,
 }
 
-/// The sweeps and capture hooks of the game (`kind`, ee/EESimCapture.h and the sweeps EESim.cpp calls).
-pub const EE_SIM_DRIVER_SWEEP_FIVE_MINUTES: i32 = 1;
-pub const EE_SIM_DRIVER_SWEEP_MESSAGES: i32 = 2;
-pub const EE_SIM_DRIVER_SWEEP_CALAMITIES: i32 = 3;
-pub const EE_SIM_DRIVER_SWEEP_MINUTE: i32 = 5;
-pub const EE_SIM_DRIVER_SWEEP_CHEATS: i32 = 6;
-pub const EE_SIM_DRIVER_SWEEP_STORMS: i32 = 7;
-/// the end of a game: `arg` 0 only the flush; else 1 + the flags (2 effect, 4 group, 8 app, 16 missile sweep)
-pub const EE_SIM_DRIVER_SWEEP_END: i32 = 8;
-/// `EESimCaptureRecord::Hold(arg != 0)`
-pub const EE_SIM_DRIVER_SWEEP_HOLD: i32 = 9;
-/// --scenario: a shown dialog message ends now
-pub const EE_SIM_DRIVER_SWEEP_DIALOG: i32 = 10;
-
 /// The lists a load or scenario screen shows (`which`).
 pub const EE_SIM_DRIVER_LIST_LOAD: i32 = 0;
 pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
@@ -85,7 +71,15 @@ pub trait Game: Send + Sync {
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_active(&self) -> bool;
-    fn sweep(&self, kind: i32, arg: i32);
+    fn capture_five_minutes(&self);
+    fn capture_messages(&self);
+    fn cast_calamities(&self, n: i32);
+    fn capture_minute(&self);
+    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>);
+    fn capture_storms(&self);
+    fn end_sweep(&self, arg: i32);
+    fn hold_capture(&self);
+    fn close_scenario_dialog(&self);
     fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep);
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
@@ -208,8 +202,32 @@ impl Game for CppGame {
             );
         });
     }
-    fn sweep(&self, kind: i32, arg: i32) {
-        super::sim_host::sweep(kind, arg)
+    fn capture_five_minutes(&self) {
+        super::sim_host::capture_five_minutes()
+    }
+    fn capture_messages(&self) {
+        crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()
+    }
+    fn cast_calamities(&self, n: i32) {
+        crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(n)
+    }
+    fn capture_minute(&self) {
+        super::sim_host::capture_minute()
+    }
+    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>) {
+        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(world)
+    }
+    fn capture_storms(&self) {
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep()
+    }
+    fn end_sweep(&self, arg: i32) {
+        super::sim_host::end_sweep(arg)
+    }
+    fn hold_capture(&self) {
+        ee_sim::app::capture::ee_app_capture_hold(true)
+    }
+    fn close_scenario_dialog(&self) {
+        super::sim_host::close_scenario_dialog()
     }
     fn rules_add(&self, text: &str) -> Result<(), String> {
         super::sim_host::rules_add(text)

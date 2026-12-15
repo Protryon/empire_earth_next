@@ -337,11 +337,11 @@ impl CheatSweepHost for SweepHost {
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
-pub fn ee_gamecpp_capture_cheat_sweep() {
+pub fn ee_gamecpp_capture_cheat_sweep(world: Option<ee_sim::world::WorldView<'_>>) {
     if !ee_sim::app::capture::ee_app_capture_active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    capture_cheat_sweep(&mut SweepHost);
+    capture_cheat_sweep(&mut SweepHost, world);
 }
 
 #[cfg(test)]

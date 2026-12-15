@@ -18,7 +18,7 @@
 )]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 /// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
@@ -385,16 +385,7 @@ fn hp(op: O, p: P, a: &[i64]) -> P {
     h(op, p, a) as P
 }
 
-/// `&gWorld` (constant: asked of the host once).
-fn world() -> P {
-    static WORLD: AtomicUsize = AtomicUsize::new(0);
-    let mut w = WORLD.load(Ordering::Relaxed);
-    if w == 0 {
-        w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-        WORLD.store(w, Ordering::Relaxed);
-    }
-    w
-}
+use crate::gamecpp::records::g_world as world;
 
 // ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs over
 // the world layout: no C++ call; were the host's one-statement cases)
@@ -1291,9 +1282,16 @@ fn tick(p: P) {
         crate::gamecpp::calamity_objects::calamity_manager(),
         get!(r, mTickTime),
     );
+    with_view(|token, view| finish_tick(p, token, view));
+}
+
+/// The published World record stays in place throughout the physics write
+/// scope. Read its current fields again after AI and scenario callbacks.
+fn finish_tick<'t>(p: P, token: &'t ee_sim::world::WorldRead, view: WorldView<'t>) {
+    let r = p;
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
-    crate::game_log::ee_game_log_tick(ai_time);
+    crate::game_log::ee_game_log_tick(ai_time, &view);
     #[cfg(not(test))]
     if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
     {
@@ -1313,7 +1311,7 @@ fn tick(p: P) {
         }
     }
     let mut result = 0;
-    if (view(|w| w.in_cinematic()) as i64) == 0 {
+    if !view.in_cinematic() {
         result = with_scenario(|s| s.mGameResult) as i64;
     }
     #[cfg(not(test))]
@@ -1322,10 +1320,9 @@ fn tick(p: P) {
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
         ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty);
     }
-    let mut new_result =
-        if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
+    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
     if new_result == 0 {
-        new_result = with_view(crate::gamecpp::game_over::result) as i32 as i64;
+        new_result = crate::gamecpp::game_over::result(token, view) as i32 as i64;
         if new_result != 0 {
             with_scenario(|s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1);
@@ -1353,7 +1350,7 @@ fn tick(p: P) {
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
-            if view(|w| w.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0)) {
+            if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
             }
         }
@@ -1367,7 +1364,7 @@ fn tick(p: P) {
         get!(r, mAutoSaveClock).wrapping_add((crate::gamecpp::records::physics_rts(p).mTimerInterval as i64) as i32)
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
-        || (view(|w| w.in_cinematic()) as i64) != 0
+        || view.in_cinematic()
         || with_scenario(|s| s.mIsShowingDialog)
     {
         return;

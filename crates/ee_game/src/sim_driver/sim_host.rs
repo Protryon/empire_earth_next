@@ -23,7 +23,7 @@ mod sys {
     pub(crate) use ee_sim::netmsg::decisions::capture_unit_sweeps;
 }
 
-use crate::gamecpp::{calamity_capture, cheats, msg_capture, stats_capture, tech_capture, weather};
+use crate::gamecpp::{calamity_capture, stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
 
 /// `kSightSnapshot` (ee/EESightCapture.h): the minute's whole-map sight record.
@@ -699,62 +699,40 @@ pub fn sight_capture_sweep() {
     }
 }
 
-/// A sweep or capture hook (`EE_SIM_DRIVER_SWEEP_*`).
-pub fn sweep(kind: i32, arg: i32) {
-    match kind {
-        EE_SIM_DRIVER_SWEEP_FIVE_MINUTES => {
-            // every five game minutes of a captured game
-            // SAFETY: the simulation thread holds the world
-            ee_sim::formations::units::capture_sweep();
-            combat_capture_sweep();
-            tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
-            calamity_capture::ee_gamecpp_capture_calamity_sweep(); // CanCastAt over every calamity class (ee/EETechCapture.h)
-                                                                   // the Execute decisions' sweep (ee_sim netmsg decisions.rs): EEGetTradePrice's rates by resource
-            let rates = [
-                1.0f32,
-                1.0,
-                world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
-                world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
-                world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
-                1.0,
-                world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
-            ];
-            sys::capture_unit_sweeps(&rates);
-            h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
-        }
-        EE_SIM_DRIVER_SWEEP_MESSAGES => {
-            msg_capture::ee_gamecpp_msgcap_sweep(); // once (ee/EEMessageCapture.h)
-        }
-        EE_SIM_DRIVER_SWEEP_CALAMITIES => {
-            calamity_capture::ee_gamecpp_capture_cast_calamities(arg); // --calamities
-        }
-        EE_SIM_DRIVER_SWEEP_MINUTE => {
-            // every game minute: the mini map's cells (MMSN; ee_game app world_capture.rs), the tile sight (TSGT)
-            if crate::rts::minimap::installed() {
-                h(O::MiniMapSnapshot, 0, &[]);
-            }
-            ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
-        }
-        EE_SIM_DRIVER_SWEEP_CHEATS => {
-            cheats::ee_gamecpp_capture_cheat_sweep(); // --app-sweep at five game minutes
-        }
-        EE_SIM_DRIVER_SWEEP_STORMS => {
-            weather::ee_gamecpp_capture_storm_sweep(); // --app-sweep at ten
-        }
-        EE_SIM_DRIVER_SWEEP_END => end_sweep(arg),
-        EE_SIM_DRIVER_SWEEP_HOLD => {
-            cap::ee_app_capture_hold(arg != 0);
-        }
-        // --scenario: a shown dialog message ends now (ee/EEScenarioManager.h)
-        EE_SIM_DRIVER_SWEEP_DIALOG if h(O::DialogShowing, 0, &[]) != 0 => {
-            h(O::ShowDialogMessage, 0, &[]);
-        }
-        _ => {}
+pub(super) fn capture_five_minutes() {
+    ee_sim::formations::units::capture_sweep();
+    combat_capture_sweep();
+    tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
+    calamity_capture::ee_gamecpp_capture_calamity_sweep();
+    // Read trade rates in resource order for the decision sweep.
+    let rates = [
+        1.0f32,
+        1.0,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
+        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
+        1.0,
+        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
+    ];
+    sys::capture_unit_sweeps(&rates);
+    h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
+}
+
+pub(super) fn capture_minute() {
+    if crate::rts::minimap::installed() {
+        h(O::MiniMapSnapshot, 0, &[]);
+    }
+    ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
+}
+
+pub(super) fn close_scenario_dialog() {
+    if h(O::DialogShowing, 0, &[]) != 0 {
+        h(O::ShowDialogMessage, 0, &[]);
     }
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-fn end_sweep(arg: i32) {
+pub(super) fn end_sweep(arg: i32) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
