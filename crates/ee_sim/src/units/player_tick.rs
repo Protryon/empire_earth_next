@@ -323,11 +323,11 @@ struct HerdAt {
 
 #[cfg(not(test))]
 impl super::player::PlayerQuery for HerdAt {
-    type Output = Option<HerdTick<crate::astar::objects::ScheduledHerd>>;
+    type Output = Option<HerdTick<crate::astar::objects::HerdSnapshot>>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let lists = world.player_by_handle(player)?.lists.as_deref()?;
         let handle = *lists[super::player_lists::PlayerList::Herds].get(self.index)?;
-        crate::astar::objects::ScheduledHerd::inspect(world, handle, self.time)
+        crate::astar::objects::HerdSnapshot::inspect(world, handle, self.time)
     }
 }
 
@@ -356,7 +356,7 @@ impl LivePlayer<'_> {
 
 #[cfg(not(test))]
 impl PlayerTickHost for LivePlayer<'_> {
-    type Herd = crate::astar::objects::ScheduledHerd;
+    type Herd = crate::astar::objects::HerdSnapshot;
     fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
         self.observe(HealClock(ticks))
     }

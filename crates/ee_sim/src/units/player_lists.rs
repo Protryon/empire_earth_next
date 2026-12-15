@@ -145,10 +145,6 @@ pub enum ListOp {
     Replace(u64, u64),
     /// emptied; `release`: each entry's reference released ([`EeUnitsPlayerLists::clear`])
     Clear(bool),
-    /// `[i] = v`
-    Set(usize, u64),
-    /// `resize(n, NULL)`
-    Resize(usize),
 }
 
 fn retain(h: &mut dyn ListReferences, list: PlayerList, value: u64) {
@@ -214,16 +210,6 @@ impl EeUnitsPlayerLists {
                 }
                 None => 0,
             },
-            ListOp::Set(i, v) => {
-                if let Some(x) = l.get_mut(i) {
-                    *x = v;
-                }
-                0
-            }
-            ListOp::Resize(n) => {
-                l.resize(n, 0);
-                0
-            }
             ListOp::Add(_) | ListOp::Clear(_) => 0,
         }
     }

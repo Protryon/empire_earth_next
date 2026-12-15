@@ -77,13 +77,28 @@ impl PlayerFile<'_> {
     fn herd(&self, index: u32, save: bool) -> i32 {
         use crate::cp::herd_game;
         let index = index as usize;
-        if !save {
-            let herd = herd_game::new_default();
-            player_op(self.player, PlayerList::Herds, ListOp::Set(index, herd));
-        }
-        let herd = player_op(self.player, PlayerList::Herds, ListOp::At(index));
-        let transfer = if save { herd_game::save } else { herd_game::load };
-        transfer(herd, self.file.major, self.file.minor, SaveCtx(self.file.file))
+        let capture = |w: &crate::World| {
+            let lists =
+                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            let handle = lists[PlayerList::Herds].get(index).copied().unwrap_or(0);
+            crate::astar::objects::HerdSnapshot::archive(w, handle)
+        };
+        let snapshot = if save {
+            self.owner.inspect(capture)
+        } else {
+            let herd = herd_game::new_default(self.owner);
+            self.owner.update(|w| {
+                let lists = w
+                    .player_by_handle_mut(self.player)
+                    .and_then(|p| p.lists.as_deref_mut())
+                    .expect("live player for mLists");
+                if let Some(slot) = lists[PlayerList::Herds].get_mut(index) {
+                    *slot = herd;
+                }
+                capture(w)
+            })
+        };
+        herd_game::transfer(self.owner, snapshot, self.file.major, self.file.minor, SaveCtx(self.file.file), save)
     }
     fn load_off_map(&self, index: u32) -> i32 {
         self.owner.update(|w| {
@@ -303,7 +318,13 @@ impl PlayerArchive for PlayerFile<'_> {
         player_op(self.player, PlayerList::Wonders, ListOp::Clear(false));
     }
     fn resize_herds(&mut self, value: u32) {
-        player_op(self.player, PlayerList::Herds, ListOp::Resize(value as usize));
+        self.owner.update(|w| {
+            let lists = w
+                .player_by_handle_mut(self.player)
+                .and_then(|p| p.lists.as_deref_mut())
+                .expect("live player for mLists");
+            lists[PlayerList::Herds].resize(value as usize, 0);
+        });
     }
     fn resize_off_map(&mut self, value: u32) {
         self.owner.update(|w| {
