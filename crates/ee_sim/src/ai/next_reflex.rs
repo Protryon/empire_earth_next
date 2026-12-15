@@ -148,8 +148,8 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
     // Resolve the held set, class and containment links together. The
     // cursor reads the next link before the caller processes a candidate.
-    let mut cursor = g.me.first_unit();
-    while let Some((u, c, category)) = next_matching(&mut cursor, |world, u| {
+    let mut cursor = Scan::new(g.t, &g.me);
+    while let Some((u, c, category)) = cursor.next_matching(|world, u| {
         let c = u.complex_unit_in(world)?;
         let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
         if hp(&u) <= 0
@@ -471,8 +471,8 @@ pub(super) fn flee_raids(me: CpHandle) {
             return;
         }
         let mut run = Vec::new();
-        let mut cursor = g.me.first_unit();
-        while let Some(c) = next_matching(&mut cursor, |world, u| {
+        let mut cursor = Scan::new(g.t, &g.me);
+        while let Some(c) = cursor.next_matching(|world, u| {
             let c = u.complex_unit_in(world)?;
             if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
                 || disabled(&c)

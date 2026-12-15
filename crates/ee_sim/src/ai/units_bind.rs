@@ -302,14 +302,27 @@ impl<'t> Game<'t> {
         None
     }
 
-    /// `EECPUnitsOwn` -> the complex unit
-    fn own(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
-        let id = s.with(|st| st.forward_id(id));
-        let u = self.alive(id).or_else(|| self.pending(id))?;
-        if u.player().map_or(0, |p| p.handle()) != self.me.handle() || u.class().is_none() {
+    /// Resolve ownership against the same state that forwarded a swapped id.
+    fn own_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitView<'t>> {
+        let id = state.forward_id(id);
+        let live = (id > 0)
+            .then(|| crate::units::uu_cases::world_unit_in(world, id as u32))
+            .and_then(|handle| UnitView::of_handle_in(self.t, world, handle))
+            .filter(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some());
+        let unit = live.or_else(|| {
+            (0..self.me.pending_units_len())
+                .filter_map(|i| UnitView::of_handle_in(self.t, world, self.me.pending_unit_handle(i)))
+                .find(|u| u.id() as i32 == id)
+        })?;
+        if unit.player_in(world).map_or(0, |p| p.handle()) != self.me.handle() || unit.class_in(world).is_none() {
             return None;
         }
-        u.complex_unit()
+        unit.complex_unit_in(world)
+    }
+
+    /// `EECPUnitsOwn` -> the complex unit
+    fn own(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
+        s.read(|world, state| self.own_in(world, state, id))
     }
 
     /// `EECPUnitsKnown`: a unit the player may know of
@@ -562,33 +575,30 @@ fn danger_build(
     }
 }
 
-/// `EECPUnitsTake`: the unit becomes the script's (out of the engine's attack and gatherer bookkeeping)
-fn take(s: StateRef, c: &UnitView<'_>) {
-    let id = c.id() as i32;
-    let inserted = s.with_mut(|st| st.held.insert(id));
-    if !inserted {
-        return;
-    }
-    if !c.class().is_some_and(|k| is_building(&k)) {
-        crate::cp::player_game::ee_cp_pl_detach_unit(c.handle());
+impl StateRef {
+    /// No callbacks occur while updating script ownership. A duplicate unit
+    /// still counts toward the Lua result, but only transitions detach it.
+    fn update_held(
+        self,
+        count: usize,
+        take: bool,
+        select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
+    ) -> i32 {
+        crate::ai::ai_world_mut(|world| {
+            let mut handled = 0;
+            for i in 0..count {
+                let state = world.ai_units_states().get(self.0).expect("live UnitsState");
+                let Some(unit) = select(world, state, i) else { continue };
+                self.0.set_held(world, unit, take);
+                handled += 1;
+            }
+            handled
+        })
     }
 }
 
-/// `EECPUnitsRelease`
-fn release(s: StateRef, c: &UnitView<'_>) {
-    let saved = c.id() as i32;
-    let key = c.unit_id();
-    crate::ai::ai_world_mut(|world| {
-        let st = world.ai_units_states_mut().get_mut(s.0).expect("live UnitsState");
-        if !st.held.remove(&saved) || c.class_in(world).is_some_and(|class| is_building(&class)) {
-            return;
-        }
-        if let Some(u) = key.and_then(|id| world.units_mut().get_mut(id)) {
-            if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsDetachedFromAI {
-                u.complex.mIsDetachedFromAI = false;
-            }
-        }
-    });
+fn take(s: StateRef, c: &UnitView<'_>) {
+    s.update_held(1, true, |_, _, _| c.unit_id());
 }
 
 /// `EECPUnitsAreaNear`: the land mass (or water body) at a tile, else the nearest within 3 tiles
@@ -1443,17 +1453,7 @@ fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
     let _ = work;
     let n_ids = read_ids(l, 1, s);
     charge(l, s, COST_CALL + n_ids as i64 * COST_ID);
-    let mut n: i32 = 0;
-    for k in 0..n_ids {
-        let id = s.with(|st| st.ids[k]);
-        let Some(c) = g.own(s, id) else { continue };
-        if take_it {
-            take(s, &c);
-        } else {
-            release(s, &c);
-        }
-        n += 1;
-    }
+    let n = s.update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
     l.push_integer(n as i64);
     1
 }
@@ -1873,7 +1873,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
         let id = s.with(|st| st.ids2[k]);
         let c = g.own(s, id);
         if let Some(c) = c {
-            // Re-read the group each time. Taking a unit can call back into the game.
+            // Re-read the group each time. Group updates can call back into the game.
             let group = g.me.player().objects.mActiveGroup.cast();
             crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, group, c.handle());
             if take_them {

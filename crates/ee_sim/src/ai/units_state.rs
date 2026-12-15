@@ -196,6 +196,31 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
 }
 
 impl UnitsStateId {
+    /// Update the script's held set and the engine's detachment together.
+    /// Buildings change ownership in the script only.
+    pub(super) fn set_held(self, world: &mut crate::World, id: crate::ids::UnitId, take: bool) {
+        let Some(unit) = world.units().get(id) else { return };
+        let saved = unit.rts.mUnitID as i32;
+        let class = unit.unit.mUnitClass;
+        let held = &mut world.ai_units_states_mut().get_mut(self).expect("live UnitsState").held;
+        let changed = if take { held.insert(saved) } else { held.remove(&saved) };
+        if !changed
+            || class
+                .and_then(|k| world.class(k))
+                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory as usize))
+        {
+            return;
+        }
+        let Some(unit) = world.units_mut().get_mut(id) else { return };
+        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            if take {
+                crate::cp::player_ops::detach_unit(&mut unit.complex);
+            } else {
+                unit.complex.mIsDetachedFromAI = false;
+            }
+        }
+    }
+
     pub const fn to_raw(self) -> u64 {
         ((self.gen as u64) << 32) | (self.index as u64)
     }
@@ -1001,6 +1026,32 @@ mod tests {
         assert_eq!(cp.danger_response(&world, Some(42)), Some(false));
         world.ai_units_states_mut().get_mut(key).unwrap().reflex_danger = false;
         assert_eq!(cp.danger_response(&world, Some(43)), None);
+    }
+
+    #[test]
+    fn holding_detaches_once_and_release_preserves_the_current_ai_state() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = cp.ensure_units(&mut world);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 42;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, _) = world.units_mut().insert(unit, false);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units_mut().get_mut(id).unwrap();
+        assert!(unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 290008);
+        unit.complex.mAIState = 17;
+        key.set_held(&mut world, id, true);
+        key.set_held(&mut world, id, false);
+        assert!(!cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units().get(id).unwrap();
+        assert!(!unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 17);
+        world.units_mut().remove(id);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.is_empty());
     }
 
     #[test]
