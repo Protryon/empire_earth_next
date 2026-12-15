@@ -277,20 +277,20 @@ impl EeAStarCmRecord {
     }
 
     /// `GetRandomArea(kind, random, continent)`.
-    pub fn random_area(&self, kind: i32, continent: u16) -> u64 {
+    pub fn random_area(&self, kind: i32, continent: u16, random: &ee_base::random::RandomStream) -> u64 {
         let q = Query::new(cap::Q_RANDOM_AREA);
         q.i(kind as i64);
         q.i(continent as i64);
-        let result = cm_query::random_area(self, kind, continent);
+        let result = cm_query::random_area(self, kind, continent, random);
         q.area(result);
         result
     }
 
     /// `GetRandomContinent(kind, random)`.
-    pub fn random_continent(&self, kind: i32) -> u64 {
+    pub fn random_continent(&self, kind: i32, random: &ee_base::random::RandomStream) -> u64 {
         let q = Query::new(cap::Q_RANDOM_CONTINENT);
         q.i(kind as i64);
-        let result = cm_query::random_continent(self, kind as u8);
+        let result = cm_query::random_continent(self, kind as u8, random);
         q.area(result);
         result
     }

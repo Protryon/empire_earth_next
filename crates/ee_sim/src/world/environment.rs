@@ -10,6 +10,7 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Default)]
 pub struct Environment {
+    pub random: Arc<ee_base::random::RandomStream>,
     /// Weather and calamity actions share area templates and their graphics.
     pub areas: Arc<crate::tech::area_records::AreaRecords>,
     pub calamities: Arc<Calamities>,

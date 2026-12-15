@@ -45,7 +45,7 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            random: Default::default(),
+            random: environment.random.clone(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),

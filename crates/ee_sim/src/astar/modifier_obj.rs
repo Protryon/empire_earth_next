@@ -138,6 +138,7 @@ pub struct EeAStarModifier {
     goal: GoalLink,
     bounded_goal: GoalLink,
     registry: Weak<Handles>,
+    storm_random: Option<Arc<ee_base::random::RandomStream>>,
     refs: UnitReferences,
     pub(crate) kind: Kind,
 }
@@ -179,8 +180,11 @@ pub(crate) fn new(kind: Kind) -> Modifier {
 }
 
 fn new_with_references(kind: Kind, refs: UnitReferences) -> Modifier {
-    let registry = world_view::read_world(|world| world.path_modifiers.0.clone());
+    let (registry, storm_random) = world_view::read_world(|world| {
+        (world.path_modifiers.0.clone(), matches!(kind, Kind::Storm(_)).then(|| world.shared.random.clone()))
+    });
     let m = Arc::new(EeAStarModifier {
+        storm_random,
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
         registry: Arc::downgrade(&registry),
@@ -253,7 +257,11 @@ impl TileModifier {
     }
 
     fn with_view<R>(&self, f: impl FnOnce(&mut CView<'_>) -> R) -> R {
-        let cb = world_view::world_view_callbacks(EeAStarWorldView { map: self.map, ..Default::default() });
+        let cb = world_view::world_view_callbacks(EeAStarWorldView {
+            map: self.map,
+            storm_random: self.modifier.storm_random.clone(),
+            ..Default::default()
+        });
         f(&mut CView(&cb))
     }
 }
