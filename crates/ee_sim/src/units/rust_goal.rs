@@ -1064,29 +1064,32 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn group_next(&mut self, group: u64, unit: u64) -> u64 {
-        pg::game_next(group, unit)
+    fn advance(&mut self, goal: u64, unit: u64) -> Option<(crate::units::patrol::Patrol, u64)> {
+        read_unit(unit, |world, u| crate::units::patrol::advance_in(world, goal, u))
     }
     fn group_previous(&mut self, group: u64, unit: u64) -> u64 {
-        pg::game_previous(group, unit)
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, current| {
+                w.patrol_groups().get_raw(group).map_or(0, |route| route.adjacent_to(w.units(), current, false))
+            })
+            .unwrap_or_default()
     }
-    fn group_count(&mut self, group: u64) -> u32 {
-        pg::group_points_len(group) as u32
+    fn details(
+        &mut self,
+        goal: u64,
+        info: super::patrol::RouteInfo,
+    ) -> (super::patrol::Patrol, super::patrol::RouteDetails) {
+        use super::group_obj::GroupHost;
+        super::group_host::GameGroups.inspect(|world, _| info.read_in(world, goal))
     }
-    fn group_id(&mut self, group: u64) -> u32 {
-        pg::group_id(group)
-    }
-    fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
-        pg::ee_units_pg_nearest(group, (x as i32, y as i32))
+    fn nearest_for(&mut self, group: u64, unit: u64) -> u64 {
+        read_unit(unit, |world, u| {
+            let (x, y) = u.tile_xy();
+            world.patrol_groups().get_raw(group).map_or(0, |route| route.closest(world.units(), [x as i32, y as i32]))
+        })
     }
     fn player_group(&mut self, unit: u64, id: u32) -> u64 {
         self.op(GoalOp::PlayerGroup, unit, u64::from(id)) as u64
-    }
-    fn group_points(&mut self, group: u64) -> u32 {
-        pg::group_points_len(group) as u32
-    }
-    fn group_point(&mut self, group: u64, index: u32) -> u64 {
-        pg::group_point_at(group, index as usize)
     }
 }
 

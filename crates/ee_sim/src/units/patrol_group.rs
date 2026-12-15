@@ -638,6 +638,10 @@ impl EeUnitsPatrolGroup {
         })
     }
 
+    pub(super) fn adjacent_to(&self, units: &crate::world::unit::Units, unit: u64, forward: bool) -> u64 {
+        self.neighbor(units, unit, if forward { Direction::Next } else { Direction::Previous })
+    }
+
     fn neighbor(&self, units: &crate::world::unit::Units, unit: u64, direction: Direction) -> u64 {
         let index = (!self.points.is_empty() && unit != 0).then(|| {
             point_index(&self.points, unit, || {
@@ -939,18 +943,6 @@ pub fn game_insert_at(group: u64, x: f32, y: f32, player: u32, after: u64) {
     insert_point_at(group, x, y, player, after, &mut Ffi { file: 0 });
 }
 
-/// `GetNext(unit)` (0: past the end)
-#[cfg(not(test))]
-pub fn game_next(group: u64, unit: u64) -> u64 {
-    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Next)).unwrap_or(0)
-}
-
-/// `GetPrevious(unit)` (0: before the start)
-#[cfg(not(test))]
-pub fn game_previous(group: u64, unit: u64) -> u64 {
-    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Previous)).unwrap_or(0)
-}
-
 /// `GetLast()` (0: none)
 #[cfg(not(test))]
 pub(super) fn last_in(groups: &PatrolGroups, group: u64) -> u64 {
@@ -981,14 +973,6 @@ pub fn game_repair(group: u64) -> i32 {
     repair_pointers(group, &mut Ffi { file: 0 })
 }
 
-// ---- the class's members as entry points (for external callers). For each: `group` is a
-// live group's handle (`EEPPatrolGroup*`), the units live complex units.
-
-/// `GetNearest(x, y)` of the group `group` (an integer handle) to the tile `(x, y)`: the point's unit (0: no point)
-#[cfg(not(test))]
-pub fn ee_units_pg_nearest(group: u64, (x, y): (i32, i32)) -> u64 {
-    try_group(group, |route, world| route.closest(world.units(), [x, y])).unwrap_or(0)
-}
 #[cfg(test)]
 #[path = "patrol_group_tests.rs"]
 mod tests;
