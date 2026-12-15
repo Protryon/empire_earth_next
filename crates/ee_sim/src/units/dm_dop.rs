@@ -77,14 +77,20 @@ pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, Link
     (status, image)
 }
 
-pub fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64) -> i64 {
-    let saved = h.read(|v| v.image(d));
-    let unit = h.resolve_unit(saved.unit as u32);
+#[derive(Default, Clone, Copy)]
+pub(super) struct SavedImage {
+    pub unit: u32,
+    pub player: i32,
+    pub model: Option<u32>,
+}
+
+pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved: SavedImage) -> i64 {
+    let unit = h.resolve_unit(saved.unit);
     h.update(d, Links { unit: Some(unit), ..Default::default() });
     if unit != 0 {
         h.reference(unit)
     }
-    let player = h.read(|v| v.player_at(i64::from(saved.player as i32)));
+    let player = h.read(|v| v.player_at(i64::from(saved.player)));
     h.update(d, Links { player: Some(player), ..Default::default() });
     let image = h.read(|v| v.image(d));
     if unit == 0 || player == 0 {

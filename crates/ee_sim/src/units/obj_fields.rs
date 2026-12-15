@@ -170,12 +170,6 @@ pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(DoppelgangerView<'_>) ->
     crate::world::game_hooks::with_world(|w| DoppelgangerView::new(w, id).map(f))
 }
 
-/// Mutable checked access to a live [`DoppelgangerObj`] by handle.
-pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj) -> R) -> Option<R> {
-    let id = doppelganger_id(handle)?;
-    crate::world::game_hooks::with_world_mut(|w| w.doppelganger_mut(id).map(f))
-}
-
 /// Removes and returns a live [`DoppelgangerObj`] by handle.
 pub fn remove_doppelganger(handle: u64) -> Option<DoppelgangerObj> {
     let id = doppelganger_id(handle)?;
