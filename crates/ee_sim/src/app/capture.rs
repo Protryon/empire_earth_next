@@ -64,6 +64,7 @@ pub enum AreaTick {
 #[derive(Default)]
 pub struct Recording {
     astar_events: std::sync::atomic::AtomicBool,
+    pub(crate) path_query: std::sync::atomic::AtomicBool,
     pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
     stream: OnceLock<Mutex<CaptureStream<BufWriter<File>>>>,

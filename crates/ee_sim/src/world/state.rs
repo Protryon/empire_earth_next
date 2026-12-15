@@ -132,8 +132,6 @@ pub struct World {
     pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
-    /// Nested path-manager capture records for this world.
-    pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
@@ -228,7 +226,6 @@ impl World {
             path_manager: None,
             continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
-            path_scopes: Vec::new(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),

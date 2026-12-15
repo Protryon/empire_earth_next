@@ -72,7 +72,12 @@ pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32
 mod game {
     use super::*;
     use crate::astar::pm::with_path_host;
-    use crate::astar::pm_capture::{bounded, capture_words as put};
+    use crate::astar::pm_capture::bounded;
+    fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
+        for &word in words {
+            record.u32(word);
+        }
+    }
 
     /// `EEPathCaptureUnitID`: the unit's id, 0xffffffff for none.
     fn unit_id(unit: u64) -> u32 {
@@ -97,10 +102,9 @@ mod game {
         visited: bool,
     ) -> (Vec<EePoint>, Vec<EePoint>) {
         with_path_host(|host| {
-            bounded(host, 3, |host, capture| {
-                if capture {
-                    // SAFETY: the caller's contract
-                    put(&find_path_inputs(unit_id(unit), from, to, b, kind, revs, modifier != 0, visited));
+            bounded(host, 3, |host, mut capture| {
+                if let Some(record) = capture.as_deref_mut() {
+                    put(record, &find_path_inputs(unit_id(unit), from, to, b, kind, revs, modifier != 0, visited));
                 }
                 let mut path: Vec<EePoint> = Vec::new();
                 let mut seen: Vec<EePoint> = Vec::new();
@@ -118,13 +122,13 @@ mod game {
                     modifier,
                     visited.then_some(&mut seen),
                 );
-                if capture {
+                if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.tiles(&path);
                     if visited {
                         w.tiles(&seen);
                     }
-                    put(&w.0);
+                    put(record, &w.0);
                 }
                 (path, seen)
             })
@@ -164,17 +168,16 @@ mod game {
         margin: i32,
     ) -> (bool, Vec<EePathPoint>) {
         with_path_host(|host| {
-            bounded(host, 4, |host, capture| {
-                if capture {
-                    // SAFETY: the caller's contract
-                    put(&bounded_inputs(unit_id(unit), kind, from, to, margin));
+            bounded(host, 4, |host, mut capture| {
+                if let Some(record) = capture.as_deref_mut() {
+                    put(record, &bounded_inputs(unit_id(unit), kind, from, to, margin));
                 }
                 let (reached, path) =
                     crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);
-                if capture {
+                if let Some(record) = capture {
                     let mut w = Words(Vec::new());
                     w.i(reached as i32).points(&path);
-                    put(&w.0);
+                    put(record, &w.0);
                 }
                 (reached, path)
             })
