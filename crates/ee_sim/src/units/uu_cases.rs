@@ -51,6 +51,10 @@ pub(super) fn power_set(power: i32, missing: usize) -> u64 {
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub(crate) fn world_unit_in(w: &World, id: u32) -> u64 {
     let Some(view) = crate::world::WorldView::from_world(w) else { return 0 };
+    world_unit_in_view(w, view, id)
+}
+
+pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, id: u32) -> u64 {
     let index = (id >> 24) as usize;
     if index as u64 >= view.num_players() {
         return 0;

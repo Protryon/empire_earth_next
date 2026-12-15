@@ -195,11 +195,11 @@ mod live {
             }
         }
         fn needs_turn(&mut self, id: u32, yaw: f32) -> bool {
-            super::needs_turn(world_views::unit_transform(world_unit(id)), yaw)
+            super::needs_turn(world_views::read_saved_unit(id as i32, world_views::unit_transform), yaw)
         }
         fn turn_now(&mut self, id: u32, yaw: f32) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            if let Some(transform) = world_views::unit_transform(world_unit(id)) {
+            if let Some(transform) = world_views::read_saved_unit(id as i32, world_views::unit_transform) {
                 state.mFace = transform;
             }
             state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);

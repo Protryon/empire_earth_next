@@ -112,11 +112,9 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
-pub(super) fn unit_transform(handle: u64) -> Option<ee_base::math::types::GeTransformation> {
-    read_world(|world| {
-        let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
-        Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
-    })
+pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
+    let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
+    Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
 }
 
 pub(super) fn graphic_kind(handle: usize) -> GraphicKind {
@@ -130,15 +128,16 @@ pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_b
 }
 
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
-pub(super) fn flare_tile(handle: u64) -> Option<(i32, i32)> {
-    with_read(|t| {
-        let unit = UnitView::of(t, handle)?;
-        let complex = unit.complex_unit()?;
-        let target = if complex.container_id().is_some() { complex.container()? } else { unit };
-        target.tile()?;
-        let (x, y) = target.tile_xy();
-        Some((x as i32, y as i32))
-    })
+pub(super) fn flare_tile(world: &crate::World, handle: u64) -> Option<(i32, i32)> {
+    let unit = UnitView::from_world_handle(world, handle)?;
+    let complex = unit.complex_unit_in(world)?;
+    let target = match complex.container_id() {
+        Some(id) => UnitView::from_world_id(world, id)?,
+        None => unit,
+    };
+    target.tile_in(world)?;
+    let (x, y) = target.tile_xy();
+    Some((x as i32, y as i32))
 }
 
 #[cfg(not(test))]
@@ -397,11 +396,10 @@ pub(super) fn unit_range(world: &crate::World, handle: u64) -> f32 {
 
 /// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
 /// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
-/// host's. `unit` is `gWorld.GetUnit(id)`'s handle, `object` the scenario object `GetScenarioObject(i)`'s record.
+/// host's. The object resolver returns the scenario object `GetScenarioObject(i)`'s record.
 pub(super) fn read_from(
     view: Option<WorldView<'_>>,
     op: ScenarioRead,
-    unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
     use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
@@ -489,11 +487,10 @@ pub(super) fn read_from(
         ScenarioRead::UnitClassType(a)
         | ScenarioRead::UnitPlayer(a)
         | ScenarioRead::UnitCommand(a)
-        | ScenarioRead::UnitTileSize(a) => {
-            // Unit lookup may call the host and borrow World itself.
-            let handle = unit(a as u32 as i64);
-            Some(read_world(|world| of_unit(world, handle)).unwrap_or(0))
-        }
+        | ScenarioRead::UnitTileSize(a) => Some(read_world(|world| {
+            let handle = crate::units::uu_cases::world_unit_in_view(world, w, a as u32);
+            of_unit(world, handle).unwrap_or(0)
+        })),
         _ => None,
     }
 }
