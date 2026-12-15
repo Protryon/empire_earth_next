@@ -212,6 +212,12 @@ impl<'w> UnitGraphic<'w> {
         }
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn attack_set(world: &'w crate::World, unit: Option<&'w crate::world::Unit>) -> u32 {
+        unit.filter(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .map_or(0, |u| Self::read(world, u).attack_state())
+    }
+
     pub(super) fn attack_state(&self) -> u32 {
         let Some(class) = self.unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return 0 };
         let Some(stats) = self.stats else { return 0 };

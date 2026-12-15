@@ -167,6 +167,14 @@ pub(crate) struct UnitModel {
 }
 
 impl UnitModel {
+    pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
+        let model = record.map_or(0, |u| {
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
+        });
+        UnitModel::from_record(world, record, model)
+    }
+
     pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
         Self {
             assets: world.shared.clone(),
@@ -180,14 +188,7 @@ impl UnitModel {
 
 pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
     super::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| {
-            let record = world.units().get_by_handle(handle);
-            let model = record.map_or(0, |u| {
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                crate::units::uu_body::linked_graphic(world, u, class).raw() as u64
-            });
-            UnitModel::from_record(world, record, model)
-        })
+        .read(|world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
         .expect("model query on a registered game")
 }
 

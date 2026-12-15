@@ -36,6 +36,24 @@ impl<'w> Target<'w> {
         UnitView::from_world_id(self.world, self.unit?)
     }
 
+    fn bomber(&self) -> bool {
+        self.world
+            .unit_classes()
+            .by_handle(self.dispatch)
+            .and_then(|c| self.world.class(c.links.mProjectileClass?))
+            .is_some_and(|p| p.fields.mCategory == 11)
+    }
+
+    fn fleeing_bomber_needs_control(&self) -> bool {
+        self.bomber()
+            && self.view().is_some_and(|u| {
+                u.is_complex()
+                    && u.class_in(self.world).is_some()
+                    && !u.commandable()
+                    && u.complex_fields().mFlightTime != 0
+            })
+    }
+
     pub(super) fn dispatch(&self) -> Option<super::rec::ClassUnit<'w>> {
         Some(super::rec::ClassUnit {
             world: self.world,
@@ -104,24 +122,24 @@ impl UnitQueries {
     pub(crate) fn animation(&self) -> u32 {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
     }
-    pub(crate) fn attack_frame_set(&self) -> u32 {
+    pub(crate) fn outside_attack_animation(&self) -> bool {
         self.inspect_target(|target| {
-            let Some(unit) =
-                target.unit().filter(|unit| unit.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-            else {
-                return 0;
-            };
-            super::uc_anim::UnitGraphic::read(target.world, unit).attack_state()
+            let animation = target
+                .view()
+                .filter(|u| u.is_complex() && u.class_in(target.world).is_some())
+                .map_or(0, |u| u.complex_fields().mAnimation);
+            animation != super::uc_anim::UnitGraphic::attack_set(target.world, target.unit())
         })
     }
     pub(crate) fn swimming(&self) -> bool {
         crate::units::pm_host::is_swimming(self.unit)
     }
-    pub(crate) fn land_building(&self) -> bool {
-        self.inspect(|_, _, _, host| Some(host?.land_building())).unwrap_or_default()
-    }
-    pub(crate) fn class_armed(&self) -> bool {
-        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mAttack > 0)).unwrap_or_default()
+    pub(crate) fn can_idle_armed(&self) -> bool {
+        self.inspect(|_, _, _, host| {
+            let host = host?;
+            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
+        })
+        .unwrap_or(true)
     }
     pub(crate) fn fire_over_walls(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mCanFireOverWalls)).unwrap_or_default()
@@ -195,8 +213,14 @@ impl UnitQueries {
     pub(crate) fn exiting_unit(&self) -> i32 {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default()
     }
-    pub(crate) fn air_traffic_type(&self) -> i32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mAirTrafficType)).unwrap_or_default()
+    pub(crate) fn carrier_traffic(&self, require_clearance: bool) -> bool {
+        self.inspect(|_, u, class, _| {
+            Some(
+                matches!(class.unit_class().fields.mAirTrafficType, 2 | 4)
+                    && (!require_clearance || u.complex_fields().mIsClearanceGranted),
+            )
+        })
+        .unwrap_or_default()
     }
     pub(crate) fn waypoints(&self) -> usize {
         crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0)
@@ -204,19 +228,20 @@ impl UnitQueries {
     pub(crate) fn home_base(&self) -> bool {
         self.inspect_link(|_, u| u.is_some_and(|u| u.complex.mHomeBase.is_some()))
     }
-    pub(crate) fn clearance_granted(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mIsClearanceGranted)).unwrap_or_default()
-    }
     pub(crate) fn bomber(&self) -> bool {
-        self.inspect_link(|w, _| {
-            w.unit_classes()
-                .by_handle(self.class)
-                .and_then(|c| w.class(c.links.mProjectileClass?))
-                .is_some_and(|p| p.fields.mCategory == 11)
-        })
+        self.inspect_target(|target| target.bomber())
     }
-    pub(crate) fn commandable(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.commandable())).unwrap_or_default()
+    pub(crate) fn fleeing_bomber_needs_control(&self) -> bool {
+        self.inspect_target(|target| target.fleeing_bomber_needs_control())
+    }
+    pub(crate) fn pending_conversion_time(&self) -> Option<i32> {
+        self.inspect(|world, u, _, _| {
+            Some(
+                (u.complex_fields().mConversionStartTime == 0)
+                    .then(|| WorldView::from_world(world).map_or(0, |w| w.game_time() as i32)),
+            )
+        })
+        .unwrap_or(Some(0))
     }
     pub(crate) fn command(&self) -> u32 {
         self.inspect(|_, u, _, _| Some(u.command_type())).unwrap_or_default()
@@ -252,6 +277,33 @@ mod tests {
     use super::*;
     use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass, World};
+
+    #[test]
+    fn fleeing_bombers_use_the_dispatch_projectile_and_the_live_aircraft() {
+        let mut world = World::new();
+        let projectile = ClassId::new(3);
+        let mut bomb = UnitClass::new();
+        bomb.fields.mCategory = 11;
+        world.unit_classes_mut().insert(projectile, bomb);
+        let mut bomber = UnitClass::new();
+        bomber.links.mProjectileClass = Some(projectile);
+        let class = world.unit_classes_mut().insert(ClassId::new(1), bomber);
+        let current = ClassId::new(2);
+        world.unit_classes_mut().insert(current, UnitClass::new());
+        let mut plane = Box::new(Unit::new(true));
+        plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.unit.mUnitClass = Some(current);
+        plane.complex.mIsCommandable = false;
+        plane.complex.mFlightTime = 3;
+        let (id, unit) = world.units_mut().insert(plane, true);
+        let q = UnitQueries { unit, class };
+        assert!(q.resolve(&world).fleeing_bomber_needs_control());
+        world.units_mut().get_mut(id).unwrap().complex.mIsCommandable = true;
+        assert!(!q.resolve(&world).fleeing_bomber_needs_control());
+        world.units_mut().remove(id);
+        assert!(q.resolve(&world).bomber());
+        assert!(!q.resolve(&world).fleeing_bomber_needs_control());
+    }
 
     #[test]
     fn action_and_unit_classes_resolve_independently_through_retirement() {
