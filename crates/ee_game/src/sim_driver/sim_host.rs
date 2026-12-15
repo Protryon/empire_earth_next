@@ -430,10 +430,16 @@ fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
-fn combat_capture_sweep(token: &ee_sim::world::WorldRead, view: ee_sim::world::WorldView<'_>) {
+fn combat_capture_sweep(
+    token: &ee_sim::world::WorldRead,
+    view: ee_sim::world::WorldView<'_>,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    let clock = shared.clock.saved();
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
-        tick_ms: physics_record().mTickTimeMs as i32,
-        tick_seconds: physics_record().mTickSeconds,
+        recording: &shared.recording,
+        tick_ms: clock.mTickTimeMs as i32,
+        tick_seconds: clock.mTickSeconds,
         regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
     };
@@ -684,10 +690,10 @@ pub fn sight_capture_sweep(recording: &cap::Recording) {
     }
 }
 
-pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
+pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
     ee_sim::formations::units::capture_sweep(token);
     if let Some(view) = token.view() {
-        combat_capture_sweep(token, view);
+        combat_capture_sweep(token, view, shared);
     }
     tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
     if let Some(env) = token
@@ -756,7 +762,7 @@ pub(super) fn end_sweep(arg: i32, shared: &ee_sim::world::game_hooks::SharedWorl
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));
-        stats_capture::ee_gamecpp_capture_statistics_sweep(&shared.random);
+        stats_capture::ee_gamecpp_capture_statistics_sweep(shared);
         recording.exclusive(false);
         capture_only(recording, 0);
         recording.close();
