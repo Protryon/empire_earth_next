@@ -287,7 +287,11 @@ pub(crate) fn post_localization(job: Localization) {
     crate::gamecpp::game_actions_cpp_host::release(action);
 }
 
-pub(crate) fn run_worker(inbox: queue::Inbox, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub(crate) fn run_worker(
+    inbox: queue::Inbox,
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     main(
         &mut |op, p, a, transfer| {
             if op == EE_SCREENS_SELTX_GHOST {
@@ -302,7 +306,7 @@ pub(crate) fn run_worker(inbox: queue::Inbox, session: &ee_sim::world::game_hook
                     0.0
                 };
                 ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
+                    &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
                     a[0],
                     p[1] as u64,
                     rot,

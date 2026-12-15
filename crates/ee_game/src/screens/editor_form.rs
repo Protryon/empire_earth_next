@@ -357,14 +357,22 @@ pub enum EditorHandle<'a> {
 pub trait EditorFormHost: SeplHost {
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self) -> usize;
-    fn preview_placement(&mut self, session: &ee_sim::world::game_hooks::SharedWorld);
+    fn preview_placement(
+        &mut self,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    );
     fn open_world(
         &mut self,
         camera: &ee_sim::world::camera_targets::CameraTargets,
         players: usize,
         scroll: usize,
     ) -> [f32; 4];
-    fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize;
+    fn load_thread(
+        &mut self,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
+        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
     fn write_trigger_report(&mut self, text: &[u8]);
@@ -736,7 +744,11 @@ impl EditorForm {
         }
         op(h, EE_SCREENS_SEFM_OP_OPEN_CAMERA, [0; 3], [0; 4], [0.0; 4]);
         if self.get(EE_SCREENS_SEFM_LOAD_THREAD) == 0 {
-            let t = h.load_thread(self.session.clone());
+            let t = h.load_thread(
+                #[cfg(not(test))]
+                self.owner,
+                self.session.clone(),
+            );
             self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
         }
         if self.current_tab().full_view {
@@ -768,7 +780,11 @@ impl EditorForm {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
-        h.preview_placement(&self.session);
+        h.preview_placement(
+            #[cfg(not(test))]
+            self.owner,
+            &self.session,
+        );
         self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4]);
         if !self.current_tab().full_view {
             op(h, EE_SCREENS_SEFM_OP_EDGE_SCROLL, [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0], [0; 4], [0.0; 4]);

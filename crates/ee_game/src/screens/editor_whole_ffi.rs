@@ -16,12 +16,12 @@ use crate::screens::editor_seax_ffi::Seax;
 use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
 #[derive(Default)]
-struct Host(Option<Arc<ee_sim::app::ghosts::GhostPreview>>);
+struct Host(Option<crate::gamecpp::ghost_preview::PlacementOwner>);
 
 impl SepHost for Host {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         let Some(preview) = &self.0 else { return R::default() };
-        let _placement = preview.section.lock();
+        let _placement = preview.preview.section.lock();
         work(self)
     }
 
@@ -29,12 +29,18 @@ impl SepHost for Host {
         editor_seax::parts(&mut Seax, id, out)
     }
     fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        if op == super::editor_place::EE_SCREENS_SEP_CLEAR_GHOSTS {
+            if let Some(placement) = &self.0 {
+                crate::gamecpp::world::clear_ghosts(placement.world);
+            }
+            return 0;
+        }
         if op == super::editor_place::EE_SCREENS_SEP_GHOST_FOR {
             let Some(preview) = &self.0 else { return 0 };
             let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32);
             if let Some((player, kind)) = crate::gamecpp::records::owner_and_type(unit) {
                 ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(preview),
+                    &mut crate::gamecpp::ghost_preview::footprint(preview.world, &preview.preview),
                     i64::from(kind),
                     player as u64,
                     f[0],
@@ -126,33 +132,37 @@ pub fn ee_screens_sew_gate(
     player: i32,
     technology: i32,
     direction: i32,
-    session: &ee_sim::world::game_hooks::SharedWorld,
+    placement: crate::gamecpp::ghost_preview::PlacementOwner,
 ) -> u8 {
     let gate = SewGate { x, y, player, technology, direction };
-    action.with(|a| u8::from(a.place_gate(&mut Host(Some(session.ghost_units.clone())), gate))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_gate(&mut Host(Some(placement)), gate))).unwrap_or(0)
 }
 
 /// `EESEAPlaceUnit::Place(player)`: 1 when any unit was queued (the action posted).
 pub fn ee_screens_sew_place_unit(
     action: &SewActionRef,
     player: i32,
-    session: &ee_sim::world::game_hooks::SharedWorld,
+    placement: crate::gamecpp::ghost_preview::PlacementOwner,
 ) -> u8 {
-    action.with(|a| u8::from(a.place_unit(&mut Host(Some(session.ghost_units.clone())), player))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_unit(&mut Host(Some(placement)), player))).unwrap_or(0)
 }
 
 /// `EESEAMoveUnit::PickUp(id)`.
-pub fn ee_screens_sew_pick_up(action: &SewActionRef, id: u32, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_screens_sew_pick_up(
+    action: &SewActionRef,
+    id: u32,
+    placement: crate::gamecpp::ghost_preview::PlacementOwner,
+) {
     action.with(|a| {
-        action.retain_placement(&session.ghost_units);
+        action.retain_placement(&placement);
         a.pick_up(&mut Host::default(), id);
     });
 }
 
 /// `EESEAMoveUnit::PutDown`.
-pub fn ee_screens_sew_put_down(action: &SewActionRef, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_screens_sew_put_down(action: &SewActionRef, placement: crate::gamecpp::ghost_preview::PlacementOwner) {
     action.with(|a| {
-        action.retain_placement(&session.ghost_units);
+        action.retain_placement(&placement);
         a.put_down(&mut Host(action.placement()));
     });
 }

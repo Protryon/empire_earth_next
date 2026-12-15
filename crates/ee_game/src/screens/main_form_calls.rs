@@ -489,7 +489,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             found as i64
         }
         EE_SCREENS_MF_OP_CLEAR_GHOSTS => {
-            c.mf_clear_ghosts();
+            c.mf_clear_ghosts(rec);
             0
         }
         EE_SCREENS_MF_OP_PREVIEW_PLACEMENT => {

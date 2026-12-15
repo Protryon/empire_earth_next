@@ -1190,9 +1190,9 @@ fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
 // ---- the gate's ghost, the goal queues, the target's tile
 
 fn gate_ghost(rec: &FormCallHead, gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
-    let Some(session) = rec.session.as_deref() else { return };
+    let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     ee_sim::units::ghost_make::create_gate(
-        &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
+        &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         gate.unit_class as u64,
         r::g_player(gate.player as usize) as u64,

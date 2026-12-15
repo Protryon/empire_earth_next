@@ -234,13 +234,13 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw);
         })
     }
-    pub fn ee_screens_sew_pick_up(action: usize, id: u32, session: &ee_sim::world::game_hooks::SharedWorld) {
-        let _ = (action, id, session);
+    pub fn ee_screens_sew_pick_up(action: usize, id: u32, session: crate::gamecpp::ghost_preview::PlacementOwner) {
+        let _ = (action, id, &session);
         fwd!(if let Some(a) = sew_ref(action) {
             crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session);
         })
     }
-    pub fn ee_screens_sew_put_down(action: usize, session: &ee_sim::world::game_hooks::SharedWorld) {
+    pub fn ee_screens_sew_put_down(action: usize, session: crate::gamecpp::ghost_preview::PlacementOwner) {
         let _ = session;
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
@@ -260,7 +260,7 @@ mod screens_sys {
         player: i32,
         technology: i32,
         direction: i32,
-        session: &ee_sim::world::game_hooks::SharedWorld,
+        session: crate::gamecpp::ghost_preview::PlacementOwner,
     ) -> u8 {
         let _ = session;
         let _ = (action, x, y, player, technology, direction);
@@ -271,7 +271,7 @@ mod screens_sys {
     pub fn ee_screens_sew_place_unit(
         action: usize,
         player: i32,
-        session: &ee_sim::world::game_hooks::SharedWorld,
+        session: crate::gamecpp::ghost_preview::PlacementOwner,
     ) -> u8 {
         let _ = session;
         let _ = (action, player);

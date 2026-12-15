@@ -311,6 +311,7 @@ mod sys {
 /// with p0 the tab's control, `EE_SCREENS_SEUNX_*` with p0 the made object's out slot, p1 the object, p2 a second
 /// one); None for the C++ host's.
 pub(crate) fn seunx(
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     op: u32,
     p: [usize; 3],
@@ -335,7 +336,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
-        EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(),
+        EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(owner),
         EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => session.camera.set_following(false),
@@ -357,7 +358,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
         EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
-        _ => return crate::screens::editor_seunx_direct::seunx(session, op, p, i, f, out),
+        _ => return crate::screens::editor_seunx_direct::seunx(owner, session, op, p, i, f, out),
     }
     Some(0)
 }

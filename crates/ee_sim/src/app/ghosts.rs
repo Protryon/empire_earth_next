@@ -7,7 +7,8 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{with_world, with_world_mut, SharedWorld};
+use crate::world::game_hooks::{with_world, GameWorld, SharedWorld};
+use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -147,6 +148,7 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 
 /// A ghost is registered before its first media callback and removed after
 /// its last one. Both boundaries need the current player, class and camera.
+#[derive(Clone, Copy)]
 pub(crate) enum MediaStep {
     Create { kind: usize, player: u64 },
     DestroyNext { finished: Option<GhostId> },
@@ -194,23 +196,28 @@ impl MediaStep {
         }
     }
 
-    pub(crate) fn begin(self) -> Option<GhostMedia> {
-        with_world_mut(|w| self.prepare(w))
+    pub(crate) fn begin(self, world: &dyn GameWorld) -> Option<GhostMedia> {
+        let mut next = None;
+        world.write(Location::caller(), &mut |w| next = self.prepare(w));
+        next
     }
 }
 
 /// Clear placement ghosts in reverse order. The count check precedes the
 /// recursive lock, and each removal releases its world borrow before callbacks.
 /// Borrowed fixture records leave the list without media callbacks or deletion.
-pub fn clear() {
-    let Some(owner) = inspect(GhostKey::Index(0), |list| (list.count != 0).then(|| Arc::clone(&list.world.shared)))
-    else {
-        return;
-    };
-    let _guard = owner.ghost_units.section.lock();
+pub fn clear(world: &dyn GameWorld) {
+    let mut section = None;
+    world.read(Location::caller(), &mut |w| {
+        if count_in(w) != 0 {
+            section = Some(w.shared.ghost_units.section.clone());
+        }
+    });
+    let Some(section) = section else { return };
+    let _guard = section.lock();
     let mut destroyed = None;
     while let Some(GhostMedia { id, placement, owner }) =
-        (MediaStep::DestroyNext { finished: destroyed.take() }).begin()
+        (MediaStep::DestroyNext { finished: destroyed.take() }).begin(world)
     {
         #[cfg(not(test))]
         crate::units::ghost_more::destroy(placement, &owner.preload);
@@ -223,6 +230,17 @@ pub fn clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::game_hooks::with_world_mut;
+
+    struct Fixture;
+    impl GameWorld for Fixture {
+        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            with_world(f);
+        }
+        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            with_world_mut(f);
+        }
+    }
     use crate::units::obj_fields::{with_ghost_mut, GhostEdit};
 
     #[test]
@@ -254,7 +272,7 @@ mod tests {
         });
         assert_eq!(draw_records(&preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
-        clear();
+        clear(&Fixture);
     }
 
     #[test]
@@ -269,7 +287,7 @@ mod tests {
         });
         assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
         assert_eq!(at(1), Some(id));
-        clear();
+        clear(&Fixture);
         with_world_mut(|w| {
             assert!(w.remove_ghost(replacement).is_some());
         });
@@ -287,7 +305,7 @@ mod tests {
         first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
-        clear();
+        clear(&Fixture);
         assert_eq!(count(), 0);
     }
 
@@ -300,7 +318,7 @@ mod tests {
             push_in(world, borrowed);
             (owned, borrowed)
         });
-        clear();
+        clear(&Fixture);
         with_world_mut(|world| {
             assert_eq!(count_in(world), 0);
             assert!(world.ghost(owned).is_none());
@@ -380,7 +398,7 @@ mod tests {
         assert_eq!(parts::<3>(1).1, [Some(b), None, None]);
         assert_eq!(parts::<3>(usize::MAX).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
-        clear();
+        clear(&Fixture);
         assert_eq!((count(), preview.visible()), (0, true));
         preview.set_visible(false);
         assert_eq!(count(), 0);

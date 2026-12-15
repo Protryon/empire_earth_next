@@ -478,7 +478,6 @@ impl WorldCell {
     }
 }
 
-#[cfg(not(test))]
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);

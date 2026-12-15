@@ -71,8 +71,10 @@ fn world() -> *mut core::ffi::c_void {
 }
 
 /// `gWorld.ClearGhostUnits()`.
-pub fn world_clear_ghosts() {
-    crate::gamecpp::world::clear_ghosts();
+pub fn world_clear_ghosts(rec: &super::hud_direct::FormCallHead) {
+    if let Some(owner) = rec.owner {
+        crate::gamecpp::world::clear_ghosts(owner);
+    }
 }
 
 /// `gWorld.mMap->PrepareSave()` (scenario/RTS 5: was EEUserInterface.cpp's shim).

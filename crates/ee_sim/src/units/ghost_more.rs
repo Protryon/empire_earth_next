@@ -38,14 +38,20 @@ impl Media {
 }
 
 #[cfg(not(test))]
-pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: bool) -> u64 {
+pub(crate) fn construct(
+    world: &dyn crate::world::game_hooks::GameWorld,
+    class: super::ghost_body::Class,
+    player: u64,
+    no_media: bool,
+) -> u64 {
     use super::{ghost_body::Placement, player_rest, upgrade_media};
     use crate::app::ghosts::{GhostMedia, MediaStep};
     if class.handle == 0 {
         return 0;
     }
-    let GhostMedia { id, placement: initial, owner } =
-        MediaStep::Create { kind: class.kind as u32 as usize, player }.begin().expect("newly registered placement");
+    let GhostMedia { id, placement: initial, owner } = MediaStep::Create { kind: class.kind as u32 as usize, player }
+        .begin(world)
+        .expect("newly registered placement");
     let g = id.to_raw();
     match Media::load(initial.free_camera, no_media) {
         Media::Immediate => {

@@ -56,7 +56,6 @@ pub(crate) fn native(
     const LOCAL_PLAYER: u32 = SEW + w::EE_SCREENS_SEW_OP_LOCAL_PLAYER;
     const SEP_GHOSTS: u32 = SEP + pl::EE_SCREENS_SEP_GHOST_COUNT;
     const SEP_PITCHES: u32 = SEP + pl::EE_SCREENS_SEP_PITCHES;
-    const CLEAR_GHOSTS: u32 = SEP + pl::EE_SCREENS_SEP_CLEAR_GHOSTS;
     const HAS_COMPLEX: u32 = SEU + a::EE_SCREENS_SEU_HAS_COMPLEX;
     const TURNS: u32 = SEU + a::EE_SCREENS_SEU_TURNS;
     const SEU_PATH_POINT: u32 = SEU + a::EE_SCREENS_SEU_PATH_POINT;
@@ -140,10 +139,6 @@ pub(crate) fn native(
         SEP_GHOSTS | EE_SCREENS_SEAX_GHOST_COUNT => sys::ee_app_ghost_count() as u32 as isize,
         // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
         EE_SCREENS_SEAX_GHOST => ee_sim::app::ghosts::at(i(0) as usize).map_or(0, |g| g.to_raw() as isize),
-        CLEAR_GHOSTS => {
-            crate::gamecpp::world::clear_ghosts();
-            0
-        }
         SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
         HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
         TURNS => (uc(crate::gamecpp::records::unit_class(p)).mAngularAcceleration > 0.0) as isize,

@@ -66,8 +66,8 @@ pub(crate) fn post_minimap(action: MinimapAction) {
 }
 
 /// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
-pub fn ee_screens_actions_process(session: &SharedWorld) {
-    ACTIONS.process(&mut Host, session);
+pub fn ee_screens_actions_process(owner: &'static crate::sim_world::WorldCell, session: &SharedWorld) {
+    ACTIONS.process(&mut Host, owner, session);
 }
 
 /// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.
