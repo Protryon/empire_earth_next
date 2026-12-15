@@ -185,13 +185,13 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
 
-    use crate::units::host_fwd::{unit_frame, unit_model, unit_transform};
+    use crate::units::host_fwd::{unit_model_state, unit_transform};
     impl CuMoreHost for Game {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
-            let frame = if current_frame { unit_frame(unit) } else { 0 };
-            let anim = crate::units::rec::with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let model = unit_model_state(unit);
+            let frame = if current_frame { model.frame } else { 0 };
             let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(unit_model(unit), anim);
+            let source = assets.graphics.model(model.handle, model.animation);
             let top = assets.models.frame(source, frame).bounds.top_right_back;
             self.location_transform(unit).apply_point(top).z
         }
