@@ -134,11 +134,11 @@ pub(crate) mod rust {
     }
     /// `mRandom.GetSeed()`
     pub fn random_seed(physics: usize) -> u32 {
-        random_ref(physics).seed
+        crate::gamecpp::records::physics_obj(physics).shared.random.seed()
     }
     /// `mRandom.SetSeed(seed)`
     pub fn set_random_seed(physics: usize, seed: u32) {
-        random_ref(physics).seed = seed;
+        crate::gamecpp::records::physics_obj(physics).shared.random.set_seed(seed);
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -290,18 +290,9 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
     r
 }
 
-/// The physics' `mRandom` (a `URandom`: ee_base's `EeURandom`).
-pub fn random_of(physics: usize) -> *mut ee_base::random::EeURandom {
-    (physics + core::mem::offset_of!(crate::physics::EePhysicsObject, random)) as *mut ee_base::random::EeURandom
-}
-
-fn random_ref<'a>(physics: usize) -> &'a mut ee_base::random::EeURandom {
-    &mut crate::gamecpp::records::physics_obj(physics).random
-}
-
 /// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
 pub fn random(physics: usize) -> f32 {
-    random_ref(physics).generate()
+    crate::gamecpp::records::physics_obj(physics).shared.random.generate()
 }
 
 pub fn server_queue_push(physics: usize, message: usize) {

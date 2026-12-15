@@ -93,7 +93,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         if physics.is_null() {
             return 0;
         }
-        crate::gamecpp::records::physics_obj(physics as P).random.seed
+        crate::gamecpp::records::physics_obj(physics as P).shared.random.seed()
     }
     fn last_checksum() -> u32 {
         let physics = g::get!(gPhysics);

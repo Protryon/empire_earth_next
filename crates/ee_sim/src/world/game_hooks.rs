@@ -13,6 +13,10 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    /// The physics stream also supplies pathing, unit and scenario draws.
+    pub random: Arc<ee_base::random::RandomStream>,
+    /// Diagnostic identity while UpdateUnits is stepping a unit.
+    pub stepping_unit: std::sync::atomic::AtomicU32,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
@@ -41,6 +45,8 @@ impl Default for SharedWorld {
         let areas = Arc::new(AreaRecords::default());
         let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
+            random: Default::default(),
+            stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
@@ -153,7 +159,6 @@ pub fn shared() -> Arc<SharedWorld> {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
 }
-
 
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely

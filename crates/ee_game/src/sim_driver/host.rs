@@ -93,7 +93,6 @@ pub trait Game: Send + Sync {
     fn set_env(&self, name: &str, value: &str);
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
-    fn rng_trace(&self, ms: i32, path: &str);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
     fn wonders(&self, player: u64) -> i32;
@@ -270,9 +269,6 @@ impl Game for CppGame {
     }
     fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
         super::stdio::write(stream, bytes, flush)
-    }
-    fn rng_trace(&self, ms: i32, path: &str) {
-        super::stdio::rng_trace(ms, path)
     }
     fn tick_hook(&self) {
         #[cfg(not(test))]

@@ -682,7 +682,7 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
 /// A regular tick only samples checksums when the trace is due. Explicit
 /// synchronization requests always include players, even outside a game tick.
 pub(super) enum SyncRequest<'a> {
-    Tick { time: u32, log: bool, seed: &'a u32, inputs: &'a i32 },
+    Tick { time: u32, log: bool, inputs: &'a i32 },
     Checksum(Option<&'a mut Vec<u8>>),
 }
 
@@ -708,7 +708,7 @@ impl<'a> Selection for SyncRequest<'a> {
         let mut sample = Sample::default();
         match self {
             Self::Checksum(dump) => Some(SyncInputs { sample, published: WorldView::from_world(w), dump }),
-            Self::Tick { time, log, seed, inputs } => {
+            Self::Tick { time, log, inputs } => {
                 let (tick, trace_hash) = schedule::Tick::start_in(w, time, log)?;
                 sample.tick = Some(tick);
                 if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
@@ -720,7 +720,7 @@ impl<'a> Selection for SyncRequest<'a> {
                 sample.trace = Some(crate::ai::next_sync::TraceHash {
                     time,
                     units: [tick, count, units],
-                    seed: *seed,
+                    seed: w.shared.random.seed(),
                     inputs: *inputs,
                 });
                 Some(SyncInputs { sample, published, dump: None })
