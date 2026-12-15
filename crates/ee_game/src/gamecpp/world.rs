@@ -382,7 +382,7 @@ fn world_clear(w: P) {
         super::app_direct::clear_effects(effects);
     }
     world_remove_all_units(w);
-    crate::gamecpp::sim_calls::ae_clear(true);
+    crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);

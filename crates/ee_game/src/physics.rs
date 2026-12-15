@@ -279,7 +279,7 @@ mod sys {
     pub fn update_after_ai(_: u64) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: f32) {
+    pub fn ee_screens_aem_tick(_: &ee_sim::tech::area_records::AreaRecords, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
@@ -942,7 +942,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
-        crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
+        crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
             .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
@@ -1045,7 +1045,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if flags & 0x10 != 0 {
         add(
             &mut sum,
-            crate::gamecpp::calamity_objects::calamity_checksum_all(crate::gamecpp::calamity_objects::calamity_manager())
+            crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities.clone())
                 as i64,
         );
     }
@@ -1248,7 +1248,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(scope.token(), effect_manager())
     });
     crate::gamecpp::calamity_objects::calamity_update_all(
-        crate::gamecpp::calamity_objects::calamity_manager(),
+        &object(p).shared.environment.calamities.clone(),
         get!(r, mTickTime),
     );
     finish_tick(p, frame);
@@ -1608,7 +1608,8 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        sys::ee_screens_aem_tick(AREA_EFFECT_INTERVAL);
+        let areas = object(p).shared.areas.clone();
+        sys::ee_screens_aem_tick(&areas, AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }
