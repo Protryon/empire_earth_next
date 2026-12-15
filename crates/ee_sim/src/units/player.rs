@@ -1167,6 +1167,16 @@ pub(crate) trait PlayerQuery: Sized {
     }
 }
 
+/// Like PlayerQuery, an edit returns owned data. This lets the next phase
+/// invoke the game or resume a roster walk without retaining a world guard.
+pub(crate) trait PlayerMutation: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
+}
+
 struct PlayerTree;
 impl PlayerQuery for PlayerTree {
     type Output = usize;

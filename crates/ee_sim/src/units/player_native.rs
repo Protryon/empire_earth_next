@@ -25,15 +25,7 @@ pub(super) fn refresh_town(town: u64) {
 
 use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_unit;
 
-/// Like PlayerQuery, an edit returns owned data. This lets the next phase
-/// invoke the game or resume a roster walk without retaining a world guard.
-pub(crate) trait PlayerMutation: Sized {
-    type Output;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output;
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
-}
+pub(crate) use super::player::PlayerMutation;
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
