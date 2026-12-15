@@ -30,6 +30,11 @@ pub enum UnitKey {
     PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
+    /// Resolve a passenger in the carrier's current cargo list, including holes.
+    Cargo {
+        carrier: u64,
+        index: usize,
+    },
     /// A building image points to its source unit through the image arena.
     Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
@@ -63,6 +68,9 @@ impl UnitKey {
                 units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
             }
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::Cargo { carrier, index } => {
+                units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
+            }
             Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
@@ -907,6 +915,23 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn cargo_selection_keeps_holes_and_requires_the_passenger_generation() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut vehicle = Box::new(Unit::new(true));
+        vehicle.complex.mCargo = vec![None, Some(id)];
+        let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let key = UnitKey::Cargo { carrier, index: 1 };
+        assert_eq!(key.resolve(&world).unwrap().0, id);
+        for index in [0, 2] {
+            assert!(UnitKey::Cargo { carrier, index }.resolve(&world).is_none());
+        }
+        world.units_mut().remove(id);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert!(key.resolve(&world).is_none());
+    }
 
     #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {

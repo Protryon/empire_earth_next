@@ -76,7 +76,7 @@ pub enum Rally {
 }
 
 pub trait UcbRust {
-    fn passenger_at(&self, unit: u64, index: usize) -> u64;
+    fn passenger_at(&self, unit: u64, index: usize) -> (u64, Passenger);
     fn passenger(&self, cargo: u64) -> Passenger;
     fn computer_player(&self, unit: u64) -> bool;
     fn shift_mode(&self, unit: u64, queue: usize) -> bool;
@@ -137,8 +137,7 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let count = h.passenger_count(unit);
     for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
+        let (cargo, p) = h.passenger_at(unit, i as usize);
         if !p.healed {
             continue;
         }
@@ -179,8 +178,7 @@ fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
 pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let count = h.passenger_count(unit);
     for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
+        let (cargo, p) = h.passenger_at(unit, i as usize);
         if !p.healed {
             continue;
         }
@@ -650,28 +648,32 @@ pub(crate) mod game {
         })
         .unwrap_or_default()
     }
-    impl UcbRust for Game {
-        fn passenger_at(&self, unit: u64, index: usize) -> u64 {
-            with_unit(unit, |u| u.cargo_handle(index)).unwrap_or_default()
+    fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
+        let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+        let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
+        let player = u.rts.mPlayer.and_then(|id| w.player(id));
+        Passenger {
+            id: u.rts.mUnitID as i32,
+            healed: u.unit.mHitPoints as i64 == hp,
+            human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
+            detached: u.complex.mIsDetachedFromAI,
+            goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+            family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
+            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+            paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
+            unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
         }
-        fn passenger(&self, cargo: u64) -> Passenger {
-            rec::with_unit_and_class(cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
-                let player = u.rts.mPlayer.and_then(|id| w.player(id));
-                Passenger {
-                    id: u.rts.mUnitID as i32,
-                    healed: u.unit.mHitPoints as i64 == hp,
-                    human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
-                    detached: u.complex.mIsDetachedFromAI,
-                    goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
-                    family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
-                    category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-                    paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
-                    unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-                }
+    }
+
+    impl UcbRust for Game {
+        fn passenger_at(&self, carrier: u64, index: usize) -> (u64, Passenger) {
+            rec::with_unit_and_class(rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
+                (u.as_handle(), passenger_state(w, u, class))
             })
             .unwrap_or_default()
+        }
+        fn passenger(&self, cargo: u64) -> Passenger {
+            rec::with_unit_and_class(cargo, passenger_state).unwrap_or_default()
         }
         fn computer_player(&self, unit: u64) -> bool {
             with_unit(unit, |u| u.player().is_some_and(|p| p.computer_player_handle() != 0)).unwrap_or_default()
