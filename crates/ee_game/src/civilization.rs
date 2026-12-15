@@ -11,7 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::teams_ffi;
-use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX};
+use ee_sim::tech::civilization::{apply_all, reapply, UpgradeBudget, EE_TECH_CIV_DEFERRED_INDEX};
 
 use crate::gamecpp::persistent::Pf;
 
@@ -63,47 +63,9 @@ pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
-/// Prices read the technology tables, which acquire the World themselves.
-/// Take both pricing inputs together, then release the player before looking
-/// up costs. The purchase also checks that the quoted inputs still match.
-struct UpgradeBudget {
-    available: u32,
-    purchased: Vec<u32>,
-}
-
-impl UpgradeBudget {
-    fn snapshot(player: u64) -> Option<Self> {
-        with_player_civ(player, |_, civ| Self {
-            available: civ.mAvailablePoints,
-            purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
-        })
-    }
-
-    fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
-        let mut cost = 0;
-        let affordable = ee_sim::tech::civilization::ee_tech_civ_can_afford(
-            upgrade,
-            &self.purchased,
-            self.available,
-            allow,
-            Some(&mut cost),
-        );
-        (affordable, cost)
-    }
-
-    fn commit(&self, civ: &mut EeGameCivFields, upgrade: u32, cost: u32) -> bool {
-        if civ.mAvailablePoints != self.available || civ.mPurchasedUpgrades.as_slice() != self.purchased {
-            return false;
-        }
-        civ.mAvailablePoints = self.available.wrapping_sub(cost);
-        civ.mPurchasedUpgrades.push(upgrade);
-        true
-    }
-}
-
 pub fn ee_gamecpp_civ_can_afford_all(player: u64, items: &[u32]) -> bool {
     let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
-    ee_sim::tech::civilization::ee_tech_civ_can_afford_all(&budget.purchased, items, budget.available, allow_custom())
+    budget.affords_all(items, allow_custom())
 }
 
 /// The cost is needed even for a refused purchase.
@@ -285,14 +247,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn technology_price_lookup_releases_the_player_before_reading_world_tables() {
+    fn staged_player_prices_use_the_captured_tables_and_reject_stale_purchases() {
         let mut staged = Box::new(ee_sim::world::player::Player::default());
         staged.civilization.mAvailablePoints = 50;
         staged.civilization.mUnchanged = true;
         let player = crate::sim_world::with_world_mut(|world| world.register_unplaced_player(staged));
         let budget = UpgradeBudget::snapshot(player).unwrap();
-        // The fallback World enforces non-reentrant access, just like the game.
-        assert_eq!(budget.quote(1, true), (true, 0));
+        // A second World lookup while the player is borrowed would panic.
+        with_player_civ_mut(player, |_, _| {
+            assert_eq!(budget.quote(1, true), (true, 0));
+            assert!(budget.affords_all(&[1, 2], true));
+        })
+        .unwrap();
         assert!(buy(player, 1, None, Some(true)));
         with_player_civ_mut(player, |_, civ| {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);

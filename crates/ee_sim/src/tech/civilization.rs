@@ -3,7 +3,7 @@
 //! its members (the purchased and deferred upgrade vectors, the points, the name) and its save format; the upgrades
 //! apply through `EECivilizationManager::ApplyUpgrade` (the callback), which is Rust's `civ_apply` behind the C++'s
 //! capture hooks.
-use super::civ::{self, CivTables, EeTechCivLevel, EeTechCivUpgrade, UpgradeInfo, LEVEL_BITS, LEVEL_MASK};
+use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, UpgradeInfo, LEVEL_BITS, LEVEL_MASK};
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
 /// player 0 (`ApplyLevel21ToWorld`): the population limit's.
@@ -68,16 +68,69 @@ pub fn apply_all(upgrades: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivU
     upgrades.iter().all(|&u| apply(u))
 }
 
+/// Pricing and purchases belong to the same World, including staged players.
+/// Release the read guard before querying lobby options or applying effects.
+pub struct UpgradeBudget {
+    tables: std::sync::Arc<CivTables>,
+    available: u32,
+    purchased: Vec<u32>,
+}
+
+struct BudgetQuery;
+
+impl crate::units::player::PlayerQuery for BudgetQuery {
+    type Output = Option<UpgradeBudget>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let civ = &world.player_by_handle(player)?.civilization;
+        Some(UpgradeBudget {
+            tables: world.tech().civ.clone(),
+            available: civ.mAvailablePoints,
+            purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
+        })
+    }
+}
+
+impl UpgradeBudget {
+    pub fn snapshot(player: u64) -> Option<Self> {
+        use crate::units::player::PlayerQuery;
+        if player == 0 {
+            return None;
+        }
+        BudgetQuery.query(player)
+    }
+
+    pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
+        ee_tech_civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
+    }
+
+    pub fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
+        let mut cost = 0;
+        let affordable =
+            ee_tech_civ_can_afford(&self.tables, upgrade, &self.purchased, self.available, allow, Some(&mut cost));
+        (affordable, cost)
+    }
+
+    pub fn commit(&self, civ: &mut crate::units::player_civ::EeGameCivFields, upgrade: u32, cost: u32) -> bool {
+        if civ.mAvailablePoints != self.available || civ.mPurchasedUpgrades.as_slice() != self.purchased {
+            return false;
+        }
+        civ.mAvailablePoints = self.available.wrapping_sub(cost);
+        civ.mPurchasedUpgrades.push(upgrade);
+        true
+    }
+}
+
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when `Some`); whether it is affordable (always with
 /// custom civilizations off).
-pub fn ee_tech_civ_can_afford(
+pub(super) fn ee_tech_civ_can_afford(
+    tables: &CivTables,
     upgrade: EeTechCivUpgrade,
     list: &[EeTechCivUpgrade],
     available: u32,
     allow_custom: bool,
     out_cost: Option<&mut u32>,
 ) -> bool {
-    let cost = cost_now(civ::upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK), list, upgrade);
+    let cost = cost_now(tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK), list, upgrade);
     if let Some(out) = out_cost {
         *out = cost;
     }
@@ -90,7 +143,8 @@ pub fn ee_tech_civ_base_cost(tables: &CivTables, upgrade: EeTechCivUpgrade) -> i
 }
 
 /// [`can_afford_all`] with the loaded tables.
-pub fn ee_tech_civ_can_afford_all(
+pub(super) fn ee_tech_civ_can_afford_all(
+    tables: &CivTables,
     purchased: &[EeTechCivUpgrade],
     upgrades: &[EeTechCivUpgrade],
     available: u32,
@@ -99,7 +153,6 @@ pub fn ee_tech_civ_can_afford_all(
     if upgrades.is_empty() {
         return true;
     }
-    let tables = civ::catalog();
     can_afford_all(purchased, upgrades, available, allow_custom, |list, u| {
         cost_now(tables.upgrade_info(u >> LEVEL_BITS, u & LEVEL_MASK), list, u)
     })
