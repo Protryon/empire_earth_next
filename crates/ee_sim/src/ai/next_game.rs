@@ -937,15 +937,6 @@ struct Place {
     strength: i32,
 }
 
-fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
-    crate::world::game_hooks::is_installed()
-        && if obsolete {
-            crate::tech::tree_objects::is_obsolete(node.node_id())
-        } else {
-            crate::ai::units_bind::tech_ops::available(node.node_id())
-        }
-}
-
 fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let me = g.me_ptr;
     let tree = g.tree();
@@ -953,8 +944,14 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     s.update_threats(now as i32);
     update_home(g, s);
     let mut v = View::default();
-    let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
-    let epochs = if crate::world::game_hooks::is_installed() { crate::tech::tech_ids::epoch_count() as i32 } else { 0 };
+    let (current, epochs) = crate::cp::Owner::Player(me.0)
+        .read(|world, player| {
+            let store = world.tech();
+            let current =
+                player.objects.mTechnologies.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
+            (current, store.epoch_count())
+        })
+        .expect("registered computer player");
     let epoch_end = g.world.game_options().get().mEpochEnd;
     v.player = g.id() as i32;
     v.time = now as i32;
@@ -1315,11 +1312,17 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             v.epoch2_cost = p.paid();
         }
         for (id, mut cost) in candidates {
-            let node = NodeView::of_id(g.t, id);
-            if !node_test(&node, false) || node_test(&node, true) {
-                continue;
-            }
-            cost.cost = Price::for_player(me, id, cost.unit_type).paid();
+            // Check each producer after the previous price callbacks. Capture
+            // the next price from the same owner, then release it before paying.
+            let price = crate::cp::Owner::Player(me.0)
+                .read(|world, player| {
+                    let store = world.tech();
+                    (store.is_available(id) && !store.is_obsolete(id))
+                        .then(|| Price::prepare(world, player, id, cost.unit_type))
+                })
+                .expect("registered computer player");
+            let Some(price) = price else { continue };
+            cost.cost = price.paid();
             v.costs.push(cost);
         }
     }

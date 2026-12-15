@@ -227,12 +227,7 @@ impl InfluenceChange {
     }
 
     /// Resolve the table, owner, class and position in the same generation.
-    #[cfg(not(test))]
     pub(crate) fn prepare(self, handle: u64) -> Option<(usize, UnitInfluence)> {
-        #[cfg(not(feature = "test-world"))]
-        if !crate::world::game_hooks::is_installed() {
-            return None;
-        }
         crate::cp::read_unit(handle, |world, unit| {
             let movement = self.read(world, unit)?;
             let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;

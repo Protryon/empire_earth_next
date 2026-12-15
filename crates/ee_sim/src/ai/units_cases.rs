@@ -14,20 +14,18 @@ use crate::units::player_native::PlayerMutation;
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((table, node, costs)) = owner
+    let Some((table, costs)) = owner
         .read(|world, player| {
             let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
             let tech = world.tech();
             let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
-            Some((class.links().mImprovements.raw(), node, tech.node_data(node)?.fields.mCosts))
+            let costs = tech.node_data(node)?.fields.mCosts;
+            (tech.is_available(node) && !tech.is_obsolete(node)).then_some((class.links().mImprovements.raw(), costs))
         })
         .flatten()
     else {
         return false;
     };
-    if !tech_ops::available(node) || crate::tech::tree_objects::is_obsolete(node) {
-        return false;
-    }
     if !(0..16).contains(&imp) || table == 0 {
         return false;
     }
