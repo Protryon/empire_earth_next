@@ -251,7 +251,7 @@ pub fn circle<W: SightWorld + ?Sized>(w: &mut W, on: bool, x: f32, y: f32, radiu
     }
     let rings = sight_rings();
     for ring in 0..=r {
-        for &offset in &rings[ring as usize] {
+        for &offset in rings[ring as usize] {
             let (_, _, tx, ty, tile) = ring_tile(w, offset, x, y);
             if tile != 0 {
                 player_sight(w, on, true, player, tile, tx, ty);
@@ -286,7 +286,7 @@ pub fn ring_step<W: SightWorld + ?Sized>(
         if ring < 0 {
             continue;
         }
-        for &offset in &rings[ring as usize] {
+        for &offset in rings[ring as usize] {
             let (x, y, tx, ty, tile) = ring_tile(w, offset, cx, cy);
             if tile != 0 {
                 let dx = x - ox;
