@@ -290,7 +290,7 @@ pub fn capture_unit_sweeps(
     }
     if let Some(commands) = commands.filter(|_| owner.active()) {
         #[cfg(not(test))]
-        commands.run(&owner)?;
+        commands.run(arena, &owner)?;
         #[cfg(test)]
         commands.visit(|_, _, _, _| Ok(()))?;
     }

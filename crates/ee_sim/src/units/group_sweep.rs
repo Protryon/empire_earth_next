@@ -797,12 +797,16 @@ impl GroupSweep {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn run(self, owner: &crate::app::capture::Recording) -> Result<(), Divergence> {
+    pub(crate) fn run(
+        self,
+        arena: &dyn crate::world::game_hooks::GameWorld,
+        owner: &crate::app::capture::Recording,
+    ) -> Result<(), Divergence> {
         use crate::units::host::GameHost;
         use std::ffi::c_void;
         self.visit(|player, index, c, units| {
             let player = player as *mut c_void;
-            let mut host = DryHost::new(GameHost::for_sweep(), units);
+            let mut host = DryHost::new(GameHost::for_sweep(arena), units);
             run_body(c, HostRef(player), &mut host);
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));

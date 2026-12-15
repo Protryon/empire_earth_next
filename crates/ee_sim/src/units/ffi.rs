@@ -227,6 +227,7 @@ pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
 /// adjustment and a cheat returns the class it created.
 #[cfg(not(test))]
 pub fn unit_order(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     group: u64,
     order: Order,
@@ -234,7 +235,7 @@ pub fn unit_order(
     markers: super::ag::MarkerSender,
 ) -> OrderResult {
     use crate::units::{boarding, commands, group, hack, rally, research};
-    let h = &mut GameHost::orders(commands, markers);
+    let h = &mut GameHost::orders(owner, commands, markers);
     use Order::*;
     let p = HostRef(core::ptr::with_exposed_provenance_mut(player as usize));
     let g = HostRef(core::ptr::with_exposed_provenance_mut(group as usize));

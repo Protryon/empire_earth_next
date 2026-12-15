@@ -184,11 +184,15 @@ pub fn label(m: usize) -> *const c_char {
 
 /// `Execute()`: an engine record has no body; a game record runs its type's
 /// ([`crate::gamecpp::mrecord::execute`], unframed).
-pub fn execute(m: usize, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn execute(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: usize,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     if kind(m) == EE_NETMSG_KIND_ENGINE {
         return;
     }
-    crate::gamecpp::mrecord::execute(m, 0, shared)
+    crate::gamecpp::mrecord::execute(owner, m, 0, shared)
 }
 
 /// Select the factory from the type byte within the received packet.

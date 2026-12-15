@@ -291,7 +291,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
         h = h.answer(Trace::Read(Query::TileX), 0, 0, x);
         assert_eq!(find_nearest_town(&mut h, U), towns[expected]);
-        assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep().town_capture), towns[expected]);
+        assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep(()).town_capture), towns[expected]);
     }
     for t in towns {
         free_object(t);

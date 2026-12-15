@@ -1161,7 +1161,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let v = if ally { 0 } else { 1 };
     let target = g.world.player(other as usize).expect("validated target").handle();
-    g.commands.expect("diplomacy command binding").set_diplomacy(crate::units::player_diplomacy::WorldStance {
+    g.commands.expect("diplomacy command binding").0.set_diplomacy(crate::units::player_diplomacy::WorldStance {
         ids: [g.me.id(), other as u32],
         players: [g.me.handle(), target],
         stance: v as u32,

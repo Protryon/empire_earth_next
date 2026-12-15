@@ -8,7 +8,13 @@ use crate::message_ids::EEMessageID;
 pub trait CommandExecutor {
     /// Diplomacy applies directly without borrowing a human network slot.
     fn set_diplomacy(&self, order: crate::units::player_diplomacy::WorldStance);
-    fn execute(&self, message: &Message, slot: u8, shared: &crate::world::game_hooks::SharedWorld);
+    fn execute(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        message: &Message,
+        slot: u8,
+        shared: &crate::world::game_hooks::SharedWorld,
+    );
 }
 
 /// The slot id a computer player answers to while its order runs.
@@ -75,22 +81,6 @@ impl RestoreSlot {
             }
         }
         Some(world.player_by_handle(self.selection?)?.objects.mActiveGroup)
-    }
-}
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for CommandSlot<'_> {
-    type Output = (RestoreSlot, bool);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.borrow_in(world)
-    }
-}
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for RestoreSlot {
-    type Output = Option<crate::units::player_objects::SelectedGroupHandle>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.restore_in(world)
     }
 }
 

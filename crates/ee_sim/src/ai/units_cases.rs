@@ -8,7 +8,6 @@ use super::more;
 use super::*;
 
 use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
-use crate::units::player_native::PlayerMutation;
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -62,20 +61,21 @@ pub(super) fn block_takes(me: *mut c_void, unit_type: i32, x: i32, y: i32, size:
 /// A command: run as it is, or under the borrowed slot (the
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
-    let commands = g.commands.expect("orders originate from Lua command bindings");
+    let (commands, owner) = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
-    let shared = g.me.player().ai_session().shared.clone();
+    let shared = owner.inspect(|w| w.shared.clone());
 
     if m.mode == Execution::AsIs {
-        commands.execute(m, 0, &shared);
+        commands.execute(owner, m, 0, &shared);
         return;
     }
 
-    let (restore, accepted) = CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.apply();
+    let (restore, accepted) =
+        owner.update(|w| CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.borrow_in(w));
     if accepted {
-        commands.execute(m, BORROWED_SLOT, &shared);
+        commands.execute(owner, m, BORROWED_SLOT, &shared);
     }
-    if let Some(group) = restore.apply() {
+    if let Some(group) = owner.update(|w| restore.restore_in(w)) {
         clear_group(group);
     }
 }

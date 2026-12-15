@@ -207,7 +207,7 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 /// World or a reference into its arenas. Reentrant calls share that immutable token.
 #[derive(Clone, Copy)]
 pub(super) struct BindingWorld<'t> {
-    commands: Option<&'t dyn CommandExecutor>,
+    commands: Option<(&'t dyn CommandExecutor, &'t dyn crate::world::game_hooks::GameWorld)>,
     token: &'t WorldRead,
     world: Option<WorldView<'t>>,
     player: CpHandle,
@@ -238,7 +238,7 @@ impl<'t> BindingWorld<'t> {
 }
 
 pub(super) struct Game<'t> {
-    commands: Option<&'t dyn CommandExecutor>,
+    commands: Option<(&'t dyn CommandExecutor, &'t dyn crate::world::game_hooks::GameWorld)>,
     pub(super) t: &'t WorldRead,
     pub(super) world: WorldView<'t>,
     pub(super) me: PlayerView<'t>,
@@ -2871,7 +2871,13 @@ impl Binding {
             Self::Local(f) => f(l),
             Self::World(f) => crate::ai::lua_host::with_binding_read(l, |world| {
                 let token = world.expect("world binding installed on a game script");
-                f(l, BindingWorld { commands: Some(commands), ..BindingWorld::new(token, me_of(l)) })
+                f(
+                    l,
+                    BindingWorld {
+                        commands: Some((commands, crate::ai::lua_host::binding_owner(l))),
+                        ..BindingWorld::new(token, me_of(l))
+                    },
+                )
             }),
         }
     }

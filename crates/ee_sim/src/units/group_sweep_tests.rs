@@ -150,8 +150,9 @@ fn only_dry_town_probes_suppress_their_hull_records() {
     use crate::astar::area_ops::GeometryCapture;
     use crate::units::host::GameHost;
 
-    let live = GameHost::orders((), |_| unreachable!());
-    let sweep = GameHost::for_sweep();
+    let live = GameHost::orders((), (), |_| unreachable!());
+    let sweep = GameHost::for_sweep(());
+    let () = sweep.owner;
     assert!(sweep.markers.is_none());
     assert!(live.markers.is_some());
     assert_eq!(sweep.town_capture, GeometryCapture::Suppressed);

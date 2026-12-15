@@ -1438,14 +1438,15 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                crate::gamecpp::mrecord::execute(input, 1, &shared);
+                crate::gamecpp::mrecord::execute(frame.owner, input, 1, &shared);
                 physics_log(&shared.log, frame, input, game_time, 1);
             } else {
                 physics_log(&shared.log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
-                    crate::gamecpp::mrecord::execute(input, 2, &shared); // ExecuteMessage
+                    crate::gamecpp::mrecord::execute(frame.owner, input, 2, &shared);
+                // ExecuteMessage
                 } else {
-                    crate::lle::nemsg::execute(input, &shared);
+                    crate::lle::nemsg::execute(frame.owner, input, &shared);
                 }
             }
             if let Some(hook) = MESSAGE_HOOK.get() {

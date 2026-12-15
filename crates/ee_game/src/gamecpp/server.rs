@@ -391,9 +391,10 @@ impl SessHost for session_objs::Frame {
         crate::lle::nemsg::release(m as P);
     }
     fn execute(&mut self, m: u64) {
-        let _world = super::WorldReadGuard::acquire();
-        if let Some(shared) = self.message_world() {
-            crate::lle::nemsg::execute(m as P, &shared);
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(owner) = scope.owner else { return };
+        if let Some(shared) = self.message_world().filter(|s| std::sync::Arc::ptr_eq(s, &owner.shared)) {
+            crate::lle::nemsg::execute(owner, m as P, &shared);
         }
     }
     fn queue(&mut self, m: u64) {
@@ -467,13 +468,14 @@ impl SessHost for session_objs::Frame {
         super::world::ee_gamecpp_world_remove_disconnected(super::records::g_world() as *mut c_void, index);
     }
     fn execute_selection(&mut self, m: u64) {
-        let _world = super::WorldReadGuard::acquire();
-        let Some(shared) = self.message_world() else { return };
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(owner) = scope.owner else { return };
+        let Some(shared) = self.message_world().filter(|s| std::sync::Arc::ptr_eq(s, &owner.shared)) else { return };
         let cur = super::records::world_current_player(super::records::g_world());
         ee_sim::units::player_body::execute_selection_message(
             &mut ee_sim::units::group_host::GameGroups,
             cur as u64,
-            |_| crate::lle::nemsg::execute(m as usize, &shared),
+            |_| crate::lle::nemsg::execute(owner, m as usize, &shared),
         );
     }
 

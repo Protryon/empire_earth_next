@@ -43,6 +43,7 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 }
 
 pub struct Network<'a> {
+    pub(super) owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
 }
 impl MsgHost for Network<'_> {
@@ -200,7 +201,14 @@ impl MsgHost for Network<'_> {
         )
     }
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(player, group, order, super::unit_ai_host::apply_unit_action, super::message::group_marker)
+        unit_order(
+            self.owner,
+            player,
+            group,
+            order,
+            super::unit_ai_host::apply_unit_action,
+            super::message::group_marker,
+        )
     }
 }
 #[cfg(test)]
