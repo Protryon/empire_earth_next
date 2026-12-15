@@ -253,8 +253,8 @@ fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) {
 
 /// `EESaveTowns` on the saved game's `FSFile` (`file`).
 #[cfg(not(test))]
-pub fn save_file(file: usize) -> i32 {
-    save(&mut crate::units::town_split::game::writer(file))
+pub fn save_file(owner: &dyn crate::world::game_hooks::GameWorld, file: usize) -> i32 {
+    save(&mut crate::units::town_split::game::writer(owner, file))
 }
 
 /// Decode first, without a live arena borrow. The caller chooses the load destination.

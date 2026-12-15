@@ -164,7 +164,8 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
 pub mod game {
     use super::*;
     #[derive(Default)]
-    pub struct GameTowns {
+    pub struct GameTowns<'a> {
+        source: Option<&'a dyn crate::world::game_hooks::GameWorld>,
         file: usize,
         player: u64,
         owners: [u64; crate::world::view::EE_WORLD_PLAYER_SLOTS],
@@ -172,7 +173,7 @@ pub mod game {
         counter: i32,
     }
 
-    impl TownSplitHost for GameTowns {
+    impl TownSplitHost for GameTowns<'_> {
         fn player(&self, index: u32) -> u64 {
             if self.player != 0 {
                 return self.player;
@@ -186,14 +187,18 @@ pub mod game {
             self.count
         }
         fn area(&self, town: u64) -> Vec<u8> {
-            crate::astar::cm_io::area_bytes(town)
+            self.source.expect("town save source").inspect(|world| crate::astar::cm_io::area_bytes(world, town))
         }
         fn debug(&mut self, text: &str) {
             ee_base::error::debug_out(text.as_bytes());
         }
         fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
             use crate::units::player::PlayerQuery;
-            SavedSlot(index).query(owner)
+            match self.source {
+                Some(source) => source.inspect(|world| SavedSlot(index).read(world, owner)),
+                // Legacy save repair matches existing hulls before reordering the restored player.
+                None => SavedSlot(index).query(owner),
+            }
         }
         fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
             crate::astar::objects::with_town_fields_mut(town, edit).expect("live town");
@@ -216,6 +221,14 @@ pub mod game {
         }
         fn read_towns<R>(&self, player: u64, read: impl FnOnce(&[u64]) -> R) -> R {
             use crate::units::player_lists::{with_player_lists, PlayerList};
+            if let Some(source) = self.source {
+                return source.inspect(|world| {
+                    let lists =
+                        world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner");
+                    read(&lists[PlayerList::Towns])
+                });
+            }
+            // Repair uses the player currently being restored.
             with_player_lists(player, |l| read(&l[PlayerList::Towns])).expect("live town owner")
         }
         fn edit_towns(&mut self, player: u64, edit: impl FnOnce(&mut Vec<u64>)) {
@@ -224,28 +237,21 @@ pub mod game {
         }
     }
 
-    struct SaveRoster(usize);
-    impl crate::units::player::PlayerQuery for SaveRoster {
-        type Output = GameTowns;
-        fn read(self, world: &crate::World, _: u64) -> GameTowns {
-            let mut game = GameTowns { file: self.0, counter: world.area_ids.town, ..Default::default() };
+    /// Snapshot the save header and player slots together before any file or town callbacks.
+    pub fn writer(source: &dyn crate::world::game_hooks::GameWorld, file: usize) -> TownSplit<GameTowns<'_>> {
+        TownSplit::new(source.inspect(|world| {
+            let mut game = GameTowns { source: Some(source), file, counter: world.area_ids.town, ..Default::default() };
             if let Some(view) = crate::world::WorldView::from_world(world) {
                 let roster = view.rts();
                 game.count = roster.get().mNumPlayers;
                 game.owners = roster.get().mPlayers.map(|player| player as u64);
             }
             game
-        }
-    }
-
-    /// Snapshot the save header and player slots together before any file or town callbacks.
-    pub fn writer(file: usize) -> TownSplit<GameTowns> {
-        use crate::units::player::PlayerQuery;
-        TownSplit::new(SaveRoster(file).query(0))
+        }))
     }
 
     /// The towns' host of a load (`file`), or of player `player`'s repair.
-    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns> {
+    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns<'static>> {
         TownSplit::new(GameTowns { file, player, ..Default::default() })
     }
 }

@@ -478,7 +478,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         }
         #[cfg(not(test))]
         WorldPart::Towns => {
-            ee_sim::units::town_save::save_file(file.0);
+            ee_sim::units::town_save::save_file(ctx.owner(), file.0);
             0
         }
         _ => rust_part(ctx, file.0 as *mut c_void, load, which)
