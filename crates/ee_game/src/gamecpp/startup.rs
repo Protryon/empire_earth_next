@@ -724,7 +724,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world(owner);
-    crate::gamecpp::sim_calls::game_state_clear();
+    crate::gamecpp::sim_calls::game_state_clear(owner);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
     crate::gamecpp::app_direct::world_write_lock(w, false);
@@ -1521,7 +1521,7 @@ fn ee_gamecpp_startup_delete_game_objects(
     super::world::clear_g_world(owner);
     crate::rts::minimap::remove();
     crate::gamecpp::sim_calls::ae_clear(areas, false);
-    crate::gamecpp::sim_calls::game_state_clear();
+    crate::gamecpp::sim_calls::game_state_clear(owner);
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources

@@ -92,11 +92,6 @@ pub fn ug_apply_engines() {
     crate::gamecpp::world::apply_engines(world() as usize);
 }
 
-/// `gGameState.Clear()`.
-pub fn ug_state_clear() {
-    crate::gamecpp::state::ee_gamecpp_state_clear(crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast());
-}
-
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
 pub fn sc_cl_unpause() {
     crate::gamecpp::world::ee_gamecpp_world_pause(false);

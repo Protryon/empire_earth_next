@@ -33,7 +33,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
-use super::records::{dop, read_unit, UnitKey};
+use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
 use ee_sim::ids::UnitId;
@@ -991,7 +991,12 @@ fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::
 
 /// Fill one live entry. Ambient counting and the primary model load precede
 /// the world read for both pools. Each pool has its own drawing and picker order.
-fn fill_live(camera: &ee_sim::world::camera_targets::CameraTargets, candidate: &DrawnUnit, info: &mut FrameInfo) {
+fn fill_live(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    candidate: &DrawnUnit,
+    info: &mut FrameInfo,
+) {
     enum Filled {
         Tree { selected: bool, transformation: GeTransformation },
         Unit { fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
@@ -1022,7 +1027,7 @@ fn fill_live(camera: &ee_sim::world::camera_targets::CameraTargets, candidate: &
     }
     super::media_load(source, true);
     let frame = fill_frame(camera, info);
-    let filled = read_unit(UnitKey::Id(candidate.id), |sim_world, record| {
+    let filled = read_unit_in(owner, UnitKey::Id(candidate.id), |sim_world, record| {
         let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
         if candidate.tree {
             let mut transformation = GeTransformation::default();
@@ -1107,6 +1112,7 @@ fn tile_has_tree(tile: P) -> bool {
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
 /// cannot see, when the pool has room and the model is in the view.
 fn fill_doppelganger_object(
+    owner: &crate::sim_world::WorldCell,
     d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
@@ -1144,7 +1150,7 @@ fn fill_doppelganger_object(
         !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 - 1, y as i64 - 1], &[]) as usize)
             || !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 + 1, y as i64 + 1], &[]) as usize);
     let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
-    let image = dop::image(d);
+    let image = dop::image(owner, d);
     let index = image.animation() as u32;
     let frame = image.frame();
     let frames = super::gfxops_direct::gobj_frame_count(object, index as usize);
@@ -1175,7 +1181,9 @@ fn fill_doppelganger_object(
 /// see, when the pool has room and the model is in the view: the remembered location (or the tile's centre on the
 /// ground), the class's orientation flag and the model; the render unit's fields, the ground height (0 over water) and
 /// the build progress scale.
+#[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_unit(
+    owner: &crate::sim_world::WorldCell,
     d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
@@ -1250,7 +1258,7 @@ fn fill_doppelganger_unit(
     super::media_load(source, true);
     let water = super::rast::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
-    let image = dop::image(d);
+    let image = dop::image(owner, d);
     if !image.object.is_built() && image.object.hit_points() != 1 {
         let maximum = image.maximum.expect("live image upgrade");
         let hit_points = image.object.hit_points();
@@ -1407,9 +1415,16 @@ struct DrawnUnit {
 
 /// Resolve the next part, its draw facts and its physical model together.
 /// A unit whose footprint spans several tiles counts once (`drawn`).
-fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
+fn drawn_unit(
+    owner: &crate::sim_world::WorldCell,
+    part: Part,
+    tile: P,
+    drawn: &mut BTreeSet<P>,
+    player: P,
+    free_camera: bool,
+) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
-    let (id, unit, facts, complex, physical) = read_unit(part.anchor(), |w, anchor| {
+    let (id, unit, facts, complex, physical) = read_unit_in(owner, part.anchor(), |w, anchor| {
         let u = part.resolve(w, anchor)?;
         let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
         let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
@@ -1509,7 +1524,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
     } else {
         0
     };
-    if info.picked_unit != 0 && super::records::with_unit(info.picked_unit, |u| u.unit.mHitPoints) <= 0 {
+    if info.picked_unit != 0 && super::records::with_unit_in(owner, info.picked_unit, |u| u.unit.mHitPoints) <= 0 {
         info.picked_unit = 0;
     }
     super::picker::lock_default(true);
@@ -1522,19 +1537,19 @@ pub fn ee_gamecpp_ro_fill_render_lists(
             }
             for first in super::map::tile_units(tile) {
                 let mut part = Part::Outer(first);
-                while let Some(candidate) = drawn_unit(part, tile, &mut drawn, player, free_camera) {
+                while let Some(candidate) = drawn_unit(owner, part, tile, &mut drawn, player, free_camera) {
                     part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex != 0 {
                             count += 1.0;
                         }
-                        fill_live(camera, &candidate, &mut info);
+                        fill_live(owner, camera, &candidate, &mut info);
                     }
                 }
             }
             if !super::map::tile_seen_by(tile, player) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
-                    let image = dop::image(d);
+                    let image = dop::image(owner, d);
                     if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
@@ -1546,10 +1561,10 @@ pub fn ee_gamecpp_ro_fill_render_lists(
                     if !tree {
                         let out = unit_at(unit_count() as usize) as P;
                         let map = i64::from(obstacle);
-                        fill_doppelganger_unit(d, &image, out, map, x, y, &info);
+                        fill_doppelganger_unit(owner, d, &image, out, map, x, y, &info);
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(d, &image, out, x, y, &info);
+                        fill_doppelganger_object(owner, d, &image, out, x, y, &info);
                     }
                 }
             }
@@ -1568,7 +1583,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
         };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
             let live = super::map::world_unit(id as i64);
-            live == 0 || super::records::with_unit(live, |u| u.unit.mHitPoints == 1)
+            live == 0 || super::records::with_unit_in(owner, live, |u| u.unit.mHitPoints == 1)
         };
         list_unit_at(out).head.second_full_opacity = second;
     }

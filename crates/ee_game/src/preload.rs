@@ -102,7 +102,9 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 if let Some(unit_type) =
-                    crate::gamecpp::records::with_class_at(parameter2 as isize as usize, |c| c.unit_type() as i64)
+                    crate::gamecpp::records::with_class_at_in(dispatch.owner, parameter2 as isize as usize, |c| {
+                        c.unit_type() as i64
+                    })
                 {
                     if message == MESSAGE_LOAD_CLASS {
                         player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);

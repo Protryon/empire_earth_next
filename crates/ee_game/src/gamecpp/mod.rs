@@ -775,11 +775,11 @@ pub(crate) fn entry_client_start_threads() {
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
-pub(crate) fn world_set_map(w: P, map: P) {
+pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P) {
     let rts = records::world_rts(w);
     let old = rts.mMap as P;
     if old != 0 {
-        app_direct_ops::st_delete_map(old);
+        app_direct_ops::st_delete_map(owner, old);
     }
     rts.mMap = core::ptr::with_exposed_provenance_mut(map);
 }

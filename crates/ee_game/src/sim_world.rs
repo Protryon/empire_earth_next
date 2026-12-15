@@ -145,8 +145,12 @@ pub struct WorldCell {
     gate: RwGate,
     #[cfg(not(test))]
     world: WorldStore,
+    #[cfg(test)]
+    world: Option<WorldStore>,
     #[cfg(not(test))]
     pub(super) shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    #[cfg(test)]
+    shared: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
     #[cfg(not(test))]
@@ -190,12 +194,29 @@ impl WorldCell {
             gate: RwGate::new(),
             #[cfg(not(test))]
             shared,
+            #[cfg(test)]
+            shared: None,
             #[cfg(not(test))]
             world,
+            #[cfg(test)]
+            world: None,
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
             #[cfg(not(test))]
             has_teams: AtomicBool::new(false),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolated() -> Self {
+        let access = WorldAccess::new(World::new());
+        let shared = access.shared();
+        Self {
+            gate: RwGate::new(),
+            world: Some(WorldStore::new(access)),
+            shared: Some(shared),
+            lock_ready: AtomicBool::new(false),
+            enforce_guard: AtomicBool::new(false),
         }
     }
 }
@@ -226,14 +247,16 @@ pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
 
 impl WorldCell {
     /// Session identity remains available even during reentrant callbacks.
+    #[cfg(not(test))]
     pub(crate) fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
-        #[cfg(not(test))]
-        {
-            self.shared.clone()
-        }
-        #[cfg(test)]
-        {
-            ee_sim::world::game_hooks::test_shared()
+        self.shared.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        match &self.shared {
+            Some(shared) => shared.clone(),
+            None => ee_sim::world::game_hooks::test_shared(),
         }
     }
 }
@@ -472,31 +495,37 @@ impl WorldCell {
         );
     }
 
+    #[cfg(not(test))]
     pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
-        #[cfg(not(test))]
-        {
-            self.world.lock().read(caller, f)
-        }
-        #[cfg(test)]
-        {
-            ee_sim::world::game_hooks::with_world_at(caller, f)
+        self.world.lock().read(caller, f)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+        self.check_access(caller);
+        match &self.world {
+            Some(world) => world.lock().read(caller, f),
+            None => ee_sim::world::game_hooks::with_world_at(caller, f),
         }
     }
 
+    #[cfg(not(test))]
     pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
-        #[cfg(not(test))]
-        {
-            self.world.lock().write(caller, |world| {
-                let out = f(world);
-                self.has_teams.store(world.has_teams(), Ordering::Release);
-                out
-            })
-        }
-        #[cfg(test)]
-        {
-            ee_sim::world::game_hooks::with_world_mut_at(caller, f)
+        self.world.lock().write(caller, |world| {
+            let out = f(world);
+            self.has_teams.store(world.has_teams(), Ordering::Release);
+            out
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+        self.check_access(caller);
+        match &self.world {
+            Some(world) => world.lock().write(caller, f),
+            None => ee_sim::world::game_hooks::with_world_mut_at(caller, f),
         }
     }
 }
@@ -818,5 +847,82 @@ mod tests {
         assert!(has_teams());
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
+    }
+
+    #[test]
+    fn independent_world_cells_isolate_map_lifecycle_and_class_ref_lookups() {
+        use crate::gamecpp::map_more::{map_delete, map_new_empty};
+        use crate::gamecpp::records::{try_with_class_in, uc_at_in, with_class_at_in};
+        use ee_sim::ids::ClassId;
+        use ee_sim::units::rec::ClassRef;
+        use ee_sim::world::UnitClass;
+
+        let owner_a = WorldCell::isolated();
+        let owner_b = WorldCell::isolated();
+        assert!(!Arc::ptr_eq(&owner_a.shared(), &owner_b.shared()));
+
+        // Map installation and deletion stay strictly isolated per WorldCell owner.
+        let map_a = map_new_empty(&owner_a);
+        let map_b = map_new_empty(&owner_b);
+        assert!(!map_a.is_null() && !map_b.is_null());
+        assert_ne!(map_a, map_b);
+
+        let caller = Location::caller();
+        owner_a.inspect(caller, |world| {
+            assert!(world.map_by_handle(map_a as u64).is_some());
+            assert!(world.map_by_handle(map_b as u64).is_none());
+        });
+        owner_b.inspect(caller, |world| {
+            assert!(world.map_by_handle(map_b as u64).is_some());
+            assert!(world.map_by_handle(map_a as u64).is_none());
+        });
+
+        map_delete(&owner_a, map_a);
+        owner_a.inspect(caller, |world| {
+            assert!(world.map().is_none());
+            assert!(world.map_by_handle(map_a as u64).is_none());
+        });
+        owner_b.inspect(caller, |world| {
+            assert!(world.map_by_handle(map_b as u64).is_some());
+        });
+        map_delete(&owner_b, map_b);
+        owner_b.inspect(caller, |world| {
+            assert!(world.map().is_none());
+            assert!(world.map_by_handle(map_b as u64).is_none());
+        });
+
+        // Unit-class tables and ClassRef::resolve lookups stay strictly isolated per WorldCell owner.
+        let slot = ClassId::new(3);
+        let handle_a = owner_a.update(caller, |world| {
+            let mut class = UnitClass::new();
+            class.fields.mUnitType = 101;
+            class.fields.mNameStringID = 7001;
+            world.unit_classes_mut().insert(slot, class)
+        });
+        let handle_b = owner_b.update(caller, |world| {
+            let mut class = UnitClass::new();
+            class.fields.mUnitType = 202;
+            class.fields.mNameStringID = 8002;
+            world.unit_classes_mut().insert(slot, class)
+        });
+        assert_ne!(handle_a, handle_b);
+
+        assert_eq!(uc_at_in(&owner_a, 3), handle_a as usize);
+        assert_eq!(uc_at_in(&owner_b, 3), handle_b as usize);
+        assert_eq!(with_class_at_in(&owner_a, 3, |c| c.unit_type()), Some(101));
+        assert_eq!(with_class_at_in(&owner_b, 3, |c| c.unit_type()), Some(202));
+        assert_eq!(try_with_class_in(&owner_a, handle_a as usize, |c| c.fields.mNameStringID), Some(7001));
+        assert_eq!(try_with_class_in(&owner_a, handle_b as usize, |c| c.fields.mNameStringID), None);
+        assert_eq!(try_with_class_in(&owner_b, handle_b as usize, |c| c.fields.mNameStringID), Some(8002));
+        assert_eq!(try_with_class_in(&owner_b, handle_a as usize, |c| c.fields.mNameStringID), None);
+
+        owner_a.inspect(caller, |world| {
+            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 101);
+            assert!(ClassRef::Handle(handle_b).resolve(world).is_none());
+        });
+        owner_b.inspect(caller, |world| {
+            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 202);
+            assert!(ClassRef::Handle(handle_a).resolve(world).is_none());
+        });
     }
 }

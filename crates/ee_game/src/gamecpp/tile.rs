@@ -13,9 +13,11 @@ use std::ffi::c_void;
 
 use ee_base::fs::{CppFile, FsFile};
 
-use ee_sim::units::dm_body::{self, DmHost};
+#[cfg(not(test))]
+use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
+use ee_sim::world::game_hooks::GameWorld;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
@@ -42,12 +44,12 @@ fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 }
 
 /// Capture each building image's unit ID in tile order before doing any I/O.
-fn image_unit_ids(tile: P) -> Vec<u32> {
+fn image_unit_ids(owner: &dyn GameWorld, tile: P) -> Vec<u32> {
     let images = images(tile);
     if images.is_empty() {
         return Vec::new();
     }
-    dm_body::game::Game::default().read(|world| {
+    owner.inspect(|world| {
         images
             .into_iter()
             .map(|id| {
@@ -59,9 +61,9 @@ fn image_unit_ids(tile: P) -> Vec<u32> {
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-pub fn tile_checksum(t: P, players: u32) -> i32 {
+pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
     let mut sum: i32 = 0;
-    for id in image_unit_ids(t) {
+    for id in image_unit_ids(owner, t) {
         sum = sum.wrapping_add(id as i32);
     }
     base(|c| rts_tile::checksum(c, t as usize, players)).wrapping_add(sum)
@@ -84,8 +86,8 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(t: P, file: P, players: u32) {
-    for (i, id) in image_unit_ids(t).into_iter().enumerate() {
+pub fn tile_dump(owner: &dyn GameWorld, t: P, file: P, players: u32) {
+    for (i, id) in image_unit_ids(owner, t).into_iter().enumerate() {
         let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
         fwrite_bytes(file, s.as_bytes());
     }

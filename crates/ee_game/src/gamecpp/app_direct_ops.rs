@@ -86,7 +86,7 @@ mod stubs {
         0
     }
     pub(crate) fn delete_game_window() {}
-    pub(crate) fn st_delete_map(_: P) {}
+    pub(crate) fn st_delete_map(_: &crate::sim_world::WorldCell, _: P) {}
     pub(crate) fn new_graphics(
         _: &'static crate::sim_world::WorldCell,
         _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -179,7 +179,7 @@ mod imp {
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
-        StDeleteMap(P),
+        StDeleteMap(&'a crate::sim_world::WorldCell, P),
     }
 
     fn exec(cmd: AppCmd<'_>) -> i64 {
@@ -430,8 +430,8 @@ mod imp {
                     ee_render::ge::game_hosts::ge_win_delete(win);
                     0
                 }
-                AppCmd::StDeleteMap(p) => {
-                    super::super::map_more::map_delete(ptr(p));
+                AppCmd::StDeleteMap(owner, p) => {
+                    super::super::map_more::map_delete(owner, ptr(p));
                     0
                 }
             }
@@ -578,8 +578,8 @@ mod imp {
     pub(crate) fn delete_game_window() {
         exec(AppCmd::DeleteGameWindow);
     }
-    pub(crate) fn st_delete_map(p: P) {
-        exec(AppCmd::StDeleteMap(p));
+    pub(crate) fn st_delete_map(owner: &crate::sim_world::WorldCell, p: P) {
+        exec(AppCmd::StDeleteMap(owner, p));
     }
     pub(crate) fn new_graphics(
         owner: &'static crate::sim_world::WorldCell,

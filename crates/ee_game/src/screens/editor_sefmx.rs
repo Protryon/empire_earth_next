@@ -625,9 +625,12 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_world::current_manager;
     match op {
-        EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
-            crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
-        }
+        EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => match crate::screens::editor_form_ffi::editor_owner(0) {
+            Some(owner) => {
+                crate::gamecpp::records::with_unit_mut_in(owner, p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
+            }
+            None => crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0),
+        },
         // a counted object's reference (UReferenceCounter's: Rust's)
         EE_SCREENS_SEFMX_REFERENCE => crate::gamecpp::game_actions_cpp_host::retain(p[2]),
         EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),

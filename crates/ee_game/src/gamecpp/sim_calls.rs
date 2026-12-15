@@ -56,6 +56,6 @@ pub fn ae_clear(areas: &ee_sim::tech::area_records::AreaRecords, effects: bool) 
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`
-pub fn game_state_clear() {
-    super::state::ee_gamecpp_state_clear(super::global_objects::gGameState.as_mut_ptr().cast::<c_void>());
+pub fn game_state_clear(owner: &crate::sim_world::WorldCell) {
+    super::state::ee_gamecpp_state_clear(owner, super::global_objects::gGameState.as_mut_ptr().cast::<c_void>());
 }

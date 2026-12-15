@@ -50,7 +50,7 @@ mod rust {
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize) {
         if map != 0 {
-            crate::gamecpp::app_direct_ops::st_delete_map(map);
+            unreachable!("owned WorldHost deletes maps ({map:#x})");
         }
     }
     struct Checksum(usize);
@@ -309,14 +309,51 @@ pub(crate) mod ffi {
         construct(&mut Ffi, world, &mut lock, &mut verify)
     }
 
+    struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
+
+    impl WorldCpp for WorldHost<'_> {
+        fn fields(&mut self, world: usize) -> *mut EeRtsWorldFields {
+            Ffi.fields(world)
+        }
+        fn active_players(&mut self, roster: PopulationRoster) -> u32 {
+            Ffi.active_players(roster)
+        }
+        fn player_recount(&mut self, roster: PopulationRoster) {
+            Ffi.player_recount(roster);
+        }
+        fn player_delete(&mut self, player: usize) {
+            Ffi.player_delete(player);
+        }
+        fn player_clear(&mut self, player: usize) {
+            Ffi.player_clear(player);
+        }
+        fn player_checksum(&mut self, player: usize, checksum: usize) {
+            Ffi.player_checksum(player, checksum);
+        }
+        fn player_unit(&mut self, player: usize, id: u32) -> usize {
+            Ffi.player_unit(player, id)
+        }
+        fn map_delete(&mut self, map: usize) {
+            if map != 0 {
+                crate::gamecpp::app_direct_ops::st_delete_map(self.0, map);
+            }
+        }
+        fn checksum_add_world(&mut self, checksum: usize, players: u32) {
+            Ffi.checksum_add_world(checksum, players);
+        }
+        fn update_population_limit(&mut self, world: usize, recount: bool) {
+            Ffi.update_population_limit(world, recount);
+        }
+    }
+
     /// `RTSWorld::Clear`.
-    pub fn clear_direct(world: usize) {
-        clear(&mut Ffi, world)
+    pub fn clear_direct(owner: &crate::sim_world::WorldCell, world: usize) {
+        clear(&mut WorldHost(owner), world)
     }
 
     /// `RTSWorld::Reset`.
-    pub fn reset_direct(world: usize) {
-        reset(&mut Ffi, world)
+    pub fn reset_direct(owner: &crate::sim_world::WorldCell, world: usize) {
+        reset(&mut WorldHost(owner), world)
     }
 
     /// `RTSWorld::GetChecksum`.

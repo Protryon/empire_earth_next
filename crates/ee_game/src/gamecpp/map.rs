@@ -399,7 +399,7 @@ pub fn map_load_tile(m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P
 }
 
 /// EEMap::DumpOutOfSynch: every tile's state to the out-of-sync dump file.
-pub fn map_dump(m: P, file: P) {
+pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: P) {
     fwrite_bytes(
         file,
         b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
@@ -413,7 +413,7 @@ pub fn map_dump(m: P, file: P) {
             }
             let title = format!("Tile X({}), Y({})\n", x, y);
             fwrite_bytes(file, title.as_bytes());
-            super::tile::tile_dump(tile, file, rts(m).mU19561C as u32);
+            super::tile::tile_dump(owner, tile, file, rts(m).mU19561C as u32);
             fwrite_bytes(file, b"\n");
         }
     }
@@ -468,11 +468,13 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map) {
         }
     }
     let water = db_media::terrain_get(water_set.0 as i32);
-    let color_type = crate::gamecpp::records::terrain(water).mColorType;
-    let color_set = terrain_type_color_set(color_type);
-    let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
-    let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
-    render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
+    if water != 0 {
+        let color_type = crate::gamecpp::records::terrain(water).mColorType;
+        let color_set = terrain_type_color_set(color_type);
+        let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
+        let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
+        render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
+    }
     render.set_color_table(&colors);
 }
 
@@ -538,21 +540,26 @@ pub fn map_save_finish(m: P) -> i32 {
 fn terrain_type_color_set(color_type: i32) -> i64 {
     let t =
         ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, color_type as u32 as usize) as P;
-    super::records::terrain_type(t).mColorSetID as i64
+    if t == 0 {
+        0
+    } else {
+        super::records::terrain_type(t).mColorSetID as i64
+    }
 }
 
 /// Direct Rust [`MapHost`] implementation for `EEMap`.
-struct MapIoHost {
+struct MapIoHost<'a> {
+    owner: Option<&'a dyn ee_sim::world::game_hooks::GameWorld>,
     map: P,
 }
-impl MapIoHost {
+impl MapIoHost<'_> {
     /// The map's terrain.
     fn field<'a>(&self) -> &'a mut TerrainField {
         super::rast::terrain_of_mut(self.map)
     }
 }
 
-impl MapHost for MapIoHost {
+impl MapHost for MapIoHost<'_> {
     fn tile(&mut self, x: i32, y: i32) -> bool {
         super::map::map_tile(self.map, x as i64, y as i64) != 0
     }
@@ -567,6 +574,9 @@ impl MapHost for MapIoHost {
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         let t = db_media::terrain_get(id);
+        if t == 0 {
+            return Terrain { texture_set: 0, terrain_type: 0, color_type: 0 };
+        }
         Terrain {
             texture_set: db_media::terrain_texture_set_id(t),
             terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as i32,
@@ -582,7 +592,11 @@ impl MapHost for MapIoHost {
     }
     fn tile_checksum(&mut self, x: i32, y: i32) -> i32 {
         let tile = super::map::map_tile(self.map, x as i64, y as i64);
-        super::tile::tile_checksum(tile, rts(self.map).mU19561C as u32)
+        super::tile::tile_checksum(
+            self.owner.expect("map checksum requires a world owner"),
+            tile,
+            rts(self.map).mU19561C as u32,
+        )
     }
     fn z(&mut self, x: u32, y: u32) -> f32 {
         self.field().z(x, y)
@@ -616,7 +630,7 @@ impl MapHost for MapIoHost {
 pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) {
     let m = map as P;
     let dm = dims(m);
-    let mut host = MapIoHost { map: m };
+    let mut host = MapIoHost { owner: None, map: m };
     match what {
         0 => app_map::update_water(&mut host, &dm, a, b),
         1 => app_map::fill_base_terrain(&mut host, &dm),
@@ -629,11 +643,15 @@ pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, 
 }
 
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
-pub fn ee_gamecpp_map_checksum(recording: &ee_sim::app::capture::Recording, map: *mut c_void) -> i32 {
+pub fn ee_gamecpp_map_checksum(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    recording: &ee_sim::app::capture::Recording,
+    map: *mut c_void,
+) -> i32 {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
     let dm = dims(m);
-    let mut host = MapIoHost { map: m };
+    let mut host = MapIoHost { owner: Some(owner), map: m };
     // SAFETY: the map's record (read and written by the checksum in place)
     let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
     ee_app_capture_map_checksum(recording, before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)

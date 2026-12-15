@@ -5,7 +5,11 @@
 
 use core::ffi::c_void;
 
-use crate::gamecpp::records::{cx, g_player, g_rts, g_world, rts, stats, uc, uc_at, un, world_current_player};
+use crate::gamecpp::records::{
+    complex_of, complex_of_in, cx, g_player, g_rts, g_world, rts, stats, try_with_class, try_with_class_in,
+    try_with_unit_class, try_with_unit_class_in, uc, uc_at, uc_at_in, un, unit_class, unit_class_in, unit_handle_opt,
+    unit_handle_opt_in, unit_player, unit_player_in, world_current_player,
+};
 use crate::screens::editor_actions as a;
 use crate::screens::editor_place as pl;
 use crate::screens::editor_seax::*;
@@ -91,6 +95,22 @@ pub(crate) fn native(
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
+    let class_at = |idx: usize| match owner {
+        Some(owner) => uc_at_in(owner, idx),
+        None => uc_at(idx),
+    };
+    let u_class = |u: usize| match owner {
+        Some(owner) => unit_class_in(owner, u),
+        None => unit_class(u),
+    };
+    let u_player = |u: usize| match owner {
+        Some(owner) => unit_player_in(owner, u),
+        None => unit_player(u),
+    };
+    let u_complex = |u: usize| match owner {
+        Some(owner) => complex_of_in(owner, u),
+        None => complex_of(u),
+    };
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
         PAINT_RECT => {
@@ -135,21 +155,20 @@ pub(crate) fn native(
         }
         PLAYER_COUNT => g_rts().mNumPlayers as i32 as isize,
         LOCAL_PLAYER => crate::gamecpp::player_id(world_current_player(g_world())) as i32 as isize,
-        SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
+        SEP_PITCHES => uc(class_at(i(0) as usize)).mPitchesWithTerrain as isize,
         HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
-        TURNS => (uc(crate::gamecpp::records::unit_class(p)).mAngularAcceleration > 0.0) as isize,
-        SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => {
-            (uc(crate::gamecpp::records::unit_class(p)).mUnitType == PATH_POINT) as isize
-        }
-        EE_SCREENS_SEAX_UNIT_RESOURCE => {
-            (uc(crate::gamecpp::records::unit_class(p)).mCategory == CATEGORY_RESOURCE) as isize
-        }
+        TURNS => (uc(u_class(p)).mAngularAcceleration > 0.0) as isize,
+        SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => (uc(u_class(p)).mUnitType == PATH_POINT) as isize,
+        EE_SCREENS_SEAX_UNIT_RESOURCE => (uc(u_class(p)).mCategory == CATEGORY_RESOURCE) as isize,
         OFF_MAP => (rts(p).mTileX == -10000 && rts(p).mTileY == -10000) as isize,
         ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => rts(p).mTileNode.is_some() as isize,
-        SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => crate::gamecpp::records::unit_player(p) as isize,
-        EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (crate::gamecpp::records::unit_player(p) == q) as isize,
+        SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => u_player(p) as isize,
+        EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (u_player(p) == q) as isize,
         CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
-        CARGO => crate::gamecpp::records::unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
+        CARGO => match owner {
+            Some(owner) => unit_handle_opt_in(owner, cx(p).mCargo[q as u32 as usize]) as isize,
+            None => unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
+        },
         KILL_CARGO => {
             ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
             0
@@ -159,7 +178,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
-            ee_sim::units::player_units::kill_unit(crate::gamecpp::records::unit_player(p) as u64, p as u64, false);
+            ee_sim::units::player_units::kill_unit(u_player(p) as u64, p as u64, false);
             0
         }
         EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX => {
@@ -171,7 +190,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_PLANT_CREATE => {
             let player = crate::gamecpp::player_id(g_player(0));
-            let class = uc_at(i(0) as usize) as u64;
+            let class = class_at(i(0) as usize) as u64;
             ee_sim::units::uck_dispatch::game::create_unit(class, 0, [l(1), l(2)], player as i32, false);
             0
         }
@@ -190,21 +209,29 @@ pub(crate) fn native(
             ee_sim::units::unit_calls::game::load_media(p as u64, foundation);
             0
         }
-        EE_SCREENS_SEAX_CLASS => uc_at(i(0) as usize) as isize,
+        EE_SCREENS_SEAX_CLASS => class_at(i(0) as usize) as isize,
         EE_SCREENS_SEAX_CLASS_FLIES => ee_sim::units::cls_dispatch::class_flies_over(p as u64) as isize,
         EE_SCREENS_SEAX_CLASS_CRUISE => {
             f[0] = uc(p).mCruiseAltitude;
             0
         }
-        EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(crate::gamecpp::records::unit_class(p)).mTransportCapacity > 0) as isize,
+        EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(u_class(p)).mTransportCapacity > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_ROOM_FOR => (cx(p).mCargoRoom >= uc(q).mWeight) as isize,
         EE_SCREENS_SEAX_CLASS_CAN_ENTER => {
-            let Some(other) = crate::gamecpp::records::try_with_unit_class(q, |class| class.fields) else {
+            let other = match owner {
+                Some(owner) => try_with_unit_class_in(owner, q, |class| class.fields),
+                None => try_with_unit_class(q, |class| class.fields),
+            };
+            let Some(other) = other else {
                 return Some(0);
             };
-            crate::gamecpp::records::try_with_class(p, |class| {
+            let check = |class: &ee_sim::world::UnitClass| {
                 (ee_sim::units::cls_answers::ee_units_cls_can_enter(&class.fields, &other) != 0) as isize
-            })
+            };
+            match owner {
+                Some(owner) => try_with_class_in(owner, p, check),
+                None => try_with_class(p, check),
+            }
             .unwrap_or(0)
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
@@ -217,12 +244,12 @@ pub(crate) fn native(
             } else {
                 sys::CloakChange::Cloakable(true)
             };
-            change.apply(crate::gamecpp::records::complex_of(p) as u64);
+            change.apply(u_complex(p) as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
             ee_sim::units::cu_body::game::set_built_with_input(
-                crate::gamecpp::records::complex_of(p) as u64,
+                u_complex(p) as u64,
                 true,
                 false,
                 true,

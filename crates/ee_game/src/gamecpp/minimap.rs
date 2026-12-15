@@ -16,7 +16,6 @@ use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::{with_map, with_map_mut};
 use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot, Snapshot};
 use ee_sim::terrain::TerrainField;
-use ee_sim::units::dm_body::{self, DmHost};
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::camera_targets::CameraTargets;
 
@@ -44,6 +43,7 @@ fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSi
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
 struct MiniMapIoHost<'a> {
+    owner: Option<&'static crate::sim_world::WorldCell>,
     camera: &'a CameraTargets,
     /// the world's map (its terrain, and its terrain render state's colour table); 0 outside a game
     map: P,
@@ -54,7 +54,7 @@ impl<'a> MiniMapIoHost<'a> {
     fn new(world: &PublishedWorld, camera: &'a CameraTargets) -> Self {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
-        Self { map: world.map, player: world.current(), camera }
+        Self { owner: world.owner, map: world.map, player: world.current(), camera }
     }
 
     fn terrain(&self) -> &TerrainField {
@@ -90,8 +90,9 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         if images.is_empty() && units.peek().is_none() {
             return;
         }
+        let Some(owner) = self.owner else { return };
         // Keep remembered buildings first. Palette lookups run outside the arena borrow.
-        let dots = dm_body::game::Game::default().read(|world| {
+        let dots = owner.inspect(std::panic::Location::caller(), |world| {
             let buildings = images.into_iter().filter_map(|id| {
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
                 item(world, unit, Dot::Building(None), player, [x, y])
