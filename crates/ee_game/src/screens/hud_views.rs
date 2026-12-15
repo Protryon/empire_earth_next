@@ -790,94 +790,90 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
 pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScreensHudUnit {
+    use crate::gamecpp::records::{read_unit, UnitKey};
     let t = token();
-    let mut v = EeScreensHudUnit::default();
-    let Some(u) = unit(&t, handle) else { return v };
-    let (Some(class), Some(stats)) = (u.class(), u.stats()) else { return v };
-    let sc = stats.class();
-    let c = &class.unit_class().fields;
-    let s = &stats.upgrade().fields;
-    macro_rules! cf {
-        ($f:ident) => {
-            c.$f
+    let published = ScreenWorld::new(&t).hud();
+    read_unit(UnitKey::Handle(handle as usize), |world, u| {
+        let class = world.class(u.unit.mUnitClass?)?;
+        let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;
+        let sc = stats.class_id().and_then(|id| world.class(id));
+        let c = &class.fields;
+        let s = &stats.fields;
+        let mut v = EeScreensHudUnit {
+            category: c.mCategory,
+            unit_type: c.mUnitType,
+            class_hit_points: c.mHitPoints,
+            hit_points: u.unit.mHitPoints,
+            max_hit_points: s.mMaxHitPoints,
+            ..Default::default()
         };
-    }
-    macro_rules! sf {
-        ($f:ident) => {
-            s.$f
-        };
-    }
-    macro_rules! scf {
-        ($f:ident, $d:expr) => {
-            sc.map_or($d, |x| x.unit_class().fields.$f)
-        };
-    }
-    v.category = cf!(mCategory);
-    v.unit_type = cf!(mUnitType);
-    v.class_hit_points = cf!(mHitPoints);
-    v.hit_points = u.hit_points() as i32;
-    v.max_hit_points = sf!(mMaxHitPoints);
-    v.stats_class_hit_points = scf!(mHitPoints, 0);
-    v.class_attack = cf!(mAttack);
-    v.stats_attack = sf!(mAttack);
-    v.stats_class_attack = scf!(mAttack, 0);
-    v.class_range = cf!(mRange);
-    v.stats_range = sf!(mRange);
-    v.stats_class_range = scf!(mRange, 0.0);
-    v.class_speed = cf!(mMaxVelocity);
-    v.stats_speed = sf!(mMaxVelocity);
-    v.stats_class_speed = scf!(mMaxVelocity, 0.0);
-    v.class_area_effect = cf!(mAreaEffect);
-    v.stats_area_effect = sf!(mAreaEffect);
-    v.stats_class_area_effect = scf!(mAreaEffect, 0.0);
-    v.class_repair = cf!(mRepairRate);
-    v.stats_repair = sf!(mRepairRate);
-    v.stats_class_repair = scf!(mRepairRate, 0);
-    v.upgrades_range = cf!(mUpgradesRange);
-    v.upgrades_area_effect = cf!(mUpgradesAreaEffect);
-    v.upgrades_repair = cf!(mUpgradesRepair);
-    v.upgrades_armor = [
-        cf!(mUpgradesShockArmor),
-        cf!(mUpgradesPierceArmor),
-        cf!(mUpgradesArrowArmor),
-        cf!(mUpgradesGunArmor),
-        cf!(mUpgradesMissileArmor),
-        cf!(mUpgradesLaserArmor),
-    ];
-    v.class_transport = cf!(mTransportCapacity);
-    v.class_flight_time = cf!(mFlightTime);
-    v.class_garrison = cf!(mGarrisonCapacity);
-    let world = ScreenWorld::new(&t).hud();
-    if fill && (v.class_transport > 0 || v.class_garrison > 0) {
-        let me = world.and_then(|w| w.current_player());
-        let owner = u.player();
-        v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
-            || match (owner, me) {
-                (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
-                _ => false,
+        macro_rules! scf {
+            ($f:ident, $d:expr) => {
+                sc.map_or($d, |x| x.fields.$f)
             };
-    }
-    if let Some(cu) = u.complex_unit() {
-        let cc = cu.class();
-        let x = cu.complex_fields();
-        v.complex = true;
-        v.complex_class_transport = cc.map_or(0, |k| k.unit_class().fields.mTransportCapacity);
-        v.complex_class_garrison = cc.map_or(0, |k| k.unit_class().fields.mGarrisonCapacity);
-        v.cargo_room = x.mCargoRoom;
-        v.flight_time = x.mFlightTime;
-        v.stats_flight_time = sf!(mFlightTime);
-        v.stats_class_flight_time = scf!(mFlightTime, 0);
-        v.power = x.mPower;
-        v.stats_power = sf!(mPower);
-        v.stats_class_power = scf!(mPower, 0);
-        v.garrison_count = x.mGarrisonCount;
-    }
-    v.two_bars = two_bars;
-    v.resource_type = u.resource_type() as u32;
-    v.resource_amount = u.resource_amount() as i32;
-    v.carry_amount = sf!(mCarryAmount);
-    v.using_carbon = world.is_some_and(|w| w.using_carbon());
-    v
+        }
+        v.stats_class_hit_points = scf!(mHitPoints, 0);
+        v.class_attack = c.mAttack;
+        v.stats_attack = s.mAttack;
+        v.stats_class_attack = scf!(mAttack, 0);
+        v.class_range = c.mRange;
+        v.stats_range = s.mRange;
+        v.stats_class_range = scf!(mRange, 0.0);
+        v.class_speed = c.mMaxVelocity;
+        v.stats_speed = s.mMaxVelocity;
+        v.stats_class_speed = scf!(mMaxVelocity, 0.0);
+        v.class_area_effect = c.mAreaEffect;
+        v.stats_area_effect = s.mAreaEffect;
+        v.stats_class_area_effect = scf!(mAreaEffect, 0.0);
+        v.class_repair = c.mRepairRate;
+        v.stats_repair = s.mRepairRate;
+        v.stats_class_repair = scf!(mRepairRate, 0);
+        v.upgrades_range = c.mUpgradesRange;
+        v.upgrades_area_effect = c.mUpgradesAreaEffect;
+        v.upgrades_repair = c.mUpgradesRepair;
+        v.upgrades_armor = [
+            c.mUpgradesShockArmor,
+            c.mUpgradesPierceArmor,
+            c.mUpgradesArrowArmor,
+            c.mUpgradesGunArmor,
+            c.mUpgradesMissileArmor,
+            c.mUpgradesLaserArmor,
+        ];
+        v.class_transport = c.mTransportCapacity;
+        v.class_flight_time = c.mFlightTime;
+        v.class_garrison = c.mGarrisonCapacity;
+        if fill && (v.class_transport > 0 || v.class_garrison > 0) {
+            let me = published.and_then(|w| w.current_player());
+            let owner = u.rts.mPlayer.and_then(|id| PlayerView::of(&t, world.player_handle(id)));
+            v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
+                || match (owner, me) {
+                    (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
+                    _ => false,
+                };
+        }
+        if let Some(cu) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
+            let cc = cu.unit.mUnitClass.and_then(|id| world.class(id));
+            let x = &cu.complex;
+            v.complex = true;
+            v.complex_class_transport = cc.map_or(0, |k| k.fields.mTransportCapacity);
+            v.complex_class_garrison = cc.map_or(0, |k| k.fields.mGarrisonCapacity);
+            v.cargo_room = x.mCargoRoom;
+            v.flight_time = x.mFlightTime;
+            v.stats_flight_time = s.mFlightTime;
+            v.stats_class_flight_time = scf!(mFlightTime, 0);
+            v.power = x.mPower;
+            v.stats_power = s.mPower;
+            v.stats_class_power = scf!(mPower, 0);
+            v.garrison_count = x.mGarrisonCount;
+        }
+        v.two_bars = two_bars;
+        v.resource_type = u.unit.mResourceType;
+        v.resource_amount = u.unit.mResourceAmount;
+        v.carry_amount = s.mCarryAmount;
+        v.using_carbon = published.is_some_and(|w| w.using_carbon());
+        Some(v)
+    })
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
