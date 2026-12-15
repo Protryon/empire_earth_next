@@ -63,9 +63,21 @@ pub enum AreaTick {
 
 #[derive(Default)]
 pub struct Recording {
+    astar_events: std::sync::atomic::AtomicBool,
     pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
     stream: OnceLock<Mutex<CaptureStream<BufWriter<File>>>>,
+}
+
+impl Recording {
+    /// Include the individual A* queries in addition to their count and digest.
+    pub fn set_astar_events(&self, enabled: bool) {
+        self.astar_events.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(crate) fn astar_events(&self) -> bool {
+        self.astar_events.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl std::fmt::Debug for Recording {
