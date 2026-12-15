@@ -307,8 +307,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn hull_distance(&mut self, a: u64, b: u64) -> f32 {
-            objects::with_two_areas(a, b, |aa, _, bb, _| crate::astar::area_ops::hull_distance_squared(aa, bb))
-                .unwrap_or(0.)
+            crate::astar::area_continent::hull_distance_squared(a, b)
         }
         fn tiles(&mut self) -> Vec<EeHerdPoint> {
             crate::astar::cm_io::area_tile_points(self.herd)
