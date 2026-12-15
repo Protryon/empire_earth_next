@@ -4,7 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query, RecordQuery};
+use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -292,7 +292,6 @@ pub trait UnitActions {
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_this(&mut self, unit: u64);
-    fn swap_kind(&mut self, unit: u64) -> i32;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
@@ -743,8 +742,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.activate(unit);
     }
     let mut refund = true;
-    if h.read_record(unit, Query::PreviousPart) == 0 && !h.shutting_down(unit) {
-        let state = h.swap_kind(unit);
+    if let Some(state) = h.read_record(unit, DeathSwap(None)) {
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {

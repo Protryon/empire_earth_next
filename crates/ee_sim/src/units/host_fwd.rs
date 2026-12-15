@@ -953,9 +953,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn deactivate_this(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, false);
     }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        crate::app::active::swap_kind(unit)
-    }
     fn has_insurance(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_INSURANCE)
     }

@@ -347,6 +347,12 @@ impl UnitQuery {
     }
 }
 
+pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
+    crate::world::UnitView::from_world_handle(world, unit)
+        .and_then(|u| u.complex_unit_in(world))
+        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
+}
+
 fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
 }
@@ -911,11 +917,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.h.allow(TECH_CAPITOL, false);
             }
         }
-        let u = self.unit(x);
-        if u.complex == 0 || self.h.swapped_out(u.complex) {
-            return;
+        if self.h.counts_death(x) {
+            self.h.changes().reset_deaths(x);
         }
-        self.h.changes().reset_deaths(x);
     }
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the

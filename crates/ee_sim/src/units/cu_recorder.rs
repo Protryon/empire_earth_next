@@ -832,9 +832,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn deactivate_this(&mut self, unit: u64) {
         self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        self.record(Trace::SwapKind, unit, 0, 0, 0, &mut [0.0; 4]) as i32
-    }
     fn has_insurance(&mut self, unit: u64) -> bool {
         self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
