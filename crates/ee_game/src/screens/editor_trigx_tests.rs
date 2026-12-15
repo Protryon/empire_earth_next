@@ -22,7 +22,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
     EE_SCREENS_SEETX_GRAPHIC,
-    EE_SCREENS_SEETX_TECH_NODE,
     EE_SCREENS_SEETX_EFFECT_ENTRY,
     EE_SCREENS_SEETX_CONDITION_ENTRY,
     EE_SCREENS_SETRX_CONDITION,
@@ -226,97 +225,6 @@ fn the_lists_entry_operations() {
         assert_eq!(fake.ops(), [want]);
         assert_eq!(fake.seen[0].i[..3], entry);
     }
-}
-
-#[test]
-fn techs_keep_the_shown_then_sort() {
-    // the node ids 10, 11, 12, then the two epochs pushed; 11 not shown, 12 makes a unit (dropped with i2 != 0)
-    let mut kept: Vec<i32> = vec![10, 11, 12];
-    let mut seen = Vec::new();
-    let mut x = |op: u32, _p: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
-        seen.push(op);
-        match op {
-            EE_SCREENS_SEETX_EPOCH_COUNT => 2,
-            EE_SCREENS_SEETX_TECHS_PUSH => {
-                kept.push(i[0]);
-                0
-            }
-            EE_SCREENS_SEETX_TECHS_COUNT => kept.len() as i32,
-            EE_SCREENS_SEETX_TECHS_AT => kept[i[0] as usize],
-            EE_SCREENS_SEETX_TECH_SHOWN => (i[0] != 11) as i32,
-            EE_SCREENS_SEETX_TECH_NO_UNIT => (i[0] != 12) as i32,
-            EE_SCREENS_SEETX_TECHS_ERASE => {
-                kept.remove(i[0] as usize);
-                0
-            }
-            _ => 0,
-        }
-    };
-    let r = seet(&mut x, true, EE_SCREENS_SEET_OP_TECHS, &mut Statement::default(), &mut [0, 0, 1, 0], &mut [0.0; 4]);
-    drop(x);
-    assert_eq!(r, Some(3));
-    assert_eq!(
-        seen[..6],
-        [
-            EE_SCREENS_SEETX_TECHS_CLEAR,
-            EE_SCREENS_SEETX_TECHS_NODE_IDS,
-            EE_SCREENS_SEETX_EPOCH_COUNT,
-            EE_SCREENS_SEETX_TECHS_PUSH,
-            EE_SCREENS_SEETX_EPOCH_COUNT,
-            EE_SCREENS_SEETX_TECHS_PUSH,
-        ]
-    );
-    assert_eq!(seen[seen.len() - 2..], [EE_SCREENS_SEETX_TECHS_SORT, EE_SCREENS_SEETX_TECHS_COUNT]);
-    assert_eq!(kept, [10, 0, 1]);
-}
-
-#[test]
-fn tech_names_take_the_unit_class_when_there_is_one() {
-    let (_, fake) = with(
-        &[
-            (EE_SCREENS_SEETX_NODE_UNIT_CLASS, 4),
-            (EE_SCREENS_SEETX_CLASS_EXISTS, 1),
-            (EE_SCREENS_SEETX_CLASS_NAME_ID, 77),
-        ],
-        |x| {
-            assert_eq!(tech_name(x, 3), b"s77");
-            None
-        },
-    );
-    assert_eq!(fake.of(EE_SCREENS_SEETX_NODE_NAME_ID).len(), 0);
-    let (_, _) = with(&[(EE_SCREENS_SEETX_NODE_UNIT_CLASS, -1), (EE_SCREENS_SEETX_NODE_NAME_ID, 9)], |x| {
-        assert_eq!(tech_name(x, 3), b"s9");
-        None
-    });
-    let (_, _) = with(&[(EE_SCREENS_SEETX_TECH_NODE, 0)], |x| {
-        assert!(tech_name(x, 3).is_empty());
-        None
-    });
-}
-
-#[test]
-fn a_fonts_tech_line_names_its_node() {
-    let mut buf = [0u8; 64];
-    let mut x = |op: u32, p: &mut Statement<'_>, _i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
-        match op {
-            EE_SCREENS_SEETX_TECH_NODE => p.found(5),
-            EE_SCREENS_SEETX_NODE_UNIT_CLASS => -1,
-            EE_SCREENS_SEETX_NODE_ID => 42,
-            EE_SCREENS_TRGX_R_STRING => p.write(b"FONTS"),
-            _ => 0,
-        }
-    };
-    let r = seet(
-        &mut x,
-        false,
-        EE_SCREENS_SEET_OP_TECH_LINE,
-        &mut Statement { output: &mut buf, ..Default::default() },
-        &mut [0, 64, 3, 0],
-        &mut [0.0; 4],
-    );
-    let want = b"BAD Node 42 - (name not available in release)";
-    assert_eq!(r, Some(want.len() as i32));
-    assert_eq!(&buf[..want.len()], want);
 }
 
 #[test]

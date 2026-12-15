@@ -91,7 +91,7 @@ impl ObjectHost for Host {
     }
 
     fn object_classes(&mut self) -> Vec<(u32, Vec<u8>)> {
-        let entries = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().objects;
+        let entries = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().objects();
         super::editor_sorted::object_classes(entries, |id| {
             crate::screens::hud_direct::resource_string(id as i64).unwrap_or_default()
         })
