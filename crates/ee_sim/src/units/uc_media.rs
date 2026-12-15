@@ -73,10 +73,51 @@ fn research_assets(
     }
 }
 
-/// Only detach values that remain valid across a media callback. Priest graphics
-/// can replace class dependencies, and earlier buttons can modify later nodes.
+/// Copy only dependency identities. Resolve each related class at the time
+/// it is used, since processing an earlier dependency can replace a later one.
+pub(super) struct BaseMedia {
+    unit_type: i64,
+    related: [Option<crate::ids::ClassId>; 6],
+    effects: Vec<usize>,
+}
+
+impl BaseMedia {
+    fn of(class: &crate::world::UnitClass) -> Self {
+        Self {
+            unit_type: i64::from(class.fields.mUnitType),
+            related: std::array::from_fn(|i| class.links.related_class(i)),
+            effects: (0..EE_UNIT_CLASS_EFFECTS)
+                .map(|i| class.links.effect_member(i).raw())
+                .filter(|&effect| effect != 0)
+                .collect(),
+        }
+    }
+}
+
+pub(super) enum ClassAssets {
+    Upgrade { handle: crate::ids::StatsHandle, buttons: bool },
+    AfterPriest { class: u64 },
+}
+
+impl super::player::PlayerQuery for ClassAssets {
+    type Output = Option<ClassMedia>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        match self {
+            Self::Upgrade { handle, buttons } => {
+                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, player, buttons)
+            }
+            Self::AfterPriest { class } => {
+                Some(ClassMedia::Base(BaseMedia::of(world.unit_classes().by_handle(class)?)))
+            }
+        }
+    }
+}
+
+/// Priest graphics can replace their class dependencies, and earlier buttons
+/// can modify later nodes. Both lookups must wait for the intervening callback.
 pub(super) enum ClassMedia {
-    Base { class: u64, priest: bool },
+    Priest { class: u64 },
+    Base(BaseMedia),
     Buttons { tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
 }
 
@@ -90,7 +131,11 @@ impl ClassMedia {
         let class = world.class(upgrade.class_id()?)?;
         if !buttons {
             let kinds = super::kinds::class_kinds_of(class.fields.mCategory);
-            return Some(Self::Base { class: class.as_handle(), priest: super::uck_dispatch::priest_media(kinds) });
+            return Some(if super::uck_dispatch::priest_media(kinds) {
+                Self::Priest { class: class.as_handle() }
+            } else {
+                Self::Base(BaseMedia::of(class))
+            });
         }
         let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
         let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
@@ -101,7 +146,19 @@ impl ClassMedia {
     pub(super) fn apply(self, player: u64, load: bool) {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
         let (tree, research, commands) = match self {
-            Self::Base { class, priest } => return base_media(class, player, load, priest),
+            Self::Priest { class } => {
+                use super::player::PlayerQuery;
+                let shared = crate::world::game_hooks::shared();
+                let fx = shared
+                    .graphic_effects
+                    .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
+                shared.graphic_effects.load(&shared.graphics, fx, load, false);
+                if let Some(Self::Base(base)) = (ClassAssets::AfterPriest { class }).query(player) {
+                    base_media(base, player, load);
+                }
+                return;
+            }
+            Self::Base(base) => return base_media(base, player, load),
             Self::Buttons { tree, research, commands } => (tree, research, commands),
         };
         research_assets(
@@ -176,7 +233,7 @@ fn dependencies(
     unit_type: i64,
     load: bool,
     mut related: impl FnMut(usize) -> Option<i32>,
-    mut effect: impl FnMut(usize) -> usize,
+    effects: impl IntoIterator<Item = usize>,
     mut apply: impl FnMut(Dependency, bool),
 ) {
     match unit_type {
@@ -197,8 +254,7 @@ fn dependencies(
             apply(Dependency::Unit(kind), load);
         }
     }
-    for i in 0..EE_UNIT_CLASS_EFFECTS {
-        let handle = effect(i);
+    for handle in effects {
         if handle != 0 {
             apply(Dependency::Effect(handle), load);
         }
@@ -206,7 +262,7 @@ fn dependencies(
 }
 
 #[cfg(not(test))]
-fn base_media(class: u64, player: u64, load: bool, priest: bool) {
+fn base_media(base: BaseMedia, player: u64, load: bool) {
     use crate::units::uc_create::ClassProfile;
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let shared = crate::world::game_hooks::shared();
@@ -214,19 +270,14 @@ fn base_media(class: u64, player: u64, load: bool, priest: bool) {
         let fx = shared.graphic_effects.get(id);
         shared.graphic_effects.load(&shared.graphics, fx, load, false);
     };
-    if priest {
-        graphic(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-    }
-    let Some(class_type) = ClassProfile::read(class) else { return };
-    let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return };
     dependencies(
-        class_type.unit_type,
+        base.unit_type,
         load,
         |index| {
-            let slot = super::rec::ClassRef::Slot(links.related_class(index)?);
+            let slot = super::rec::ClassRef::Slot(base.related[index]?);
             ClassProfile::read(slot).map(|k| k.unit_type as i32)
         },
-        |i| links.effect_member(i).raw(),
+        base.effects,
         |dep, load| match dep {
             Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
                 player,
@@ -237,11 +288,6 @@ fn base_media(class: u64, player: u64, load: bool, priest: bool) {
             Dependency::Effect(effect) => crate::world::effects::load_media(effect, load),
         },
     );
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(c) = w.unit_classes_mut().by_handle_mut(class) {
-            c.is_media_loaded = load;
-        }
-    });
 }
 
 #[cfg(test)]

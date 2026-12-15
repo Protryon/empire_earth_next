@@ -59,14 +59,14 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
         0x42,
         true,
         |index| matches!(index, 0 | 4).then_some(0x99),
-        |index| {
+        (0..EE_UNIT_CLASS_EFFECTS).map(|index| {
             visited.push(index);
             if index == 1 {
                 4
             } else {
                 0
             }
-        },
+        }),
         |dep, load| {
             assert!(load);
             log.push(dep)
@@ -91,7 +91,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
 fn unloading_a_granary_unloads_its_farms() {
     for kind in [0x34, 0x2ba] {
         let mut log = vec![];
-        dependencies(kind, false, |_| None, |_| 0, |dep, load| log.push((dep, load)));
+        dependencies(kind, false, |_| None, [], |dep, load| log.push((dep, load)));
         assert_eq!(log, [(Dependency::Unit(0x2a), false)]);
     }
 }
@@ -116,10 +116,9 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     let upgrade = UnitClassUpgrade::new(Some(id));
     assert!(ClassMedia::resolve(&world, &upgrade, handle, true).is_none());
     let class = world.unit_classes_mut().insert(id, class);
-    let Some(ClassMedia::Base { class: base, priest }) = ClassMedia::resolve(&world, &upgrade, handle, false) else {
+    let Some(ClassMedia::Priest { class: base }) = ClassMedia::resolve(&world, &upgrade, handle, false) else {
         panic!()
     };
-    assert!(priest);
     assert_eq!(base, class);
     let Some(ClassMedia::Buttons { tree: selected, research, commands }) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
@@ -135,4 +134,31 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     };
     assert!(tree.is_none() && research.is_empty());
     assert_eq!(commands[0], 26);
+}
+
+#[test]
+fn priest_media_rechecks_the_original_class_after_conversion_graphics() {
+    use super::super::player::PlayerQuery;
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = ClassId::new(3);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0xd;
+    let original = world.unit_classes_mut().insert(id, class);
+    let handle = StatsHandle::from_u64(world.register_upgrade(UnitClassUpgrade::new(Some(id)))).unwrap();
+    let query = || ClassAssets::Upgrade { handle, buttons: false };
+    let Some(ClassMedia::Priest { class }) = query().read(&world, 0) else { panic!() };
+    assert_eq!(class, original);
+    let live = world.unit_classes_mut().by_handle_mut(class).unwrap();
+    live.links.mProjectileClass = Some(ClassId::new(7));
+    live.fields.mUnitType = 23;
+    let Some(ClassMedia::Base(base)) = (ClassAssets::AfterPriest { class }).read(&world, 0) else { panic!() };
+    assert_eq!(base.unit_type, 23);
+    assert_eq!(base.related[0], Some(ClassId::new(7)));
+    assert!(base.effects.is_empty());
+    world.unit_classes_mut().insert(id, UnitClass::new());
+    assert!((ClassAssets::AfterPriest { class }).read(&world, 0).is_none());
+    let Some(ClassMedia::Base(normal)) = query().read(&world, 0) else { panic!() };
+    assert_eq!(normal.related[0], None);
 }

@@ -598,10 +598,9 @@ pub mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            let assets = with_upgrade(self.upgrade.raw_u64(), |upgrade, world| {
-                crate::units::uc_media::ClassMedia::resolve(world, upgrade, self.player, buttons)
-            })
-            .flatten();
+            use crate::units::player::PlayerQuery;
+            let assets =
+                crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.query(self.player);
             if let Some(assets) = assets {
                 assets.apply(self.player, load);
             }
