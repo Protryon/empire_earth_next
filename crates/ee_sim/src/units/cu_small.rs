@@ -34,6 +34,42 @@ pub(super) struct ModelPlacement {
     collision: CollisionModelId,
 }
 
+/// Frame and animation state that become visible with the replacement model.
+pub(super) enum ModelChange {
+    Placement,
+    Scaled,
+    Frame(u32),
+    Animation { frame: u32, paused: bool },
+}
+impl ModelChange {
+    pub(super) fn install(self, step: super::step::UnitStep<'_>, id: crate::ids::UnitId, placement: ModelPlacement) {
+        if step.key != Some(id) {
+            return;
+        }
+        let scale = if matches!(self, Self::Scaled) {
+            step.world
+                .units()
+                .get(id)
+                .and_then(|u| step.world.class(u.unit.mUnitClass?))
+                .map_or(0., |class| class.fields.mTileSize as f32)
+        } else {
+            0.
+        };
+        let Some(unit) = step.world.units_mut().get_mut(id) else { return };
+        placement.install(unit);
+        match self {
+            Self::Placement => (),
+            Self::Scaled => unit.physical_model.scale = scale,
+            Self::Frame(frame) => unit.physical_model.frame = frame,
+            Self::Animation { frame, paused } => {
+                unit.physical_model.frame = frame;
+                unit.complex.mAnimationTime = 0;
+                unit.complex.mIsAnimationPaused = paused;
+            }
+        }
+    }
+}
+
 impl ModelPlacement {
     #[cfg(test)]
     pub(super) fn cleared() -> Self {
@@ -240,8 +276,7 @@ pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, res
 
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.
 pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64) {
-    h.set_animation_model(unit);
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
+    h.set_animation_model(unit, frame as u32);
 }
 
 /// Snapshot slot order once. A destructor may retire other units and even
@@ -297,6 +332,30 @@ mod tests {
     use crate::units::cu_records::{Link, Query, Trace};
 
     use super::*;
+
+    #[test]
+    fn model_replacement_updates_frames_only_for_the_prepared_owner() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mAnimationTime = 42;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let publish = |world: &mut crate::World, owner, change: ModelChange| {
+            change.install(UnitStep::new(world, handle, false), owner, ModelPlacement::cleared());
+        };
+        publish(&mut world, id, ModelChange::Frame(9));
+        publish(&mut world, id, ModelChange::Placement);
+        publish(&mut world, id, ModelChange::Scaled);
+        assert_eq!(world.units().get(id).unwrap().physical_model.scale, 0.);
+        publish(&mut world, other, ModelChange::Animation { frame: 2, paused: true });
+        let u = world.units().get(id).unwrap();
+        assert_eq!((u.physical_model.frame, u.complex.mAnimationTime), (9, 42));
+        publish(&mut world, id, ModelChange::Animation { frame: 2, paused: true });
+        let u = world.units().get(id).unwrap();
+        assert_eq!((u.physical_model.frame, u.complex.mAnimationTime), (2, 0));
+        assert!(u.complex.mIsAnimationPaused);
+    }
 
     #[derive(Default)]
     struct Rec {

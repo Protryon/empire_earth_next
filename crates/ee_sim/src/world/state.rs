@@ -115,8 +115,6 @@ pub struct World {
     pub(crate) teams: std::sync::Arc<crate::app::teams::Teams>,
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
     pub(crate) formations: crate::formations::units::FormationStore,
-    /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
-    pub(crate) rmap_generators: crate::rmap::object::GeneratorCatalog,
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
@@ -222,7 +220,6 @@ impl Default for World {
             sight_updates_enabled: true,
             teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),
-            rmap_generators: Default::default(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             collision_period: 1,

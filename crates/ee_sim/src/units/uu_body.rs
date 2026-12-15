@@ -1566,8 +1566,9 @@ pub mod game {
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
+            use crate::units::rec::{self, UnitKey};
             if let Some(complex) =
-                crate::units::rec::with_complex_unit(unit, |u| (u.unit.mHitPoints > 0).then(|| u.as_handle())).flatten()
+                rec::with_unit(UnitKey::ComplexOf(unit), |u| (u.unit.mHitPoints > 0).then(|| u.as_handle())).flatten()
             {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::default(),

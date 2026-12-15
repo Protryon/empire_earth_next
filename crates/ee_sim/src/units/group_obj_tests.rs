@@ -21,6 +21,7 @@ struct Path {
 
 #[derive(Default)]
 struct World {
+    areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
@@ -40,7 +41,7 @@ struct World {
     selections: [u64; 2],
     viewed: u64,
     acks: (i32, i32),
-    upgrade_values: (i32, i32, i32, i64),
+    upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     selected_viewed: u64,
@@ -90,17 +91,15 @@ impl PathLayout for TestLayout {
 }
 
 impl GroupRecords for World {
+    fn fill_members(&self, _player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+        let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
+        crate::units::ffi::SelectedMembers::unrecorded(members)
+    }
     type Layout<'a> = TestLayout;
     fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
         TestLayout(units.len())
     }
 
-    fn class_count(&self) -> u64 {
-        2
-    }
-    fn player_upgrades(&self, _player: u64) -> &[u64] {
-        &[0, 0x900]
-    }
     fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
         self.slot_reads.set(self.slot_reads.get() + 1);
         PlayerGroupSlots {
@@ -117,9 +116,6 @@ impl GroupRecords for World {
     }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
-    }
-    fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
-        self.upgrade_values
     }
     fn member_by_id(&self, id: u32) -> u64 {
         self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
@@ -253,14 +249,14 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn fill_members(&mut self, _player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect()
-    }
-    fn clear_area_outlines(&mut self) {
-        self.log.push("clear outlines".into());
+    fn clear_area_outlines_if_shown(&mut self) {
+        if std::mem::take(&mut self.areas_shown) {
+            self.log.push("clear outlines".into());
+        }
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
+        self.areas_shown = true;
     }
     fn area_effect_radius(&mut self, _template: i64) -> f32 {
         2.0
@@ -832,8 +828,16 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
 }
 
 impl crate::units::selection::UpgradesHost for World {
-    fn init_upgrade(&mut self, _upgrade: u64) {
-        self.upgrade_values = (20, 30, 0, 7);
+    fn refresh_next(
+        &mut self,
+        _player: u64,
+        cursor: &mut crate::units::selection::UpgradeCursor,
+    ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
+        cursor.advance(2, &[0, 0x900])?;
+        let old = self.upgrade_values;
+        self.upgrade_values =
+            crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
+        Some((old, self.upgrade_values))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.log.push(format!("hp {unit:#x} {value}"));
@@ -857,7 +861,7 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     let other = w.unit(0x20, 2, 9, 0);
     let _ = other;
     // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
-    w.upgrade_values = (10, 10, 0, 7);
+    w.upgrade_values = crate::units::selection::UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
     assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
     // Unchanged class values need no rescaling.

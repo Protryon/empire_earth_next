@@ -328,6 +328,33 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
 }
 
 #[test]
+fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
+    use super::view::{PlayerSlots, PlayerUnitScan};
+
+    #[derive(Default)]
+    struct Scan(Vec<(usize, Vec<u32>)>);
+    impl PlayerUnitScan for Scan {
+        fn player<'a>(&mut self, _: &'a crate::World, slot: usize, units: impl Iterator<Item = UnitView<'a>>) {
+            self.0.push((slot, units.map(|u| u.id()).collect()));
+        }
+    }
+
+    let mut f = fixture();
+    f.world.rts.mPlayers.swap(0, 1);
+    let world = WorldView::fixture(&f.world);
+    crate::world::game_hooks::with_world(|arena| {
+        let run = |slots: PlayerSlots, first| {
+            let mut scan = Scan::default();
+            assert!(slots.scan_in(arena, &world, first, &mut scan));
+            scan.0
+        };
+        assert_eq!(run(PlayerSlots::Published, 0), [(0, vec![0x0100_0001, 0x0100_0002])]);
+        assert!(run(PlayerSlots::Published, 1).is_empty());
+        assert_eq!(run(PlayerSlots::Installed, 1), [(1, vec![0x0100_0001, 0x0100_0002])]);
+    });
+}
+
+#[test]
 fn players_world_map_and_tiles() {
     let f = fixture();
     let t = read_token();
@@ -620,6 +647,13 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
     // Follow links across multiple hops with no global world installed.
     assert_eq!(uv.next().map(|u| u.handle()), Some(next_handle));
+    assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    // Generations can coincide in different worlds. The linked view belongs to the first arena.
+    let mut other = crate::World::new();
+    other.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (same_id, _) = other.units_mut().insert(Box::new(Unit::new(true)), false);
+    assert_eq!(same_id, next_id);
+    assert!(uv.next_in(&other).is_none());
     assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
     assert_eq!(uv.player().map(|p| p.id()), Some(2));
     assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(5));

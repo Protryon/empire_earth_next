@@ -82,45 +82,53 @@ pub fn line_of_sight(u: &UnitView) -> f32 {
     base + u.sight()
 }
 
-/// [`position`] of a unit handle.
-pub fn position_of(unit: u64) -> [f32; 3] {
+/// The source, its tile, and any second endpoint are resolved in the same arena.
+/// Keep callbacks outside this read.
+fn geometry<R>(unit: u64, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
+    if unit == 0 {
+        return None;
+    }
     crate::world::game_hooks::with_world(|world| {
-        let u = UnitView::from_world_handle(world, unit).expect("a live unit");
-        position_in(world, &u)
+        let source = UnitView::from_world_handle(world, unit)?;
+        project(world, &source)
     })
 }
 
-/// Resolve tile height from the same world as the unit.
-pub(crate) fn position_in(world: &crate::World, u: &UnitView) -> [f32; 3] {
-    if u.is_complex() {
-        return u.location();
-    }
-    let (x, y) = u.tile_xy();
-    tile_position(x, y, u.tile_in(world).map_or(0.0, |t| t.height()))
+pub fn position_of(unit: u64) -> [f32; 3] {
+    geometry(unit, |_, source| Some(position(source))).expect("a live unit")
 }
 
-/// [`distance_squared_to_unit`] of two handles.
 pub fn distance_squared_to_unit_of(complex: u64, other: u64) -> f32 {
-    pair_distance(complex, other, distance_squared_to_unit).expect("live units")
-}
-
-/// Resolve both handles and any linked complex unit against the same arena.
-fn pair_distance(a: u64, b: u64, distance: fn(&crate::World, &UnitView, &UnitView) -> f32) -> Option<f32> {
-    crate::units::rec::with_world_unit(a, |w, id, _| {
-        let first = UnitView::from_world_id(w, id)?;
-        let second = UnitView::from_world_handle(w, b)?;
-        Some(distance(w, &first, &second))
-    })?
+    geometry(complex, |world, source| {
+        let target = UnitView::from_world_handle(world, other)?;
+        Some(distance_squared_to_unit(world, source, &target))
+    })
+    .expect("live units")
 }
 
 /// Squared distance between two complex units.
 pub(crate) fn complex_distance(a: u64, b: u64) -> Option<f32> {
-    pair_distance(a, b, |_, first, second| distance_squared_to(first, second))
+    geometry(a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complex_key_rejects_a_reused_part_slot() {
+        use crate::world::unit::UnitKey;
+        let mut world = crate::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (part, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
+        let key = UnitKey::ComplexOf(handle);
+        assert_eq!(key.resolve(&world).unwrap().0, part);
+        world.units_mut().remove(part);
+        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        assert_ne!(part, replacement);
+        assert!(key.resolve(&world).is_none());
+    }
 
     #[test]
     fn pair_lookup_checks_both_handles_and_allows_self() {

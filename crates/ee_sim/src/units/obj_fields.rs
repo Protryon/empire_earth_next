@@ -128,7 +128,7 @@ pub struct DoppelgangerView<'a> {
 }
 
 impl<'a> DoppelgangerView<'a> {
-    fn new(world: &'a crate::World, id: DoppelgangerId) -> Option<Self> {
+    pub fn new(world: &'a crate::World, id: DoppelgangerId) -> Option<Self> {
         Some(Self { object: world.doppelganger(id)?, world })
     }
 
@@ -154,9 +154,19 @@ impl<'a> DoppelgangerView<'a> {
     }
 }
 
-pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(DoppelgangerView<'_>) -> R) -> Option<R> {
-    let id = doppelganger_id(handle)?;
-    crate::world::game_hooks::with_world(|w| DoppelgangerView::new(w, id).map(f))
+impl DoppelgangerObj {
+    pub fn complex_fields(&self) -> Option<&EeUnitsComplexDopFields> {
+        self.base.mIsComplex.then_some(&self.complex)
+    }
+
+    pub fn hit_points(&self) -> i32 {
+        self.complex_fields().map_or(-1, |c| c.mPackedHitPoints & i32::MAX)
+    }
+
+    /// Simple images are always built. Complex images store the flag in bit 31.
+    pub fn is_built(&self) -> bool {
+        self.complex_fields().is_none_or(|c| c.mPackedHitPoints < 0)
+    }
 }
 
 /// Rust-owned `EEGhostUnit` (its record, then its transformation).
@@ -176,18 +186,6 @@ impl Default for GhostObj {
 /// checked, None for 0 or a handle that never named one.
 pub fn ghost_id(handle: u64) -> Option<GhostId> {
     GhostId::from_raw(handle)
-}
-
-/// Register a fully initialized placement record before invoking media callbacks.
-#[cfg(not(test))]
-pub(crate) fn new_ghost(kind: usize, player: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let mut obj = GhostObj::default();
-        obj.reset();
-        obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-        obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
-        w.register_ghost(obj).to_raw()
-    })
 }
 
 /// A drawing slot follows placement order. A saved handle must still name
@@ -309,6 +307,24 @@ mod tests {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
         assert!(g.mPlayer.is_null() && g.mUnitClass.is_none() && d.mModel.is_null());
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
+    }
+
+    #[test]
+    fn remembered_build_state_is_a_copy_and_ignores_the_tail_on_simple_images() {
+        let mut world = crate::World::new();
+        let id = world.register_doppelganger(DoppelgangerObj::default());
+        let saved = world.doppelganger_mut(id).unwrap();
+        saved.complex.mPackedHitPoints = 18;
+        assert!(saved.is_built());
+        assert_eq!(saved.hit_points(), -1);
+        saved.base.mIsComplex = true;
+        let initial = *DoppelgangerView::new(&world, id).unwrap().object;
+        world.doppelganger_mut(id).unwrap().complex.mPackedHitPoints |= i32::MIN;
+        let refreshed = DoppelgangerView::new(&world, id).unwrap();
+        assert!(!initial.is_built());
+        assert_eq!(initial.hit_points(), 18);
+        assert!(refreshed.object.is_built());
+        assert_eq!(refreshed.object.hit_points(), 18);
     }
 
     #[test]

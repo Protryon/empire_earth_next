@@ -313,11 +313,14 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn is_air_base(&mut self, unit: u64) -> bool {
         self.record(Trace::IsAirBase, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32 {
-        self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32
-    }
-    fn tile_level(&mut self, unit: u64, tile: u64) -> i8 {
-        self.record(Trace::TileLevel, unit, tile, 0, 0, &mut [0.0; 4]) as i8
+    fn water_level(&mut self, unit: u64) -> Option<i8> {
+        let tile = self.unit_tile(unit);
+        if tile == 0 {
+            return None;
+        }
+        let terrain = self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32;
+        crate::units::cu_misc::water_or_space(terrain)
+            .then(|| self.record(Trace::TileLevel, unit, tile, 0, 0, &mut [0.0; 4]) as i8)
     }
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::ComplexUnit, unit, other, 0, 0, &mut [0.0; 4]) as u64
@@ -616,8 +619,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
-    fn set_placed_model(&mut self, unit: u64, model: u64) {
+    fn set_scaled_model(&mut self, unit: u64, model: u64) {
         self.record(Trace::SetPlacedModel, unit, model, 0, 0, &mut [0.0; 4]);
+        self.record(Trace::SetTileScale, unit, 0, 0, 0, &mut [0.; 4]);
     }
     fn dereference_sound(&mut self, unit: u64) {
         self.record(Trace::DereferenceSound, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -770,12 +774,17 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn part_load_buttons(&mut self, part: u64) {
         self.record(Trace::PartLoadButtons, 0, part, 0, 0, &mut [0.0; 4]);
     }
-    fn set_animation_model(&mut self, unit: u64) {
+    fn set_animation_model(&mut self, unit: u64, frame: u32) {
         self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4]);
+        self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame));
     }
-    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64)) {
+    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool) {
         let (graphic, part) = graphic_part;
         self.record(Trace::SetPartModel, unit, graphic, part, 0, &mut [0.0; 4]);
+        self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame));
+        use crate::units::cu_records::{Change, Field};
+        self.write_record(unit, Change::Field(Field::ClearAnimationTime));
+        self.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
     }
     fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
         self.record(Trace::ModelSound1, 0, graphic, part, 0, &mut [0.0; 4]) as u64
@@ -800,9 +809,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn add_generated_effect(&mut self, unit: u64, effect: u64) {
         self.record(Trace::AddGeneratedEffect, unit, effect, 0, 0, &mut [0.; 4]);
-    }
-    fn set_tile_scale(&mut self, unit: u64) {
-        self.record(Trace::SetTileScale, unit, 0, 0, 0, &mut [0.; 4]);
     }
     fn set_height_at_point(&mut self, unit: u64, p: [f32; 3]) {
         self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);

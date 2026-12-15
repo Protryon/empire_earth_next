@@ -235,6 +235,8 @@ pub trait PathLayout {
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    /// Compute accepted positions while the source units still belong to this selection.
+    fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
     /// Resolve a player-local world ID, preserving the high player byte.
@@ -251,14 +253,11 @@ pub trait GroupRecords {
     }
     fn snapshot(&self, unit: u64) -> GroupUnit;
     fn keeps(&self, test: u32, unit: u64) -> bool;
-    fn class_count(&self) -> u64;
-    fn player_upgrades(&self, player: u64) -> &[u64];
     /// Published player handles in save order, including zero for an empty slot.
     fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
     fn current_selection(&self) -> Option<(u64, u64)>;
-    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64);
     fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
             let group = groups.get_raw(handle).expect("live group handle");
@@ -376,10 +375,8 @@ pub trait GroupHost {
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// `ee_units_fill_members` and its capture (TEST ONLY)
-    fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
-    /// `gWorld.mMap->ClearU1955DC()`
-    fn clear_area_outlines(&mut self);
+    /// Clear the active map once, consuming the prior draw before clearing.
+    fn clear_area_outlines_if_shown(&mut self);
     /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
     /// `gAEManager.mTemplates[template]->mRadius`
@@ -886,7 +883,7 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
             FormationMember {
                 unit,
                 location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
-                position: super::unit_geom::position_in(world, &view),
+                position: super::unit_geom::position(&view),
                 max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
                 inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
             }
@@ -1640,8 +1637,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     }) else {
         return;
     };
-    let found = building.map(|(kind, scale, template)| (kind, scale * h.area_effect_radius(template)));
-    if let Some((unit_type, radius)) = found {
+    if let Some((unit_type, scale, template)) = building {
+        let radius = scale * h.area_effect_radius(template);
         let mut areas = Vec::new();
         let mut continents = Vec::new();
         for other in h.player_units(player) {
@@ -1671,12 +1668,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
             });
         }
         h.area_outlines(&areas, &continents);
-    }
-    // Publish after drawing, or clear the flag before a clearing callback can re-enter.
-    let shown = found.is_some();
-    let was_shown = with_groups_mut(|w| std::mem::replace(&mut w.groups_mut().areas_shown, shown));
-    if was_shown && !shown {
-        h.clear_area_outlines();
+    } else {
+        h.clear_area_outlines_if_shown();
     }
 }
 
@@ -1796,14 +1789,13 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     if sort == 0 {
         sort_units(h, selection);
     }
-    let (player, ids) = h.inspect(|world, records| {
+    let taken = h.inspect(|world, records| {
         let groups = world.groups();
         let group = groups.get_raw(raw_of(selection)).expect("live group handle");
         let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
-        (group.player, ids)
+        records.fill_members(group.player, &ids, slot)
     });
-    let taken = h.fill_members(player, &ids, slot);
-    for k in taken {
+    for k in taken.finish() {
         let unit = unit_at(selection, k as usize);
         let old = h.unit(unit).active_group;
         if old != 0 {
