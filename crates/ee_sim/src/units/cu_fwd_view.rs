@@ -690,11 +690,13 @@ impl UnitLife for LiveUnit {
             // Recheck the next slot after release, which can retire the unit.
             let selected = super::player_units::UnitQuery::Unit(self.0).read(|world, unit| {
                 let id = world.shared.camera.unit(slot);
-                (world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64 == unit).then(|| world.shared.clone())
+                (super::ffi::UnitLookup::Live.resolve_in(world, id) as u64 == unit).then(|| world.shared.clone())
             });
             if let Some(Some(owner)) = selected {
                 owner.camera.release(slot, |id| {
-                    let held = crate::units::ffi::UnitLookup::Live.resolve(id);
+                    let held = super::player_units::UnitQuery::Unit(self.0)
+                        .read(|world, _| super::ffi::UnitLookup::Live.resolve_in(world, id))
+                        .unwrap_or(0);
                     if held != 0 {
                         unit_dereference(held as u64);
                     }

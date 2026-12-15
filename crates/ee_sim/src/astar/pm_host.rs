@@ -246,20 +246,10 @@ fn unit_id(h: u64) -> u32 {
     id
 }
 
-#[cfg(not(test))]
-fn resolve(id: u32) -> u64 {
-    if id == u32::MAX {
-        0
-    } else {
-        // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
-        // nodes kept the pointer)
-        crate::units::ffi::UnitLookup::Held.resolve(id) as u64
-    }
-}
-
-#[cfg(test)]
-fn resolve(_id: u32) -> u64 {
-    0
+fn resolve(world: &crate::World, id: u32) -> u64 {
+    // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
+    // nodes kept the pointer)
+    crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
 }
 
 #[cfg(not(test))]
@@ -394,7 +384,11 @@ impl PathUnits for PathServices {
         unit_id(unit)
     }
     fn resolve_unit(&mut self, id: u32) -> u64 {
-        resolve(id)
+        if id == u32::MAX {
+            0
+        } else {
+            read_world(|w| resolve(w, id))
+        }
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(unit, add)
@@ -601,6 +595,23 @@ mod tests {
         assert!(neighbors(&world, sub as Obj).contains(&99));
         assert_eq!(neighbors(&world, sub as Obj)[0], 99);
         assert!(neighbors(&crate::World::new(), sub as Obj).is_empty());
+    }
+
+    #[test]
+    fn path_unit_resolution_keeps_held_entries_only_in_their_own_world() {
+        let mut a = crate::World::new();
+        let mut b = crate::World::new();
+        a.unit_ids.register(7, 0x1100);
+        b.unit_ids.register(7, 0x2200);
+        assert_eq!(resolve(&a, u32::MAX), 0);
+        assert_eq!(resolve(&a, 7), 0x1100);
+        assert_eq!(resolve(&b, 7), 0x2200);
+        assert!(a.unit_ids.unregister(7, 0x1100));
+        assert_eq!(resolve(&a, 7), 0x1100);
+        assert_eq!(resolve(&b, 7), 0x2200);
+        assert!(!a.unit_ids.unregister(7, 0x1100));
+        assert_eq!(resolve(&a, 7), 0);
+        assert_eq!(resolve(&b, 7), 0x2200);
     }
     #[test]
     fn the_distance_is_the_truncated_root() {

@@ -304,7 +304,10 @@ impl PlaceHost for Game<'_> {
         Owner::Slot(0).read(|_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
-        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
+        if id == crate::units::host::EE_UNIT_ID_NONE {
+            return 0;
+        }
+        pw::Grid.read(|world, _| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64).unwrap_or(0)
     }
     fn world_unit(&mut self, id: u32) -> u64 {
         crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()

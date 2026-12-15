@@ -30,7 +30,7 @@ impl UnitIds {
         ids
     }
 
-    pub(super) fn register(&mut self, id: u32, unit: usize) {
+    pub(crate) fn register(&mut self, id: u32, unit: usize) {
         if let Some(old) = self.live.insert(id, unit) {
             if old != 0 && old != unit {
                 self.shadowed.push((id, old));
@@ -38,7 +38,7 @@ impl UnitIds {
         }
     }
 
-    pub(super) fn unregister(&mut self, id: u32, unit: usize) -> bool {
+    pub(crate) fn unregister(&mut self, id: u32, unit: usize) -> bool {
         self.shadowed.retain(|&entry| entry != (id, unit));
         if self.live.get(&id) == Some(&unit) {
             self.live.remove(&id);
@@ -70,12 +70,6 @@ impl UnitIds {
 #[cfg(test)]
 pub fn ee_units_register(id: u32, unit: *mut c_void) {
     crate::world::game_hooks::with_world_mut(|w| w.unit_ids.register(id, unit as usize));
-}
-
-/// The first FreeNode invalidates the unit. The last one releases its deferred entry.
-#[cfg(test)]
-pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_ids.unregister(id, unit as usize))
 }
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.
@@ -366,48 +360,111 @@ mod tests {
 
     #[test]
     fn the_world_registry_round_trips() {
+        let mut world = crate::World::new();
         let id = 0xfe00_0042;
-        let unit = 0x1000usize as *mut c_void;
-        assert_eq!(UnitLookup::Live.resolve(id), 0);
-        ee_units_register(id, unit);
-        assert_eq!(UnitLookup::Live.resolve(id), unit as usize);
-        assert!(!ee_units_unregister(id, 0x2000usize as *mut c_void));
-        assert!(ee_units_unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve(id), 0);
+        let unit = 0x1000usize;
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        world.unit_ids.register(id, unit);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), unit);
+        assert!(!world.unit_ids.unregister(id, 0x2000));
+        assert!(world.unit_ids.unregister(id, unit));
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
     }
 
     #[test]
     fn a_referenced_unit_resolves_after_invalidation_until_it_is_freed() {
+        let mut world = crate::World::new();
         let id = 0xfe00_0044;
-        let unit = 0x5000usize as *mut c_void;
-        ee_units_register(id, unit);
-        assert_eq!(UnitLookup::Held.resolve(id), unit as usize);
+        let unit = 0x5000usize;
+        world.unit_ids.register(id, unit);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
         // the invalidation's FreeNode: out of the registry, still referenced (a path node, an active list)
-        assert!(ee_units_unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve(id), 0);
-        assert_eq!(UnitLookup::Held.resolve(id), unit as usize);
+        assert!(world.unit_ids.unregister(id, unit));
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
         // the freeing FreeNode: the last reference went
-        assert!(!ee_units_unregister(id, unit));
-        assert_eq!(UnitLookup::Held.resolve(id), 0);
+        assert!(!world.unit_ids.unregister(id, unit));
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), 0);
     }
 
     #[test]
     fn a_unit_whose_id_is_taken_over_resolves_while_the_world_clears() {
+        let mut world = crate::World::new();
         let id = 0xfe00_0043;
-        let (old, new) = (0x3000usize as *mut c_void, 0x4000usize as *mut c_void);
-        ee_units_register(id, old);
-        ee_units_register(id, new); // a loaded unit takes the id while the old one lives
-        assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        let (outgoing, slots) = with_world_mut(|w| set_clearing_in(w, true));
-        assert_eq!(UnitLookup::Live.resolve(id), old as usize);
-        ee_units_register(id, new); // the same unit again: nothing new shadowed
-        assert!(!ee_units_unregister(id, old)); // the old one freed: the entry stays the new one's
-        assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        let (current, after) = with_world_mut(|w| set_clearing_in(w, false));
+        let (old, new) = (0x3000usize, 0x4000usize);
+        world.unit_ids.register(id, old);
+        world.unit_ids.register(id, new); // a loaded unit takes the id while the old one lives
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        let (outgoing, slots) = set_clearing_in(&mut world, true);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), old);
+        world.unit_ids.register(id, new); // the same unit again: nothing new shadowed
+        assert!(!world.unit_ids.unregister(id, old)); // the old one freed: the entry stays the new one's
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        let (current, after) = set_clearing_in(&mut world, false);
         assert_eq!(slots, after);
         assert!(std::sync::Arc::ptr_eq(&outgoing, &current));
-        assert!(ee_units_unregister(id, new));
-        assert_eq!(UnitLookup::Live.resolve(id), 0);
+        assert!(world.unit_ids.unregister(id, new));
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+    }
+
+    #[test]
+    fn independent_worlds_isolate_shadowing_invalid_ids_and_deferred_releases() {
+        use crate::units::host::EE_UNIT_ID_NONE;
+        let mut a = crate::World::new();
+        let mut b = crate::World::new();
+        let id = 42;
+
+        a.unit_ids.register(EE_UNIT_ID_NONE, 0xdead);
+        b.unit_ids.register(EE_UNIT_ID_NONE, 0xbeef);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, EE_UNIT_ID_NONE), 0);
+
+        a.unit_ids.register(id, 0x1100);
+        b.unit_ids.register(id, 0x2100);
+        a.unit_ids.register(id, 0x1200);
+        b.unit_ids.register(id, 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+
+        set_clearing_in(&mut a, true);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1100);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1100);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+
+        set_clearing_in(&mut b, true);
+        assert!(!a.unit_ids.unregister(id, 0x1100));
+        set_clearing_in(&mut a, false);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2100);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2100);
+
+        assert!(!b.unit_ids.unregister(id, 0x2100));
+        set_clearing_in(&mut b, false);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+
+        assert!(a.unit_ids.unregister(id, 0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+
+        assert!(b.unit_ids.unregister(id, 0x2200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
+
+        assert!(!a.unit_ids.unregister(id, 0x1200));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+
+        assert!(!b.unit_ids.unregister(id, 0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0);
     }
 
     #[test]
