@@ -18,21 +18,22 @@ impl ActionHost for Host {
         crate::screens::game_actions_ffi::run_minimap(action);
     }
 
+    fn run(&mut self, action: Action, camera: &ee_sim::world::camera_targets::CameraTargets) {
+        game::with_fields(action, |r| crate::screens::game_actions_ffi::ee_screens_ga_run(r, camera))
+            .expect("running an unavailable game action");
+    }
+
     fn call(&mut self, op: u32, action: Action) -> u32 {
         if let Some(r) = crate::screens::ui_calls::action(&mut crate::screens::game_cpp::Ffi, op) {
             return r;
         }
         use crate::screens::actions::{
-            EE_SCREENS_ACTION_DEREFERENCE, EE_SCREENS_ACTION_REFERENCE, EE_SCREENS_ACTION_RUN, EE_SCREENS_ACTION_UNDO,
+            EE_SCREENS_ACTION_DEREFERENCE, EE_SCREENS_ACTION_REFERENCE, EE_SCREENS_ACTION_UNDO,
             EE_SCREENS_ACTION_UNDOABLE,
         };
         match op {
             EE_SCREENS_ACTION_REFERENCE => game::retain(action),
             EE_SCREENS_ACTION_DEREFERENCE => game::release(action),
-            EE_SCREENS_ACTION_RUN => {
-                game::with_fields(action, crate::screens::game_actions_ffi::ee_screens_ga_run)
-                    .expect("running an unavailable game action");
-            }
             // Game actions are constructed non-undoable. Editor undo and redo
             // commands are separate queued actions, never history entries.
             EE_SCREENS_ACTION_UNDO | EE_SCREENS_ACTION_UNDOABLE => {}
@@ -74,8 +75,8 @@ pub fn ee_screens_actions_undo() -> i32 {
 }
 
 /// `EEUserInterface::Redo`: 0, or 7 when there is nothing to redo.
-pub fn ee_screens_actions_redo() -> i32 {
-    ACTIONS.redo(&mut Host)
+pub fn ee_screens_actions_redo(camera: &ee_sim::world::camera_targets::CameraTargets) -> i32 {
+    ACTIONS.redo(&mut Host, camera)
 }
 
 /// `EEUserInterface::ClearQueue`: releases every action of a queue (0 the action queue, 1 the undo list, 2 the redo

@@ -156,7 +156,7 @@ pub(super) fn class_has_action(class: u64, action: i32) -> bool {
 
 /// Read-only questions for the goal host.
 #[derive(Clone, Copy)]
-enum Query {
+pub(super) enum Query {
     ClassAction(u64, i32),
     FindAction(i32),
     InteriorTile(i32, i32),

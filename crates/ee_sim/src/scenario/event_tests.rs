@@ -192,6 +192,9 @@ impl EvHost for Fake {
     fn capturing(&mut self) -> bool {
         self.capture
     }
+    fn record(&self, tag: u32) -> Record {
+        Record::for_recording(tag, Default::default())
+    }
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
         if let Some(row) = self.next_event.take() {

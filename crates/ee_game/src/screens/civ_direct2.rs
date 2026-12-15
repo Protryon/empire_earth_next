@@ -19,13 +19,6 @@ fn player_handle(index: i64) -> u64 {
     crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
 }
 
-/// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
-/// type, else 0.
-pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
-    let v = crate::tech_tree::host::world_variant();
-    ee_sim::app::unit_sets::variant_factor(kind as u32, &v.mSets, &v.mFactors)
-}
-
 /// `unit->SightOnHere()`.
 pub(crate) fn civh_sight_on(unit: usize) {
     // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
@@ -241,10 +234,6 @@ pub(crate) fn cbh_send_server(message: usize) {
     Ffi.send_to_server(message);
 }
 
-pub(crate) fn cbh_message_execute(message: usize) {
-    Ffi.message_execute(message);
-}
-
 pub(crate) fn cbh_message_release(message: usize) {
     Ffi.message_dereference(message);
 }
@@ -260,10 +249,6 @@ pub(crate) fn cbh_post_action(action: usize) {
 
 pub(crate) fn cbh_action_release(action: usize) {
     Ffi.action_dereference(action);
-}
-
-pub(crate) fn civf_execute(message: usize) {
-    Ffi.message_execute(message);
 }
 
 pub(crate) fn civf_release(message: usize) {
@@ -284,11 +269,6 @@ fn civ_name(civ: usize) -> Vec<u8> {
 
 /// `EEShimOut(out, civ->mName)`.
 pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
-    shim_out(o, &civ_name(civ));
-}
-
-/// `EEShimOutC(out, (const char*)civ->mName)`.
-pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
     shim_out(o, &civ_name(civ));
 }
 
@@ -496,7 +476,7 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     if p == 0 {
         return;
     }
-    let up = crate::screens::civ_direct::civc_class_upgrade(p, kind);
+    let up = ee_sim::units::player_upgrades::at(p as u64, kind as i32 as usize) as usize;
     crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
 }
 

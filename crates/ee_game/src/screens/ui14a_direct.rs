@@ -763,9 +763,11 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
-    use ee_sim::netmsg::bodies::MsgHost;
+    use ee_sim::units::{group_host::GameGroups, group_obj::GroupHost};
     let player = es_direct::current_player();
-    crate::gamecpp::msg_host::Network.inspect(|view| i64::from(view.price(player, resource as i32, buy)))
+    GameGroups.inspect(|world, _| {
+        i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(world, player, resource as i32, buy))
+    })
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
@@ -1049,7 +1051,10 @@ pub(crate) fn cancel_command() {
 
 /// A missed pick still sends the no-target action. A drag retains the original world
 /// height for the arrow and rechecks the target beneath the press on release.
-pub(crate) fn update_command(form: *mut c_void, begin: bool) {
+pub(crate) fn update_command(
+    form: *mut c_void,
+    begin: Option<&std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>>,
+) {
     use crate::iced_ui::{hud::CTL_COMMAND_UNITS, hud_model};
     use crate::screens::{command_units::gesture::Gesture, cu_direct as cu, hud_views, input_direct, obj_direct};
     let at = crate::gamecpp::msg_direct::mouse_position();
@@ -1061,13 +1066,13 @@ pub(crate) fn update_command(form: *mut c_void, begin: bool) {
             |a| cu::execute_fields(a, point, ee_base::input::ffi::keyboard_modifiers(), angle, dragged),
         );
     };
-    if begin {
+    if let Some(camera) = begin {
         let Some(point) = cu::point_at(at) else {
             execute(None, None, false);
             return;
         };
         if drag.slot.is_none() {
-            drag = Gesture::new(CTL_COMMAND_UNITS, obj_direct::view_rect());
+            drag = Gesture::new(CTL_COMMAND_UNITS, obj_direct::view_rect(), camera);
         }
         drag.begin(at, point, hud_views::selection_takes_facing());
     } else if input_direct::mouse_right_just_unpressed() {
@@ -1088,7 +1093,9 @@ pub(crate) fn update_command(form: *mut c_void, begin: bool) {
     } else if !input_direct::mouse_right_down() {
         drag.cancel();
     } else if drag.can_face {
-        let target = cu::ground(at, drag.point.z);
+        let Some(target) = drag.projected_target(at) else {
+            return;
+        };
         drag.update(at, target, obj_direct::window_size(false) as f32);
     }
     hud_model::publish_drag(drag);

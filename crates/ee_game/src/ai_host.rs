@@ -59,7 +59,7 @@ impl ee_sim::ai::units_command::CommandExecutor for Commands {
     fn set_diplomacy(&self, order: ee_sim::units::player_diplomacy::WorldStance) {
         order.apply(crate::gamecpp::minimap::redraw_if_installed);
     }
-    fn execute(&self, m: &Message, slot: u8) {
+    fn execute(&self, m: &Message, slot: u8, shared: &ee_sim::world::game_hooks::SharedWorld) {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
         if !matches!(m.values().len(), 0..=5 | 7) {
             return;
@@ -79,7 +79,7 @@ impl ee_sim::ai::units_command::CommandExecutor for Commands {
         if slot != 0 {
             crate::lle::nemsg::set_originating_slot(message, slot);
         }
-        crate::lle::nemsg::execute(message);
+        crate::lle::nemsg::execute(message, shared);
         crate::lle::nemsg::release(message);
     }
 }

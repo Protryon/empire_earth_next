@@ -1,6 +1,7 @@
 //! Entry points for the civilization builder, file application, and area effects.
 
 use core::ffi::c_void;
+use ee_sim::world::game_hooks::{LoadPhase, LoadQueue};
 
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
@@ -152,12 +153,15 @@ pub fn ee_screens_aes_save(records: &AreaRecords, file: *mut c_void) {
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub fn ee_screens_aes_load(records: std::sync::Arc<AreaRecords>, file: *mut c_void) -> i32 {
+pub fn ee_screens_aes_load(records: std::sync::Arc<AreaRecords>, file: *mut c_void, fixups: &LoadQueue) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
     crate::screens::area_effect_running::load(&mut io, |state| {
-        crate::physics::after_load_rust(Box::new(move || {
-            crate::screens::area_effect_running::restore(&mut AreaFfi { records: &records }, &state);
-        }));
+        fixups.after_load(
+            LoadPhase::Restore,
+            Box::new(move || {
+                crate::screens::area_effect_running::restore(&mut AreaFfi { records: &records }, &state);
+            }),
+        );
     })
 }
 

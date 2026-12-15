@@ -389,6 +389,7 @@ pub fn complex_ptr(u: P) -> *mut core::ffi::c_void {
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
 /// also identify a dying unit still held by the caller.
 pub(crate) enum UnitKey {
+    FirstPlaced,
     Id(ee_sim::ids::UnitId),
     Handle(P),
     Active(u32),
@@ -409,6 +410,7 @@ impl UnitKey {
 
     pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
         match self {
+            Self::FirstPlaced => world.units().first_placed(),
             Self::Id(id) => world.units().get(id),
             Self::Handle(handle) => world.units().get_by_handle(handle as u64),
             Self::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
@@ -420,7 +422,9 @@ impl UnitKey {
 /// Resolve the unit and all associated records under one shared borrow.
 /// Return copied facts before any callback that might update the world.
 pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>) -> Option<R> {
-    if matches!(key, UnitKey::Handle(0)) {
+    if matches!(key, UnitKey::Handle(0))
+        || (matches!(key, UnitKey::FirstPlaced) && !ee_sim::world::game_hooks::is_installed())
+    {
         return None;
     }
     crate::sim_world::with_world(|world| {
@@ -689,9 +693,6 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
 }
 
 // ---- round 18, fork C: `gWorld`'s records (direct `WorldM` access)
-
-/// `gWorld.mUnits.mFirst`: the world's unit chain's first unit (0 for none).
-pub use super::global_objects::world_units_first;
 
 /// `&gWorld`.
 pub fn g_world() -> P {

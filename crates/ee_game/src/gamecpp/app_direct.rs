@@ -40,12 +40,6 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
-/// A goal's random continent uses the simulation's random stream and
-/// bypasses the weather system's separate query capture.
-pub(crate) fn goal_random_continent() -> u64 {
-    ee_sim::astar::cm_query::random_continent(continents(), 0)
-}
-
 /// `gContinentManager.mRecord.restore_loaded(block)`.
 pub(crate) fn continents_restore(block: &[u8]) {
     continents().restore_loaded(block);
@@ -190,12 +184,4 @@ pub(crate) fn server_migration_action() -> P {
 /// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
 pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
-}
-
-/// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
-pub(crate) fn variant_factor(unit_type: i64) -> f32 {
-    #[cfg(not(test))]
-    return crate::screens::civ_direct2::civh_variant_factor(unit_type);
-    #[cfg(test)]
-    unreachable!("the variant factor of {unit_type}: no game in the tests")
 }

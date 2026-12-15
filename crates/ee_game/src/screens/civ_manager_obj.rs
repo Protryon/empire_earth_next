@@ -48,12 +48,11 @@ pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
 
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
 pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32) -> bool {
-    let commit = &mut ee_sim::app::capture::commit;
-    let capture =
-        crate::screens::civ_capture::apply_begin(c, upgrade, player, &crate::screens::civ_capture::MANAGER, commit);
-    let result = ee_sim::tech::civ_apply::apply_upgrade(&mut Host::new(c), upgrade, player as i32);
-    if let Some(a) = capture {
-        crate::screens::civ_capture::apply_end(c, *a, result, commit);
+    let plan = ee_sim::tech::civ::UpgradePlan::prepare(upgrade);
+    let capture = super::civ_capture::apply_begin(c, upgrade, player, &plan);
+    let result = plan.apply(&mut Host::new(c), player);
+    if let (Some(a), Some(owner)) = (capture, &plan.capture) {
+        owner.commit(b"CVAP", &super::civ_capture::apply_end(c, a, result));
     }
     result
 }

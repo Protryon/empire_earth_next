@@ -197,8 +197,8 @@ impl Decisions<'_> {
 }
 
 /// One decision record emitted by MsgHost::decision.
-pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
-    if let Some(owner) = capture::active_recording() {
+pub fn capture_decision(owner: &capture::Recording, kind: u32, values: &[i64]) {
+    if owner.active() {
         owner.commit(NMDC, &payload(kind, values));
     }
 }
@@ -246,11 +246,11 @@ impl PlayerQuery for PlayerSweeps {
     type Output = Option<UnitSweep>;
 
     fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        if !w.recording.active() {
+        if !w.shared.recording.active() {
             return None;
         }
         let mut sweep =
-            UnitSweep { owner: w.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
+            UnitSweep { owner: w.shared.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
         if let Some(view) = WorldView::from_world(w) {
             sweep.players = player_decisions(w, view);
             sweep.selection = crate::units::pick_sweep::SelectionInputs::read(w, view).records(w);

@@ -748,18 +748,38 @@ impl LevelEffect {
     }
 }
 
-pub fn upgrade_targets(upgrade: EeTechCivUpgrade) -> Option<UpgradeTargets> {
-    // Rules and database tables are immutable during play. Release both
-    // guards before calling the class, sight and research services.
-    let changes =
-        find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
-    super::store::with(|store, world| {
-        let tables = &store.civ;
-        let category = tables.category(upgrade >> LEVEL_BITS)?;
-        let level = tables.lookup_level(upgrade)?;
-        let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
-        Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
-    })
+/// One application and its optional capture share the same category and unit set.
+/// Failed lookups are also recorded, with an empty target list.
+pub struct UpgradePlan {
+    pub(super) index: u32,
+    pub(super) targets: Option<UpgradeTargets>,
+    pub capture: Option<super::capture_rec::CivilizationCapture>,
+}
+
+impl UpgradePlan {
+    pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
+        // Rules and database tables are immutable during play. Release both
+        // guards before calling the class, sight and research services.
+        let changes =
+            find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
+        super::store::with(|store, world| {
+            let tables = &store.civ;
+            let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
+                let level = tables.lookup_level(upgrade)?;
+                let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
+                Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
+            });
+            Self {
+                index: upgrade & LEVEL_MASK,
+                targets,
+                capture: super::capture_rec::CivilizationCapture::begin(world),
+            }
+        })
+    }
+
+    pub fn unit_types(&self) -> &[u32] {
+        self.targets.as_ref().map_or(&[], |targets| &targets.unit_types)
+    }
 }
 
 /// `GetCategoryLevel`: false for an unknown category.

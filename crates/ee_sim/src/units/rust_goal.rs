@@ -134,7 +134,6 @@ pub struct EeUnitsGoalContext {
 pub enum GoalService<'a> {
     AppendText { buffer: usize, text: &'a str },
     AppendClassName { buffer: usize, unit: u64 },
-    RandomContinent,
     ReplaceUnit { unit: u64, class: u64 },
     FinishBuilding { building: u64 },
     RefreshGroup,
@@ -200,8 +199,6 @@ pub enum GoalOp {
     UnloadAt,
     /// `i[0]`: the space sound
     UnloadSound,
-    /// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
-    LoadUnit,
     CanLoad,
     /// `f[0..3]`: the location, `f[3..6]` the result in and out
     Boarding,
@@ -218,7 +215,6 @@ pub enum GoalOp {
     /// `i[0]`: the sound
     PlaySound,
     ReplaceClass,
-    Generate,
     /// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
     /// complex unit)
     BuildUnit,
@@ -357,8 +353,6 @@ pub enum GoalOp {
     /// sound `a`'s `Play()`
     #[cfg(test)]
     SoundPlayPlain,
-    /// `a->mWaypoints.empty()`
-    NoWaypoints,
     /// the transport class's `CanLoad(a, b)`
     TransportCanLoad,
     /// the transport class's `FindRendezvousTiles(&` the shared complex unit list (goal_more.rs) `, a, the two tiles of `text`)`
@@ -447,8 +441,6 @@ pub enum GoalOp {
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
     CreditGatherer,
-    /// the game variant's `mWorkTimeFactor` into `f[0]`
-    WorkTimeFactor,
     /// `a->SetWorkTimer(i[0])`
     SetWorkTimer,
     /// container `b`'s transport class's `FindBoardingLocation(a, b, GE3DPoint(f[0..3]), ` the point at `f[3..6])`
@@ -607,15 +599,8 @@ pub(super) enum GoalUpdate {
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        self.apply_with_service(goal).1
-    }
-    pub(super) fn apply_with_service(self, goal: u64) -> (Option<goal_obj::GoalServiceFn>, GoalEffect) {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let goals = world.goals_mut();
-            let service = goals.service;
-            let edit = if service.is_none() && matches!(self, Self::Delete) { Self::FreeSlot } else { self };
-            (service, edit.apply_in(goals, goal))
-        })
+        use goal_obj::GoalMutation;
+        (goal, self).commit().1
     }
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
@@ -1405,8 +1390,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         });
         crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
     }
-    fn random_draw(&mut self) -> f32 {
-        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
+    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let computer = unit != 0
+                && target
+                    .view()
+                    .expect("a unit handle")
+                    .player_in(target.world)
+                    .is_some_and(|p| p.has_computer_player());
+            (computer, target.world.shared.random.clone())
+        })
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -1523,16 +1516,20 @@ impl LoadHost for OpHost<'_> {
         })
     }
     fn load_unit(&mut self, unit: u64) -> LoadUnit {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(GoalOp::LoadUnit, unit, 0, &mut io);
-        LoadUnit {
-            garrison_count: io.i[0] as i32,
-            cargo_room: io.i[1] as i32,
-            hit_points: io.i[2] as i32,
-            disabled: io.i[3] != 0,
-            no_waypoints: io.i[4] != 0,
-            animation: io.i[5],
+        if unit == 0 {
+            return LoadUnit::default();
         }
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let view = target.view().expect("a unit handle");
+            let c = view.complex_fields();
+            LoadUnit {
+                garrison_count: c.mGarrisonCount,
+                cargo_room: c.mCargoRoom,
+                hit_points: view.hit_points() as i32,
+                disabled: c.mIsDisabled,
+                no_waypoints: target.unit().expect("a unit handle").waypoints.as_deref().is_none_or(|w| w.is_empty()),
+            }
+        })
     }
     fn unit_location(&mut self, unit: u64) -> [f32; 3] {
         read_unit(unit, |_, u| u.location())
@@ -1609,8 +1606,12 @@ impl LoadHost for OpHost<'_> {
     fn replace_class(&mut self, container: u64, class: i32) {
         self.op_ints(GoalOp::ReplaceClass, container, 0, &[i64::from(class)]);
     }
-    fn generate(&mut self) -> f32 {
-        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
+    fn waiting_animation(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let animation =
+                if unit == 0 { 0 } else { target.view().expect("a unit handle").complex_fields().mAnimation as i64 };
+            (animation, target.world.shared.random.clone())
+        })
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))

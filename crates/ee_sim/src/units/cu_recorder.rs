@@ -303,9 +303,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn drop_finished_goals(&mut self, unit: u64) {
         self.record(Trace::DropFinishedGoals, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool {
-        self.record(Trace::UnitDisabledUnprotected, unit, carrier, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn is_transport(&mut self, unit: u64) -> bool {
         self.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
@@ -555,9 +552,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn affecting_count(&mut self, unit: u64) -> usize {
         self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
     }
-    fn scenario_game(&mut self, unit: u64) -> bool {
-        self.record(Trace::ScenarioGame, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
+
     fn transport_class(&mut self, unit: u64) -> u64 {
         self.record(Trace::TransportClass, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
@@ -592,9 +587,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool {
         self.record(Trace::OtherIsFoundation, unit, other, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn is_foundation_now(&mut self, unit: u64) -> bool {
-        self.record(Trace::IsFoundationNow, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn add_dead_statistic(&mut self, unit: u64) -> i32 {
         self.record(Trace::AddDeadStatistic, unit, 0, 0, 0, &mut [0.0; 4]) as i32
@@ -950,9 +942,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         self.record(Trace::SightReady, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn gate_is_side_part(&mut self, unit: u64) -> bool {
-        self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::AreaTemplate) {
         let effect = self.record(Trace::CreateAreaEffect, unit, 0, i64::from(template.index), 0, &mut [0.0; 4]) as u64;

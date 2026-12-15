@@ -438,6 +438,7 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates[3] = 9;
     let second = AreaTemplate::read(&world, key, 3).unwrap();
     assert_eq!((first.index, second.index), (2, 9));
+    assert_eq!((first.variant, second.variant), (0, 0));
     assert!(std::sync::Arc::ptr_eq(&first.records, &world.shared.areas));
     assert!(std::sync::Arc::ptr_eq(&first.records, &second.records));
     world.remove_upgrade(key);

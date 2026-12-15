@@ -141,10 +141,10 @@ fn the_live_state_registers_its_contacts_and_itself() {
 fn the_live_state_is_put_back_on_the_world_unit_only() {
     use crate::units::rec::with_unit;
     use crate::world::{game_hooks::with_world_mut, Unit};
-    let unit = with_world_mut(|w| {
+    let (unit, queue) = with_world_mut(|w| {
         let mut u = Box::new(Unit::new(true));
         u.complex.mTurretAngles = vec![3., 4.];
-        w.units_mut().insert(u, false).1
+        (w.units_mut().insert(u, false).1, w.shared.fixups.clone())
     });
     let mut s = EeUnitsLiveState {
         contacts: None,
@@ -172,10 +172,13 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         let step = crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
             live_apply(world, unit, current, state, parts)
         }));
-        let post = with_world_mut(|w| step.apply(w));
-        if let Some(commit) = post.and_then(|run| run()) {
-            with_world_mut(commit);
-        }
+        queue.queue(step);
+        queue.run(|step| {
+            let post = with_world_mut(|w| step.apply(w));
+            if let Some(commit) = post.and_then(|run| run()) {
+                with_world_mut(commit);
+            }
+        });
     };
     restore(0, s.clone(), Box::new(|| panic!("stale unit")));
     assert!(with_unit(unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());

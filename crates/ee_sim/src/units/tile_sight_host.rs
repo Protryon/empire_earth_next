@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use crate::app::sight_capture::{Scope, Sight};
+use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
 use crate::units::tile_sight::{self, SightWorld};
 use crate::world::{RecordRead, WorldView};
@@ -97,7 +97,8 @@ pub(super) fn with_player(player: u64, f: impl FnOnce(&mut Game<'_>)) {
 
 pub(super) fn tile(g: &mut Game<'_>, on: bool, tile: u64, player: u64) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
-    Scope::tile(sight, player, tile, [-1, -1]).run(|| tile_sight::tile_sight(g, on, tile, player));
+    Scope::tile(sight, player, tile, [-1, -1])
+        .run(map_recording(g.world).as_deref(), || tile_sight::tile_sight(g, on, tile, player));
 }
 
 pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
@@ -107,7 +108,7 @@ pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 
         (false, true) => Sight::OwnAdd,
         (false, false) => Sight::OwnRemove,
     };
-    Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(|| {
+    Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(map_recording(g.world).as_deref(), || {
         let [x, y] = if add { at } else { [0, 0] };
         tile_sight::player_sight(g, add, shared, player, tile, x.into(), y.into());
     });
@@ -119,7 +120,7 @@ pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: boo
 
 /// A circle change and its capture share one set of arguments.
 pub(super) fn circle(g: &mut Game<'_>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
-    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(|| match sight {
+    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(map_recording(g.world).as_deref(), || match sight {
         Sight::CircleAdd | Sight::CircleRemove => {
             tile_sight::circle(g, sight == Sight::CircleAdd, x0, y0, radius, player)
         }
@@ -137,14 +138,18 @@ pub fn prepare_save(world: WorldView<'_>) {
 }
 
 pub fn fog_seen(player: u64) {
-    crate::app::sight_capture::whole(Sight::FogSeen, player, || {
-        with_player(player, |g| tile_sight::fog_or_explore(g, true, player))
+    with_player(player, |g| {
+        crate::app::sight_capture::whole(map_recording(g.world).as_deref(), Sight::FogSeen, player, || {
+            tile_sight::fog_or_explore(g, true, player)
+        })
     });
 }
 
 pub fn explore_unseen(player: u64) {
-    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || {
-        with_player(player, |g| tile_sight::fog_or_explore(g, false, player))
+    with_player(player, |g| {
+        crate::app::sight_capture::whole(map_recording(g.world).as_deref(), Sight::ExploreUnseen, player, || {
+            tile_sight::fog_or_explore(g, false, player)
+        })
     });
 }
 
@@ -192,8 +197,8 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
 
 /// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
 pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
-    Scope::near(player, [x, y], radius, shared, add).run(|| {
-        with_player(player, |game| {
+    with_player(player, |game| {
+        Scope::near(player, [x, y], radius, shared, add).run(map_recording(game.world).as_deref(), || {
             let map = game.world.and_then(|w| w.map()).map_or(0, |m| m.handle());
             let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
             crate::app::map::sight(&mut near, x, y, radius, shared, add);

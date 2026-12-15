@@ -9,7 +9,7 @@ pub const HEAD: usize = 1;
 const _: () = assert!(core::mem::align_of::<crate::world::Unit>() > HEAD);
 
 pub(super) fn first_in(units: &Units) -> usize {
-    units.handle_of_opt(units.chain_first) as usize
+    units.first_placed().map_or(0, |unit| unit.as_handle() as usize)
 }
 
 fn set_first(units: &mut Units, unit: usize) {

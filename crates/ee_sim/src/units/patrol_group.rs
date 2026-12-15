@@ -809,7 +809,7 @@ impl PatrolGroupHost for Ffi {
         try_group(group, EeUnitsPatrolGroup::snapshot).unwrap_or_default()
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_complex(id)
+        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
         crate::save_versions::EESaveHasLiveState(major, minor)

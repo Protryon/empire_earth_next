@@ -314,25 +314,25 @@ mod live {
 
         fn camera_reset(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::ResetPath);
+                camera.apply(Camera::ResetPath);
             }
         }
 
         fn camera_turn_reset(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::TurnReset);
+                camera.apply(Camera::TurnReset);
             }
         }
 
         fn camera_zoom(&mut self, level: f32) {
-            self.camera_mode();
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::SetZoom(level));
+                camera.apply(Camera::SetMode(3));
+                camera.apply(Camera::SetZoom(level));
             }
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = entry::unit_by_id(i64::from(id)) as usize;
+            let unit = crate::scenario::world_views::read_saved_unit(id as i32, |_, unit| unit as usize);
             if self.ctx.run_mut().is_some() {
                 let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
                 G::append_camera_key(key);
@@ -345,7 +345,7 @@ mod live {
 
         fn camera_mode(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::SetMode(3));
+                camera.apply(Camera::SetMode(3));
             }
         }
 
@@ -358,7 +358,9 @@ mod live {
             level: f32,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let units = [end, start].map(|id| id.map_or(0, |id| entry::unit_by_id(id.into()) as usize));
+            let units = crate::scenario::world_views::read_world(|world| {
+                [end, start].map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id) as usize))
+            });
             G::move_camera(units, [state.mEnd, state.mStart], tracking, duration as f32, level);
         }
     }

@@ -35,18 +35,6 @@ impl TraceFlags {
     }
 }
 
-/// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
-#[cfg(not(test))]
-#[allow(clippy::unnecessary_cast)] // (`c_ulong` is 64 bits off Windows)
-fn ee_ai_host_difficulty() -> u32 {
-    crate::world::view::world_options(true).mDifficulty as u32
-}
-
-#[cfg(test)]
-fn ee_ai_host_difficulty() -> u32 {
-    1
-}
-
 /// Read the trace option with the computer player's initial personality
 /// settings. Earlier probes during player setup must leave it unset.
 #[cfg(not(test))]
@@ -262,22 +250,21 @@ pub fn demand_split_on(id: u64) -> bool {
 
 /// `EECPCheats`: the game's difficulty's cheats (gameoptions.yaml ai_cheats) narrowed by EE_AI_CHEATS (player
 /// `id`'s set; 0: no player, player 1's).
-pub fn cheats(id: u64) -> i32 {
+pub fn cheats(id: u64, difficulty: u32) -> i32 {
     init();
     let mask = switches::ee_ai_switch_cheats(if id == 0 { 1 } else { id });
-    let difficulty = ee_ai_host_difficulty() as usize;
     let list = &crate::tech::civ::rules().game_options.difficulties;
-    list.get(difficulty).map_or(0, |d| d.ai_cheats) & mask
+    list.get(difficulty as usize).map_or(0, |d| d.ai_cheats) & mask
 }
 
 /// `EECPCheatOn`: whether that cheat stays on
-pub fn cheat_on(id: u64, cheat: i32) -> bool {
-    cheats(id) & cheat != 0
+pub fn cheat_on(id: u64, difficulty: u32, cheat: i32) -> bool {
+    cheats(id, difficulty) & cheat != 0
 }
 
 /// `EECPCheatNames`: the cheats that are on ("cost,reveal,..." or "none")
-pub fn cheat_names(id: u64) -> String {
-    switches::cheat_names(cheats(id))
+pub fn cheat_names(id: u64, difficulty: u32) -> String {
+    switches::cheat_names(cheats(id, difficulty))
 }
 
 #[cfg(test)]
@@ -350,6 +337,8 @@ mod tests {
         assert_eq!(stone_span(2), p.stone_span);
         assert_eq!(early_trainers(2), p.early_trainers);
         assert!(!experiment(2, "nomilitia"));
-        assert_eq!(cheats(2) & !switches::CHEAT_ALL, 0);
+        assert_eq!(cheats(2, 1) & !switches::CHEAT_ALL, 0);
+        assert_eq!(cheats(2, u32::MAX), 0);
+        assert_eq!(cheat_names(2, u32::MAX), "none");
     }
 }

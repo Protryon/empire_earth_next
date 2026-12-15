@@ -180,11 +180,11 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn post_dialog(msg: &ee_sim::scenario::elements::EESMDialogMessage) {
         exec_sc(ScCmd::PostDialog(msg));
     }
-    fn message_move(msg: &ee_sim::scenario::elements::EESMDialogMessage, facing: bool) {
-        let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID as u32) as usize;
+    fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
+        let u = unit as usize;
         let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
         let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
-        camera_move_to(u, off, true, msg.mFields.mScrollSpeed as f32, ub, off, false, 0.1, yaw, 0.0);
+        camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
     }
     fn unload_media(player: u32, unit_class: i32) {
         let pl = g_player(player as usize);

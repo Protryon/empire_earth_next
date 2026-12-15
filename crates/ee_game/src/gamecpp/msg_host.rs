@@ -42,9 +42,14 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
     true
 }
 
-pub struct Network;
-impl MsgHost for Network {
+pub struct Network<'a> {
+    pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
+}
+impl MsgHost for Network<'_> {
     type Server = P;
+    fn decision(&mut self, kind: i64, values: &[i64]) {
+        ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind as u32, values);
+    }
     fn loading_server(&mut self) -> P {
         super::globals::get!(gCommunications) as P
     }
@@ -128,7 +133,7 @@ impl MsgHost for Network {
         msg_sound(sound);
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
-        msg_body(body, message as P);
+        msg_body(body, message as P, self.shared);
     }
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
         msg_select_list(player as P, how, ids);
@@ -140,7 +145,7 @@ impl MsgHost for Network {
         msg_resource(player as P, change, resource, amount);
     }
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
-        msg_disband(player as P, unit as P, fraction);
+        msg_disband(player as P, unit as P, fraction, self.shared);
     }
     fn delete_refund(&mut self, unit: u64) {
         msg_delete_refund(unit as P);
@@ -152,7 +157,7 @@ impl MsgHost for Network {
         msg_player_act(command, player as P);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
-        msg_world_act(message as P, command);
+        msg_world_act(message as P, command, self.shared);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {
@@ -192,7 +197,7 @@ impl MsgHost for Network {
         if crate::gamecpp::gameops_direct::map_tile(0, &tile, &[]) == 0 {
             return false;
         }
-        let free_camera = crate::sim_world::shared().camera.free();
+        let free_camera = self.shared.camera.free();
         ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
             free_camera,
             player,

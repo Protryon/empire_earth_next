@@ -87,6 +87,7 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
 
 /// Read together before consulting the clock or applying any events.
 pub struct CamouflageStart {
+    pub capture: bool,
     pub id: u32,
     pub unit_type: u64,
     pub timer: u32,
@@ -118,7 +119,6 @@ pub trait StatusHost {
     /// the class's `UpdateCloakDetection(unit)`
     fn cloak_detection(&mut self, class: u64, unit: u64);
     /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
-    fn noting(&mut self) -> bool;
     fn note(&mut self, kind: u32, id: u32, words: &[u32]);
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
@@ -145,9 +145,9 @@ impl Words {
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`: the timers' events (the mini map's move only when the unit is then
 /// a cloaked enemy of the local player), then for a cloakable unit the detection and the cloak's fade.
 pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
+    let CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
     let mut note = Words(Vec::new());
-    let noting = h.noting() && ((timer & 0x7fff_ffff) > 0 || second > 0);
+    let noting = capture && ((timer & 0x7fff_ffff) > 0 || second > 0);
     note.add(timer);
     note.add(second);
     note.add(u32::from(no_vital));
@@ -192,7 +192,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     let cloaked = status.cloakable && status.cloaked;
     let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
-    if h.noting() {
+    if capture {
         let words = [
             bits(before),
             u32::from(cloaked),
@@ -431,6 +431,7 @@ mod tests {
         }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
+                capture: true,
                 id: self.rts.mUnitID,
                 unit_type: self.class.mUnitType as u64,
                 timer: self.cx.mCamouflageTimer,
@@ -465,9 +466,6 @@ mod tests {
                 self.cx.mIsCloaked = cloaked;
                 self.cx.mOpacity = opacity;
             }
-        }
-        fn noting(&mut self) -> bool {
-            true
         }
         fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));

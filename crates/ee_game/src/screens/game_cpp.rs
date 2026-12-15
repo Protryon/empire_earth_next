@@ -702,14 +702,10 @@ shims! {
     fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    fn hot_key_location(index: u32, location: &mut [f32; 3]) = es_direct::hot_key_location;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
-    fn set_camera_following(following: bool) = es_direct::set_camera_following;
-    fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
-    fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
-    fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
+    fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
     fn spec_delete_file(spec: usize) -> i32 = fs_direct::spec_delete_file;
     fn spec_create(spec: usize) = fs_direct::spec_create;
     fn spec_fopen_append(spec: usize) -> i32 = fs_direct::spec_fopen_append;
@@ -754,7 +750,7 @@ shims! {
     fn civ_request_new() -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
-    fn message_execute(message: usize) = crate::lle::nemsg::execute;
+    fn civ_request_execute(message: usize) = crate::gamecpp::message::civ_upgrades_requested;
     fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
     fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
@@ -1661,8 +1657,6 @@ shims! {
     fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
-    fn sh_ghosts_enter() = es_direct::ghosts_lock_enter;
-    fn sh_ghosts_leave() = es_direct::ghosts_lock_leave;
     fn sh_ghost_turns(index: u32) -> bool = ui15a_direct::sh_ghost_turns;
     fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
@@ -1773,8 +1767,6 @@ shims! {
     fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
     fn hk_target_x() -> f32 = es_direct::hk_target_x;
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
-    fn hk_units_clear() = es_direct::hk_units_clear;
-    fn hk_units_push(unit: u64) = es_direct::hk_units_push;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
     fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;
@@ -1807,7 +1799,6 @@ shims! {
     fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
-    fn cbh_message_execute(message: usize) = civ_direct2::cbh_message_execute;
     fn cbh_message_release(message: usize) = civ_direct2::cbh_message_release;
     fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
@@ -1849,8 +1840,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
-    fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
-    fn civh_variant_factor(kind: i64) -> f32 = civ_direct2::civh_variant_factor;
     fn civh_hit_points(player: i32, kind: i64, factor: f32) = civ_direct2::civh_hit_points;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
@@ -1881,8 +1870,6 @@ shims! {
     fn cu_lighting(screen: u32) -> u64 = cu_direct::cu_lighting;
     fn cu_zbuffer(screen: u32) -> u64 = cu_direct::cu_zbuffer;
     fn cu_zcompare(screen: u32) -> u64 = cu_direct::cu_zcompare;
-    fn cu_depth_range(near: f32, far: f32) = cu_direct::cu_depth_range;
-    fn cu_set_viewport_view(screen: u32) = cu_direct::cu_set_viewport_view;
     fn cu_set_zbuffer_test_only(screen: u32) = cu_direct::cu_set_zbuffer_test_only;
     fn cu_set_zcompare_less(screen: u32) = cu_direct::cu_set_zcompare_less;
     fn cu_set_ambient_white(screen: u32) = cu_direct::cu_set_ambient_white;
@@ -1895,19 +1882,6 @@ shims! {
     fn cu_transform_reset() = cu_direct::cu_transform_reset;
     fn cu_transform_yaw(yaw: f32) = cu_direct::cu_transform_yaw;
     fn cu_transform_position(x: f32, y: f32, z: f32) = cu_direct::cu_transform_position;
-    fn cu_camera_zoom() -> f32 = uit_direct::cu_camera_zoom;
-    fn cu_half_width() -> f32 = cu_direct::cu_half_width;
-    fn cu_x_center() -> f32 = cu_direct::cu_x_center;
-    fn cu_y_center() -> f32 = cu_direct::cu_y_center;
-    fn cu_ortho() -> bool = cu_direct::cu_ortho;
-    fn cu_near(x: f32, y: f32, z: f32) = cu_direct::cu_near;
-    fn cu_far(x: f32, y: f32, z: f32) = cu_direct::cu_far;
-    fn cu_denorm_persp_near() = cu_direct::cu_denorm_persp_near;
-    fn cu_denorm_persp_far() = cu_direct::cu_denorm_persp_far;
-    fn cu_denorm_ortho_near() = cu_direct::cu_denorm_ortho_near;
-    fn cu_denorm_ortho_far() = cu_direct::cu_denorm_ortho_far;
-    fn cu_line_define() = cu_direct::cu_line_define;
-    fn cu_line_solve(z: f32) = cu_direct::cu_line_solve;
     fn cu_target_x() -> f32 = cu_direct::cu_target_x;
     fn cu_target_y() -> f32 = cu_direct::cu_target_y;
     fn cu_target_z() -> f32 = cu_direct::cu_target_z;
@@ -1938,7 +1912,6 @@ shims! {
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
     fn civf_send(message: usize) = civ_direct2::civf_send;
-    fn civf_execute(message: usize) = civ_direct2::civf_execute;
     fn civf_release(message: usize) = civ_direct2::civf_release;
     fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_chat_type() = civ_direct2::civf_chat_type;
@@ -2025,22 +1998,10 @@ shims! {
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
-    fn civc_class_upgrade(player: usize, kind: i64) -> usize = civ_direct::civc_class_upgrade;
-    fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;
     fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
     fn civc_name_length() -> u32 = str_direct::civc_name_length;
-    fn civc_civ(player: usize) -> usize = civ_direct::civc_civ;
-    fn civc_civ_purchased_count(civ: usize) -> usize = civ_direct::civc_civ_purchased_count;
-    fn civc_civ_purchased_at(civ: usize, index: usize) -> u32 = civ_direct::civc_civ_purchased_at;
-    fn civc_civ_deferred_count(civ: usize) -> usize = civ_direct::civc_civ_deferred_count;
-    fn civc_civ_deferred_at(civ: usize, index: usize) -> u32 = civ_direct::civc_civ_deferred_at;
-    fn civc_civ_name(civ: usize, out: EeScreensShimOut) = civ_direct2::civc_civ_name;
-    fn civc_civ_available(civ: usize) -> u32 = civ_direct::civc_civ_available;
-    fn civc_civ_max(civ: usize) -> u32 = civ_direct::civc_civ_max;
-    fn civc_civ_no_points(civ: usize) -> bool = civ_direct::civc_civ_no_points;
-    fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;

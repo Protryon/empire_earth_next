@@ -261,10 +261,25 @@ const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,
+    #[cfg(not(test))]
+    random: &'a ee_base::random::RandomStream,
+    #[cfg(not(test))]
+    capture: bool,
     record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
 impl ActionReads<'_> {
+    fn random(&mut self) -> f32 {
+        #[cfg(not(test))]
+        {
+            self.random.generate()
+        }
+        #[cfg(test)]
+        {
+            self.host.random()
+        }
+    }
+
     fn domains(&mut self) -> u8 {
         (self.record)().map_or_else(|| self.host.domains(), |r| r.domains)
     }
@@ -516,7 +531,7 @@ fn idle(u: &mut ActionReads<'_>) {
         u.animation(2, false);
         None
     } else if (!u.host.land_building() || u.host.class_armed()) && state != 7 && (u.fire_over_walls() || state != 8) {
-        let draw = u.host.random();
+        let draw = u.random();
         if draw < 0.5 || u.fire_over_walls() {
             u.animation(7, false);
         } else {
@@ -650,7 +665,7 @@ impl ActionReads<'_> {
     }
     /// a random side to circle (`gPhysics->GetRandom() < 0.5f`: order 0, else 1)
     fn random_side(&mut self) {
-        let draw = self.host.random();
+        let draw = self.random();
         self.set_physics_order(if draw < 0.5 { 0 } else { 1 });
     }
     /// a goal other than exploring dropped (`ClearGoals(0)`)
@@ -1114,8 +1129,21 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
 }
 
 impl ActionSequence {
-    pub(super) fn run<'a>(self, host: ActionHost<'a>, record: &'a mut dyn FnMut() -> Option<EeUnitRecord>) {
-        let mut reads = ActionReads { host, record };
+    pub(super) fn run<'a>(
+        self,
+        host: ActionHost<'a>,
+        #[cfg(not(test))] random: &'a ee_base::random::RandomStream,
+        #[cfg(not(test))] capture: bool,
+        record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
+    ) {
+        let mut reads = ActionReads {
+            host,
+            #[cfg(not(test))]
+            random,
+            #[cfg(not(test))]
+            capture,
+            record,
+        };
         let u = &mut reads;
         match self {
             ActionSequence::Base => base(u),

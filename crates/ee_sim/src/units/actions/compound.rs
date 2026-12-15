@@ -102,7 +102,7 @@ impl crate::units::step::UnitStep<'_> {
         }
         if height == Height::HereAndClearHeading {
             self.note_action(ActionNote::ClearHeading);
-            crate::units::update_views::UnitStore::ClearHeading.apply_in(self.world, self.handle, None);
+            crate::units::update_views::UnitStore::ClearHeading.apply_in(self.world, self.handle);
         }
     }
 

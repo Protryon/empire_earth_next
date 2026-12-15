@@ -88,8 +88,6 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
-    /// A recording can span multiple games, so World::clear preserves this handle.
-    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
     /// The AI database follows the world. Chat and pending responses reset per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
@@ -179,10 +177,7 @@ pub struct World {
 impl Default for World {
     fn default() -> Self {
         let ai_session = std::sync::Arc::new(crate::ai::Session::default());
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld {
-            log: ai_session.game_log.clone(),
-            ..Default::default()
-        });
+        let shared = ai_session.shared.clone();
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
@@ -205,7 +200,6 @@ impl Default for World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             shared,
-            recording: Default::default(),
             published_rts: None,
             ai_session,
             towns: TownTable::default(),

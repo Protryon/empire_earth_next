@@ -15,10 +15,13 @@ use std::sync::{Arc, OnceLock};
 pub struct SharedWorld {
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
+    /// Spans game resets while this session remains alive.
+    pub recording: Arc<Recording>,
     /// Diagnostic identity while UpdateUnits is stepping a unit.
     pub stepping_unit: std::sync::atomic::AtomicU32,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
+    pub fixups: Arc<LoadQueue>,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
@@ -46,6 +49,7 @@ impl Default for SharedWorld {
         let areas = environment.areas.clone();
         Self {
             random: environment.random.clone(),
+            recording: Default::default(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
@@ -53,6 +57,7 @@ impl Default for SharedWorld {
             sounds: areas.sounds.clone(),
             areas,
             farms: Default::default(),
+            fixups: Default::default(),
             restorables: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
@@ -91,12 +96,6 @@ pub enum WorldFixup {
 }
 
 impl WorldFixup {
-    pub fn queue(self) {
-        if let Some(h) = hooks() {
-            (h.after_load_world)(self);
-        }
-    }
-
     pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
         match self {
             Self::Apply(f) => {
@@ -115,21 +114,17 @@ pub enum LoadPhase {
     Resolve,
 }
 
+#[path = "load_queue.rs"]
+mod load_queue;
+pub use load_queue::LoadQueue;
+
 /// The bodies ee_game registers.
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
     pub effects: super::effects::Provider,
-    /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
-    /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
-    pub after_load_world: fn(WorldFixup),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
-    /// `gPhysics->mRandom.Generate()`.
-    pub physics_generate: fn() -> f32,
-    /// `gEffectDetail` preference value.
-    pub effect_detail: fn() -> u32,
 }
 
 // This registration still exposes the active game and is tracked as a
@@ -184,7 +179,7 @@ pub struct WorldAccess {
 impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
-            recording: Arc::clone(&world.recording),
+            recording: Arc::clone(&world.shared.recording),
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
@@ -313,10 +308,16 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
 }
 
 /// The session resources needed by the two phases of game startup.
-#[derive(Default)]
 pub struct GameSession {
     pub ai: Arc<crate::ai::Session>,
     pub shared: Arc<SharedWorld>,
+}
+
+impl Default for GameSession {
+    fn default() -> Self {
+        let ai = Arc::new(crate::ai::Session::default());
+        Self { shared: ai.shared.clone(), ai }
+    }
 }
 
 /// Registers the game's bodies once. Hand the world-owned AI session to the
@@ -329,7 +330,7 @@ pub fn register(hooks: GameHooks) -> GameSession {
         hooks.world.write(Location::caller(), &mut |world| {
             world.published_rts = Some(hooks.records.clone());
             session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
-            enabled = world.recording.active();
+            enabled = world.shared.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
         (hooks, enabled)
@@ -345,61 +346,4 @@ pub fn register(hooks: GameHooks) -> GameSession {
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
     hooks().is_some()
-}
-
-/// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
-pub fn world_units_first() -> u64 {
-    if is_installed() {
-        crate::units::uu_cases::chain_first()
-    } else {
-        0
-    }
-}
-
-/// Whether the link is the sentinel preceding the first unit.
-pub fn is_world_units_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
-/// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
-pub fn physics_generate() -> f32 {
-    hooks().map_or(0.0, |h| (h.physics_generate)())
-}
-
-/// `gEffectDetail` preference value (0 if unregistered).
-pub fn effect_detail() -> u32 {
-    hooks().map_or(0, |h| (h.effect_detail)())
-}
-
-/// `gWorld.GetUnit(id)` (0: none, or no world registered).
-pub fn world_unit(id: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, None)
-}
-
-/// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-    if let Some(h) = hooks() {
-        (h.after_load)(phase, f);
-    }
-}
-
-/// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
-pub fn after_load_world(f: AfterLoadWorldFn) {
-    WorldFixup::Apply(f).queue();
-}
-
-/// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
-/// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
-pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, Some(bit))
-}
-
-/// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`
-pub fn world_complex(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT)
-}
-
-/// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
-pub fn world_eeunit(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
 }

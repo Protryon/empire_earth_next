@@ -38,7 +38,7 @@ impl CaptureRead for Snapshot {
 struct Live<G>(PhantomData<G>);
 impl<G: ScenarioGame> CaptureRead for Live<G> {
     fn camera_progress() -> (u32, u32) {
-        G::camera().map_or((0, 0), |camera| (camera.path_progress)())
+        G::camera().map_or((0, 0), |camera| (camera.path_progress)(&camera.targets))
     }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {
@@ -152,17 +152,17 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn cp_checksum(&mut self) -> u32 {
         crate::ai::next_game::trace::ee_ai_out_of_synch_checksum()
     }
-    fn first_unit(&mut self) -> u64 {
-        crate::world::game_hooks::world_units_first() as u64
-    }
-    fn next_unit(&mut self, unit: u64) -> u64 {
-        super::world_views::capture_next_unit(unit)
+    fn placed_after(&mut self, previous: Option<u64>) -> u64 {
+        if previous.is_none() && !crate::world::game_hooks::is_installed() {
+            return 0;
+        }
+        super::world_views::capture_placed_after(previous)
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
         crate::units::unit_calls::game::checksum(unit, 3) as u32
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        super::entry::unit_by_id(i64::from(id)) as u64
+        super::world_views::read_saved_unit(id as i32, |_, unit| unit)
     }
     fn behavior_index(&mut self, behavior: u64) -> i32 {
         use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::UnitBehaviors};

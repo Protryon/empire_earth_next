@@ -10,7 +10,7 @@ fn world_float(row: W) -> f32 {
     ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
 }
 
-use crate::tech::capture_rec::ee_tech_capture_cost;
+use crate::tech::capture_rec::{tag, Bytes};
 use crate::tech::ffi::ee_tech_epoch_cost_scale;
 
 fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
@@ -112,6 +112,7 @@ impl CostSource {
             }
         }
         PreparedCost {
+            recording: world.shared.recording.active().then(|| world.shared.recording.clone()),
             input,
             epoch,
             costs: self.costs,
@@ -131,8 +132,9 @@ struct EpochFactors {
     first: f32,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct PreparedCost {
+    recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
     input: EeTechCostInput,
     epoch: Option<EpochFactors>,
     costs: [i32; 7],
@@ -165,17 +167,14 @@ impl PreparedCost {
 
     pub fn resource(&self, resource: i32, scale: f32) -> i32 {
         self.calculate(resource, scale, |kind, scale, cost| {
-            if crate::app::capture::ee_app_capture_active() {
-                ee_tech_capture_cost(
-                    kind,
-                    self.player_index,
-                    self.technology,
-                    self.current_epoch,
-                    resource,
-                    self.unit_class,
-                    scale,
-                    cost,
-                );
+            if let Some(owner) = &self.recording {
+                let mut r = Bytes::default();
+                r.i32(kind.into())
+                    .i32(self.player_index.into())
+                    .i32(self.technology.into())
+                    .i32(self.current_epoch.into());
+                r.i32(resource.into()).i32(self.unit_class.into()).f32(scale).i32(cost.into());
+                owner.commit(tag(b"TCST"), &r.0);
             }
         })
     }
@@ -213,6 +212,7 @@ mod tests {
     #[test]
     fn epoch_capture_records_the_adjusted_node_before_the_epoch() {
         let cost = PreparedCost {
+            recording: None,
             input: EeTechCostInput::default(),
             costs: [0, 0, 100, 0, 0, 0, 0],
             epoch: Some(EpochFactors { advanced: 1, later: 2.0, second: 0.75, first: 0.25 }),

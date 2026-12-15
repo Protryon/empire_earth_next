@@ -202,29 +202,35 @@ pub fn unload_media(node: TechNodeId, player: usize) {
         }
         store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
     }
-    let tree = store::with(|s, _| crate::tech::nodes::BoundTree::of_node(s, node));
+    let tree = store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node));
     if let Some(tree) = tree {
         tree.walk().node_media(node, player, false);
     }
 }
 
 /// Tree predicates use only the selected records, including in headless worlds.
-pub fn is_available(n: TechNodeId) -> bool {
-    store::with(|s, _| {
-        let Some(t) = s.fields(n).mTree else { return false };
-        crate::tech::nodes::available_in(s, crate::tech::nodes::Tree(t), n, s.epochs.count)
-    })
-}
+impl store::TechStore {
+    pub(super) fn is_available(&self, n: TechNodeId) -> bool {
+        let Some(t) = self.fields(n).mTree else { return false };
+        crate::tech::nodes::available_in(self, crate::tech::nodes::Tree(t), n, self.epochs.count)
+    }
 
-pub fn is_obsolete(n: TechNodeId) -> bool {
-    store::with(|s, _| {
-        let node = s.node(n).expect("a live technology");
+    pub(super) fn is_obsolete(&self, n: TechNodeId) -> bool {
+        let node = self.node(n).expect("a live technology");
         if node.is_epoch() {
             return node.fields.mIsObsolete;
         }
         let Some(t) = node.fields.mTree else { return false };
-        crate::tech::nodes::obsolete_in(s, crate::tech::nodes::Tree(t), n, s.epochs.count)
-    })
+        crate::tech::nodes::obsolete_in(self, crate::tech::nodes::Tree(t), n, self.epochs.count)
+    }
+}
+
+pub fn is_available(n: TechNodeId) -> bool {
+    store::with(|s, _| s.is_available(n))
+}
+
+pub fn is_obsolete(n: TechNodeId) -> bool {
+    store::with(|s, _| s.is_obsolete(n))
 }
 
 /// `GetUnitClass(i)`: the data's unit class `i`, its default class past the end (0 without data).
@@ -297,6 +303,22 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_tree_retains_only_its_world_recording() {
+        let mut world = crate::World::new();
+        let other = crate::World::new();
+        let first = Arc::downgrade(&world.shared.recording);
+        let second = Arc::downgrade(&other.shared.recording);
+        let id = world.tech_mut().new_tree();
+        world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe(id)));
+        let tree = BoundTree::resolve(&world, id).unwrap();
+        drop((world, other));
+        assert!(first.upgrade().is_some());
+        assert!(second.upgrade().is_none());
+        drop(tree);
+        assert!(first.upgrade().is_none());
+    }
+
+    #[test]
     fn a_walk_keeps_only_its_own_tree_adapter_alive_across_reentry() {
         let first = store::new_tree();
         let second = store::new_tree();
@@ -310,7 +332,7 @@ mod tests {
             s.fields_mut(node).mTree = Some(second);
             node
         });
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(store::fields(node).mIsAvailable);
@@ -318,12 +340,12 @@ mod tests {
         assert!(weak_a.upgrade().is_some());
         // A stale tree id cannot select another adapter.
         with_node_mut(node, |n| n.mIsAvailable = false);
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(!store::fields(node).mIsAvailable);
         with_node_mut(node, |n| n.mTree = Some(first));
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(weak_a.upgrade().is_none());

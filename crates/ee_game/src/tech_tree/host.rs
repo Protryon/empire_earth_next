@@ -1,5 +1,5 @@
 //! The tech tree's C++ bodies (was EETechTree.cpp's EETechHost and EETechMedia, the tree's file load, its
-//! interface refresh and the cost sum's callbacks; EETechTreeEpoch.cpp's node list walks and media; EETechTreeNode.cpp's
+//! interface refresh; EETechTreeEpoch.cpp's node list walks and media; EETechTreeNode.cpp's
 //! cost): the walks themselves are ee_sim tech's (nodes.rs); this is the host they call, now Rust over one-statement
 //! cases of EETechTree.cpp's `EECore9OpD6` and EETechTreeNode.cpp's `EECore9OpD7` ([`crate::gamecpp::EeGameCpp`]'s `Tk` ops).
 //! The trees', epochs', nodes' and node data's plain members are read in place through their Rust records.
@@ -10,17 +10,13 @@ use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
 use ee_sim::ids::TechTreeId;
-use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::Media;
 use ee_sim::tech::nodes::TechGame;
 use ee_sim::tech::pricing::PreparedCost;
-use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::{h, O, P};
-#[cfg(not(test))]
-use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::tech::store;
 
@@ -119,18 +115,11 @@ fn verify_failed(line: i64) {
     ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
 }
 
-/// The active variant's record.
-#[cfg(not(test))]
-pub(crate) fn world_variant() -> EeDataGameVariantFields {
-    ee_data::tables::game_variant(ee_sim::world::view::world_options(false).mVariant as usize)
-        .expect("active world game variant")
-}
-
 #[derive(Debug)]
 pub struct Game;
 impl Game {
     pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
-        ee_sim::tech::nodes::TreeWalk::new(self, ob::live_tree(tree))
+        store::with(|_, world| ee_sim::tech::nodes::TreeWalk::new(self, world, ob::live_tree(tree)))
     }
 }
 
@@ -225,66 +214,7 @@ pub(crate) fn unload_database(tree: ee_sim::ids::TechTreeId) {
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
 pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
     let tree = ob::live_tree(tree);
-    store::with(|s, _| {
-        let mut ids = Vec::new();
-        for (i, &node) in s.tree_fields(tree).epochs().iter().enumerate() {
-            if all || i as i64 == epoch as i64 {
-                if let Some(lists) = s.lists(node) {
-                    ids.extend(lists.nodes.keys().copied());
-                }
-            }
-        }
-        ids
-    })
-}
-
-/// SumCosts visits a node, then asks for each of its five resource costs.
-/// Only retain owned pricing data for that run of requests, never a store
-/// borrow over availability checks or a recursive visit.
-struct TreeSumView {
-    tree: ee_sim::ids::TechTreeId,
-    current: Option<PreparedCost>,
-}
-
-impl SumCostsView for TreeSumView {
-    fn node(&mut self, id: i32) -> Option<SumCostsNode> {
-        self.current = None;
-        let (node, d, researched, unit_class) = store::with(|s, _| {
-            let node = s.tree_get(self.tree, id)?;
-            let d = s.node_data(node).expect("a loaded tech node's data");
-            Some((node, d.fields, s.fields(node).mIsResearched, d.unit_class(0)))
-        })?;
-        let available = ob::is_available(node);
-        Some(SumCostsNode {
-            id: d.mID,
-            unit_class,
-            prerequisites: [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4],
-            available,
-            researched,
-        })
-    }
-    fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
-        let tree = self.tree;
-        let price = self.current.get_or_insert_with(|| {
-            store::with(|s, world| {
-                let node = s.tree_get(tree, id).expect("the tree's tech node");
-                PreparedCost::in_world(world, node, unit_class)
-            })
-        });
-        price.resource(resource, 1.0)
-    }
-    fn class_technology(&mut self, unit_class: i32) -> i32 {
-        ob::class_technology(unit_class as i64) as i32
-    }
-}
-
-/// EETechTree::SumCostsUncaptured: the resource costs of a tech and every unresearched prerequisite and upgrade path
-/// to it (ee_sim's sum over the tree's nodes).
-pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
-    let Some(tree) = ob::tree_id(tree as P) else {
-        return;
-    };
-    ee_tech_sum_costs(&mut TreeSumView { tree, current: None }, id, unit_class, costs);
+    store::with(|s, _| s.node_keys(tree, (!all).then_some(epoch)).collect())
 }
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class

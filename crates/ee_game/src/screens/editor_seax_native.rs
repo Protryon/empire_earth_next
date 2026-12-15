@@ -333,10 +333,6 @@ pub(crate) fn native(
             crate::gamecpp::globals::set!(gB529066, false);
             0
         }
-        EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
-            crate::sim_world::shared().camera.set_following(false);
-            0
-        }
         EE_SCREENS_SEAX_FOLLOW_529068 => {
             crate::gamecpp::globals::set!(gB529068, false);
             0
@@ -443,14 +439,6 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_GRAPHICS_RESUME => {
             crate::rts::graphics::request_pause(false);
-            0
-        }
-        EE_SCREENS_SEAX_GHOST_ENTER => {
-            crate::sim_world::shared().ghost_units.enter();
-            0
-        }
-        EE_SCREENS_SEAX_GHOST_LEAVE => {
-            crate::sim_world::shared().ghost_units.leave();
             0
         }
         EE_SCREENS_SEAX_BUILD_GATE => {

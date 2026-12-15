@@ -423,9 +423,8 @@ impl CivHost for World {
             UpgradeChange::Cost(v) => s.up_cost_scale = v,
         }
     }
-    fn variant_factor(&mut self, unit: i64) -> f32 {
-        let _ = unit;
-        0.5
+    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
+        self.class_stats(player, unit).map(|_| 0.5)
     }
     fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
         assert_eq!(player, 1);
@@ -525,7 +524,7 @@ fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
     load_standard();
     let mut h = World::new();
     let level = make_upgrade(0, 38);
-    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, 1));
     let mut expected = World::new();
     apply_upgrade_level(&mut expected, 38, 2, 0., 1);
     apply_upgrade_level(&mut expected, 38, 3, 0., 1);
@@ -533,7 +532,7 @@ fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
     assert_eq!(h.log, expected.log);
     h.log.clear();
     with_tables_mut(|t| t.powers[0].mID = 0);
-    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, 1));
     assert!(h.log.is_empty());
 }
 
@@ -542,11 +541,11 @@ fn upgrade_targets_survive_set_replacement() {
     let _fixture = CivFixture::empty();
     load_standard();
     let upgrade = make_upgrade(0, 1);
-    let targets = upgrade_targets(upgrade).unwrap();
+    let targets = UpgradePlan::prepare(upgrade).targets.unwrap();
     crate::app::unit_sets::replace_records(&[]);
     assert_eq!(targets.unit_types, [2, 3]);
     assert_eq!(targets.value, 0.1);
-    assert!(upgrade_targets(upgrade).unwrap().unit_types.is_empty());
+    assert!(UpgradePlan::prepare(upgrade).targets.unwrap().unit_types.is_empty());
 }
 
 #[test]
@@ -555,13 +554,13 @@ fn an_upgrade_walks_its_category_set() {
     load_standard();
     let mut w = World::new();
     // category 0 (set 5), level 1 (attack, 0.1): types 2 and 3, a share of the base (at least 1)
-    assert!(apply_upgrade(&mut w, make_upgrade(0, 1), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 1)).apply(&mut w, 1));
     assert_eq!(w.stats[2].up_attack, 11.0);
     assert_eq!(w.stats[3].up_attack, 11.0);
     assert_eq!(w.stats[1].up_attack, 10.0);
     // a category whose set is missing still answers true; an unknown category false
-    assert!(apply_upgrade(&mut w, make_upgrade(1, 1), 1));
-    assert!(!apply_upgrade(&mut w, make_upgrade(7, 1), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(1, 1)).apply(&mut w, 1));
+    assert!(!UpgradePlan::prepare(make_upgrade(7, 1)).apply(&mut w, 1));
     assert_eq!(w.stats[2].up_attack, 11.0);
 }
 
@@ -570,7 +569,7 @@ fn hit_points_scale_by_the_game_variant() {
     let _fixture = CivFixture::empty();
     load_standard();
     let mut w = World::new();
-    assert!(apply_upgrade(&mut w, make_upgrade(0, 2), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 2)).apply(&mut w, 1));
     assert_eq!(w.log, [Event::HitPoints(2, 1.5f32 * 0.2), Event::HitPoints(3, 1.5f32 * 0.2)]);
 }
 

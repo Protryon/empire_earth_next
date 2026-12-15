@@ -102,7 +102,7 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSession {
+pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
@@ -110,8 +110,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
-        after_load: physics::after_load_sim,
-        after_load_world: physics::after_load_world_rust,
         world: owner,
         records: {
             use gamecpp::global_objects::WorldM;
@@ -127,8 +125,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
                 },
             }
         },
-        physics_generate: physics::random_generate,
-        effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
@@ -138,7 +134,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
     unsafe {
-        gamecpp::global_objects::init_globals();
+        gamecpp::global_objects::init_globals(&session.shared.camera);
     }
     // The database tree belongs to the active world's technology store.
     ee_sim::tech::store::with_mut(|store| {

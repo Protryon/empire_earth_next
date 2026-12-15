@@ -491,7 +491,7 @@ fn empty_shutdown(_shutdown: bool) {}
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
-fn panic_line(line: &str) {
+fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::GameLog>>) {
     use std::io::Write;
     let mut text = line.as_bytes().to_vec();
     text.push(b'\n');
@@ -500,8 +500,8 @@ fn panic_line(line: &str) {
     let mut stderr = std::io::stderr();
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
-    if crate::game_log::ee_game_log_on() {
-        crate::game_log::log_line_bytes(text.as_bytes());
+    if let Some(log) = log {
+        log.line(text.as_bytes());
     }
 }
 
@@ -541,7 +541,12 @@ pub(crate) fn delete_resource() {
 pub fn run(command_line: &str) -> i32 {
     let command_line = CString::new(command_line).unwrap_or_default();
 
-    let session = crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
+    // Install debugger and stderr output before initialization. The process hook
+    // only borrows this session's log once startup completes, without keeping it alive.
+    let panic_log = std::sync::Arc::new(std::sync::OnceLock::new());
+    let sink = panic_log.clone();
+    let session = crate::ee_rust_init(move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
+    panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
     // SAFETY: The instance is the current module handle on Windows or null on POSIX.
@@ -595,7 +600,7 @@ pub fn run(command_line: &str) -> i32 {
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
-            let loaded = super::preferences::load_g_prefs() as i64;
+            let loaded = super::preferences::load_g_prefs(&session.shared.graphic_effects) as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {
                 sim_preferences();

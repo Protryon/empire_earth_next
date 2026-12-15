@@ -153,14 +153,14 @@ impl CastOrder {
         if !crate::world::game_hooks::is_installed() {
             return false;
         }
-        let Some((order, cast)) = crate::scenario::world_views::read_world(|world| {
+        let Some((order, cast, recording)) = crate::scenario::world_views::read_world(|world| {
             let db = &world.shared.environment.calamities;
             if !db.loaded() {
                 return None;
             }
             let order = order(world)?;
             let cast = db.prepare(world, order).map(|(row, cast)| (world.shared.environment.clone(), row, cast));
-            Some((order, cast))
+            Some((order, cast, world.shared.recording.clone()))
         }) else {
             return false;
         };
@@ -168,13 +168,8 @@ impl CastOrder {
         if let Some((env, row, cast)) = cast {
             row.start(&env, cast);
         }
-        if crate::app::capture::ee_app_capture_active() {
-            let (kind, id, x, y) = match order.target {
-                CastTarget::Global => (0, 0, 0, 0),
-                CastTarget::Location(x, y) => (1, 0, x, y),
-                CastTarget::Unit(id) => (2, id, 0, 0),
-            };
-            super::capture_rec::ee_tech_capture_calamity(kind, order.class, order.caster, id, x, y, order.player, ok);
+        if recording.active() {
+            super::capture_rec::calamity(&recording, order, ok);
         }
         ok
     }

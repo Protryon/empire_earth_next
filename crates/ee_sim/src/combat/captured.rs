@@ -369,37 +369,23 @@ impl UnitCapture<'_> {
     }
 }
 
-/// `EECombatCapture(tag, input, output)`: one record of two plain values, when the capture is on.
-pub fn ee_combat_capture(tag: u32, input: &[u8], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    capture::commit(tag, &payload(input, &[], output));
-}
-
-/// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain` floats between the two.
-pub fn chain_capture(tag: u32, input: &[u8], chain: &[f32], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let mut c = Vec::with_capacity(chain.len() * 4);
-    for &f in chain {
-        c.extend_from_slice(&f.to_le_bytes());
-    }
-    capture::commit(tag, &payload(input, &c, output));
-}
-
 /// `EECombatEffectWeaponPoint`'s end: the weapon point of `input` over `chain` into `out` (three floats), and its
 /// CBEW record (the site, the input, the chain, the point).
-pub fn effect_weapon_point(site: i32, input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
+pub fn effect_weapon_point(
+    owner: &capture::Recording,
+    site: i32,
+    input: &EeCombatWeaponIn,
+    chain: &[[f32; 16]],
+    out: &mut [f32; 3],
+) {
     let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
     let chain_slice = &chain[..n];
     crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
-    if !capture::ee_app_capture_active() {
+    if !owner.active() {
         return;
     }
     let (i, c, o) = (bytes_of(input), slice_bytes(chain_slice), slice_bytes(out));
-    capture::commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
+    owner.commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
 }
 
 /// EEToHitTable::GetAttackFactor, with its CBAF record.
@@ -492,11 +478,12 @@ fn attack_pair(
 }
 
 /// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
-/// player kinds together, then consult game options and emit CBAF after release.
+/// player kinds and difficulty together, then consult rules and emit CBAF after release.
 #[cfg(not(test))]
 pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
-    let Some(mut input) = crate::combat::world_views::read_world(|w| {
+    let Some((mut input, difficulty)) = crate::combat::world_views::read_world(|w| {
         let (kind, class, players) = attack_pair(w, source, target, ammo)?;
+        let mut difficulty = 0;
         let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
         if input.attackable != 0 {
             let view = crate::world::WorldView::from_world(w);
@@ -507,20 +494,20 @@ pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<
                         && w.player_by_handle(handle)
                             .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
                 };
+                difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
                 input.players_present = 1;
                 input.attacker_human = i32::from(human(p, players[0]));
                 input.target_human = i32::from(human(q, players[1]));
                 input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
             }
         }
-        Some(input)
+        Some((input, difficulty))
     }) else {
         return 0.0;
     };
     if input.players_present != 0 {
         let rules = ee_data::ffi::game_rules();
         let list = &rules.game_options.difficulties;
-        let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
         if let Some(rule) = list.get(difficulty) {
             input.has_rule = 1;
             input.scale_human_target = rule.scale_human_target.as_float();
@@ -604,14 +591,5 @@ mod tests {
         let cp = crate::cp::fields::EeCpFields::default();
         let expected = std::mem::offset_of!(crate::cp::fields::EeCpFields, mAttackStarted) + 1;
         assert_eq!(bytes_of(&cp).len(), expected);
-    }
-
-    #[test]
-    fn without_a_capture_file_nothing_is_written() {
-        // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
-        let v = [1.0f32, 2.0];
-        ee_combat_capture(1, &[0u8; 8], &[0u8; 4]);
-        chain_capture(1, &[0u8; 8], &v, &[0u8; 4]);
-        assert!(!capture::ee_app_capture_active());
     }
 }

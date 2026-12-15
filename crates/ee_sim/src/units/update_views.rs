@@ -65,26 +65,14 @@ pub(super) enum UnitStore {
 impl UnitStore {
     #[cfg(not(test))]
     pub(super) fn commit_update(self, unit: u64, trace: i32, value: i64) {
-        let note = crate::units::notes::noting().then_some((trace, value, 0));
-        if !PendingStore::Ready(self).commit(unit, 0, note) {
-            // The host recorded attempted edits on units removed earlier in the tick too.
-            crate::units::notes::update(trace, value, 0);
-        }
+        PendingStore::Ready(self).commit(unit, 0, (trace, value, 0));
     }
 
-    pub(super) fn apply_in(self, world: &mut crate::World, unit: u64, note: Option<(i32, i64, i64)>) -> bool {
+    pub(super) fn apply_in(self, world: &mut crate::World, unit: u64) -> bool {
         let Some(id) = world.units().id_of_handle(unit) else { return false };
         if world.units().get(id).is_none_or(|u| u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         {
             return false;
-        }
-        if let Some((code, a, b)) = note {
-            let notes = &mut world.unit_diagnostics.notes;
-            if code >= ActionNote::ReleaseHealEffect as i32 {
-                notes.action(code, a, b);
-            } else {
-                notes.update(code, a, b);
-            }
         }
         let entry = world.units_mut().get_mut(id).expect("validated unit, no intervening callbacks");
         let c = &mut entry.complex;
@@ -168,10 +156,28 @@ pub(super) enum PendingStore {
 
 impl PendingStore {
     #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64, class_handle: u64, note: Option<(i32, i64, i64)>) -> bool {
+    pub(super) fn commit(self, unit: u64, class_handle: u64, note: (i32, i64, i64)) {
         crate::world::game_hooks::with_world_mut(|world| {
-            self.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
+            let note = world.shared.recording.active().then_some(note);
+            self.commit_in(world, unit, class_handle, note);
         })
+    }
+
+    fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
+        let edit = self.resolve(world, unit, class);
+        // An attempted store was recorded even if an earlier callback removed
+        // its unit or class. Avoid reacquiring World just for that fallback.
+        if let Some((code, a, b)) = note {
+            let notes = &mut world.unit_diagnostics.notes;
+            if code >= ActionNote::ReleaseHealEffect as i32 {
+                notes.action(code, a, b);
+            } else {
+                notes.update(code, a, b);
+            }
+        }
+        if let Some(edit) = edit {
+            edit.apply_in(world, unit);
+        }
     }
 
     fn resolve(self, world: &crate::World, unit: u64, class: u64) -> Option<UnitStore> {
@@ -238,8 +244,8 @@ mod tests {
             (UnitStore::ClearF220, ActionNote::ClearF220 as i32, 5, -1),
         ] {
             let note = Some((code, a, b));
-            assert!(!edit.apply_in(&mut world, plain, note));
-            assert!(edit.apply_in(&mut world, handle, note));
+            assert!(!edit.apply_in(&mut world, plain));
+            PendingStore::Ready(edit).commit_in(&mut world, handle, 0, note);
         }
         expected.update(20, 0, 1);
         expected.action(ActionNote::SetWorkTimer as i32, -3, 0);
@@ -250,7 +256,11 @@ mod tests {
         assert_eq!(target.mWorkTimer, 77);
         assert!(target.mF220.is_sign_negative());
         world.units_mut().remove(id);
-        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle, Some((20, 0, 1))));
+        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle));
+        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle, 0, Some((20, 0, 1)));
+        expected.update(20, 0, 1);
+        PendingStore::HealDelay.commit_in(&mut world, handle, 0, Some((ActionNote::ResetHealSearch as i32, 0, 0)));
+        expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
         let actual = &mut world.unit_diagnostics.notes;
         actual.action_end();
         actual.update_commit(47);
@@ -280,7 +290,7 @@ mod tests {
         let parts = UnitStore::PartsRotting(-42);
         for pending in [PendingStore::HealDelay, PendingStore::Ammunition, PendingStore::Ready(parts)] {
             let edit = pending.resolve(&world, handle, class).unwrap();
-            assert!(edit.apply_in(&mut world, handle, None));
+            assert!(edit.apply_in(&mut world, handle));
         }
         let cx = &world.units().get(root).unwrap().complex;
         assert_eq!(cx.mAmmunition, u32::MAX);
@@ -306,9 +316,9 @@ mod tests {
         }
         world.units_mut().remove(stale);
         let replacement = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
-        assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle, None));
+        assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle));
         assert!(world.units().get(root).unwrap().complex.mOpenFraction.is_sign_negative());
-        assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle, None));
+        assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle));
         for id in [root, carrier, last] {
             assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.5);
         }
@@ -320,11 +330,11 @@ mod tests {
     #[test]
     fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
         let mut world = crate::World::new();
-        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0, None));
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, handle) = world.units_mut().insert(unit, true);
-        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle, None));
+        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle));
         assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
     }
 }

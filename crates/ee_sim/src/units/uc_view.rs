@@ -10,10 +10,6 @@ pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
     (0..12).find(|&k| crate::units::pm::ee_units_pm_model(k) as usize == handle)
 }
 
-/// `gPhysics->mRandom.Generate()`.
-pub(crate) fn physics_generate() -> f32 {
-    crate::world::game_hooks::physics_generate()
-}
 /// Keep the source catalog, not a row lock, across the velocity and detail checks.
 pub(crate) struct ClassEffect {
     catalog: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
@@ -48,7 +44,7 @@ impl ClassEffect {
     }
 
     pub(super) fn detailed(&self) -> bool {
-        self.fields().mDetailLevel as u32 <= crate::world::game_hooks::effect_detail()
+        self.fields().mDetailLevel as u32 <= self.catalog.detail()
     }
 }
 

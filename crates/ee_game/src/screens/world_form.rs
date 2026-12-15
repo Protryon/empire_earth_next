@@ -65,7 +65,12 @@ pub(crate) fn by_id(id: u32) -> Option<Arc<WorldForm>> {
 }
 
 pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
-    FORMS.lock().unwrap().get(&(form as usize)).cloned()
+    get_by_key(form as usize)
+}
+
+/// Form actions carry the registry key directly. No pointer is needed to retain the owner.
+pub(super) fn get_by_key(key: usize) -> Option<Arc<WorldForm>> {
+    FORMS.lock().unwrap().get(&key).cloned()
 }
 
 /// In production the registry only accepts allocations of the matching form type.

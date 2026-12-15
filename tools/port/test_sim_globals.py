@@ -61,8 +61,7 @@ class CensusTests(unittest.TestCase):
         hooks = members(r'\bstruct\s+GameHooks\b[^{;]*\{', r'\b(\w+)\s*:(?!:)')
         owner = members(r'\btrait\s+GameWorld\b[^{;]*\{', r'\bfn\s+(\w+)')
         self.assertFalse(hooks - {
-            'effects', 'after_load', 'after_load_world', 'world', 'records',
-            'physics_generate', 'effect_detail',
+            'effects', 'world', 'records',
         }, hooks)
         self.assertFalse(owner - {'read', 'write', 'recording'}, owner)
 

@@ -66,15 +66,16 @@ pub(super) fn block_takes(me: *mut c_void, unit_type: i32, x: i32, y: i32, size:
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let commands = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
+    let shared = g.me.player().ai_session().shared.clone();
 
     if m.mode == Execution::AsIs {
-        commands.execute(m, 0);
+        commands.execute(m, 0, &shared);
         return;
     }
 
     let (restore, accepted) = CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.apply();
     if accepted {
-        commands.execute(m, BORROWED_SLOT);
+        commands.execute(m, BORROWED_SLOT, &shared);
     }
     if let Some(group) = restore.apply() {
         clear_group(group);

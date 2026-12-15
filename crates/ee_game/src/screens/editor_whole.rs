@@ -152,8 +152,6 @@ pub const EE_SCREENS_SEW_OP_LOAD_MEDIA: u32 = 44;
 pub const EE_SCREENS_SEW_OP_UNLOAD_MEDIA: u32 = 45;
 /// `EEPlanWall` from (f0, f1) to (f2, f3) of the player i0's class of the technology i1.
 pub const EE_SCREENS_SEW_OP_PLAN_WALL: u32 = 46;
-/// The ghosts' lock taken (i0 != 0) or let go.
-pub const EE_SCREENS_SEW_OP_GHOST_LOCK: u32 = 47;
 /// -> whether every ghost can be placed (true without any).
 pub const EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE: u32 = 48;
 /// `EEBuildGate` on the tile (i0, i1) for the player i2, the technology i3, the direction i4.
@@ -478,17 +476,17 @@ impl SewAction {
         if !matches!(self.kind, SewKind::PlaceGate { .. }) {
             return false;
         }
-        op(h, EE_SCREENS_SEW_OP_GHOST_LOCK, &[1]);
-        let placed = op(h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, &[]) != 0;
-        if placed {
-            op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[gate.player, gate.technology]);
-            if let SewKind::PlaceGate { gates } = &mut self.kind {
-                gates.push(gate);
+        h.with_placement(|h| {
+            let placed = op(h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, &[]) != 0;
+            if placed {
+                op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[gate.player, gate.technology]);
+                if let SewKind::PlaceGate { gates } = &mut self.kind {
+                    gates.push(gate);
+                }
+                self.post(h);
             }
-            self.post(h);
-        }
-        op(h, EE_SCREENS_SEW_OP_GHOST_LOCK, &[0]);
-        placed
+            placed
+        })
     }
 
     /// `Virtual4`: the action run (on the UI thread, under the UI copy lock and the world's write lock).
@@ -842,6 +840,13 @@ mod tests {
     }
 
     impl SepHost for Rec {
+        fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+            self.log.push("enter".into());
+            let result = work(self);
+            self.log.push("leave".into());
+            result
+        }
+
         fn parts(&mut self, _: i32, _: &mut [i32]) -> usize {
             panic!("unexpected unit pickup")
         }
@@ -923,6 +928,13 @@ mod tests {
         // the unit 7 exists (player 3): posted, run with that player; the unit 8 does not: not posted
         struct Units(Rec);
         impl SepHost for Units {
+            fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+                self.0.log.push("enter".into());
+                let result = work(self);
+                self.0.log.push("leave".into());
+                result
+            }
+
             fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
                 self.0.parts(id, out)
             }
@@ -1092,9 +1104,15 @@ mod tests {
         );
         let mut g = make(&mut h, EE_SCREENS_SEW_PLACE_GATE, 0, 0, 0, 0, 0);
         h.ghosts_ok = false;
+        h.log.clear();
         assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }));
+        assert_eq!(h.log.first().unwrap(), "enter");
+        assert_eq!(h.log.last().unwrap(), "leave");
+        h.log.clear();
         h.ghosts_ok = true;
         assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: 1, technology: 3, direction: 0 }));
+        assert_eq!(h.log.first().unwrap(), "enter");
+        assert_eq!(h.log.last().unwrap(), "leave");
         h.log.clear();
         g.run(&mut h);
         assert_eq!(

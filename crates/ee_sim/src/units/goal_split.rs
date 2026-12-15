@@ -26,10 +26,6 @@ pub enum UnitRead {
     ActiveGroup,
     HitPoints,
     CommandType,
-    GarrisonCount,
-    CargoRoom,
-    IsDisabled,
-    Animation,
     TileX,
     TileY,
     Id,
@@ -69,7 +65,8 @@ pub(super) const RESOURCE_ANY: u64 = 1;
 #[derive(Clone, Copy, Default)]
 pub struct GatherTime {
     pub ticks: i32,
-    pub stone: bool,
+    /// Stone uses raw ticks and never reads the game variant table.
+    variant: Option<usize>,
 }
 
 impl GatherTime {
@@ -84,7 +81,18 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self { ticks: ticks as i32, stone: kind == RESOURCE_STONE }
+        Self {
+            ticks: ticks as i32,
+            variant: (kind != RESOURCE_STONE).then(|| crate::world::view::game_variant_id(world)),
+        }
+    }
+
+    fn scaled(self, scale: impl FnOnce(usize) -> f32) -> i32 {
+        self.variant.map_or(self.ticks, |id| ee_base::math::um::lrintf(scale(id) * self.ticks as f32))
+    }
+
+    fn work_ticks(self) -> i32 {
+        self.scaled(|id| ee_data::tables::game_variant(id).unwrap_or_default().mWorkTimeFactor)
     }
 }
 
@@ -117,8 +125,26 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
     }
 }
 
+/// Ground units stay on their own continent. Space fighters may always
+/// sample another one, even when a terrain restriction would ground a flier.
+fn local_continent(domains: i64, space_blocked: bool, kind: impl FnOnce() -> i64) -> bool {
+    (domains & MOVEMENT_AIR == 0 || space_blocked) && kind() != UNIT_TYPE_SP15_SPACE_FIGHTER
+}
+
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn continent(&mut self, a: u64) -> u64 {
+        let h = self;
+        let domains = op0(h, GoalOp::ClassDomains, a, 0);
+        let blocked = domains & MOVEMENT_AIR != 0
+            && op0(h, GoalOp::SpaceMap, 0, 0) != 0
+            && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0;
+        let ground = local_continent(domains, blocked, || op0(h, GoalOp::ClassUnitType, a, 0));
+        (if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) }) as u64
+    }
     /// Create at the resource position and return the fire slot value.
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
@@ -191,7 +217,7 @@ pub trait GoalSplitHost {
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime;
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32;
 }
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -290,11 +316,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             )
         }
         GoalOp::ContinentPoint => {
-            let ground = ((op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) == 0
-                || (op0(h, GoalOp::SpaceMap, 0, 0) != 0 && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0))
-                && op0(h, GoalOp::ClassUnitType, a, 0) != UNIT_TYPE_SP15_SPACE_FIGHTER;
-            let area =
-                if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) } as u64;
+            let area = h.continent(a);
             if area == 0 {
                 return Some(0);
             }
@@ -333,21 +355,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             play_unit_sound(h, a, io.i[0]);
             0
         }
-        // the load goals' (zeros for no unit)
-        GoalOp::LoadUnit => {
-            if a != 0 {
-                let fields = [
-                    h.read(a, UnitRead::GarrisonCount),
-                    h.read(a, UnitRead::CargoRoom),
-                    h.read(a, UnitRead::HitPoints),
-                    h.read(a, UnitRead::IsDisabled),
-                    op0(h, GoalOp::NoWaypoints, a, 0),
-                    h.read(a, UnitRead::Animation),
-                ];
-                io.i[..6].copy_from_slice(&fields);
-            }
-            0
-        }
+        // Load goals
         GoalOp::CanLoad => {
             i64::from(op0(h, GoalOp::IsTransport, a, 0) != 0 && op0(h, GoalOp::TransportCanLoad, a, b) != 0)
         }
@@ -506,13 +514,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         GoalOp::WorkTimer => {
-            // the gather time of the resource (variant-scaled except stone)
-            let GatherTime { ticks: mut rate, stone } = h.gather_time(a, b);
-            if !stone {
-                let mut args = EeUnitsGoalIo::default();
-                h.raw(GoalOp::WorkTimeFactor, 0, 0, &mut args);
-                rate = ee_base::math::um::lrintf(args.f[0] * rate as f32);
-            }
+            let rate = h.gather_time(a, b);
             op_ints(h, GoalOp::SetWorkTimer, a, 0, &[i64::from(rate)]);
             0
         }
@@ -524,6 +526,37 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
 pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 
 impl GoalSplitHost for FfiSplit<'_> {
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64 {
+        use super::cu_records::RecordQuery;
+        use super::goal_view::Query;
+        // Resolve movement and the manager together. The actual selection can
+        // read area records and trace the draw, so run it after the borrow.
+        enum Source {
+            Tile(i32, i32),
+            Random(std::sync::Arc<ee_base::random::RandomStream>),
+        }
+        let (manager, source) = crate::astar::world_view::with_manager(|world, manager| {
+            let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
+            let domains = value(Query::Domains);
+            let blocked = domains & MOVEMENT_AIR != 0
+                && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
+                && value(Query::CanMoveOnTerrain(12)) == 0;
+            let ground = local_continent(domains, blocked, || value(Query::UnitType));
+            let source = if ground {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                Source::Tile(x, y)
+            } else {
+                Source::Random(world.shared.random.clone())
+            };
+            (manager.record().expect("registered continent manager"), source)
+        });
+        match source {
+            Source::Tile(x, y) => manager.continent_at(x, y),
+            Source::Random(random) => crate::astar::cm_query::random_continent(manager, 0, &random),
+        }
+    }
+
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
         let Some(super::tech_cases::Caster { index, class, .. }) =
@@ -584,7 +617,6 @@ impl GoalSplitHost for FfiSplit<'_> {
             return v;
         }
         let request = match op {
-            GoalOp::RandomContinent => GoalService::RandomContinent,
             GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
             GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
             GoalOp::RefreshGroup => GoalService::RefreshGroup,
@@ -600,10 +632,6 @@ impl GoalSplitHost for FfiSplit<'_> {
                 UnitRead::ActiveGroup => u.active_group_handle() as i64,
                 UnitRead::HitPoints => u.hit_points(),
                 UnitRead::CommandType => i64::from(u.command_type()),
-                UnitRead::GarrisonCount => i64::from(u.complex_fields().mGarrisonCount),
-                UnitRead::CargoRoom => i64::from(u.complex_fields().mCargoRoom),
-                UnitRead::IsDisabled => i64::from(u.complex_fields().mIsDisabled),
-                UnitRead::Animation => u.complex_fields().mAnimation as i64,
                 UnitRead::TileX => u.tile_xy().0,
                 UnitRead::TileY => u.tile_xy().1,
                 UnitRead::Id => i64::from(u.id()),
@@ -629,13 +657,13 @@ impl GoalSplitHost for FfiSplit<'_> {
         crate::world::game_hooks::with_world(|world| Deposit::read(world, unit, container))
     }
     #[cfg(not(test))]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::GatherFrom(resource).live(unit)
+        crate::units::goal_view::GatherFrom(resource).live(unit).work_ticks()
     }
     #[cfg(test)]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
-        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource))
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
+        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource)).work_ticks()
     }
 }
 

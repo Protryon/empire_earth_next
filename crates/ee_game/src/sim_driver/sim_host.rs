@@ -19,7 +19,6 @@ use super::sim_ops::{h, hd, hf, EeSimDriverSim as O, UiLock};
 
 /// cbindgen:ignore
 mod sys {
-    pub(crate) use ee_sim::combat::capture_fold::game::ee_combat_capture_fold_flush;
     pub(crate) use ee_sim::netmsg::decisions::capture_unit_sweeps;
 }
 
@@ -30,18 +29,13 @@ use ee_sim::app::capture as cap;
 use ee_sim::app::sight_capture::Sight::Snapshot as SIGHT_SNAPSHOT;
 
 /// `EESimCaptureRecord::Only(tag)` (0 clears it).
-fn capture_only(tag: i64) {
+fn capture_only(recording: &cap::Recording, tag: i64) {
     let tag = tag as u32;
     if tag != 0 {
-        cap::ee_app_capture_only(&[tag]);
+        recording.only(&[tag]);
     } else {
-        cap::ee_app_capture_only(&[]);
+        recording.only(&[]);
     }
-}
-
-/// `EECombatCaptureFlush`.
-fn combat_flush() {
-    sys::ee_combat_capture_fold_flush();
 }
 
 const FORM_LOBBY: u32 = 26;
@@ -138,17 +132,34 @@ pub fn control_with_event(form: u32, code: u32) -> i32 {
     crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32)
 }
 
-/// The physics' clock and state.
-pub fn physics() -> EeSimDriverPhysics {
-    let mut p = EeSimDriverPhysics { present: gc::globals::have!(gPhysics), ..Default::default() };
-    if !p.present {
-        return p;
+fn sample_physics<R>(
+    absent: R,
+    sample: impl FnOnce(EeSimDriverPhysics, &ee_sim::world::game_hooks::SharedWorld) -> R,
+) -> R {
+    let handle = gc::globals::get!(gPhysics) as usize;
+    if handle == 0 {
+        return absent;
     }
-    p.timer_running = crate::gamecpp::records::g_physics_rts().timer_running();
-    p.game_over = (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0;
-    p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
-    p.pt = physics_record().mNumTicksDone;
-    p
+    let object = gc::records::physics_obj(handle);
+    let saved = object.shared.clock.saved();
+    sample(
+        EeSimDriverPhysics {
+            present: true,
+            timer_running: object.rts.timer_running(),
+            game_over: saved.mGameOver as i64 != 0,
+            game_ms: saved.mGameTime as i32,
+            pt: saved.mNumTicksDone,
+        },
+        &object.shared,
+    )
+}
+
+pub fn physics() -> EeSimDriverPhysics {
+    sample_physics(Default::default(), |state, _| state)
+}
+
+pub fn loaded_physics() -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
+    sample_physics(Default::default(), |state, shared| (state, Some(shared.fixups.clone())))
 }
 
 /// The scenario editor on top with a map.
@@ -356,13 +367,6 @@ pub fn world_map_and_lock() -> (usize, bool) {
     (0, false)
 }
 
-/// --dump-load: the state dump of `path` at the loaded game's first tick, after the load's own fix-ups (was
-/// EESim.cpp's HostDumpAfterLoad: `EEAfterLoad`).
-pub fn dump_after_load(path: &str) {
-    let path = path.to_string();
-    crate::physics::after_load_rust(Box::new(move || super::dump::dump_state(&path)));
-}
-
 /// The saved game's (0) or the scenario's (1) file extension (`gSavedGameExtension`, `gScenarioExtension`: constants
 /// Empire Earth.cpp constructs).
 pub fn extension(which: i32) -> &'static str {
@@ -415,9 +419,9 @@ fn tag(name: &[u8; 4]) -> i64 {
     u32::from_le_bytes(*name) as i64
 }
 
-fn capture_only_list(tags: &[i64]) {
+fn capture_only_list(recording: &cap::Recording, tags: &[i64]) {
     let list: Vec<u32> = tags.iter().map(|&t| t as u32).collect();
-    cap::ee_app_capture_only(&list);
+    recording.only(&list);
 }
 
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
@@ -467,8 +471,8 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
 /// half the range again. Only its CBSL records are written (not the CBAF, CBLB, CBDP, CBHD records of the tests it
 /// calls), and each unit's ignored targets are put back after it (IgnoreTarget, the expired entries' erase): the game
 /// is over and no other record follows it.
-fn list_search_sweep() {
-    capture_only(tag(b"CBSL"));
+fn list_search_sweep(recording: &cap::Recording) {
+    capture_only(recording, tag(b"CBSL"));
     for p in 1..h(O::NumPlayers, 0, &[]) {
         let player = crate::tech_tree::objects::world_player(p);
         if player == 0 {
@@ -488,7 +492,7 @@ fn list_search_sweep() {
             crate::gamecpp::records::cx(a).mIgnoredTargets = saved;
         }
     }
-    capture_only(0);
+    capture_only(recording, 0);
 }
 
 #[test]
@@ -547,9 +551,9 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
 /// step, the flight time's count down, the water and ground impact tests (the first true ends it). Only the flight
 /// steps' and impact tests' records are written, and no other thread's while it runs; the game is over and nothing
 /// simulates after it.
-fn missile_sweep() {
-    capture_only_list(&[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
-    cap::ee_app_capture_exclusive(true);
+fn missile_sweep(recording: &cap::Recording) {
+    capture_only_list(recording, &[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
+    recording.exclusive(true);
     let missiles = ee_sim::world::unit_class::with_class_table(missile_launchers);
     let mut armed: Vec<Vec<usize>> = Vec::new();
     for p in 1..h(O::NumPlayers, 0, &[]) {
@@ -641,13 +645,13 @@ fn missile_sweep() {
         }
         p += 1;
     }
-    cap::ee_app_capture_exclusive(false);
-    capture_only(0);
+    recording.exclusive(false);
+    capture_only(recording, 0);
 }
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
-pub fn sight_capture_sweep() {
-    if !cap::ee_app_capture_active() || gc::records::g_rts().mMap.is_null() {
+pub fn sight_capture_sweep(recording: &cap::Recording) {
+    if !recording.active() || gc::records::g_rts().mMap.is_null() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
@@ -705,11 +709,11 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
     sys::capture_unit_sweeps(&rates);
 }
 
-pub(super) fn capture_minute() {
+pub(super) fn capture_minute(recording: &cap::Recording) {
     if crate::rts::minimap::installed() {
         h(O::MiniMapSnapshot, 0, &[]);
     }
-    ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
+    ee_sim::app::sight_capture::whole(Some(recording), SIGHT_SNAPSHOT, 0, || {});
 }
 
 pub(super) fn close_scenario_dialog() {
@@ -719,50 +723,51 @@ pub(super) fn close_scenario_dialog() {
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-pub(super) fn end_sweep(arg: i32, random: &ee_base::random::RandomStream) {
+pub(super) fn end_sweep(arg: i32, shared: &ee_sim::world::game_hooks::SharedWorld) {
+    let recording = &shared.recording;
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
-        cap::ee_app_capture_hold(false);
+        recording.hold(false);
         crate::sim_world::WorldScope::with_current(|scope| {
             ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(scope.token())
         });
-        combat_flush();
-        cap::ee_app_capture_close();
+        recording.flush_combat();
+        recording.close();
         return;
     }
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
-        cap::ee_app_capture_hold(false);
+        recording.hold(false);
         ee_sim::units::ag_sweep::ee_units_ag_sweep(crate::gamecpp::message::group_marker);
-        combat_flush();
-        cap::ee_app_capture_close();
+        recording.flush_combat();
+        recording.close();
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep();
+        list_search_sweep(recording);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight
         // would reach the other threads: nothing records after it
-        combat_flush();
-        capture_only_list(&[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
-        cap::ee_app_capture_exclusive(true);
-        sight_capture_sweep();
+        recording.flush_combat();
+        capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
+        recording.exclusive(true);
+        sight_capture_sweep(recording);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
-        capture_only(tag(b"WSTA"));
-        stats_capture::ee_gamecpp_capture_statistics_sweep(random);
-        cap::ee_app_capture_exclusive(false);
-        capture_only(0);
-        cap::ee_app_capture_close();
+        capture_only(recording, tag(b"WSTA"));
+        stats_capture::ee_gamecpp_capture_statistics_sweep(&shared.random);
+        recording.exclusive(false);
+        capture_only(recording, 0);
+        recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep();
+        missile_sweep(recording);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
-        combat_flush();
-        cap::ee_app_capture_close();
+        recording.flush_combat();
+        recording.close();
     }
-    combat_flush();
+    recording.flush_combat();
 }
 
 #[cfg(test)]

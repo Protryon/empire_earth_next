@@ -692,10 +692,38 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 }
 
 #[test]
+fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
+    use crate::units::{kinds, player_units::UnitQuery};
+    let mut record = FakeWorld::default();
+    let mut owner = crate::World::new();
+    let id = 0x0100_0007;
+    let (part, handle) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (root, _) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = owner.units_mut().get_mut(part).unwrap();
+    u.rts.mUnitID = id;
+    u.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+    u.unit.mComplexUnit = Some(root);
+    let mut player = Box::new(crate::world::Player::new());
+    player.buckets[7].first = handle as usize;
+    player.buckets[7].count = 1;
+    record.rts.mPlayers[1] = owner.register_unplaced_player(player) as *mut _;
+    record.rts.mNumPlayers = 2;
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+
+    assert_eq!(UnitQuery::WorldId(id).resolve(&owner), Some(handle));
+    assert_eq!(super::unit::UnitKey::PlayerBucket(id).resolve(&owner).unwrap().0, part);
+    assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), None);
+    owner.units_mut().get_mut(part).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+    assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), Some(handle));
+    assert_eq!(UnitQuery::WorldComplex(id + 128).resolve(&owner), None);
+}
+
+#[test]
 fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     let mut record = FakeWorld::default();
     record.rts.mNumPlayers = 7;
     record.fields.mCurrentPlayer = 4;
+    record.options.mVariant = 3;
     record.options.mIsScenarioGame = true;
     let mut owner = crate::World::new();
     let standalone = crate::World::new();
@@ -707,6 +735,8 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     assert!(view.game_options().get().mIsScenarioGame);
     assert!(!view.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::from_world(&standalone).is_none());
+    assert_eq!(super::view::game_variant_id(&owner), 3);
+    assert_eq!(super::view::game_variant_id(&standalone), 0);
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
     assert!(read_token().view().is_none());

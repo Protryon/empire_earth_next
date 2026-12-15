@@ -21,6 +21,8 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
+use ee_base::random::RandomStream;
+use std::sync::Arc;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
 /// cbindgen:ignore
@@ -33,6 +35,13 @@ mod k {
     pub const HALF_PI: f32 = 1.570_796_4;
 }
 use k::*;
+
+/// Only a space map needs a physical turning distance. Every map may
+/// require a draw once both directions have been tested.
+pub struct CircleInput {
+    pub turn_rates: Option<(f32, f32)>,
+    pub random: Arc<RandomStream>,
+}
 
 /// The world the flight plans ask (the game's: cls_carrier_host.rs).
 pub trait CarrierHost: MoveHost {
@@ -64,12 +73,12 @@ pub trait CarrierHost: MoveHost {
     fn home_first_slot(&mut self, unit: u64) -> u64;
     /// `GetNextWaypointPoint(out)`: Some(out) when it answers 0
     fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint>;
-    /// `gPhysics->mRandom.Generate()`
-    fn random(&mut self) -> f32;
+    /// Keep the flight's stream with its destination through path callbacks.
+    fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>);
     /// the class's `GetHeightAt(unit, p)`
     fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32;
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
-    fn is_space_map(&mut self) -> bool;
+    fn circling_map(&mut self, unit: u64) -> CircleInput;
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
 }
 
@@ -246,20 +255,20 @@ fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, order: u64) {
     });
 }
 
-fn random_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
-    let order = if h.random() < 0.5 { 0 } else { 1 };
+fn random_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, random: &RandomStream) {
+    let order = if random.generate() < 0.5 { 0 } else { 1 };
     set_order(h, unit, order);
 }
 
 /// `EEAirplaneCircleSide`: the circling side (physics order 0 left, 1 right); on space maps toward the side the
 /// plane can reach (one turning circle out, then two), else at random.
 pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
-    if !h.is_space_map() {
-        random_side(h, unit);
+    let CircleInput { turn_rates, random } = h.circling_map(unit);
+    let Some((velocity, angular)) = turn_rates else {
+        random_side(h, unit, &random);
         return;
-    }
-    let s = stats(h, unit);
-    let distance = um_ceil(s.mMaxVelocity / s.mMaxAngularVelocity) as f32;
+    };
+    let distance = um_ceil(velocity / angular) as f32;
     let t = h.location(unit);
     let angle = um_arctan2(t.m[1][0], t.m[0][0]);
     let left = angle - HALF_PI;
@@ -283,7 +292,7 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
         } else if !left_near && right_near {
             set_order(h, unit, 1);
         } else {
-            random_side(h, unit);
+            random_side(h, unit, &random);
         }
     }
 }
@@ -298,10 +307,10 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     }
     h.drop_path(unit);
     let home = h.home_base(unit);
-    let tile = h.unit_tile(home);
+    let (tile, random) = h.holding_base(home);
     let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, class(h, cls).mCruiseAltitude);
     path_toward(h, unit, position, target, true);
-    random_side(h, unit);
+    random_side(h, unit, &random);
     with_cx_mut(h, unit, |cx| {
         if cx.mIsCommandable {
             cx.mIsCommandable = false;

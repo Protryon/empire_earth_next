@@ -13,9 +13,9 @@ use crate::screens::main_form::*;
 use super::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
 
 pub(crate) struct RustMainGameForm {
-    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    pub(super) session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     wall: Placement<EeScreensBuildWallFields>,
-    gate: Placement<EeScreensBuildGateFields>,
+    pub(super) gate: Placement<EeScreensBuildGateFields>,
     fields: Mutex<EeScreensMainFormFields>,
     shortcuts: Mutex<Option<Box<super::hud_shortcuts::Groups>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
@@ -38,11 +38,11 @@ impl RustMainGameForm {
 
 /// A simulation-driven mode change may terminate a live placement.
 pub(crate) fn wall(form: usize) -> Option<Placement<EeScreensBuildWallFields>> {
-    Some(super::world_form::get(form as *mut _)?.hud.as_ref()?.wall.clone())
+    Some(super::world_form::get_by_key(form)?.hud.as_ref()?.wall.clone())
 }
 
 pub(crate) fn gate(form: usize) -> Option<Placement<EeScreensBuildGateFields>> {
-    Some(super::world_form::get(form as *mut _)?.hud.as_ref()?.gate.clone())
+    Some(super::world_form::get_by_key(form)?.hud.as_ref()?.gate.clone())
 }
 
 pub(crate) fn with_fields<R>(form: usize, f: impl FnOnce(&mut EeScreensMainFormFields) -> R) -> Option<R> {
@@ -54,7 +54,7 @@ pub(super) fn with_registered_fields<R>(
     form: usize,
     f: impl FnOnce(&mut EeScreensMainFormFields, &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> R,
 ) -> Option<R> {
-    let state = super::world_form::get(form as *mut _)?;
+    let state = super::world_form::get_by_key(form)?;
     let hud = state.hud.as_ref()?;
     let mut fields = hud.fields.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut fields, &hud.session))
@@ -65,7 +65,7 @@ pub(crate) fn with_shortcuts<R>(
     form: usize,
     f: impl FnOnce(&mut Option<Box<super::hud_shortcuts::Groups>>) -> R,
 ) -> Option<R> {
-    let state = super::world_form::get(form as *mut _)?;
+    let state = super::world_form::get_by_key(form)?;
     let mut shortcuts = state.hud.as_ref()?.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut shortcuts))
 }
@@ -96,14 +96,14 @@ pub(crate) fn with_objects<R>(form: usize, f: impl FnOnce(&mut EeScreensMainForm
 /// Only the identity travels through legacy command callbacks. Replacing a
 /// group gives it a fresh identity even if the allocator reuses memory.
 pub(crate) fn main_group_key(form: usize) -> usize {
-    super::world_form::get(form as *mut _)
+    super::world_form::get_by_key(form)
         .and_then(|f| f.hud.as_ref().map(|hud| hud.group_key.load(Ordering::Acquire)))
         .unwrap_or(0)
 }
 
 pub(super) fn replace_group(form: usize, create: bool) {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let Some(state) = super::world_form::get(form as *mut _) else { return };
+    let Some(state) = super::world_form::get_by_key(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
     let mut slot = hud.group.lock().unwrap_or_else(|e| e.into_inner());
     let key = if create { NEXT.fetch_add(1, Ordering::Relaxed) } else { 0 };

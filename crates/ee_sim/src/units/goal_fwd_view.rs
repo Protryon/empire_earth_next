@@ -7,8 +7,8 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
+use crate::units::player_units::UnitQuery;
 use crate::units::{cu_fwd_view, kinds, rec};
-use crate::world::game_hooks;
 
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::uai_fwd_view::class_of;
@@ -36,11 +36,6 @@ fn p(h: u64) -> *mut c_void {
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
     crate::units::rec::with_unit(unit, f)
-}
-
-/// `unit->mWaypoints.size()`
-fn waypoint_count(unit: u64) -> usize {
-    read_unit(unit, |u| u.waypoints.as_deref().map_or(0, |w| w.len())).unwrap_or(0)
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -97,10 +92,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::CpActiveGroup => {
                 crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)
-            }
-            GoalOp::WorkTimeFactor => {
-                io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
-                0
             }
             GoalOp::HighTechTools => {
                 let epoch = crate::units::host_fwd::unit_epoch(a);
@@ -160,10 +151,14 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::ucn_noted::ee_units_ucn_find_storage(class_of(a), a, io.i[0] != 0) as i64
             }
             // units round 21 (fork B): GoalOp's one-call statements and record reads
-            GoalOp::FindComplex => {
-                game_hooks::world_unit_of_kind(a as u32 as u32, kinds::EE_OBJECT_KIND_COMPLEX_UNIT) as i64
+            GoalOp::FindComplex | GoalOp::FindPlain => {
+                let query = if matches!(op, GoalOp::FindComplex) {
+                    UnitQuery::WorldComplex(a as u32)
+                } else {
+                    UnitQuery::WorldId(a as u32)
+                };
+                query.read(|_, unit| unit as i64).unwrap_or_default()
             }
-            GoalOp::FindPlain => game_hooks::world_unit(a as u32 as u32) as i64,
             GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
@@ -195,7 +190,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
                 0
             }
-            GoalOp::NoWaypoints => i64::from(waypoint_count(a) == 0),
             GoalOp::TransportCanLoad => i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(class_of(a), a, b)),
             GoalOp::GroupNumUnits => crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64,
             GoalOp::GroupClear => {
@@ -357,10 +351,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part(a)?),
-            GoalOp::Generate => {
-                io.f[0] = crate::units::uc_view::physics_generate();
-                0
-            }
             // area `a`'s `GetHullBounds()`' sides; `GetContinentAt(a)` as an area
             GoalOp::AreaTop => crate::astar::objects::with_area(a, |area, _| area.hull_bounds.top as i64).unwrap_or(0),
             GoalOp::AreaBottom => {

@@ -362,7 +362,7 @@ impl<'t> Game<'t> {
     }
 
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
-        self.unit(crate::world::game_hooks::world_unit(id as u32))
+        UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))
     }
     fn mining_limit(&self) -> i32 {
         let m: i32 = self.me.player().fields.mMiningLimit;
@@ -955,7 +955,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut v = View::default();
     let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
     let epochs = if crate::world::game_hooks::is_installed() { crate::tech::tech_ids::epoch_count() as i32 } else { 0 };
-    let epoch_end = crate::world::view::world_options(false).mEpochEnd;
+    let epoch_end = g.world.game_options().get().mEpochEnd;
     v.player = g.id() as i32;
     v.time = now as i32;
     v.epoch = current;
@@ -1826,7 +1826,7 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        session.game_log.line(c.to_bytes());
+        session.shared.log.line(c.to_bytes());
     }
     if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
@@ -1845,7 +1845,7 @@ fn truncate(s: &mut String, n: usize) {
 fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
         ee_base::error::debug_out(line);
-        session.game_log.line(line);
+        session.shared.log.line(line);
     });
 }
 
@@ -2384,9 +2384,14 @@ pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
+pub(super) fn next_site_blocked(me: CpHandle, id: i32) -> (i32, i32) {
+    if id <= 0 {
+        return (BLOCKED_UNEXPLORED, 0);
+    }
     me.read_world(|token| {
-        let Some(unit) = UnitView::of(token, unit).filter(|u| u.valid() && u.tile_pos().is_some()) else {
+        let Some(unit) = UnitView::of(token, crate::world::unit::UnitKey::PlayerBucket(id as u32))
+            .filter(|u| u.valid() && u.tile_pos().is_some())
+        else {
             return (BLOCKED_UNEXPLORED, 0);
         };
         with_next_mut(me, |s| G::new(token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))

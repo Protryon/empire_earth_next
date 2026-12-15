@@ -358,7 +358,7 @@ pub trait PlayerHost {
 
     /// Scenario games ignore the normal hero cap.
     fn is_scenario_game(&self) -> bool {
-        crate::world::view::world_options(false).mIsScenarioGame
+        scenario_for_player(self.live().player as u64)
     }
 
     #[cfg(test)]
@@ -1223,6 +1223,16 @@ pub(super) fn local_player(participant: u64) -> Option<u64> {
     .flatten()
 }
 
+pub(super) fn scenario_for_player(player: u64) -> bool {
+    super::rec::with_player(player, |owner| {
+        crate::world::view::WorldPublication::for_player(Some(owner))
+            .read()
+            .view()
+            .is_some_and(|world| world.game_options().get().mIsScenarioGame)
+    })
+    .unwrap_or(false)
+}
+
 /// A query copies its result from a borrowed simulation world. A result
 /// cannot borrow the world across subsequent operations or callbacks.
 pub(crate) trait PlayerQuery: Sized {
@@ -1284,7 +1294,7 @@ struct PlayerTree;
 impl PlayerQuery for PlayerTree {
     type Output = Option<BoundTree>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
-        BoundTree::resolve(w.tech(), w.player_by_handle(p)?.objects.mTechnologies?)
+        BoundTree::resolve(w, w.player_by_handle(p)?.objects.mTechnologies?)
     }
 }
 

@@ -1926,8 +1926,14 @@ impl StepStart {
     }
 
     #[cfg(not(test))]
-    fn run(self, obj: u64, kind: Kind, full_step: Option<StepInputs>) {
-        let mut host = super::pm_host::Game;
+    fn run(
+        self,
+        obj: u64,
+        kind: Kind,
+        full_step: Option<StepInputs>,
+        recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
+    ) {
+        let mut host = super::pm_host::Game(recording);
         match self {
             // Neither flight model has an AfterStep operation.
             Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
@@ -1949,15 +1955,18 @@ impl StepStart {
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
-    let start = super::step::UnitStep::live(obj as u64, |step| StepStart::prepare(step, k, 0));
-    start.run(obj as u64, k, None);
+    let (recording, start) = super::step::UnitStep::live(obj as u64, |step| {
+        let recording = step.capture.then(|| step.world.shared.recording.clone());
+        (recording, StepStart::prepare(step, k, 0))
+    });
+    start.run(obj as u64, k, None, recording.as_ref());
 }
 
 /// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
 #[cfg(not(test))]
 pub fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
     let Some(k) = Kind::from_index(kind) else { return 0.0 };
-    model_roll(&mut super::pm_host::Game, k, EeUnitsPmUnit { obj: obj as u64 }, value)
+    model_roll(&mut super::pm_host::Game(None), k, EeUnitsPmUnit { obj: obj as u64 }, value)
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
@@ -1998,21 +2007,22 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 #[cfg(not(test))]
 pub fn step_of_class(class: u64, unit: u64) {
     use super::step::UnitStep;
-    let Some((key, kind, input, start)) = UnitStep::live(unit, |step| {
+    let Some((key, kind, input, recording, start)) = UnitStep::live(unit, |step| {
         let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
-        Some((step.key, kind, input, StepStart::prepare(step, kind, input.action)))
+        let recording = step.capture.then(|| step.world.shared.recording.clone());
+        Some((step.key, kind, input, recording, StepStart::prepare(step, kind, input.action)))
     }) else {
         return;
     };
-    start.run(unit, kind, Some(input));
-    if crate::app::capture_record::active() {
+    start.run(unit, kind, Some(input), recording.as_ref());
+    if let Some(owner) = recording {
         if let Some(out) = UnitStep::live(unit, |step| {
             if step.key != key {
                 return None;
             }
             step.note_physics(kind as u32, input.action)
         }) {
-            crate::units::pm_note::publish(out);
+            crate::units::pm_note::publish(out, owner);
         }
     }
 }

@@ -28,12 +28,7 @@ pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
     let view = crate::world::WorldView::from_world(world).expect("active game world");
     let v =
         ee_data::tables::game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
-    for i in 0..10 {
-        if v.mSets[i] > 0 && crate::app::unit_sets::contains_in(world, v.mSets[i] as usize, unit_type) {
-            return v.mFactors[i];
-        }
-    }
-    0.0
+    crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.mSets, &v.mFactors)
 }
 
 /// A civilization's upgrade list: its elements and count.

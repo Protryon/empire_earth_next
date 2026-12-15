@@ -21,7 +21,7 @@ impl GameOverHost for Game<'_> {
         self.world.num_players()
     }
     fn scenario(&mut self) -> bool {
-        ee_sim::world::view::world_options(false).mIsScenarioGame
+        self.world.game_options().get().mIsScenarioGame
     }
     fn defeat_without_recovery(&mut self) -> bool {
         ee_data::ffi::game_rules().game_options.defeat_without_recovery

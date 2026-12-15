@@ -1,9 +1,5 @@
 //! Read database epochs, node data and unit-class costs. Player tree ownership
 //! and save streams are handled by ee_sim::tech.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
-use std::cell::Cell;
-use std::ffi::c_void;
 
 use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::nodes::EeTechTreeRecord;
@@ -11,7 +7,6 @@ use ee_sim::tech::store;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
 
-use super::host::ee_gamecpp_tech_sum_costs;
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::P;
@@ -86,64 +81,9 @@ pub fn ee_gamecpp_tech_node_unload(node: TechNodeId) -> i32 {
     0
 }
 
-#[derive(Default)]
-pub(crate) struct TbRecord(pub(crate) Vec<u8>);
-
-impl TbRecord {
-    pub(crate) fn i32(&mut self, v: i32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn u32(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn bytes(&mut self, v: &[u8]) {
-        self.0.extend_from_slice(v);
-    }
-    pub(crate) fn commit(self, tag: &[u8; 4]) {
-        ee_sim::app::capture::commit(u32::from_le_bytes(*tag), &self.0);
-    }
-}
-
-thread_local! {
-    /// SumCosts' depth: only the outermost call is recorded (the walk's own recursion is not a call of the game's).
-    static TB_SUM_DEPTH: Cell<i32> = const { Cell::new(0) };
-}
-
-/// EETechTree::SumCosts: the resource costs of a tech and every unresearched prerequisite and upgrade path to it;
-/// TSUM (TEST ONLY) records the outermost call: player, id, unit class, the seven costs before and after.
-pub fn ee_gamecpp_tech_sum_costs_captured(tree: *mut c_void, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
-    if ee_sim::app::capture::ee_app_capture_active() && TB_SUM_DEPTH.get() == 0 {
-        TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() + 1);
-        let mut r = TbRecord::default();
-        r.i32(player_index(tree as P));
-        r.i32(id);
-        r.i32(unit_class);
-        for &c in costs.iter() {
-            r.i32(c);
-        }
-        ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs);
-        for &c in costs.iter() {
-            r.i32(c);
-        }
-        r.commit(b"TSUM");
-        TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() - 1);
-        return;
-    }
-    ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_record_appends_little_endian() {
-        let mut r = TbRecord::default();
-        r.i32(-1);
-        r.u32(2);
-        r.bytes(&[7]);
-        assert_eq!(r.0, vec![0xff, 0xff, 0xff, 0xff, 2, 0, 0, 0, 7]);
-    }
 
     #[test]
     fn the_tech_record_is_the_files() {
