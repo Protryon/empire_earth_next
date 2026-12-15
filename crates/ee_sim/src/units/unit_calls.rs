@@ -197,9 +197,4 @@ pub mod shims {
     pub fn dereference(unit: usize) {
         ref_op(unit, false)
     }
-
-    /// `EEUnitStoreLinked(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_linked`)
-    pub fn store_linked(unit: usize) {
-        crate::units::us_fill::game::ee_units_store_linked(unit as u64)
-    }
 }

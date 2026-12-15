@@ -120,19 +120,16 @@ pub(super) fn publish_player(world: &mut crate::World, player: u64) {
     world.unit_players.set(player, record);
 }
 
+/// Clear this owner's membership and ID indexes before detaching the player.
+/// Its events and civilization must be released after the World borrow ends.
+pub fn detach_player(world: &mut crate::World, address: usize) -> Option<Box<crate::world::Player>> {
+    clear_player(world, address as u64);
+    world.take_player_by_addr(address)
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::store::with_store;
-
-    pub fn ee_units_store_linked(unit: u64) {
-        with_store(|s| s.sync_map_link(unit));
-    }
-    pub fn ee_units_store_clear_player_object(player: u64) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            clear_player(w, player);
-        });
-    }
     pub fn ee_units_store_player_table(player: u64) {
         crate::world::game_hooks::with_world_mut(|w| publish_player(w, player));
     }
@@ -142,6 +139,31 @@ pub mod game {
 mod tests {
     use super::*;
     use crate::world::player::Player;
+
+    #[test]
+    fn detaching_a_staged_player_only_clears_that_owners_records() {
+        let mut world = crate::World::new();
+        let [first, second] = [1, 2].map(|id| {
+            let mut owner = Box::new(Player::new());
+            owner.rts.mPlayerID = 1;
+            let handle = world.register_unplaced_player(owner);
+            publish_player(&mut world, handle);
+            world.with_unit_store_ctx(|s, _| {
+                s.insert(EeUnitRecord { id, player: handle, object: id as u64, ..Default::default() })
+            });
+            handle
+        });
+        let owner = detach_player(&mut world, first as usize).unwrap();
+        assert_eq!(owner.as_handle(), first);
+        assert!(world.player_by_handle(first).is_none());
+        assert!(world.unit_players.get(first).is_none());
+        assert!(world.unit_players.get(second).is_some());
+        world.with_unit_store_ctx(|s, _| {
+            assert!(s.get(1).is_none());
+            assert_eq!(s.get(2).unwrap().player, second);
+        });
+        assert!(detach_player(&mut world, first as usize).is_none());
+    }
 
     #[test]
     fn a_complex_units_record_has_its_stats_location_and_three_subobjects() {

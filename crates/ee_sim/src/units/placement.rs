@@ -319,14 +319,7 @@ impl Change {
         }
         // StoreLinked only publishes membership. An intermediate detached
         // state in a link/resort is never visible outside this transaction.
-        let f = fields(units, unit);
-        if f.mInUnitStore {
-            let id = f.mUnitID;
-            let on_map = crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(f.mTileNode))
-                .and_then(|id| units.get(id)?.tile_node)
-                .is_some_and(|l| l.prev != 0);
-            w.unit_store.set_on_map(id, unit as u64, on_map);
-        }
+        w.with_unit_store_ctx(|s, _| s.sync_map_link(unit as u64));
     }
 }
 
