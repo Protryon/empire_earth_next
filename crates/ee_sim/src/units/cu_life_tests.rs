@@ -706,3 +706,46 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     assert_eq!(next.physical_model.model, old);
     assert!(next.goal_queues().is_empty());
 }
+
+#[test]
+fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
+    let mut world = crate::World::new();
+    let key = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 2;
+    world.unit_classes_mut().insert(key, class);
+    let mut insert = |slot: u8, upgrade: u64| {
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.objects.upgrades = vec![0, 0, upgrade];
+        let player = crate::ids::PlayerId::new(slot).unwrap();
+        world.set_player(player, owner);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(key);
+        unit.rts.mPlayer = Some(player);
+        unit.complex.mCurrentResearch = i32::from(slot);
+        unit.physical_model.location.m[0][3] = f32::from(slot);
+        world.units_mut().insert(unit, true)
+    };
+    let (a, dst) = insert(1, 43);
+    let (b, src) = insert(2, 89);
+    world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(a);
+    let pair = [dst, src];
+    {
+        let mut records = CopyPair { world: &mut world, pair };
+        assert_eq!(records.upgrades(), [43, 89]);
+        assert_ne!(records.read(Query::SameTileSize(src)), 0);
+        records.transform();
+        records.copy(CopyStep::State { same_size: true });
+        records.restore_behavior();
+        records.copy(CopyStep::WaypointsAndBuildQueue);
+        assert_eq!(records.source(Query::Research), 2);
+    }
+    assert_eq!(world.units().get(a).unwrap().physical_model.location.m[0][3], 2.);
+    world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(b);
+    let mut records = CopyPair { world: &mut world, pair };
+    records.copy(CopyStep::Container);
+    assert_eq!(records.read(Query::Container) as u64, src);
+    records.world.units_mut().remove(b);
+    assert_eq!(records.read(Query::Container), 0);
+    assert_eq!(records.upgrades(), [43, 0]);
+}
