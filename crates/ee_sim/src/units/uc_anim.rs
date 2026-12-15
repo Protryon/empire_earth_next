@@ -58,6 +58,7 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
+    random: std::sync::Arc<ee_base::random::RandomStream>,
     graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
@@ -94,6 +95,7 @@ impl AnimationSnapshot {
         });
         Self {
             graphics: w.shared.graphics.clone(),
+            random: w.shared.random.clone(),
             model,
             fallback_model,
             foundation,
@@ -113,12 +115,16 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn for_tick(class: u64, unit: u64) -> Option<EeUnitsAnimateIn> {
+    pub(super) fn for_tick(
+        class: u64,
+        unit: u64,
+    ) -> (Option<EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
         let before = Self::sample(class, unit);
         if let Some(model) = before.model {
             // The normal case freezes the entire clock before looking up the graphic.
             // A missing graphic still enters the legacy retry after any reentrant edits.
-            return before.graphics.fields(model).map(|g| before.input(&g));
+            let input = before.graphics.fields(model).map(|g| before.input(&g));
+            return (input, before.random);
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
@@ -128,7 +134,7 @@ impl AnimationSnapshot {
         // Keep the state and pause decision, but read the clock after the lookup.
         let after = Self::sample(class, unit);
         after.complete_late(&mut input);
-        Some(input)
+        (Some(input), before.random)
     }
 
     fn complete_late(self, input: &mut EeUnitsAnimateIn) {
@@ -149,7 +155,7 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
+    pub(super) fn input(&self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
         let mut input = self.input;
         apply_animation_model(&mut input, graphic);
         input.can_fire_over_walls &= input.paused && input.loops && input.state == 8;
@@ -254,7 +260,8 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
-    let i = h.animation_input(class, unit).unwrap_or_else(|| animation_fields(h, class, unit));
+    let (input, stream) = h.animation_input(class, unit);
+    let i = input.unwrap_or_else(|| animation_fields(h, class, unit));
     let o = animate_clock(&i);
     if o.set_paused {
         h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
@@ -272,7 +279,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         }
     }
     if o.idle_pick {
-        let random = h.idle_random();
+        let random = stream.generate();
         if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
             h.play_animation(unit, 7);
         } else {
