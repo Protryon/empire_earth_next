@@ -120,6 +120,18 @@ pub(super) fn wall_state(
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Clear the converted building's queue before examining the original
+    /// wall. Animation and action callbacks run after releasing this world.
+    fn conversion_state(self, old: u64, class: u64) -> Option<WallState> {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.complex.mBuildQueue.clear();
+        }
+        let source = self.world.units().get_by_handle(old)?;
+        wall_state(self.world, source, self.world.unit_classes().by_handle(class)?)
+    }
+}
+
 /// Copy the purchased list once, then resolve its powers outside the world borrow.
 #[derive(Default, Clone)]
 pub struct Purchases {
@@ -153,7 +165,7 @@ pub trait ConstructionHost: UbHost {
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
-    fn restore_wall(&mut self, unit: u64, new: u64, class: u64);
+    fn finish_conversion(&mut self, unit: u64, new: u64, class: u64);
     fn replant(&mut self, unit: u64);
 }
 
@@ -325,7 +337,6 @@ pub trait UbHost {
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     fn create(&mut self, request: Creation) -> u64;
     fn swap_queues(&mut self, old: u64, new: u64);
-    fn clear_build_queue(&mut self, unit: u64);
     fn reset_production(&mut self, unit: u64);
     fn remove(&mut self, unit: u64, reason: Removal);
     fn drop_unsuited_goals(&mut self, unit: u64);
@@ -484,8 +495,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
-            h.clear_build_queue(new);
-            h.restore_wall(unit, new, class.handle);
+            h.finish_conversion(unit, new, class.handle);
         } else {
             let category = class.category;
             let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
@@ -1085,10 +1095,9 @@ pub mod game {
             });
         }
 
-        fn restore_wall(&mut self, unit: u64, new: u64, class: u64) {
-            use crate::units::{cu_body, rec};
-            let state =
-                rec::with_world_unit(unit, |w, u| wall_state(w, u, w.unit_classes().by_handle(class)?)).flatten();
+        fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
+            use crate::units::{cu_body, step::UnitStep};
+            let state = UnitStep::live(new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::default();
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1193,10 +1202,6 @@ pub mod game {
             crate::app::active::queue_swap(old, new);
         }
 
-        fn clear_build_queue(&mut self, unit: u64) {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
-        }
-
         fn reset_production(&mut self, unit: u64) {
             use crate::units::{
                 cu_body, cu_misc,
@@ -1205,7 +1210,7 @@ pub mod game {
             };
             let mut host = cu_body::game::Game::default();
             cu_small::clear_all_goal_queues(&mut host, unit);
-            self.clear_build_queue(unit);
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
             cu_world::clear_build_targets(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
             Change::Field(Field::ProductionTime(0)).commit(unit);
