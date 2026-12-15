@@ -486,17 +486,11 @@ pub(crate) fn map_size(b: i64) -> u32 {
 }
 
 fn set_unit_pm_model(unit: u64, model: Option<crate::geom::model_handle::ModelHandle>) {
-    let Some(mut cur) = with_unit(unit, |u| u.physical_model.model) else {
+    let Some(cur) = with_unit(unit, |u| u.physical_model.model) else {
         return;
     };
-    // Run outside `with_unit_mut` because dereferencing the old model may destroy it and remove its
-    // collision entry from `World::collision_mut()`.
-    let collision_id = crate::world::game_hooks::shared().models.set_placed_model(&mut cur, model);
-    with_unit_mut(unit, |u| {
-        u.physical_model.model = cur;
-        u.physical_model.collision_model = collision_id;
-        u.physical_model.built_volumes = None;
-    });
+    let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+    with_unit_mut(unit, |u| placement.install(u));
 }
 fn unit_sound(unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
     with_unit(unit, |u| u.complex.mSound).flatten()
