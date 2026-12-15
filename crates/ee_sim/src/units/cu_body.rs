@@ -299,8 +299,7 @@ pub trait UnitActions {
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
-    fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize));
-    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize));
+    fn append_goal_copy(&mut self, unit: u64, entry: (u64, usize));
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
     fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]);
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));

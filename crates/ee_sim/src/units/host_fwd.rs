@@ -709,15 +709,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
         })
     }
-    fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
-        let (goal, queue) = entry;
-        use crate::units::{dop_records::RecordUpdate, goals::QueueChange};
-        QueueChange::Insert { index: queue, at: usize::MAX, goal }.commit(unit);
-    }
-    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize)) {
-        let (goal, queue) = entry;
-        let owner = crate::units::goals::with_queue(unit, queue, |q| q.unit).unwrap_or(0);
-        invoke(goal, crate::units::rust_goal::GoalAction::SetOwner, (owner, 0));
+    fn append_goal_copy(&mut self, unit: u64, (goal, index): (u64, usize)) {
+        crate::units::goals::append_copy(unit, index, goal);
     }
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
         let (goal, queue) = entry;

@@ -560,6 +560,27 @@ pub(super) struct GoalCall {
 }
 
 impl GoalCall {
+    /// SetOwner on an attack changes only its attacker. Other handlers
+    /// (notably a calamity) can release references and must run after the borrow.
+    pub(super) fn bind_owner(goals: &mut Goals, goal: u64, owner: u64) -> Option<Self> {
+        use crate::world::GoalKind;
+        let service = goals.service?;
+        let record = goals.get_raw_mut(goal);
+        if let Some(attack) = record.filter(|g| g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT) {
+            match &mut attack.state {
+                GoalKind::AttackUnit(state) => state.attacker = owner,
+                state => {
+                    *state = GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                        attacker: owner,
+                        ..Default::default()
+                    })
+                }
+            }
+            return None;
+        }
+        Some(Self::from_record(Some(service), goal, GoalAction::SetOwner, goals.get_raw(goal)))
+    }
+
     pub(super) fn from_record(
         service: Option<GoalServiceFn>,
         goal: u64,
