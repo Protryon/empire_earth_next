@@ -53,7 +53,7 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
-        pl.ai_session().game_log.income(pl, index, amount);
+        pl.ai_session().shared.log.income(pl, index, amount);
     });
 }
 

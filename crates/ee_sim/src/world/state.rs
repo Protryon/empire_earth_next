@@ -177,10 +177,7 @@ pub struct World {
 impl Default for World {
     fn default() -> Self {
         let ai_session = std::sync::Arc::new(crate::ai::Session::default());
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld {
-            log: ai_session.game_log.clone(),
-            ..Default::default()
-        });
+        let shared = ai_session.shared.clone();
         Self {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
