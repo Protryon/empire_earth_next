@@ -64,6 +64,7 @@ pub(super) fn order_point(world: &crate::World, goal: u64) -> u64 {
 /// The patrol group's calls (the FFI adapter; the tests' mock).
 pub trait PatrolHost: GoalHost {
     /// a new, empty patrol group (`new EEPPatrolGroup`: one reference, the goal's)
+    #[cfg(test)]
     fn new_group(&mut self) -> u64;
     /// the group's `GetNext(unit)`, `GetPrevious(unit)`, `GetNumPoints()`, `mID`, `GetNearest(x, y)`
     fn group_next(&mut self, group: u64, unit: u64) -> u64;
@@ -78,7 +79,32 @@ pub trait PatrolHost: GoalHost {
     fn group_point(&mut self, group: u64, index: u32) -> u64;
 }
 
-/// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
+struct NewPatrol(u64);
+
+impl NewPatrol {
+    fn attach(self, world: &mut crate::World) {
+        let state = super::goal_calls::empty_goal(world, super::rust_goal::GOAL_PATROL, true);
+        let _ = world.goals_mut().replace_kind_state(self.0, state);
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for NewPatrol {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        self.attach(world);
+    }
+}
+
+/// `EEUGPatrol(inArg)`: the route and the goal's first reference are
+/// installed together, just as for direct creation through GoalSeed.
+#[cfg(not(test))]
+pub fn create_empty(goal: u64, _: &mut dyn PatrolHost) {
+    use super::player_native::PlayerMutation;
+    NewPatrol(goal).apply();
+}
+
+#[cfg(test)]
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
     let _ = replace(goal, Some(Patrol::empty(group)));
@@ -492,6 +518,19 @@ mod tests {
             self.text.push_str(t);
         }
         fn append_class_name(&mut self, _u: u64) {}
+    }
+
+    #[test]
+    fn the_empty_patrol_and_its_goal_share_the_same_world() {
+        let mut world = crate::World::new();
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        NewPatrol(goal).attach(&mut world);
+        let Some(GoalKind::Patrol(state)) = world.goals().kind_state(goal) else { panic!("patrol state") };
+        let route = world.patrol_groups().get_raw(state.group.object()).unwrap();
+        assert!(route.points().is_empty());
+        assert!(state.forward);
+        assert_eq!(state.target_handle(), 0);
+        assert_eq!(world.patrol_groups().len(), 1);
     }
 
     impl PatrolHost for World {

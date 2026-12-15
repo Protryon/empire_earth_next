@@ -995,9 +995,6 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new()
-    }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
     }
