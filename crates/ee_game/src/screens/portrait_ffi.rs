@@ -114,7 +114,7 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
 }
 
 pub(crate) fn cancel_hud(id: u32, top: bool) {
-    let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
+    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
     if unit == 0 {
         return;
     }

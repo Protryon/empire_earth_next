@@ -780,7 +780,7 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
 
 pub(crate) fn sh_editor_selected(index: u32) -> usize {
     let id = super::editor_form_ffi::selected_unit_id(index);
-    ee_sim::units::ffi::ee_units_resolve(id) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id)
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {

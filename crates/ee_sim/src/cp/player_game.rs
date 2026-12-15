@@ -1237,7 +1237,7 @@ fn resolve(id: u32) -> u64 {
     if id == 0xffff_ffff {
         0
     } else {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
 }
 
