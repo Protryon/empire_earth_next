@@ -81,19 +81,71 @@ pub fn next_upgrade(player: u64, start: usize) -> Option<(usize, u64, Option<cra
     NextUpgrade(start).query(player)
 }
 
+/// Keep only identifiers across a loader callback. The unit type for
+/// unloading is read afterwards from the original upgrade, as in LoadAllClassMedia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadedClass {
+    pub index: usize,
+    pub stats: u64,
+    pub class: u64,
+}
+
+pub(super) struct RecordLoadedClass {
+    pub player: u64,
+    pub media: LoadedClass,
+}
+impl RecordLoadedClass {
+    pub fn record(self, world: &mut crate::World) {
+        let kind = world
+            .upgrade(self.media.stats)
+            .and_then(|u| world.class(u.class_id()?))
+            .map_or(0, |class| class.fields.mUnitType as u64);
+        let lists = world
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player for mLists");
+        // SoundClasses holds plain type ids, with no retain or deduplication.
+        lists[super::player_lists::PlayerList::SoundClasses].push(kind);
+    }
+}
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for RecordLoadedClass {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        self.record(w)
+    }
+}
+
+pub(super) struct MediaCount(pub usize);
+impl PlayerQuery for MediaCount {
+    type Output = Option<(String, i32)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let stats = *w.player_by_handle(player)?.objects.upgrades.get(self.0)?;
+        let upgrade = w.upgrade(stats)?;
+        let count = upgrade.fields.mMediaCount;
+        if count <= 0 {
+            return None;
+        }
+        Some((w.class(upgrade.class_id()?)?.name_str().to_owned(), count))
+    }
+}
+
 /// Returns the next slot with live media. Re-enter at the following index
 /// after a media callback since the callback can change the table.
 pub(super) struct LoadedMedia(pub usize);
 impl PlayerQuery for LoadedMedia {
-    type Output = Option<(usize, u64)>;
+    type Output = Option<LoadedClass>;
     fn read(self, w: &crate::World, player: u64) -> Self::Output {
         let upgrades = &w.player_by_handle(player)?.objects.upgrades;
         let end = w.unit_classes().len().min(upgrades.len());
-        upgrades
-            .get(self.0..end)?
-            .iter()
-            .enumerate()
-            .find_map(|(i, &handle)| (w.upgrade(handle)?.fields.mMediaCount != 0).then_some((self.0 + i, handle)))
+        upgrades.get(self.0..end)?.iter().enumerate().find_map(|(i, &stats)| {
+            let upgrade = w.upgrade(stats)?;
+            if upgrade.fields.mMediaCount == 0 {
+                return None;
+            }
+            let class = upgrade.class_id().and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle);
+            Some(LoadedClass { index: self.0 + i, stats, class })
+        })
     }
 }
 

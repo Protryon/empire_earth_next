@@ -223,7 +223,14 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     let mut p = player(up);
     p.objects.upgrades.push(up);
     let owner = w.register_unplaced_player(p);
-    assert_eq!(LoadedMedia(0).read(&w, owner), Some((2, up)));
+    let media = LoadedMedia(0).read(&w, owner).unwrap();
+    assert_eq!(media, LoadedClass { index: 2, stats: up, class: w.class(id).unwrap().as_handle() });
+    assert_eq!(MediaCount(2).read(&w, owner).unwrap().1, 2);
+    w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
+    w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
+    RecordLoadedClass { player: owner, media }.record(&mut w);
+    let lists = w.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
+    assert_eq!(lists[crate::units::player_lists::PlayerList::SoundClasses], [42]);
     assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, owner), None);
     assert!(MissingMedia { class: 2, buttons: true }.read(&w, owner).is_some());
     w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
