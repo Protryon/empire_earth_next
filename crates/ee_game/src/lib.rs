@@ -127,10 +127,11 @@ fn init_game(
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
     unsafe {
-        gamecpp::global_objects::init_globals(&session.shared.camera);
+        gamecpp::global_objects::init_globals(owner, &session.shared.camera);
     }
     // The database tree belongs to the active world's technology store.
-    ee_sim::tech::store::with_mut(|store| {
+    owner.update(std::panic::Location::caller(), |world| {
+        let store = world.tech_mut();
         let tree = store.global_tree();
         store.initialize_tree(tree, Some(std::sync::Arc::new(tech_tree::host::Game)));
     });

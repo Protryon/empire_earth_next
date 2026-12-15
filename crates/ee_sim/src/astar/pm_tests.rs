@@ -1,6 +1,7 @@
 //! The path manager over a fake host: the queues, the pools, the budgets, the cancels, the saved game's layouts.
 
 use super::*;
+use crate::astar::world_view::write_world;
 use std::collections::HashMap;
 
 /// A machine of the fake host: it runs `runs` more times before it is done, `steps` per run.
@@ -358,7 +359,7 @@ fn loaded_searches_go_first() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    install(test_services().closest_tile);
+    install_for_test();
     let fixups = read_world(|world| world.shared.fixups.clone());
     request::queue_resolve(None);
     fixups.after_load(
@@ -396,7 +397,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
 
 #[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
-    install(test_services().closest_tile);
+    install_for_test();
     let result = std::panic::catch_unwind(|| {
         with_manager(|m, _| {
             m.lcc = 7;
@@ -415,7 +416,7 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
 
 #[test]
 fn cancelling_the_running_search_leaves_the_next_unit_queued() {
-    install(test_services().closest_tile);
+    install_for_test();
     for graph in [false, true] {
         with_manager(|m, _| {
             let mut host = Fake::new(3, 32);
@@ -441,7 +442,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
 
 #[test]
 fn cancellation_during_release_does_not_free_a_machine_twice() {
-    install(test_services().closest_tile);
+    install_for_test();
     with_manager(|m, _| {
         let mut host = Fake::new(3, 32);
         for id in [7, 8] {
@@ -458,13 +459,33 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
     .unwrap();
 }
 
+fn install_for_test() {
+    write_world(|world| install(world, test_services().closest_tile));
+}
+
+#[test]
+fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    install(&mut first, test_services().closest_tile);
+    let slot = first.path_manager.as_ref().unwrap().slot.clone();
+    install(&mut first, test_services().closest_tile);
+    install(&mut second, test_services().closest_tile);
+    let a = first.path_manager.as_ref().unwrap();
+    let b = second.path_manager.as_ref().unwrap();
+    assert!(Arc::ptr_eq(&slot, &a.slot));
+    assert!(!Arc::ptr_eq(&slot, &b.slot));
+    assert!(Arc::ptr_eq(&a.services.recording, &first.shared.recording));
+    assert!(Arc::ptr_eq(&b.services.recording, &second.shared.recording));
+}
+
 fn test_services() -> PathServices {
     PathServices { recording: Default::default(), closest_tile: |_, _| panic!("unexpected tile lookup") }
 }
 
 #[test]
 fn bounded_searches_use_the_manager_session_recording() {
-    install(test_services().closest_tile);
+    install_for_test();
     let recording = read_world(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
     with_path_host(|services| {

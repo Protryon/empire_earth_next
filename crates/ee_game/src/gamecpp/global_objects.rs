@@ -554,7 +554,10 @@ fn init_game_settings(s: &mut GameSettingsM) {
 /// Constructs all Rust-owned global objects in original link order (was `EE_CONSTRUCT_GLOBAL` in Empire Earth.cpp).
 /// Called once at startup from `ee_rust_init`.
 #[cfg(not(test))]
-pub(crate) unsafe fn init_globals(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub(crate) unsafe fn init_globals(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     use core::mem::{align_of, size_of};
     // Every slot starts zeroed, is constructed once, and outlives all game threads.
     // Check capacity and alignment before projecting the concrete startup records.
@@ -591,13 +594,14 @@ pub(crate) unsafe fn init_globals(camera: &ee_sim::world::camera_targets::Camera
     crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
-    ee_sim::astar::pm::install(crate::path_host::services());
-
-    let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
-    ee_sim::astar::world_view::install_manager(|record| {
-        let destination = addr_of_mut!((*cm).mRecord);
-        destination.write(record);
-        destination
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::astar::pm::install(world, crate::path_host::services());
+        let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
+        ee_sim::astar::world_view::install_manager(world, |record| {
+            let destination = addr_of_mut!((*cm).mRecord);
+            destination.write(record);
+            destination
+        });
     });
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
