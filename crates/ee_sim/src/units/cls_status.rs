@@ -129,9 +129,6 @@ pub trait StatusHost {
     fn position(&mut self, obj: u64) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
     fn enemy(&mut self, player: u64, id: i32) -> bool;
-    /// the unit's `GetMaxVelocity()`; `gPhysics->mRandom.Generate()`, `gPhysics->GetRandom(min, max)`
-    fn random(&mut self) -> f32;
-    fn random_range(&mut self, min: f32, max: f32) -> f32;
 }
 
 /// `CamouflageNote`'s 48 words at most.
@@ -336,7 +333,10 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
 
 /// Snapshot the victim's class and its complex unit together. The RNG and
 /// the resulting roll update must run after releasing the world.
-pub struct DamageRoll(u64);
+pub struct DamageRoll {
+    unit: u64,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
 
 impl DamageRoll {
     pub fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
@@ -345,16 +345,16 @@ impl DamageRoll {
         }
         let unit = world.units().get(victim.unit.mComplexUnit?)?;
         (unit.unit.mHitPoints > 0 && crate::units::pm_flight::rates_in(world, unit).linear.max > 0.)
-            .then_some(Self(unit.as_handle()))
+            .then(|| Self { unit: unit.as_handle(), random: world.shared.random.clone() })
     }
 
     /// `EEUnitClass::UnitDamaged` rocks a moving, living space unit to either side.
     pub(super) fn apply_to<H: StatusHost + ?Sized>(self, h: &mut H) {
         const MIN_ROLL: f32 = 0.05;
         const MAX_ROLL: f32 = 0.2;
-        let unit = self.0;
-        let delta =
-            if h.random() < 0.5 { h.random_range(MIN_ROLL, MAX_ROLL) } else { h.random_range(-MAX_ROLL, -MIN_ROLL) };
+        let unit = self.unit;
+        let (min, max) = if self.random.generate() < 0.5 { (MIN_ROLL, MAX_ROLL) } else { (-MAX_ROLL, -MIN_ROLL) };
+        let delta = self.random.generate() * (max - min) + min;
         let mut value = h.status(unit).roll;
         value += delta;
         if value > MAX_ROLL {
@@ -428,12 +428,6 @@ mod tests {
         }
         fn enemy(&mut self, _player: u64, _id: i32) -> bool {
             true
-        }
-        fn random(&mut self) -> f32 {
-            0.25
-        }
-        fn random_range(&mut self, min: f32, max: f32) -> f32 {
-            (min + max) * 0.5
         }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
@@ -582,7 +576,11 @@ mod tests {
         victim.unit.mUnitClass = Some(id);
         victim.unit.mComplexUnit = Some(complex);
         m.cx.mRoll = 0.1;
-        DamageRoll::prepare(&world, &victim).unwrap().apply_to(&mut m);
+        world.shared.random.set_seed(1);
+        let roll = DamageRoll::prepare(&world, &victim).unwrap();
+        assert_eq!(world.shared.random.seed(), 1);
+        roll.apply_to(&mut m);
+        assert_eq!(world.shared.random.seed(), 1_210_316_419);
         assert_eq!(m.cx.mRoll, 0.2);
         world.class_mut(id).unwrap().fields.mDomains = 2;
         m.cx.mRoll = 0.0;
