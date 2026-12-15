@@ -202,7 +202,6 @@ pub(crate) struct PlayerRoster {
     slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
-    pub cinematic: bool,
 }
 
 impl PlayerRoster {
@@ -215,7 +214,6 @@ impl PlayerRoster {
             slots: rts.mPlayers.map(|p| p as P),
             count: rts.mNumPlayers,
             current_index: fields.mCurrentPlayer,
-            cinematic: fields.mInCinematic,
         }
     }
 
