@@ -306,27 +306,18 @@ impl ConversionHost for Priest {
     fn warn(&mut self, _: u64, target: u64) {
         self.events.push(Warn(target))
     }
-    fn conversion_step(&mut self, _: u64, _: u64) -> Option<(i32, f32)> {
-        if !self.late {
+    fn conversion_step(&mut self, _: u64, _: u64, _: u64) -> Option<ConversionStep> {
+        if self.cinematic() || !self.late {
             return None;
         }
         self.events.push(Timer);
-        Some((60, self.base.clock.seconds))
-    }
-    fn attempt(
-        &self,
-        _: u64,
-        _: u64,
-        work_timer: i32,
-        tick_seconds: f32,
-    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace) {
         let random = ee_base::random::RandomStream::default();
         random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("conversion is not due"))));
-        (
-            EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() },
-            std::sync::Arc::new(random),
-            Default::default(),
-        )
+        Some(ConversionStep {
+            input: EeCombatConversionIn { work_timer: 60, tick_seconds: self.base.clock.seconds, ..Default::default() },
+            random: std::sync::Arc::new(random),
+            trace: Default::default(),
+        })
     }
     fn available(&self, _: u64) -> bool {
         unreachable!()
@@ -404,6 +395,37 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
     assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
     assert_eq!(h.indicator, effect + 1);
 }
+#[test]
+fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
+    use crate::ids::ClassId;
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::{Unit, UnitClass, World};
+
+    let mut world = World::new();
+    let mut dispatch = UnitClass::new();
+    dispatch.fields.mMinConversionTime = 5;
+    let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
+    let mut priest = Box::new(Unit::new(true));
+    priest.complex.mWorkTimer = 731;
+    priest.complex.mConversionStartTime = u32::MAX - 2;
+    let (id, unit) = world.units_mut().insert(priest, false);
+    let query = UnitQueries { unit, class };
+    world.shared.clock.update(|tick| {
+        tick.mGameTime = 1;
+        tick.mTickSeconds = 0.25;
+    });
+    world.shared.clock.publish();
+    assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
+    world.shared.clock.update(|tick| tick.mGameTime = 2);
+    let (step, levels) = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
+    assert_eq!(step.input.work_timer, 731);
+    assert_eq!(step.input.tick_seconds, 0.25);
+    assert!(std::sync::Arc::ptr_eq(&step.random, &world.shared.random));
+    assert!(levels.is_none());
+    let _removed = world.units_mut().remove(id).unwrap();
+    assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
+}
+
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
