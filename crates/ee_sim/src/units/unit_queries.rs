@@ -58,6 +58,20 @@ impl<'w> Target<'w> {
             })
     }
 
+    #[cfg(not(test))]
+    pub(super) fn inspect_class<R>(
+        self,
+        f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
+    ) -> Option<R> {
+        let unit = self.view()?;
+        if !unit.is_complex() {
+            return None;
+        }
+        let class = unit.class_in(self.world)?;
+        let host = ClassView::from_world_handle(self.world, self.dispatch);
+        f(self.world, unit, class, host)
+    }
+
     pub(super) fn dispatch(&self) -> Option<super::rec::ClassUnit<'w>> {
         Some(super::rec::ClassUnit {
             world: self.world,
@@ -112,16 +126,7 @@ impl UnitQueries {
         &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
     ) -> Option<R> {
-        self.inspect_target(|target| {
-            let w = target.world;
-            let unit = target.view()?;
-            if !unit.is_complex() {
-                return None;
-            }
-            let class = unit.class_in(w)?;
-            let host = ClassView::from_world_handle(w, self.class);
-            f(w, unit, class, host)
-        })
+        self.inspect_target(|target| target.inspect_class(f))
     }
     pub(crate) fn animation(&self) -> u32 {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
@@ -259,17 +264,8 @@ impl UnitQueries {
     pub(crate) fn herd(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.herd_handle() != 0)).unwrap_or_default()
     }
-    pub(crate) fn game_time(&self) -> i32 {
-        self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.game_time() as i32)).unwrap_or_default()
-    }
     pub(crate) fn gather_time_2(&self) -> i32 {
         self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
-    }
-    pub(crate) fn conversion_start(&self) -> u32 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mConversionStartTime)).unwrap_or_default()
-    }
-    pub(crate) fn flight_time(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mFlightTime)).unwrap_or_default()
     }
     pub(crate) fn has_next_part(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()

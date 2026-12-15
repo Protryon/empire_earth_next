@@ -184,8 +184,8 @@ mod sys {
     pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
-    pub(crate) fn update_after_ai(unit: u64) {
-        ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
+    pub(crate) fn update_after_ai(owner: &crate::sim_world::WorldCell, unit: u64) {
+        ee_sim::units::uck_kinds::game::update_after_ai(owner, unit, crate::gamecpp::unit_ai_host::apply_unit_action);
     }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
@@ -291,10 +291,10 @@ mod sys {
     pub fn checksum(_: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_units_cu_ai_step(_: u64) {
+    pub fn ee_units_cu_ai_step(_: &crate::sim_world::WorldCell, _: u64) {
         panic!("no world in the tests")
     }
-    pub fn update_after_ai(_: u64) {
+    pub fn update_after_ai(_: &crate::sim_world::WorldCell, _: u64) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
@@ -348,11 +348,11 @@ fn scenario_replace_unit(view: WorldView<'_>, old: i32, new: i32) {
     panic!("no world in the tests ({old}, {new})");
 }
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
-fn unit_step(unit: P) {
+fn unit_step(owner: &crate::sim_world::WorldCell, unit: P) {
     if !crate::gamecpp::records::cx(unit).mIsDisabled {
-        sys::ee_units_cu_ai_step(unit as u64);
+        sys::ee_units_cu_ai_step(owner, unit as u64);
     }
-    sys::update_after_ai(unit as u64);
+    sys::update_after_ai(owner, unit as u64);
 }
 
 /// `gContinentManagerChecksum`
@@ -1092,7 +1092,7 @@ fn update_units(
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
     tick.update_units(owner, view, detection_unit, &mut |id, unit| {
         shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
-        unit_step(unit);
+        unit_step(owner, unit);
         ee_sim::units::notes::ee_units_note_update_commit(id, &shared.recording);
     });
     shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);

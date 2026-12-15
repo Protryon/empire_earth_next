@@ -267,16 +267,23 @@ pub mod game {
     }
 
     /// Snapshot after AI, then drop the world borrow before running class logic.
-    pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |world, u, class| {
-            class.map(|class| ClassUpdate::read(world, u, class))
-        })
-        .flatten() else {
+    pub fn update_after_ai(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        commands: impl FnMut(crate::units::uu_body::UnitAction),
+    ) {
+        let Some(update) = owner.inspect(|world| {
+            let u = crate::units::rec::unit_in(world, unit)?;
+            let class = world.class(u.unit.mUnitClass?)?;
+            Some(ClassUpdate::read(world, u, class))
+        }) else {
             return;
         };
         let class = update.class;
         let convert = match update.update {
-            Update::Sequence(kind) => update.target.update(class, kind, &update.calamities, update.capture.as_deref()),
+            Update::Sequence(kind) => {
+                update.target.update(owner, class, kind, &update.calamities, update.capture.as_deref())
+            }
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
             Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),

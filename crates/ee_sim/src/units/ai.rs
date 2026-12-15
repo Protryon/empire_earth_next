@@ -509,17 +509,31 @@ pub mod game {
     use super::*;
     use crate::units::{cu_view::UnitEdit, uai_fwd_view};
 
-    struct Game(u64);
+    struct Game<'a> {
+        unit: u64,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+    }
 
-    impl StepSource for Game {
+    impl Game<'_> {
+        fn current_class(&self) -> u64 {
+            self.owner.inspect(|world| {
+                crate::units::rec::unit_in(world, self.unit)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, crate::world::UnitClass::as_handle)
+            })
+        }
+    }
+
+    impl StepSource for Game<'_> {
         fn next_trigger(&mut self, id: u32, action: ActionHandle, index: u32) -> TriggerRead {
-            UnitStep::live(self.0, |step| step.next_trigger(id, action, index))
+            self.owner.update(|w| UnitStep::for_tick(w, self.unit).next_trigger(id, action, index))
         }
         fn resume_step(&mut self, object: u64, id: u32) -> StepRead {
-            UnitStep::live(object, |step| step.resume_step(id))
+            self.owner.update(|w| UnitStep::for_tick(w, object).resume_step(id))
         }
         fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead {
-            UnitStep::live(object, |mut step| {
+            self.owner.update(|w| {
+                let mut step = UnitStep::for_tick(w, object);
                 let time = if previous_id.is_none() {
                     crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time())
                 } else {
@@ -529,40 +543,40 @@ pub mod game {
             })
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
-            let class = class.unwrap_or_else(|| uai_fwd_view::class_of(self.0));
-            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.0, trigger as u32))
+            let class = class.unwrap_or_else(|| self.current_class());
+            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.unit, trigger as u32))
         }
         fn note(&mut self, note: AiNote) {
-            UnitStep::live(self.0, |step| step.note_ai(note));
+            self.owner.update(|w| UnitStep::for_tick(w, self.unit).note_ai(note));
         }
         fn start_action(&mut self, action: u32) {
-            uai_fwd_view::start_action(self.0, i64::from(action));
+            uai_fwd_view::start_action(self.unit, i64::from(action));
         }
         fn action_changed(&mut self) {
-            uai_fwd_view::action_changed(uai_fwd_view::class_of(self.0), self.0);
+            uai_fwd_view::action_changed(self.current_class(), self.unit);
         }
         fn drop_finished_goals(&mut self) {
-            crate::units::goals::ee_units_unit_drop_finished_goals(self.0, false);
+            crate::units::goals::ee_units_unit_drop_finished_goals(self.unit, false);
         }
         fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(
                 &mut crate::units::cu_body::game::Game::default(),
-                self.0,
+                self.unit,
                 crate::units::cu_misc::CamouflageCommand::Script(action),
             );
         }
         fn change_command(&mut self, action: u64) {
-            let class = UnitStep::live(self.0, |step| step.change_command(action));
-            uai_fwd_view::action_changed(class, self.0);
+            let class = self.owner.update(|w| UnitStep::for_tick(w, self.unit).change_command(action));
+            uai_fwd_view::action_changed(class, self.unit);
         }
         fn set_next_trigger_time(&mut self, time: u32) {
-            UnitEdit::NextTriggerTime(time).apply(self.0);
+            self.owner.update(|w| UnitEdit::NextTriggerTime(time).apply_in(w, self.unit));
         }
     }
 
     /// Execute the step on the simulation thread.
-    pub fn ee_units_cu_ai_step(unit: u64) {
-        ai_step_noted(&mut Game(unit), unit);
+    pub fn ee_units_cu_ai_step(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        ai_step_noted(&mut Game { unit, owner }, unit);
     }
 }
 
