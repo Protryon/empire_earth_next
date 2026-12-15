@@ -30,7 +30,8 @@ pub struct EeCpPlaceCtx {
     /// owned placement object (`None`: no placement)
     pub placement: Option<std::sync::Arc<super::placement::EeCpPlacementObj>>,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
-    pub capture: u8,
+    pub capture: bool,
+    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
 }
 
 impl EeCpPlaceCtx {
@@ -99,7 +100,7 @@ impl<'a> Game<'a> {
         }
     }
     fn capture(&self) -> bool {
-        self.ctx().capture != 0
+        self.ctx().capture
     }
 }
 
@@ -263,7 +264,7 @@ impl PlaceHost for Game<'_> {
         crate::world::game_hooks::world_complex(id)
     }
     fn scope_open(&mut self, method: u32) -> u64 {
-        let Some(s) = pc::scope_begin(self.ctx().player, method, false) else { return 0 };
+        let Some(s) = pc::scope_begin(&self.ctx().recording, self.ctx().player, method, false) else { return 0 };
         self.scopes.push(Some(s));
         self.scopes.len() as u64
     }

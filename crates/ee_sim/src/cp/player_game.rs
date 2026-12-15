@@ -22,7 +22,6 @@ use super::place_game::{self as pg, EeCpPlaceCtx};
 use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
 use super::{read_unit, UnitKey};
-use crate::app::capture_record;
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
@@ -142,10 +141,10 @@ impl Cp {
             .flatten()
     }
     fn scope(&self, method: u32) -> Scope {
-        Scope::open(self.me(), method, true)
+        Scope::open(&self.ctx, method, true)
     }
     fn place_scope(&self, method: u32) -> Scope {
-        Scope::open(self.me(), method, false)
+        Scope::open(&self.ctx, method, false)
     }
     fn placement(&self) -> Option<std::sync::Arc<super::placement::EeCpPlacementObj>> {
         self.cp_objects().placement
@@ -159,7 +158,7 @@ pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
 
 fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
     let mut ctx = super::Owner::Player(player).read(context_in)??;
-    ctx.capture = u8::from(capture_record::active());
+    ctx.capture = ctx.recording.active();
     Some(ctx)
 }
 
@@ -174,7 +173,8 @@ fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeC
         player_id: player.raw_id(),
         placement: cp.objects.placement.clone(),
         // Capture is queried only after the world borrow ends.
-        capture: 0,
+        recording: world.recording.clone(),
+        capture: false,
     })
 }
 
@@ -185,8 +185,8 @@ struct Scope {
 }
 
 impl Scope {
-    fn open(player: u64, method: u32, events: bool) -> Scope {
-        Scope { s: std::cell::RefCell::new(pc::scope_begin(player, method, events)), events }
+    fn open(ctx: &EeCpPlaceCtx, method: u32, events: bool) -> Scope {
+        Scope { s: std::cell::RefCell::new(pc::scope_begin(&ctx.recording, ctx.player, method, events)), events }
     }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
@@ -1227,10 +1227,10 @@ impl Update {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
         let player = ctx.player;
-        ctx.capture = u8::from(capture_record::active());
+        ctx.capture = ctx.recording.active();
         let cp = Cp { ctx };
         let saved = trace_manager(&cp, "cp");
-        pc::ee_cp_capture_thread();
+        pc::ee_cp_capture_thread(&cp.ctx.recording);
         let mut choice = None;
         if starting {
             if !observer {
