@@ -291,7 +291,7 @@ mod tests {
         world.set_player(id, player);
         let handle = world.player_handle(id);
         let bytes = recorded(move |owner| {
-            world.shared.recording = owner.clone();
+            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
