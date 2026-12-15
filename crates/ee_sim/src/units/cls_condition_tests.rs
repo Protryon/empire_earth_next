@@ -187,6 +187,10 @@ impl CondHost for Mock {
             Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate | Focus::AutoWaypoint | Focus::GoalClock(_) => {
                 unreachable!("mock supplies goal answers directly")
             }
+            Focus::Motion => {
+                self.log.push((Trace::MaxVelocity, 0));
+                state.max_velocity = float(Trace::MaxVelocity, 0);
+            }
             Focus::Herd => {
                 self.log.push((Trace::Herd, 0));
                 state.herd = self.herd.map(|_| HerdTrigger {
@@ -295,11 +299,6 @@ impl CondHost for Mock {
         let key = (Trace::EnemyInRange, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
-    fn max_velocity(&mut self, unit: u64) -> f32 {
-        let key = (Trace::MaxVelocity, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default()
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         let key = (Trace::CanConvert, unit, target, 0);
