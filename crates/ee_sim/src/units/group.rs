@@ -91,6 +91,72 @@ pub const EE_ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 pub const EE_GROUP_COMMAND_ATTACK: i32 = 0xb9;
 pub const EE_GROUP_COMMAND_TARGET: i32 = 0xba;
 
+/// The dry command recorder compares the store's filter with live unit fields.
+/// It always keeps the store's answer, in selection order, including duplicates.
+#[derive(Clone, Copy)]
+pub enum MemberFilter {
+    GroundAttackers,
+    Citizens,
+    NonCitizens,
+}
+
+impl MemberFilter {
+    pub(super) fn retain(
+        self,
+        members: &mut Vec<u32>,
+        mut read: impl FnMut(u32) -> (Option<EeUnitRecord>, bool),
+    ) -> u32 {
+        let mut mismatches = 0;
+        members.retain(|&id| {
+            let (record, object) = read(id);
+            let keep = match self {
+                Self::GroundAttackers => keeps_ground_attacker(record.as_ref()),
+                Self::Citizens => keeps_citizen(record.as_ref()),
+                Self::NonCitizens => keeps_non_citizen(record.as_ref()),
+            };
+            mismatches += u32::from(keep != object);
+            keep
+        });
+        mismatches
+    }
+
+    pub(super) fn check(self, world: &crate::World, members: &mut Vec<u32>) -> u32 {
+        self.retain(members, |id| {
+            let object = crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
+                let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
+                if matches!(self, Self::GroundAttackers) {
+                    return class.is_some_and(|c| c.fields.mCanAttackGround);
+                }
+                let citizen = class.is_some_and(|c| {
+                    matches!(
+                        i64::from(c.fields.mCategory),
+                        EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN
+                    )
+                });
+                unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
+            });
+            (world.unit_record(id), object)
+        })
+    }
+}
+
+impl crate::World {
+    /// A selected unit can outlive its list membership. Resolve the fallback
+    /// via the same saved-ID lookup used by UnitView, not the live registry.
+    pub(super) fn command_unit_type(&self, id: u32) -> i64 {
+        if let Some(record) = self.unit_record(id) {
+            return record.unit_type;
+        }
+        if id == EE_UNIT_ID_NONE {
+            return -1;
+        }
+        let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+        key.resolve(self)
+            .and_then(|(_, u)| self.class(u.unit.mUnitClass?))
+            .map_or(-1, |c| i64::from(c.fields.mUnitType))
+    }
+}
+
 /// `EEActiveGroup::KeepGroundAttackers`' test: the unit's class can attack the ground. A unit in no list has no
 /// record and is not kept (the groups it runs on were just filled from valid, living units).
 pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
@@ -108,10 +174,7 @@ pub fn world_complex_unit(host: &mut impl Host, id: u32) -> Option<u32> {
 /// A unit's class's type (`mUnitClass->mUnitType`): the store's, else (a selected unit already out of its list)
 /// the object's through the host.
 pub fn unit_type(host: &mut impl Host, id: u32) -> i64 {
-    match host.unit(id) {
-        Some(unit) => unit.unit_type,
-        None => host.object_unit_type(id).map_or(-1, i64::from),
-    }
+    host.command_unit_type(id)
 }
 
 /// `EEMAttackGround::Execute`: with a selection, the point (x, y) at the map's height (at least 0); for each formation
@@ -541,7 +604,8 @@ pub const EE_ACTION_DROPOFF_RESOURCE: i32 = 4011;
 pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRef, dropoff_id: u32) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids);
-    let dropoff = world_complex_unit(host, dropoff_id).and_then(|id| host.unit(id));
+    let dropoff =
+        host.unit(dropoff_id).filter(|u| u.owner == dropoff_id >> 24 && u.object_kind == EE_OBJECT_COMPLEX_UNIT);
     let Some(dropoff) = dropoff else { return };
     if ids.is_empty() {
         return;
@@ -685,6 +749,41 @@ mod tests {
 
     fn unit(id: u32, domains: u8) -> EeUnitRecord {
         EeUnitRecord { id, valid: 1, hit_points: 10, domains, category: 1, unit_type: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn command_types_use_the_list_then_saved_units_while_dry_checks_use_live_ids() {
+        let mut world = crate::World::new();
+        let class = crate::ids::ClassId::new(2);
+        let mut fields = crate::world::UnitClass::new();
+        fields.fields.mUnitType = 42;
+        fields.fields.mCanAttackGround = true;
+        world.unit_classes_mut().insert(class, fields);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(class);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
+        assert_eq!(world.command_unit_type(7), 42);
+        assert_eq!(world.command_unit_type(EE_UNIT_ID_NONE), -1);
+        world.with_unit_store_ctx(|store, _| {
+            store.insert(EeUnitRecord {
+                id: 7,
+                object: handle,
+                unit_type: 13,
+                can_attack_ground: 1,
+                ..Default::default()
+            });
+        });
+        assert_eq!(world.command_unit_type(7), 13);
+        assert_eq!(world.update_record(7, handle).unwrap().unit_type, 13);
+        assert!(world.update_record(7, handle.wrapping_add(1)).is_none());
+        let mut members = vec![7, 8, 7];
+        assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
+        assert_eq!(members, [7, 7]);
+        world.unit_ids.register(7, handle as usize);
+        assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 0);
+        world.units_mut().remove(key);
+        assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
     }
 
     #[test]
