@@ -176,11 +176,12 @@ pub(crate) fn computer_player(index: u32) -> Option<u64> {
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
 pub(crate) fn portrait_queue(handle: usize) -> (Option<u32>, f32) {
-    let t = token();
-    let Some(unit) = unit(&t, handle as i64) else { return (None, 0.0) };
-    let Some(owner) = unit.player() else { return (None, 0.0) };
-    let key = unit_type(&unit) as u32;
-    owner.player().fields.mQueued.map.get(&key).map_or((None, 0.0), |(timer, items)| (items.first().copied(), *timer))
+    unit_owner(crate::gamecpp::records::UnitKey::Handle(handle), |world, unit, owner| {
+        let key = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType as u32);
+        let (timer, items) = owner.player().fields.mQueued.map.get(&key)?;
+        Some((items.first().copied(), *timer))
+    })
+    .unwrap_or((None, 0.0))
 }
 
 /// The current player's `mSelectedGroup`.
@@ -433,74 +434,93 @@ pub(crate) fn main_form(t: &WorldRead, op: u32, a: i64) -> Option<i64> {
 /// them, the aircraft's (`aircraft`) with the squared distances from `target` (the map point under the view's
 /// centre, z 0); `complexes` gets each unit's complex unit handle (the C++'s `sHotKeyUnits`, for `HK_CENTER`).
 pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Vec<u64>) -> Vec<EeScreensHotKeyUnit> {
-    let t = token();
-    let mut out = Vec::new();
+    use crate::gamecpp::records::{read_unit, UnitKey};
     complexes.clear();
-    let Some(player) = current(&t) else { return out };
-    let selected =
-        ee_sim::units::group_obj::units(crate::gamecpp::message::group(player.selected_group_handle() as usize));
+    let t = token();
+    let Some(player) = current(&t) else { return Vec::new() };
+    let first = player.player().objects.mFirstUnit.raw();
+    let group = player.selected_group_handle();
     let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
-    for u in player.units() {
-        let mut r = EeScreensHotKeyUnit { unit_id: u.id(), ..Default::default() };
-        complexes.push(u.complex_unit_handle());
-        out.push(r);
-        let Some(c) = u.complex_unit() else { continue };
-        r.flags |= EE_SCREENS_HK_F_COMPLEX;
-        if u.hit_points() > 0 {
-            r.flags |= EE_SCREENS_HK_F_ALIVE;
-        }
-        if u.tile().is_some() {
-            r.flags |= EE_SCREENS_HK_F_ON_TILE;
-        }
-        if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
-            == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
-        {
-            // the unit selection's fields
-            r.complex_id = c.id();
-            if let Some(class) = u.class() {
-                r.unit_type = class.unit_type() as i32;
-                r.category = class.category() as u32;
+    // The selection, unit chain and all related views belong to one world.
+    // No host calls or world reacquisition during the walk.
+    read_unit(UnitKey::Handle(first), |world, head| {
+        let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+        let mut out = Vec::new();
+        let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
+        for u in chain {
+            let mut r = EeScreensHotKeyUnit { unit_id: u.rts.mUnitID, ..Default::default() };
+            let complex = u.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id));
+            complexes.push(complex.map_or(0, |c| c.handle()));
+            let Some(c) = complex else {
+                out.push(r);
+                continue;
+            };
+            r.flags |= EE_SCREENS_HK_F_COMPLEX;
+            if u.unit.mHitPoints > 0 {
+                r.flags |= EE_SCREENS_HK_F_ALIVE;
             }
-            r.command = c.command_type();
-            r.max_velocity = u.stats().map_or(0, |s| s.upgrade().fields.mMaxVelocity.to_bits());
+            if u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some() {
+                r.flags |= EE_SCREENS_HK_F_ON_TILE;
+            }
+            if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
+                == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
+            {
+                // the unit selection's fields
+                r.complex_id = c.id();
+                if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
+                    r.unit_type = class.fields.mUnitType as i32;
+                    r.category = class.fields.mCategory as u32;
+                }
+                r.command = c.command_type();
+                r.max_velocity = u
+                    .unit
+                    .mStats
+                    .and_then(|id| world.upgrade(id.raw() as u64))
+                    .map_or(0, |s| s.fields.mMaxVelocity.to_bits());
+            }
+            if selected.contains(&c.handle()) {
+                r.flags |= EE_SCREENS_HK_F_SELECTED;
+            }
+            // the aircraft's fields (of the complex unit)
+            let cc = c.class();
+            r.c_category = cc.map_or(0, |k| k.category() as u32);
+            r.c_hit_points = c.hit_points() as i32;
+            if c.commandable() {
+                r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
+            }
+            if c.tile_xy().0 != -10000 {
+                r.flags |= EE_SCREENS_HK_F_C_TILE;
+            }
+            if c.container_id().is_some() {
+                r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
+            }
+            if c.complex_fields().mIsDisabled {
+                r.flags |= EE_SCREENS_HK_F_C_DISABLED;
+            }
+            if c.previous_part_handle() != 0 {
+                r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
+            }
+            if let Some((kind, _)) = c.goal() {
+                r.flags |= EE_SCREENS_HK_F_C_GOAL;
+                r.c_goal_kind = kind as u32;
+            }
+            r.c_family = cc.map_or(0, |k| k.family() as u32);
+            r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
+            r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
+            r.c_max_hit_points = c
+                .unit_fields()
+                .mStats
+                .and_then(|id| world.upgrade(id.raw() as u64))
+                .map_or(0, |s| s.fields.mMaxHitPoints as i32);
+            if aircraft {
+                let at = c.container().unwrap_or(c).location();
+                r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
+            }
+            out.push(r);
         }
-        if selected.contains(&c.handle()) {
-            r.flags |= EE_SCREENS_HK_F_SELECTED;
-        }
-        // the aircraft's fields (of the complex unit)
-        let cc = c.class();
-        r.c_category = cc.map_or(0, |k| k.category() as u32);
-        r.c_hit_points = c.hit_points() as i32;
-        if c.commandable() {
-            r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
-        }
-        if c.tile_xy().0 != -10000 {
-            r.flags |= EE_SCREENS_HK_F_C_TILE;
-        }
-        if c.container_id().is_some() {
-            r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
-        }
-        if c.complex_fields().mIsDisabled {
-            r.flags |= EE_SCREENS_HK_F_C_DISABLED;
-        }
-        if c.previous_part_handle() != 0 {
-            r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
-        }
-        if let Some((kind, _)) = c.goal() {
-            r.flags |= EE_SCREENS_HK_F_C_GOAL;
-            r.c_goal_kind = kind as u32;
-        }
-        r.c_family = cc.map_or(0, |k| k.family() as u32);
-        r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
-        r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
-        r.c_max_hit_points = c.stats().map_or(0, |s| s.max_hit_points() as i32);
-        if aircraft {
-            let at = c.container().unwrap_or(c).location();
-            r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
-        }
-        *out.last_mut().unwrap() = r;
-    }
-    out
+        Some(out)
+    })
+    .unwrap_or_default()
 }
 
 /// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
