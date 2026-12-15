@@ -8,6 +8,7 @@
 
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::player_save::EeUnitsPlayerSaved;
+use crate::units::player_upgrades::LoadedClass;
 
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
 const IDS_MSG_GAME: i64 = 31813;
@@ -43,10 +44,9 @@ pub trait RestHost {
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn next_unit(&mut self, player: u64, previous: u64) -> u64;
     fn finish_load(&mut self, unit: u64, version: (i32, i32));
-    fn loaded_media(&mut self, player: u64, start: usize) -> Option<(usize, u64)>;
+    fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
     fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
-    fn load_media(&mut self, stats: u64);
-    fn stats_type(&mut self, stats: u64) -> u64;
+    fn load_media(&mut self, player: u64, media: LoadedClass);
     fn unload_media(&mut self, index: usize);
     /// Reattach to the AI and return the group to leave when there is no pending work.
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
@@ -80,7 +80,6 @@ pub trait RestHost {
     fn update_air_control(&mut self, player: u64, index: usize);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     fn upgrade_count(&mut self, player: u64) -> usize;
-    fn upgrade_at(&mut self, player: u64, index: usize) -> u64;
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
     /// the player's list `list`'s entries
@@ -148,7 +147,7 @@ pub trait RestHost {
     /// unit `u`'s `mPlayer`
     fn unit_player(&mut self, u: u64) -> u64;
     fn chat_result(&mut self, title: &[u8], line: &[u8]);
-    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)>;
+    fn media_count(&mut self, player: u64, index: usize) -> Option<(String, i32)>;
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
     fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
 }
@@ -269,11 +268,9 @@ pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i32, mi
 /// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
 pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
-    while let Some((index, stats)) = h.loaded_media(p, i) {
-        h.load_media(stats);
-        let unit_type = h.stats_type(stats);
-        h.list_add(p, PlayerList::SoundClasses, unit_type);
-        i = index + 1;
+    while let Some(media) = h.loaded_media(p, i) {
+        h.load_media(p, media);
+        i = media.index + 1;
     }
 }
 
@@ -699,11 +696,8 @@ pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, mut write: impl FnMut
     write(&[head.as_bytes(), &name, b"\n\n"].concat());
     let n = h.upgrade_count(p);
     for i in 0..n {
-        let up = h.upgrade_at(p, i);
-        if up != 0 {
-            if let Some((name, count)) = h.media_count(up) {
-                write(format!("\t{name} has a media count of {count}\n").as_bytes());
-            }
+        if let Some((name, count)) = h.media_count(p, i) {
+            write(format!("\t{name} has a media count of {count}\n").as_bytes());
         }
     }
     let title = c"\n\n\t\tMedia that might not have been loaded correctly:\n";
@@ -869,7 +863,7 @@ pub mod game {
             use crate::units::unit_calls as vc;
             vc::game::finish_load(unit, major, minor);
         }
-        fn loaded_media(&mut self, player: u64, start: usize) -> Option<(usize, u64)> {
+        fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass> {
             use crate::units::player::PlayerQuery;
             crate::units::player_upgrades::LoadedMedia(start).query(player)
         }
@@ -877,16 +871,10 @@ pub mod game {
             use crate::units::player::PlayerQuery;
             crate::units::player_upgrades::MissingMedia { class, buttons }.query(player)
         }
-        fn load_media(&mut self, stats: u64) {
-            if let Some(class) = crate::world::unit_class_upgrade::upgrade_class_handle(stats) {
-                crate::units::uc_media::class_media(class, true);
-            }
-        }
-        fn stats_type(&mut self, stats: u64) -> u64 {
-            crate::world::unit_class_upgrade::with_upgrade_class(stats, |_, class| {
-                class.map_or(0, |c| c.fields.mUnitType as u64)
-            })
-            .unwrap_or_default()
+        fn load_media(&mut self, player: u64, media: LoadedClass) {
+            use crate::units::player_native::PlayerMutation;
+            crate::units::uc_media::class_media(media.class, true);
+            crate::units::player_upgrades::RecordLoadedClass { player, media }.apply();
         }
         fn unload_media(&mut self, index: usize) {
             use crate::units::player::PlayerQuery;
@@ -1025,9 +1013,6 @@ pub mod game {
         fn upgrade_count(&mut self, player: u64) -> usize {
             crate::units::player_upgrades::slots(player)
         }
-        fn upgrade_at(&mut self, player: u64, index: usize) -> u64 {
-            crate::units::player_upgrades::at(player, index)
-        }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
         }
@@ -1144,15 +1129,9 @@ pub mod game {
             let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
             crate::world::game_hooks::shared().ui.post_chat(message);
         }
-        fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
-            crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {
-                let count = up.fields.mMediaCount;
-                if count <= 0 {
-                    return None;
-                }
-                Some((class?.name_str().to_owned(), count))
-            })
-            .flatten()
+        fn media_count(&mut self, player: u64, index: usize) -> Option<(String, i32)> {
+            use crate::units::player::PlayerQuery;
+            crate::units::player_upgrades::MediaCount(index).query(player)
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
