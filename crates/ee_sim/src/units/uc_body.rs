@@ -155,11 +155,6 @@ pub enum UnitEdit {
     Height(f32),
     /// Aircraft assign height unconditionally, including the sign of zero.
     FlightHeight(f32),
-    GateDirection(u32),
-    GateAppearance {
-        tinted: bool,
-        direction: u32,
-    },
     ExitingUnit(i32),
     Facing(u32),
     Tinted(bool),
@@ -394,16 +389,6 @@ impl UnitEdit {
             Self::Height(height) if c.mHeight != height => c.mHeight = height,
             Self::Height(_) => {}
             Self::FlightHeight(height) => c.mHeight = height,
-            Self::GateDirection(direction) => c.mGateDirection = direction,
-            Self::GateAppearance { tinted, direction } => {
-                if tinted && c.mIsTinted {
-                    return Some(());
-                }
-                let component = if tinted { 0. } else { 1. };
-                c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
-                c.mIsTinted = tinted;
-                c.mGateDirection = direction;
-            }
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,

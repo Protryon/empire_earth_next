@@ -22,6 +22,32 @@ pub enum WallFacing {
     Clear,
 }
 
+impl WallFacing {
+    /// Turning addresses the piece itself. Highlighting starts with a wall
+    /// record and must follow its live complex link before changing colour.
+    pub(super) fn apply(self, step: crate::units::step::UnitStep<'_>) -> Option<()> {
+        let units = step.world.units_mut();
+        let (tinted, direction) = match self {
+            Self::Turned(direction) => {
+                units.get_mut(step.key?)?.complex.mGateDirection = direction;
+                return Some(());
+            }
+            Self::Clear => (false, 0),
+            Self::Highlight(direction) => (true, direction),
+        };
+        let linked = units.get(step.key?)?.unit.mComplexUnit?;
+        let c = &mut units.get_mut(linked)?.complex;
+        if tinted && c.mIsTinted {
+            return Some(());
+        }
+        let component = if tinted { 0. } else { 1. };
+        c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
+        c.mIsTinted = tinted;
+        c.mGateDirection = direction;
+        Some(())
+    }
+}
+
 pub trait GateHost {
     fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan;
     fn wall_type(&mut self, unit: u64) -> Option<u32>;
@@ -40,11 +66,11 @@ pub trait GateHost {
     fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
     fn owner(&mut self, unit: u64) -> u32;
     fn command(&mut self, unit: u64) -> u32;
-    fn built_alive(&mut self, unit: u64) -> bool;
+    fn all_built_alive(&mut self, units: &[u64]) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
     fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64>;
-    fn highlighted(&mut self, unit: u64) -> Option<u32>;
+    fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
     fn targetable(&mut self, unit: u64) -> bool;
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
@@ -191,7 +217,7 @@ pub fn wall_gate_fit<H: GateHost + ?Sized>(
 ) -> bool {
     let tiles = h.gate_tiles(tile, direction);
     h.on_tiles(&tiles, Some(kind), out);
-    if out.iter().all(|&unit| h.built_alive(unit)) && out.len() == 5 {
+    if h.all_built_alive(out) && out.len() == 5 {
         // The original keeps the five walls when only the level check fails.
         h.level(&tiles)
     } else {
@@ -205,11 +231,7 @@ pub fn wall_gate_fit<H: GateHost + ?Sized>(
 pub fn clear_gate_highlights<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: i64) {
     let id = h.player_id(player);
     for u in h.player_walls(kind as i32, id as i32) {
-        let wall = h.complex(u);
-        if wall == 0 {
-            continue;
-        }
-        h.face(wall, WallFacing::Clear);
+        h.face(u, WallFacing::Clear);
     }
 }
 
@@ -229,8 +251,7 @@ pub fn highlight_gate_walls<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: 
                 let side = &sides[d];
                 let n = side.len();
                 let middle = if n.is_multiple_of(2) { n / 2 - 1 } else { n / 2 };
-                let wall = h.complex(side[middle]);
-                h.face(wall, WallFacing::Highlight(d as u32 + 1));
+                h.face(side[middle], WallFacing::Highlight(d as u32 + 1));
             }
         }
     }
@@ -238,7 +259,7 @@ pub fn highlight_gate_walls<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: 
 
 /// `EEFindGateWall(tile, direction)`: a highlighted living wall on the tile that can take a gate, its direction.
 pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option<i64> {
-    h.occupants(tile).into_iter().filter(|&u| u != 0).find_map(|u| h.highlighted(u)).map(i64::from)
+    h.highlighted_on(tile).map(i64::from)
 }
 
 /// `FindNearestTargetBuilding(unit)`: the first living targetable land building in rings 1..19 around the unit's
@@ -313,7 +334,6 @@ pub fn space_arrived<H: GateHost + ?Sized>(h: &mut H, _class: u64, unit: u64, va
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use crate::units::uc_body::{apply_unit_edit, UnitEdit};
     use crate::units::unit_geom::with_unit;
     use crate::units::uu::UuHost;
     use crate::units::{
@@ -450,8 +470,16 @@ pub mod game {
         fn command(&mut self, unit: u64) -> u32 {
             with_unit(unit, |u| u.complex_unit().map_or(0, |c| c.command_type())).unwrap_or_default()
         }
-        fn built_alive(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_unit().is_some_and(|c| c.is_built()) && u.hit_points() > 0).unwrap_or(false)
+        fn all_built_alive(&mut self, units: &[u64]) -> bool {
+            units.is_empty()
+                || crate::units::uu_cases::read_records(|view| {
+                    let world = view.0;
+                    units.iter().all(|&unit| {
+                        crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
+                            u.complex_unit_in(world).is_some_and(|c| c.is_built()) && u.hit_points() > 0
+                        })
+                    })
+                })
         }
         fn tile(&mut self, unit: u64) -> [i32; 2] {
             with_unit(unit, |u| {
@@ -461,12 +489,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn face(&mut self, unit: u64, facing: WallFacing) {
-            let edit = match facing {
-                WallFacing::Turned(d) => UnitEdit::GateDirection(d),
-                WallFacing::Highlight(d) => UnitEdit::GateAppearance { tinted: true, direction: d },
-                WallFacing::Clear => UnitEdit::GateAppearance { tinted: false, direction: 0 },
-            };
-            apply_unit_edit(unit, edit);
+            crate::units::step::UnitStep::live(unit, |step| facing.apply(step));
         }
         fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64> {
             let mut game = crate::units::uu_host::Game;
@@ -477,15 +500,20 @@ pub mod game {
             }
             host_fwd::with_tile(handle, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
-        fn highlighted(&mut self, unit: u64) -> Option<u32> {
-            with_unit(unit, |u| {
-                if !u.class()?.wall() || u.hit_points() <= 0 || !u.has_tile_node() {
-                    return None;
-                }
-                let c = u.complex_unit()?;
-                c.complex_fields().mIsTinted.then_some(c.complex_fields().mGateDirection)
+        fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
+            use crate::units::uu::PlacementReader;
+            crate::units::uu_cases::read_records(|view| {
+                let map = view.map_handle();
+                let world = view.0;
+                view.occupants(map, tile).into_iter().find_map(|unit| {
+                    let u = crate::world::UnitView::from_world_handle(world, unit)?;
+                    if !u.class_in(world)?.wall() || u.hit_points() <= 0 || !u.has_tile_node() {
+                        return None;
+                    }
+                    let c = u.complex_unit_in(world)?;
+                    c.complex_fields().mIsTinted.then_some(c.complex_fields().mGateDirection)
+                })
             })
-            .flatten()
         }
         fn targetable(&mut self, unit: u64) -> bool {
             let Some((class, true)) = with_unit(unit, |u| (u.class().map_or(0, |k| k.handle()), u.hit_points() > 0))

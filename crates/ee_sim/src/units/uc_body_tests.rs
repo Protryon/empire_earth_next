@@ -503,7 +503,10 @@ fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mHeight = -0.0;
     let (id, handle) = world.units_mut().insert(unit, false);
-    UnitEdit::GateAppearance { tinted: true, direction: 3 }.apply_in(&mut world, handle).unwrap();
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    crate::units::ucb_gate::WallFacing::Highlight(3)
+        .apply(crate::units::step::UnitStep::new(&mut world, handle, false))
+        .unwrap();
     UnitEdit::Height(0.0).apply_in(&mut world, handle).unwrap();
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.mIsTinted);
