@@ -114,12 +114,7 @@ impl Sweep {
         let tree = world.player(world.player_id_of_addr(player)?)?.objects.mTechnologies?;
         let s = world.tech();
         let fields = s.tree_fields(tree);
-        let mut ids = Vec::new();
-        for &epoch in fields.epochs() {
-            if let Some(lists) = s.lists(epoch) {
-                ids.extend(lists.nodes.keys().copied());
-            }
-        }
+        let mut ids: Vec<_> = s.node_keys(tree, None).collect();
         for &epoch in fields.epochs() {
             ids.push(s.node_data(epoch).expect("loaded epoch").fields.mID);
         }

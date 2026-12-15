@@ -406,6 +406,7 @@ fn ai_step_with_state(
 /// released before it returns) and counts a record that differs in the world's step diagnostics.
 struct StoreHost<'a, O: StepSource + ?Sized> {
     ops: &'a mut O,
+    capture: bool,
     gather_action: Option<u32>,
     id: u32,
     object: u64,
@@ -460,7 +461,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
     }
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64 {
         let event = self.ops.condition_for(trigger, class);
-        if crate::units::notes::noting() {
+        if self.capture {
             // TEST ONLY (USST): the condition and its event
             self.ops.note(AiNote::Condition { trigger: trigger as u32, event: event as u32 });
         }
@@ -495,7 +496,7 @@ fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIS
         action,
         gather_action,
     } = ops.read_step(object, None);
-    let mut host = StoreHost { ops, id, object, gather_action };
+    let mut host = StoreHost { ops, capture, id, object, gather_action };
     let out = ai_step_with_state(&mut host, (state, command), is_citizen, game_time, action);
     if capture {
         ops.note(AiNote::Step { id, before, out });
@@ -948,7 +949,7 @@ mod ops_tests {
         }
     }
     fn host(r: &mut Rec) -> StoreHost<'_, Rec> {
-        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555, gather_action: None }
+        StoreHost { ops: r, capture: false, id: 0xfff0_0001, object: 0x5555, gather_action: None }
     }
     #[test]
     fn the_members_are_read_when_the_store_has_no_record() {

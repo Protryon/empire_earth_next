@@ -86,7 +86,7 @@ pub trait GateHost {
     fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
     fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
     fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
-    fn ring(&mut self, tile: [i32; 2], radius: i32) -> Vec<[i32; 2]>;
+    fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]>;
 }
 
 /// The five pieces linked post 4, post 0, door 3, door 1, gate 2
@@ -266,8 +266,7 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option
 /// tile.
 pub fn nearest_target_building<H: GateHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> u64 {
     for ring in 1..0x14 {
-        let origin = h.tile(unit);
-        for tile in h.ring(origin, ring) {
+        for tile in h.ring(unit, ring) {
             for u in h.occupants(tile) {
                 if u != 0 && h.targetable(u) {
                     return u;
@@ -581,8 +580,13 @@ pub mod game {
         fn fits(&mut self, [x, y]: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
             crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(x, y, direction, kind, units)
         }
-        fn ring(&mut self, [x, y]: [i32; 2], radius: i32) -> Vec<[i32; 2]> {
-            crate::units::uu_ffi::square_ring_tiles(x, y, radius)
+        fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {
+            let (recording, [x, y]) =
+                crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+                    let tile = target.unit().map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                    (target.world.shared.recording.clone(), tile)
+                });
+            crate::units::uu_ffi::square_ring_tiles(Some(&recording), x, y, radius)
         }
     }
 }

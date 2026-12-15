@@ -1580,13 +1580,21 @@ pub mod game {
         }
 
         fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
-            let (x, y, size) =
-                crate::units::rec::with_unit_class(unit, |u, cls| (u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                    .unwrap_or((0, 0, 0));
+            let (recording, (x, y, size)) =
+                crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+                    let bounds = target
+                        .unit()
+                        .and_then(|u| {
+                            let cls = target.world.class(u.unit.mUnitClass?)?;
+                            Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
+                        })
+                        .unwrap_or_default();
+                    (target.world.shared.recording.clone(), bounds)
+                });
             *out = if corners {
-                crate::units::uu_ffi::ring_corners(0, x, y, size, size, true)
+                crate::units::uu_ffi::ring_corners(Some(&recording), 0, x, y, size, size, true)
             } else {
-                crate::units::uu_ffi::square_ring(x, y, size, size, true)
+                crate::units::uu_ffi::square_ring(Some(&recording), x, y, size, size, true)
             };
         }
     }

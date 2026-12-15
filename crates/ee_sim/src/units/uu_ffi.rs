@@ -31,8 +31,15 @@ fn foot_of(unit: u64) -> (i64, i64, i64) {
 }
 
 /// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
-pub(crate) fn square_ring(x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    let n = Note::begin(if square { 20 } else { 19 });
+pub(crate) fn square_ring(
+    recording: Option<&crate::app::capture::Recording>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    let n = Note::for_recording(if square { 20 } else { 19 }, recording);
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -43,8 +50,13 @@ pub(crate) fn square_ring(x: i32, y: i32, width: i32, height: i32, square: bool)
 }
 
 /// `EEGetSquareRingTiles` (33).
-pub(crate) fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    let n = Note::begin(33);
+pub(crate) fn square_ring_tiles(
+    recording: Option<&crate::app::capture::Recording>,
+    x: i32,
+    y: i32,
+    radius: i32,
+) -> Vec<Tile> {
+    let n = Note::for_recording(33, recording);
     n.i(x.into()).i(y.into()).i(radius.into());
     let tiles = uu_tiles::square_ring_tiles(x, y, radius);
     n.t(&tiles);
@@ -148,8 +160,16 @@ pub fn block_ring(
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
-pub(crate) fn ring_corners(corners: i32, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    let n = Note::begin(if square { 25 } else { 24 });
+pub(crate) fn ring_corners(
+    recording: Option<&crate::app::capture::Recording>,
+    corners: i32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    let n = Note::for_recording(if square { 25 } else { 24 }, recording);
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());

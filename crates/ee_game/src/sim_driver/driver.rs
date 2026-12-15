@@ -174,6 +174,7 @@ pub struct Driver {
     out: Mutex<Out>,
     run: Mutex<Run>,
     done: Condvar,
+    observe_ticks: std::sync::atomic::AtomicBool,
     ticks: Mutex<Ticks>,
     times: Mutex<Times>,
     chosen: Mutex<Vec<Chosen>>,
@@ -245,6 +246,7 @@ pub fn install(
         out: Mutex::new(out),
         run: Mutex::new(new_run()),
         done: Condvar::new(),
+        observe_ticks: Default::default(),
         ticks: Mutex::new(Ticks {
             next_sweep_ms: 300000,
             message_sweep_done: false,
@@ -447,11 +449,15 @@ impl Driver {
         self.done.notify_all();
     }
 
+    pub(crate) fn observes_ticks(&self) -> bool {
+        self.observe_ticks.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// The end of a game in the tick hook (the physics thread): the capture's end sweeps first, once.
-    fn finish_game(&self, random: &ee_base::random::RandomStream, outcome: &str) {
+    fn finish_game(&self, shared: &ee_sim::world::game_hooks::SharedWorld, outcome: &str) {
         let sweep = {
             let mut ticks = lock(&self.ticks);
-            let sweep = self.game.capture_active() && !ticks.swept;
+            let sweep = shared.recording.active() && !ticks.swept;
             ticks.swept |= sweep;
             sweep
         };
@@ -464,7 +470,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arg, random);
+        self.game.end_sweep(arg, shared);
         self.finish(outcome);
     }
 
@@ -538,7 +544,7 @@ impl Driver {
     }
 
     /// After every communications tick, on the physics thread, under the world's write lock.
-    pub fn after_tick(&self, random: &ee_base::random::RandomStream) {
+    pub fn after_tick(&self, shared: &ee_sim::world::game_hooks::SharedWorld) {
         self.game.close_scenario_dialog();
         self.checksum_line();
         let physics = self.game.physics();
@@ -620,7 +626,7 @@ impl Driver {
                 self.note(&n);
             }
         }
-        let capture = self.game.capture_active();
+        let capture = shared.recording.active();
         {
             let mut ticks = lock(&self.ticks);
             // the formation, combat and other sweeps of the simulation capture, every five game minutes
@@ -629,7 +635,7 @@ impl Driver {
                 self.game.capture_five_minutes(scope.token());
                 if !ticks.message_sweep_done {
                     ticks.message_sweep_done = true;
-                    self.game.capture_messages();
+                    self.game.capture_messages(&shared.recording);
                 }
             }
             // --calamities: every calamity class in turn, every five game minutes (a loaded game on the continued
@@ -655,7 +661,7 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute();
+                self.game.capture_minute(&shared.recording);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
@@ -746,7 +752,7 @@ impl Driver {
         }
         // the end of the run (tools/harness/ai_game.py's rules)
         if self.game.physics().game_over {
-            self.finish_game(random, "game-end");
+            self.finish_game(shared, "game-end");
             return;
         }
         if options.no_human_defeat {
@@ -772,7 +778,7 @@ impl Driver {
                 } else if time - run.standing_since >= 1000 {
                     // two harness samples apart
                     drop(run);
-                    self.finish_game(random, "last-computer-standing");
+                    self.finish_game(shared, "last-computer-standing");
                     return;
                 }
             } else {
@@ -789,12 +795,12 @@ impl Driver {
                 }
             }
             if all {
-                self.finish_game(random, "game-end");
+                self.finish_game(shared, "game-end");
                 return;
             }
         }
         if time >= (options.game_seconds * 1000.0) as i32 {
-            self.finish_game(random, "time-cap");
+            self.finish_game(shared, "time-cap");
         }
     }
 
@@ -1132,7 +1138,7 @@ impl Driver {
         lock(&self.out).load_failure.clear();
         lock(&self.chosen).clear();
         self.game.no_human_defeat_hits(0);
-        self.game.set_after_tick(false);
+        self.observe_ticks.store(false, std::sync::atomic::Ordering::Release);
         lock(&self.times).game = None;
     }
 
@@ -1335,7 +1341,7 @@ impl Driver {
         self.note(&format!("GAME players {count} local {current}: running"));
         self.phase("loading");
         lock(&self.times).game = Some(Instant::now());
-        self.game.set_after_tick(true);
+        self.observe_ticks.store(true, std::sync::atomic::Ordering::Release);
         self.game.set_run(true);
         {
             let run = lock(&self.run);
@@ -1504,7 +1510,7 @@ impl Driver {
             o.effect_sweep || o.group_sweep
         };
         if hold {
-            self.game.hold_capture();
+            shared.recording.hold(true);
         }
     }
 

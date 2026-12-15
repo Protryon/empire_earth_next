@@ -234,10 +234,6 @@ pub(crate) fn cbh_send_server(message: usize) {
     Ffi.send_to_server(message);
 }
 
-pub(crate) fn cbh_message_execute(message: usize) {
-    Ffi.message_execute(message);
-}
-
 pub(crate) fn cbh_message_release(message: usize) {
     Ffi.message_dereference(message);
 }
@@ -253,10 +249,6 @@ pub(crate) fn cbh_post_action(action: usize) {
 
 pub(crate) fn cbh_action_release(action: usize) {
     Ffi.action_dereference(action);
-}
-
-pub(crate) fn civf_execute(message: usize) {
-    Ffi.message_execute(message);
 }
 
 pub(crate) fn civf_release(message: usize) {
@@ -277,11 +269,6 @@ fn civ_name(civ: usize) -> Vec<u8> {
 
 /// `EEShimOut(out, civ->mName)`.
 pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
-    shim_out(o, &civ_name(civ));
-}
-
-/// `EEShimOutC(out, (const char*)civ->mName)`.
-pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
     shim_out(o, &civ_name(civ));
 }
 
@@ -489,7 +476,7 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     if p == 0 {
         return;
     }
-    let up = crate::screens::civ_direct::civc_class_upgrade(p, kind);
+    let up = ee_sim::units::player_upgrades::at(p as u64, kind as i32 as usize) as usize;
     crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
 }
 

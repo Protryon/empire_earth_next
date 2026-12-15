@@ -7,8 +7,8 @@
 //! compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use ee_sim::world::camera_targets::CameraTargets;
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::camera::EeGfxEdgePlanes;
@@ -68,23 +68,18 @@ pub(crate) fn snapshot() -> Option<CameraSnapshot> {
     READINGS.snapshot()
 }
 
-/// The world's camera (the one `EECameraControl`, gWorld's): the object (the host's context) and its record.
-static CAMERA: AtomicUsize = AtomicUsize::new(0);
-static FIELDS: AtomicUsize = AtomicUsize::new(0);
-/// `EECameraControl()`: the plain members' defaults, no followed unit; the camera is the world's from here on.
-///
-/// # Safety
-/// `camera` is the EECameraControl being constructed and `rec` its record.
-pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
-    let initial = EeAppCameraFields::default();
-    *super::records::ref_mut(rec) = initial;
-    let state = crate::sim_world::shared();
-    READINGS.publish(&initial, &state.camera);
-    CAMERA.store(camera as usize, Ordering::Relaxed);
-    FIELDS.store(rec as usize, Ordering::Relaxed);
-    state.camera.take_target_reset();
-    state.camera.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
-    state.camera.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
+/// The embedded camera record, installed once during startup.
+static FIELDS: AtomicPtr<EeAppCameraFields> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Initialize the world record and its session's followed-unit slots.
+#[cfg(not(test))]
+pub(super) fn initialize(rec: &mut EeAppCameraFields, targets: &CameraTargets) {
+    *rec = EeAppCameraFields::default();
+    READINGS.publish(rec, targets);
+    FIELDS.store(std::ptr::from_mut(rec), Ordering::Relaxed);
+    targets.take_target_reset();
+    targets.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
+    targets.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
 }
 
 /// The camera is unavailable until its game record has been constructed.
@@ -94,112 +89,83 @@ pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::Scena
         return None;
     }
     Some(ee_sim::scenario::world_views::ScenarioCamera {
+        targets: crate::sim_world::shared().camera.clone(),
         command: scenario_camera,
-        mode: || fields_mut().mMode,
-        zoom,
-        path_progress: || {
+        mode: |targets| CameraIoHost(targets).edit(|f| f.mMode),
+        path_progress: |targets| {
             let count = keys().len() as u32;
-            (count, fields_mut().mPathIndex as u32)
+            (count, CameraIoHost(targets).edit(|f| f.mPathIndex as u32))
         },
     })
 }
 
-/// Copies the world's camera record in, runs `body` with [`CameraIoHost`], and copies it back.
-pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost) -> R) -> R {
-    let mut c = *fields_mut();
-    let r = body(&mut c, &mut CameraIoHost);
-    *super::records::at_head_mut(fields() as P, 0) = c;
-    READINGS.publish(&c, &crate::sim_world::shared().camera);
-    r
+/// Individual UI commands enter here. Physics and multi-stage updates
+/// reuse their session's targets through the entire operation.
+fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_>) -> R) -> R {
+    CameraIoHost(&crate::sim_world::shared().camera).apply(body)
 }
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
+fn scenario_camera(targets: &CameraTargets, command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
     use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
+    let mut host = CameraIoHost(targets);
     match command {
-        Cmd::SetOffset(pt) => with_camera(|c, h| camera::set_offset(c, h, *pt, true)),
-        Cmd::SetLocation(pt) => set_location(pt, true, false),
-        Cmd::SetViewTurn(t) => set_view_turn(t, true),
-        Cmd::SetOffsetTurn(t) => set_offset_turn(t, true),
-        Cmd::GetOffset(pt) => {
-            let f = fields_mut();
-            *pt = camera::offset(f, f.mFraction);
-        }
-        Cmd::GetLocation(pt) => {
-            let f = fields_mut();
-            *pt = camera::location(f, f.mFraction);
-        }
-        Cmd::GetViewTurn(t) => {
-            let f = fields_mut();
-            *t = camera::view_turn(f, f.mFraction);
-        }
-        Cmd::GetOffsetTurn(t) => {
-            let f = fields_mut();
-            *t = camera::offset_turn(f, f.mFraction);
-        }
-        Cmd::ResetPath => reset_path(),
-        Cmd::ClearA => clear_unit_a(),
-        Cmd::ClearB => clear_unit_b(),
-        Cmd::TurnReset => fields_mut().mTurnYaw = 0.0,
-        Cmd::SetMode(mode) => set_mode(mode),
-        Cmd::SetChanged => set_changed(),
-        Cmd::Update => update(0.0),
-        Cmd::SetZoom(level) => set_zoom(level),
+        Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true)),
+        Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false)),
+        Cmd::SetViewTurn(t) => host.apply(|c, h| camera::set_view_turn(c, h, t, true)),
+        Cmd::SetOffsetTurn(t) => host.apply(|c, h| camera::set_offset_turn(c, h, t, true)),
+        Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.mFraction)),
+        Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.mFraction)),
+        Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.mFraction)),
+        Cmd::GetOffsetTurn(t) => *t = host.edit(|c| camera::offset_turn(c, c.mFraction)),
+        Cmd::ResetPath => host.apply(camera::reset_path),
+        Cmd::ClearA => camera::clear_unit_a(&mut host),
+        Cmd::ClearB => host.apply(camera::clear_unit_b),
+        Cmd::TurnReset => host.edit(|f| f.mTurnYaw = 0.),
+        Cmd::SetMode(mode) => host.apply(|c, h| camera::set_mode(c, h, mode)),
+        Cmd::SetChanged => host.edit(camera::set_changed),
+        Cmd::Update => super::camera_host::update(targets, 0.),
+        Cmd::SetZoom(level) => host.apply(|c, h| camera::set_zoom(c, h, level)),
     }
 }
 
 /// The world's camera's record.
 pub(crate) fn fields() -> *mut EeAppCameraFields {
-    FIELDS.load(Ordering::Relaxed) as *mut EeAppCameraFields
+    FIELDS.load(Ordering::Relaxed)
 }
 
-fn fields_mut<'a>() -> &'a mut EeAppCameraFields {
-    let c = super::records::at_head_mut(fields() as P, 0);
-    if crate::sim_world::shared().camera.take_target_reset() {
-        camera::reset_target(c);
-    }
-    c
+/// Field-only operations consume pending resets but do not republish the
+/// camera. Keep the record borrow scoped and free of host callbacks.
+fn edit_fields<R>(body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
+    CameraIoHost(&crate::sim_world::shared().camera).edit(body)
 }
 
-fn cam() -> *mut c_void {
-    CAMERA.load(Ordering::Relaxed) as *mut c_void
-}
-
-/// The followed unit in `slot` (`mUnitA.Get()`): NULL for none or one that no longer resolves.
-pub fn unit(slot: u32) -> P {
-    ee_sim::units::ffi::UnitLookup::Live.resolve(crate::sim_world::shared().camera.unit(slot))
-}
-
-/// The camera's followed unit's handle in `slot`: its saved id, or none.
-fn slot_unit(slot: u32) -> u32 {
-    if unit(slot) != 0 {
-        crate::sim_world::shared().camera.unit(slot)
-    } else {
-        EE_APP_CAMERA_NO_UNIT
-    }
+/// Resolve a followed unit using the same live-unit policy as the camera.
+pub(crate) fn unit(targets: &CameraTargets, slot: u32) -> P {
+    ee_sim::units::ffi::UnitLookup::Live.resolve(targets.unit(slot))
 }
 
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
 
 /// `ClearUnitA`.
 pub fn clear_unit_a() {
-    camera::clear_unit_a(&mut CameraIoHost);
+    camera::clear_unit_a(&mut CameraIoHost(&crate::sim_world::shared().camera));
 }
 
 /// `ClearUnitB`.
 pub fn clear_unit_b() {
-    with_camera(camera::clear_unit_b);
+    with_camera(|c, h| camera::clear_unit_b(c, h));
 }
 
 /// `ResetPath`.
 pub fn reset_path() {
-    with_camera(camera::reset_path);
+    with_camera(|c, h| camera::reset_path(c, h));
 }
 
 /// `StartPath`.
 pub fn start_path() {
-    with_camera(camera::start_path);
+    with_camera(|c, h| camera::start_path(c, h));
 }
 
 /// `MoveTo`.
@@ -227,7 +193,7 @@ pub(super) fn unit_turn(unit: usize) -> GeTransformation {
 
 /// `SetChanged`.
 pub fn set_changed() {
-    camera::set_changed(fields_mut());
+    edit_fields(camera::set_changed);
 }
 
 /// `GetZoom`.
@@ -267,13 +233,12 @@ pub fn scroll(dx: f32, dy: f32) {
 
 /// `Update`.
 pub fn update(elapsed: f32) {
-    super::camera_host::ee_gamecpp_camera_update(cam(), elapsed)
+    super::camera_host::update(&crate::sim_world::shared().camera, elapsed)
 }
 
 /// `GetLocation(mFraction, out)`.
 pub fn location() -> Ge3DPoint {
-    let f = fields_mut();
-    camera::location(f, f.mFraction)
+    edit_fields(|f| camera::location(f, f.mFraction))
 }
 
 /// `SetLocation`.
@@ -296,10 +261,25 @@ pub fn follow(unit: P, flag: bool, duration: f32, yaw: f32, pitch: f32) {
     with_camera(|c, h| camera::follow(c, h, id, flag, duration, yaw, pitch));
 }
 
-/// `Follow(unit, mIsFollowingUnitB, 1, mTurnYaw, mTurnPitch)`: the swapped unit's successor (an EEUnit, or none).
-pub fn follow_swapped(unit: P) {
-    let c = *fields_mut();
-    follow(unit, c.mIsFollowingUnitB, 1.0, c.mTurnYaw, c.mTurnPitch);
+/// Replace paired targets as one follow operation. Clearing A can
+/// release a unit, so resolve B again afterwards before clearing it.
+pub(crate) fn swap_unit(targets: &CameraTargets, old: P, new: P) {
+    let mut host = CameraIoHost(targets);
+    let a = unit(targets, EE_APP_CAMERA_UNIT_A);
+    if unit(targets, EE_APP_CAMERA_UNIT_B) == old && a == old {
+        let id = unit_id(new);
+        host.apply(|c, h| {
+            let (face, yaw, pitch) = (c.mIsFollowingUnitB, c.mTurnYaw, c.mTurnPitch);
+            camera::follow(c, h, id, face, 1., yaw, pitch)
+        });
+    } else {
+        if a == old {
+            camera::clear_unit_a(&mut host);
+        }
+        if unit(targets, EE_APP_CAMERA_UNIT_B) == old {
+            host.apply(camera::clear_unit_b);
+        }
+    }
 }
 
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
@@ -317,10 +297,6 @@ pub fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, immediate: bool
 /// `Follow(unit, follow, 1, 0, 0)`.
 pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
     follow(unit, flag, 1.0, 0.0, 0.0);
-}
-
-pub(super) fn snapshot_fields() -> EeAppCameraFields {
-    *fields_mut()
 }
 
 /// `Update(seconds)`.
@@ -352,14 +328,43 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 }
 
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
-pub(crate) struct CameraIoHost;
+pub(super) struct CameraIoHost<'a>(pub(super) &'a CameraTargets);
 
-impl CameraHost for CameraIoHost {
+impl CameraIoHost<'_> {
+    fn sync_target(&self, f: &mut EeAppCameraFields) {
+        if self.0.take_target_reset() {
+            camera::reset_target(f);
+        }
+    }
+    fn edit<R>(&self, body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
+        let f = super::records::ref_mut(fields());
+        self.sync_target(f);
+        body(f)
+    }
+    pub(super) fn snapshot(&self) -> EeAppCameraFields {
+        self.edit(|c| *c)
+    }
+    /// Copy in and out so callbacks can re-enter with no live record borrow.
+    pub(super) fn apply<R>(&mut self, body: impl FnOnce(&mut EeAppCameraFields, &mut Self) -> R) -> R {
+        let mut c = self.snapshot();
+        let result = body(&mut c, self);
+        *super::records::ref_mut(fields()) = c;
+        READINGS.publish(&c, self.0);
+        result
+    }
+}
+
+impl CameraHost for CameraIoHost<'_> {
     fn unit(&mut self, slot: u32) -> u32 {
-        slot_unit(slot)
+        let id = self.0.unit(slot);
+        if ee_sim::units::ffi::UnitLookup::Live.resolve(id) != 0 {
+            id
+        } else {
+            EE_APP_CAMERA_NO_UNIT
+        }
     }
     fn set_unit(&mut self, slot: u32, id: u32) {
-        crate::sim_world::shared().camera.set_unit(slot, id);
+        self.0.set_unit(slot, id);
     }
     fn reference(&mut self, id: u32) {
         let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
@@ -416,7 +421,7 @@ impl CameraHost for CameraIoHost {
     }
     fn flags(&mut self) -> u32 {
         switches(
-            crate::sim_world::shared().camera.free(),
+            self.0.free(),
             super::records::settings().mB5C6, // gFarRearClipping
             super::records::g_fields().mInCinematic,
             super::orthographic(),
@@ -477,14 +482,14 @@ impl CameraHost for CameraIoHost {
         let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
-        super::rast::publish_projection(viewport);
+        self.0.set_projection(*viewport, super::orthographic());
     }
 }
 
 /// Append to the path unless the running camera has locked it.
 #[cfg(not(test))]
 pub(super) fn add_key(key: EeAppCameraKey) {
-    if !fields_mut().mLocked {
+    if !edit_fields(|f| f.mLocked) {
         keys().push(key);
     }
 }
@@ -534,6 +539,30 @@ mod tests {
 #[cfg(test)]
 mod reading_tests {
     use super::*;
+
+    #[test]
+    fn release_resets_only_the_owning_camera_once() {
+        let targets = CameraTargets::default();
+        let other = CameraTargets::default();
+        let mut first = CameraIoHost(&targets);
+        let second = CameraIoHost(&other);
+        first.set_unit(EE_APP_CAMERA_UNIT_B, 73);
+        targets.release(EE_APP_CAMERA_UNIT_B, |id| assert_eq!(id, 73));
+        let mut fields = EeAppCameraFields {
+            mIsFollowingUnitB: true,
+            mTargetPoint: Ge3DPoint::new(9., 8., 7.),
+            ..Default::default()
+        };
+        second.sync_target(&mut fields);
+        assert!(fields.mIsFollowingUnitB);
+        assert_eq!(fields.mTargetPoint.x, 9.);
+        first.sync_target(&mut fields);
+        assert!(!fields.mIsFollowingUnitB);
+        assert_eq!(fields.mTargetPoint, Ge3DPoint::new(-10000., 8., 7.));
+        fields.mIsFollowingUnitB = true;
+        first.sync_target(&mut fields);
+        assert!(fields.mIsFollowingUnitB);
+    }
 
     #[test]
     fn camera_readings_change_only_after_publication() {

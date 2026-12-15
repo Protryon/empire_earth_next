@@ -81,33 +81,9 @@ pub fn ee_gamecpp_tech_node_unload(node: TechNodeId) -> i32 {
     0
 }
 
-#[derive(Default)]
-pub(crate) struct TbRecord(pub(crate) Vec<u8>);
-
-impl TbRecord {
-    pub(crate) fn i32(&mut self, v: i32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn u32(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    pub(crate) fn bytes(&mut self, v: &[u8]) {
-        self.0.extend_from_slice(v);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_record_appends_little_endian() {
-        let mut r = TbRecord::default();
-        r.i32(-1);
-        r.u32(2);
-        r.bytes(&[7]);
-        assert_eq!(r.0, vec![0xff, 0xff, 0xff, 0xff, 2, 0, 0, 0, 7]);
-    }
 
     #[test]
     fn the_tech_record_is_the_files() {

@@ -125,17 +125,17 @@ pub fn player_units_of_type(unit_type: i32, index: i32) -> Vec<u64> {
 
 /// `EEGetSquareRing` (`sides` false) and `EEGetSideTiles` (true, a square of `width`).
 pub fn square_ring(x: i32, y: i32, width: i32, height: i32, sides: bool) -> Vec<Tile> {
-    game!(ffi::square_ring(x, y, width, height, sides))
+    game!(ffi::square_ring(None, x, y, width, height, sides))
 }
 
 /// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
 pub fn ring_corners(corners: i32, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    game!(ffi::ring_corners(corners, x, y, width, height, square))
+    game!(ffi::ring_corners(None, corners, x, y, width, height, square))
 }
 
 /// `EEGetSquareRingTiles`.
 pub fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!(ffi::square_ring_tiles(x, y, radius))
+    game!(ffi::square_ring_tiles(None, x, y, radius))
 }
 
 /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.

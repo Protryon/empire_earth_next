@@ -5,6 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
+use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
@@ -132,17 +133,6 @@ pub enum MessageSound {
     ClockTick,
     CashRegister,
 }
-
-// the capture's decision kinds (ee/EEMessageCapture.h)
-const KIND_SELECTION_MARKS_LOCAL: i64 = 1;
-const KIND_SELECTION_COPIES: i64 = 2;
-const KIND_COMMAND_RUNS: i64 = 3;
-const KIND_SELECTION_PASSES: i64 = 4;
-const KIND_ADD_REMOVE: i64 = 5;
-const KIND_EXCHANGE_STEP: i64 = 7;
-const KIND_TRIBUTE_ORDER: i64 = 8;
-const KIND_TRIBUTE_VIEWER: i64 = 9;
-const KIND_DISBAND_REFUND: i64 = 10;
 
 const SLOT_NONE: u8 = 0xff;
 const RESOURCE_GOLD: i64 = 5;
@@ -366,9 +356,7 @@ pub trait MsgHost {
     fn land_building(&mut self, unit: u64) -> bool;
     fn as_complex(&mut self, unit: u64) -> u64;
     fn in_set(&mut self, unit: u64, set: i64) -> bool;
-    fn decision(&mut self, kind: i64, values: &[i64]) {
-        crate::netmsg::decisions::ee_netmsg_capture_decision(kind as u32, values);
-    }
+    fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
@@ -527,7 +515,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn complex(&mut self, unit: u64) -> u64 {
         self.h.inspect(|v| v.complex(unit))
     }
-    fn decision(&mut self, kind: i64, values: &[i64]) {
+    fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
         self.h.decision(kind, values);
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
@@ -550,7 +538,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn passes(&mut self) -> u32 {
         let executing = self.h.executing_selection() as u8;
         let passes = decide::ee_netmsg_selection_passes(executing);
-        self.decision(KIND_SELECTION_PASSES, &[executing as i64, passes as i64]);
+        self.decision(DecisionKind::SelectionPasses, &[executing as i64, passes as i64]);
         passes
     }
 
@@ -629,7 +617,7 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         let local = b.h.inspect(|v| v.player_id(p) == v.player_id(current)) as u8;
         b.h.lock_selection(true);
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
-        b.decision(KIND_SELECTION_MARKS_LOCAL, &[server as i64, local as i64, marks as i64]);
+        b.decision(DecisionKind::SelectionMarksLocal, &[server as i64, local as i64, marks as i64]);
         if marks != 0 {
             b.h.mark_local_selection(true);
         }
@@ -640,7 +628,7 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         }
         let current_id = b.h.selection_id();
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
-        b.decision(KIND_SELECTION_COPIES, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
+        b.decision(DecisionKind::SelectionCopies, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
         if copies != 0 {
             b.h.copy_selection(p);
         }
@@ -651,7 +639,10 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         b.h.lock_selection(true);
         let last = b.h.last_selection_id(p);
         let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
-        b.decision(KIND_COMMAND_RUNS, &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64]);
+        b.decision(
+            DecisionKind::CommandRuns,
+            &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64],
+        );
         if runs == 0 {
             b.h.reset_selection(p);
         } else {
@@ -902,7 +893,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                             None => (0u8, 0.0f32),
                         };
                         b.decision(
-                            KIND_DISBAND_REFUND,
+                            DecisionKind::DisbandRefund,
                             &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64],
                         );
                         if refund != 0 {
@@ -1302,7 +1293,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             // the take's test compares unsigned, as on Windows (the decision); an add reads nothing
             let have = if add != 0 { 0 } else { i64::from(b.h.inspect(|v| v.resource(p, resource as usize))) };
             let decision = decide::ee_netmsg_add_remove(add, amount, have);
-            b.decision(KIND_ADD_REMOVE, &[add as i64, amount as i64, have, decision as i64]);
+            b.decision(DecisionKind::AddRemove, &[add as i64, amount as i64, have, decision as i64]);
             if decision == 1 || decision == 2 {
                 b.h.resource(
                     p,
@@ -1326,7 +1317,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                     )
                 });
                 let s = decide::ee_netmsg_exchange_step(sell, price, have);
-                b.decision(KIND_EXCHANGE_STEP, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
+                b.decision(DecisionKind::ExchangeStep, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
                 if s.apply != 0 {
                     let (cost, amount) = (s.cost, s.amount);
                     if sell != 0 {
@@ -1358,7 +1349,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }
             let local = b.current();
             let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
-            b.decision(KIND_TRIBUTE_VIEWER, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
+            b.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
             if viewer == 1 || viewer == 2 {
                 let order = tribute_order(b, &amounts, true);
                 b.h.world_command(
@@ -1662,7 +1653,7 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
     v.push(text as i64);
     v.push(n as i64);
     v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
-    b.decision(KIND_TRIBUTE_ORDER, &v);
+    b.decision(DecisionKind::TributeOrder, &v);
     order
 }
 
@@ -1975,7 +1966,7 @@ mod tests {
         disbands: Vec<(u64, u64, f32)>,
         resources: Vec<(u64, ResourceChange, i64, i64)>,
         sounds: Vec<MessageSound>,
-        decisions: Vec<(i64, Vec<i64>)>,
+        decisions: Vec<(DecisionKind, Vec<i64>)>,
         tiles: Vec<(i64, i64)>,
     }
     impl Script {
@@ -2164,7 +2155,7 @@ mod tests {
         fn in_set(&mut self, _unit: u64, _set: i64) -> bool {
             false
         }
-        fn decision(&mut self, kind: i64, values: &[i64]) {
+        fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
         }
         fn chat_text(&mut self, _text: ChatText, _unless_empty: bool) {}
@@ -2365,7 +2356,7 @@ mod tests {
             [(1, &200u32.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &4i32.to_le_bytes())];
         let mut r = record(t::ADD_REMOVE_RESOURCES, &members);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        assert_eq!(h.decisions[0], (KIND_ADD_REMOVE, vec![0, 200, 500, 2]));
+        assert_eq!(h.decisions[0], (DecisionKind::AddRemove, vec![0, 200, 500, 2]));
         assert_eq!(h.resources[0], (0x70, ResourceChange::Take, 4, 200));
         // more than the stock: nothing
         let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
@@ -2387,7 +2378,7 @@ mod tests {
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         run(&mut h, t::DISBAND, &mut r, &[]);
         assert_eq!(h.disbands, [(0x50, 0x80, 0.375)]);
-        assert_eq!(h.decisions[0], (KIND_DISBAND_REFUND, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
+        assert_eq!(h.decisions[0], (DecisionKind::DisbandRefund, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
         assert_eq!(h.sounds[0], MessageSound::CashRegister);
     }
 
@@ -2608,7 +2599,7 @@ mod tests {
             [FastSelection::Lock { lock: true }, FastSelection::LastId, FastSelection::Lock { lock: false }]
         );
         assert_eq!(h.single.len(), 1);
-        assert_eq!(h.decisions[0], (KIND_COMMAND_RUNS, vec![0, 0x48, 4, 4, 1]));
+        assert_eq!(h.decisions[0], (DecisionKind::CommandRuns, vec![0, 0x48, 4, 4, 1]));
         let mut h = script(5);
         execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
         assert_eq!(

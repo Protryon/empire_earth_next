@@ -55,12 +55,19 @@ impl DamageTables {
 
 /// TEST ONLY: CBDT, a record per row (its input and its three rows; `EECombatCapture`'s bytes), while the capture is
 /// on (was EETerrainTypeTable::LoadDamageTables', the game's leaves round 2).
-fn capture(t: &DamageTables, rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) {
-    if !crate::app::capture_record::active() {
+fn capture(
+    owner: &crate::app::capture::Recording,
+    t: &DamageTables,
+    rows: &[[i32; DAMAGE_COLUMNS]],
+    scale: f32,
+    twin1: f32,
+    twin2: f32,
+) {
+    if !owner.active() {
         return;
     }
     for (r, percent) in rows.iter().enumerate() {
-        let mut rec = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBDT"));
+        let mut rec = crate::app::capture_record::Payload::default();
         for v in percent {
             rec.i32(*v);
         }
@@ -72,14 +79,20 @@ fn capture(t: &DamageTables, rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: 
                 rec.f32(*v);
             }
         }
-        rec.commit();
+        owner.commit(u32::from_le_bytes(*b"CBDT"), &rec.0);
     }
 }
 
 /// Build and capture before taking the world lock. Capture may call the game.
-pub fn prepare_damage_tables(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) -> DamageTables {
+pub fn prepare_damage_tables(
+    owner: &crate::app::capture::Recording,
+    rows: &[[i32; DAMAGE_COLUMNS]],
+    scale: f32,
+    twin1: f32,
+    twin2: f32,
+) -> DamageTables {
     let tables = DamageTables::build(rows, scale, twin1, twin2);
-    capture(&tables, rows, scale, twin1, twin2);
+    capture(owner, &tables, rows, scale, twin1, twin2);
     tables
 }
 
@@ -170,7 +183,8 @@ mod tests {
     #[test]
     fn the_c_tables_load_hand_out_stable_rows_and_clear() {
         let rows = rows();
-        let tables = prepare_damage_tables(&rows, 0.01, 0.5, 2.0);
+        let owner = crate::app::capture::Recording::default();
+        let tables = prepare_damage_tables(&owner, &rows, 0.01, 0.5, 2.0);
         assert_eq!(tables.rows(), 3);
         replace_damage_tables(Some(tables));
         assert_eq!(ee_combat_damage_table_rows(), 3);
@@ -178,7 +192,7 @@ mod tests {
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
         assert_eq!(ee_combat_damage_factor(2, 7), rows[2][7] as f32 * 0.01);
         assert!(damage_table_row(0, 3).is_none());
-        replace_damage_tables(Some(prepare_damage_tables(&rows[..1], 0.01, 0.5, 2.0)));
+        replace_damage_tables(Some(prepare_damage_tables(&owner, &rows[..1], 0.01, 0.5, 2.0)));
         assert_eq!(ee_combat_damage_table_rows(), 1);
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
         assert!(damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());

@@ -233,7 +233,7 @@ pub(crate) mod game {
 
     pub(crate) fn condition(kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64, class: u64) -> i32 {
         let mut record = goals::EeCombatConditionIn::default();
-        read_world(|w| {
+        let owner = read_world(|w| {
             let complex = if target == 0 {
                 0
             } else {
@@ -247,6 +247,7 @@ pub(crate) mod game {
                     .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
                     .is_some_and(|p| p.player().is_human()),
             );
+            w.shared.recording.active().then(|| w.shared.recording.clone())
         });
         if kind == CombatGoal::AttackUnit {
             let attack = crate::combat::goal_attack::ee_combat_attack_of(goal);
@@ -259,16 +260,21 @@ pub(crate) mod game {
             let new = crate::units::goal_calls::attack(false, unit, ctx.impact, false);
             crate::units::goals::ee_units_unit_set_goal(unit, new, false, 0);
         }
-        crate::combat::capture_fold::ee_combat_capture_condition(&record, &out);
+        if let Some(owner) = owner {
+            crate::combat::capture_fold::capture_condition(&owner, &record, &out);
+        }
         out.result
     }
 
     pub(crate) fn step(kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         let mut record = goals::EeCombatStepIn::default();
-        read_world(|w| store::fill_step(w, &mut record, kind as i32, unit, target));
+        let owner = read_world(|w| {
+            store::fill_step(w, &mut record, kind as i32, unit, target);
+            w.shared.recording.active().then(|| w.shared.recording.clone())
+        });
         goals::step(kind, &mut record, &mut Context { kind, unit, goal, class: 0, event: 0, impact: 0 });
-        if crate::app::capture_record::active() {
-            crate::app::capture_record::commit(TAG_CBGS, &crate::combat::captured::bytes_of(&record));
+        if let Some(owner) = owner {
+            owner.commit(TAG_CBGS, &crate::combat::captured::bytes_of(&record));
         }
     }
 }
