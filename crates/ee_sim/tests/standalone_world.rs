@@ -128,3 +128,19 @@ fn shutdown_only_reaches_the_owners_session() {
     assert!(observer.shutting_down());
     assert!(!second.shared.shutting_down());
 }
+
+#[test]
+fn map_attempts_resolve_includes_from_their_own_inputs() {
+    let mut map = ee_sim::rmap::object::RandomMap::default();
+    map.sc.map_size = 2;
+    map.sc.player_count = 4;
+    for moons in [1, 3, 1] {
+        map.set_random_map_values(b"main", |name| match name {
+            b"main" => Some(b"#include \"settings\"\n".to_vec()),
+            b"settings" => Some(format!("NumMoons {moons}\n").into_bytes()),
+            _ => None,
+        });
+        assert_eq!(map.sc.num_moons, moons);
+    }
+    assert!(!game_hooks::is_installed());
+}

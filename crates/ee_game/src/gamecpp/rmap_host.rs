@@ -10,6 +10,9 @@ use ee_sim::rmap::rmv::{script_generator, script_name};
 
 struct RmapWorld {
     map: usize,
+    directory: Vec<u8>,
+    // Each attempt and every nested include sees the same first result, including a missing file.
+    inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
 fn startup(directory: bool) -> *const EeFsString {
@@ -26,8 +29,11 @@ pub(crate) fn create_random_map(
     map: usize,
     out_location: &mut [f32; 3],
 ) -> i32 {
+    let mut directory = rec::ref_of(startup(false)).bytes().to_vec();
+    directory.extend_from_slice(rec::ref_of(startup(true)).bytes());
+    directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let world_arg = ee_sim::rmap::object::World {
-        game: &RmapWorld { map },
+        game: &RmapWorld { map, directory, inputs: Default::default() },
         players,
         map,
         start_epoch,
@@ -35,6 +41,20 @@ pub(crate) fn create_random_map(
         progress: crate::screens::ui_objects::ui_set_load_progress,
     };
     ee_sim::rmap::object::create_selected_map(world_arg, local_index, generator, seed, out_location)
+}
+
+impl RmapWorld {
+    fn read_input(&self, name: &[u8]) -> Option<Vec<u8>> {
+        self.inputs
+            .borrow_mut()
+            .entry(name.to_vec())
+            .or_insert_with(|| {
+                let mut path = self.directory.clone();
+                path.extend_from_slice(name);
+                ee_base::plat_sys::file::safe::read_text(&path)
+            })
+            .clone()
+    }
 }
 
 impl MapGame for RmapWorld {
@@ -130,12 +150,14 @@ impl MapGame for RmapWorld {
     fn animation(&self, unit: usize) -> i32 {
         rec::cx(unit).mAnimation as i32
     }
-    fn script_directory(&self) -> Vec<u8> {
-        let mut path = rec::ref_of(startup(false)).bytes().to_vec();
-        path.extend_from_slice(rec::ref_of(startup(true)).bytes());
-        path.extend_from_slice(b"Data\\Random Map Scripts\\");
-        path
+    fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
+        self.read_input(&[name, b".rmv"].concat())
     }
+
+    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
+        self.read_input(b"AgeOfAI Options.txt")
+    }
+
     fn script_size(&self, height: u32) -> Option<i32> {
         ee_data::ffi::game_rules()
             .game_options

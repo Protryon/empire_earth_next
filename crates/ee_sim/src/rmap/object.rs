@@ -39,22 +39,6 @@ use crate::rmap::views;
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_tiles::{self, Tile};
 
-/// A file's whole text as the C runtime's text mode reads it (`PlatFOpen(path, "r")`: the original script reader's
-/// fgets) -> None when it is missing. `path` is NUL-terminated.
-#[cfg(not(test))]
-pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
-    debug_assert_eq!(path.last(), Some(&0));
-    let bytes = path.strip_suffix(&[0]).unwrap_or(path);
-    ee_base::plat_sys::file::safe::read_text(bytes)
-}
-
-/// The test binary's file read (the test scripts have LF line ends).
-#[cfg(test)]
-pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
-    let bytes = path.strip_suffix(&[0]).unwrap_or(path);
-    std::fs::read(std::str::from_utf8(bytes).ok()?).ok()
-}
-
 /// Preserve the last matching Space index across maps of this world.
 fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) -> i32 {
     if let Some((_, index)) = terrains.iter().rev().find(|(name, _)| name.eq_ignore_ascii_case(b"Space")) {
@@ -89,8 +73,6 @@ pub struct Forest {
 pub struct RandomMap {
     pub random: URandomState,
     pub random_integers: URandomState,
-    /// `mScriptDirectory`: its volume and directory
-    pub script_directory: Vec<u8>,
     pub kind_spacing: [[u32; 2]; 7],
     pub flat_tiles: Grid<u8>,
     pub heights: Grid<f32>,
@@ -313,7 +295,11 @@ pub trait MapGame {
     fn enemies(&self, player: usize, other: usize) -> bool;
     fn set_built(&self, unit: usize);
     fn animation(&self, unit: usize) -> i32;
-    fn script_directory(&self) -> Vec<u8>;
+    /// Supply the same bytes for repeated requests during a map generation.
+    fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
+    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
+        None
+    }
     fn script_size(&self, height: u32) -> Option<i32>;
     fn terrain_names(&self) -> Vec<(Vec<u8>, i32)>;
     fn cliff_names(&self) -> Vec<(Vec<u8>, i32)>;
@@ -591,19 +577,16 @@ mod walls {
 }
 use walls::{make_wall_junctions, pick_wall_pieces, shape_wall};
 
-/// The script reader's host: the files through the C++, the draws from the map's streams.
+/// Scripts are host inputs. Random draws always use the map's own streams.
 struct ReadHost<'a> {
-    directory: &'a [u8],
+    script: &'a dyn Fn(&[u8]) -> Option<Vec<u8>>,
     random: &'a mut URandom,
     random_integers: &'a mut URandom,
 }
 
 impl ScriptHost for ReadHost<'_> {
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let mut path = self.directory.to_vec();
-        path.extend_from_slice(name);
-        path.extend_from_slice(b".rmv\0");
-        read_text(&path)
+        (self.script)(name)
     }
     fn draw_long(&mut self, minimum: i32, maximum: i32) -> i32 {
         self.random_integers.generate_int(minimum, maximum)
@@ -626,7 +609,6 @@ impl RandomMap {
         let height = i64::from(dimensions.l195610);
         self.sc.maximum_y = (height << 1) as u32;
         self.sc.maximum_x = (i64::from(dimensions.l195614) << 1) as u32;
-        self.script_directory = world.game.script_directory();
         self.sc.tile_count = crate::app::map::tile_count(&dimensions);
         self.clump_circles.clear();
         self.sc.player_count = (world.players.len() as i32).wrapping_sub(1);
@@ -694,7 +676,7 @@ impl RandomMap {
 
     /// The Default generator's `SetRandomMapValues`: resets the player order, then reads the script into the map (the
     /// defaults, the script, the rescaled elevations, the flat area, the forests' tree types).
-    pub fn set_random_map_values(&mut self, script: &[u8]) {
+    pub fn set_random_map_values(&mut self, script: &[u8], read: impl Fn(&[u8]) -> Option<Vec<u8>>) {
         self.player_order.clear();
         self.player_order_index = 0;
         let tables = ScriptTables {
@@ -702,11 +684,8 @@ impl RandomMap {
             terrains: self.terrain_names.clone(),
             cliffs: self.cliff_names.clone(),
         };
-        let mut host = ReadHost {
-            directory: &self.script_directory,
-            random: &mut self.random.0,
-            random_integers: &mut self.random_integers.0,
-        };
+        let mut host =
+            ReadHost { script: &read, random: &mut self.random.0, random_integers: &mut self.random_integers.0 };
         let lists = read_script(&mut host, &tables, &mut self.sc, &mut self.kind_spacing, script);
         self.flat_area.top = lists.flat_area[0];
         self.flat_area.left = lists.flat_area[1];
@@ -837,10 +816,13 @@ impl RandomMap {
         // for the settings (Continental) and shapes its own map inside the pipeline (land at `PlayerLandWater`,
         // rivers after `SmoothHeights`, biomes after `PaintTiles`).
         self.aoi = script == b"Age of AI";
-        self.aoi_opts =
-            if self.aoi { crate::rmap::game::Game::aoi_options(&self.script_directory) } else { [0, -1, 1, 1, 1] };
+        self.aoi_opts = if self.aoi {
+            crate::rmap::game::Game::aoi_options(world.game.age_of_ai_options().as_deref())
+        } else {
+            [0, -1, 1, 1, 1]
+        };
         let effective = if self.aoi { b"Continental" } else { script };
-        self.set_random_map_values(effective);
+        self.set_random_map_values(effective, |name| world.game.script(name));
         self.create_grids(grid);
         self.create_valid_map(world);
         self.create_teams(world);
@@ -1239,7 +1221,7 @@ mod tests {
         fn animation(&self, _unit: usize) -> i32 {
             unreachable!()
         }
-        fn script_directory(&self) -> Vec<u8> {
+        fn script(&self, _: &[u8]) -> Option<Vec<u8>> {
             unreachable!()
         }
         fn script_size(&self, _height: u32) -> Option<i32> {
