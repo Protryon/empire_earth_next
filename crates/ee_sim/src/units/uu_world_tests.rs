@@ -260,12 +260,6 @@ impl UuHost for World {
         }
         available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
-    fn random_long(&mut self, min: i32, _max: i32) -> i32 {
-        min
-    }
-    fn random_float(&mut self, min: f32, _max: f32) -> f32 {
-        min
-    }
     fn location(&mut self, complex: u64) -> GeTransformation {
         let mut m = GeTransformation::IDENTITY;
         let l = self.u(complex).location;
