@@ -231,22 +231,11 @@ impl PlayerArchive for PlayerFile<'_> {
             || patrol_group::game_dereference(g),
         )
     }
-    fn patrol_kind(&mut self, index: u32) -> Option<Patrol> {
-        let g = player_op(self.player, PlayerList::Patrols, ListOp::At(index as usize));
-        if g == 0 {
-            None
-        } else if patrol_group::group_is_town_patrol(g) {
-            Some(Patrol::Town)
-        } else {
-            Some(Patrol::Regular)
-        }
+    fn patrols(&mut self) -> Vec<PatrolSave> {
+        SavedPatrols.query(self.player)
     }
-    fn save_patrol(&mut self, index: u32) -> i32 {
-        let g = player_op(self.player, PlayerList::Patrols, ListOp::At(index as usize));
-        patrol_group::game_save(g, self.file.major, self.file.minor, self.file.file as u64)
-    }
-    fn patrol_slots(&mut self) -> u32 {
-        player_op(self.player, PlayerList::Patrols, ListOp::Len) as u32
+    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
+        patrol_group::game_save(patrol, self.file.major, self.file.minor, self.file.file as u64)
     }
     fn construction_count(&mut self) -> u32 {
         player_op(self.player, PlayerList::Sites, ListOp::Len) as u32

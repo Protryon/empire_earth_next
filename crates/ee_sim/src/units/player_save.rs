@@ -49,10 +49,25 @@ impl SaveCtx {
 }
 
 const OK: i32 = 0;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Patrol {
-    Town,
-    Regular,
+use crate::units::patrol_group::PatrolSave;
+
+/// Slots, points and counter must all belong to the same player archive.
+/// An empty list slot is absent. A nonzero but missing handle still emits
+/// the default record, matching the original lookup during a partial load.
+struct SavedPatrols;
+impl crate::units::player::PlayerQuery for SavedPatrols {
+    type Output = Vec<PatrolSave>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use crate::units::player_lists::PlayerList;
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        lists[PlayerList::Patrols]
+            .iter()
+            .copied()
+            .filter(|&handle| handle != 0)
+            .map(|handle| world.patrol_groups().get_raw(handle).map(|g| g.snapshot(world)).unwrap_or_default())
+            .collect()
+    }
 }
 
 /// Snapshot after saving the RTS player. The two intervening primitive
@@ -134,9 +149,8 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]);
     fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
-    fn patrol_kind(&mut self, index: u32) -> Option<Patrol>;
-    fn save_patrol(&mut self, index: u32) -> i32;
-    fn patrol_slots(&mut self) -> u32;
+    fn patrols(&mut self) -> Vec<PatrolSave>;
+    fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
     fn construction_count(&mut self) -> u32;
     fn wonder_count(&mut self) -> u32;
     fn herd_count(&mut self) -> u32;
@@ -593,30 +607,19 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
                     r += 1;
                 }
             }
-            let patrols = h.patrol_slots() as u64;
-            if result == OK && has_live_state(major, minor) {
-                // port (0.254): every patrol group, the towns' too, in their order
-                let n = (0..patrols).filter(|&p| h.patrol_kind(p as u32).is_some()).count();
-                result = h.write_ulong(n as u32);
-                let mut p = 0;
-                while p < patrols && result == OK {
-                    if h.patrol_kind(p as u32).is_some() {
-                        result = h.save_patrol(p as u32);
-                    }
-                    p += 1;
+            if result == OK {
+                let mut patrols = h.patrols();
+                if !has_live_state(major, minor) {
+                    // Before 0.254, omit town routes and emit ordinary routes backwards.
+                    patrols.retain(|route| !route.fields.is_town_patrol);
+                    patrols.reverse();
                 }
-            } else if result == OK {
-                // the original: the towns' groups left out, the others written backwards
-                let n = (0..patrols).rev().filter(|&p| h.patrol_kind(p as u32) == Some(Patrol::Regular)).count();
-                result = h.write_ulong(n as u32);
-                if result == OK && n > 0 {
-                    let mut p = patrols;
-                    while p > 0 && result == OK {
-                        p -= 1;
-                        if h.patrol_kind(p as u32) == Some(Patrol::Regular) {
-                            result = h.save_patrol(p as u32);
-                        }
+                result = h.write_ulong(patrols.len() as u32);
+                for patrol in patrols {
+                    if result != OK {
+                        break;
                     }
+                    result = h.save_patrol(patrol);
                 }
             }
         }
