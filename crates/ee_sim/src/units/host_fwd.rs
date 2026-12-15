@@ -9,10 +9,11 @@ use crate::units::audio::{self, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
+use super::cu_small::ModelChange;
+use super::step::UnitStep;
 use crate::app::minimap::live::{move_unit, Movement};
-use crate::units::cu_body::*;
 use crate::units::goal_obj::invoke;
-use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
 
 /// `unit->mStats->mModel` (`EEModel*`).
@@ -411,12 +412,58 @@ pub(crate) fn map_size(b: i64) -> u32 {
     crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width } else { r.height })
 }
 
-fn set_unit_pm_model(unit: u64, model: Option<crate::geom::model_handle::ModelHandle>) {
-    let Some(cur) = with_unit(unit, |u| u.physical_model.model) else {
-        return;
-    };
-    let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
-    with_unit_mut(unit, |u| placement.install(u));
+/// Plan each model change from a single snapshot. Resolving a graphic against
+/// the shared graphics catalog and releasing the old model happen afterwards.
+#[derive(Clone, Copy)]
+enum ModelSource {
+    Scaled(u64),
+    Animation,
+    Part(u64, usize),
+    Graphic(u64),
+    Foundation,
+}
+
+enum ModelAsset {
+    Direct(u64),
+    Part(u64, usize),
+    Main(u64),
+}
+
+impl super::cu_records::RecordQuery for ModelSource {
+    type Value = Option<(crate::ids::UnitId, Option<crate::geom::model_handle::ModelHandle>, ModelAsset)>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let id = world.units().id_of_handle(unit)?;
+        let u = world.units().get(id)?;
+        let class = || world.class(u.unit.mUnitClass?);
+        let asset = match self {
+            Self::Scaled(raw) => ModelAsset::Direct(raw),
+            Self::Animation => ModelAsset::Part(
+                super::uu_body::linked_graphic(world, u, class()).raw() as u64,
+                u.complex.mAnimation as usize,
+            ),
+            Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
+            Self::Graphic(graphic) => ModelAsset::Part(graphic, u.complex.mAnimation as usize),
+            Self::Foundation => {
+                ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
+            }
+        };
+        Some((id, u.physical_model.model, asset))
+    }
+}
+impl ModelSource {
+    fn place(self, unit: u64, change: ModelChange) {
+        use super::cu_records::RecordQuery;
+        let Some((id, cur, asset)) = self.live(unit) else { return };
+        let model = match asset {
+            ModelAsset::Main(graphic) => crate::world::game_hooks::shared().graphics.main(graphic),
+            ModelAsset::Part(graphic, part) => crate::world::game_hooks::shared().graphics.model(graphic, part),
+            ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
+        };
+        // Revalidate the generation after collision cleanup and publish the
+        // model together with its frame or scale.
+        let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+        UnitStep::live(unit, |step| change.install(step, id, placement));
+    }
 }
 fn unit_sound(unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
     with_unit(unit, |u| u.complex.mSound).flatten()
@@ -596,8 +643,8 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
-    fn set_placed_model(&mut self, unit: u64, model: u64) {
-        set_unit_pm_model(unit, crate::geom::model_handle::ModelHandle::from_raw(model));
+    fn set_scaled_model(&mut self, unit: u64, model: u64) {
+        ModelSource::Scaled(model).place(unit, ModelChange::Scaled);
     }
     fn dereference_sound(&mut self, unit: u64) {
         if let Some(id) = unit_sound(unit) {
@@ -772,14 +819,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn part_load_buttons(&mut self, part: u64) {
         unit_class_media(part, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
     }
-    fn set_animation_model(&mut self, unit: u64) {
-        let model = unit_model_state(unit);
-        let m = crate::world::game_hooks::shared().graphics.model(model.handle, model.animation);
-        set_unit_pm_model(unit, m);
+    fn set_animation_model(&mut self, unit: u64, frame: u32) {
+        ModelSource::Animation.place(unit, ModelChange::Frame(frame));
     }
-    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64)) {
+    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool) {
         let (graphic, part) = graphic_part;
-        set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.model(graphic, part as usize));
+        ModelSource::Part(graphic, part as usize).place(unit, ModelChange::Animation { frame, paused });
     }
     fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
         crate::world::game_hooks::shared()
@@ -794,29 +839,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             .sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
-        let g = with_unit_and_class(unit, |w, u, class| {
-            crate::units::uu_body::foundation_graphic(w, u.rts.mPlayer, class).raw() as u64
-        })
-        .unwrap_or(0);
-        set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.main(g));
+        ModelSource::Foundation.place(unit, ModelChange::Placement);
     }
     fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-        set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.model(graphic, anim));
+        ModelSource::Graphic(graphic).place(unit, ModelChange::Placement);
     }
-
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
         crate::tech::area_records::release_list(unit, list);
-        self.edit_unit(unit, UnitEdit::ClearReleasedEffects(list));
+        UnitStep::live(unit, |step| {
+            UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
+        });
     }
     fn add_generated_effect(&mut self, unit: u64, effect: u64) {
         let effect = crate::ids::AreaEffectHandle::from_raw(effect as usize).expect("live area effect");
         crate::world::game_hooks::area_records().effects.retain(effect.raw());
-        self.edit_unit(unit, UnitEdit::AddGeneratedEffect(effect));
-    }
-    fn set_tile_scale(&mut self, unit: u64) {
-        let scale = crate::units::rec::with_unit_class(unit, |_, class| class.fields.mTileSize as f32).unwrap_or(0.0);
-        self.edit_unit(unit, UnitEdit::ModelScale(scale));
+        UnitStep::live(unit, |step| {
+            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
+        });
     }
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
         let height = crate::units::ucn_noted::ee_units_ucn_height_at(
@@ -826,26 +865,39 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             point[1],
             point[2],
         );
-        self.edit_unit(unit, UnitEdit::Height(height));
+        UnitStep::live(unit, |step| {
+            UnitEdit::Height(height).apply_in(step.world, unit);
+        });
     }
     fn start_fanaticism(&mut self, unit: u64) {
         let time = crate::units::goals::game_time_now();
         let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32));
-        self.edit_unit(unit, UnitEdit::Cloaked(until));
+        UnitStep::live(unit, |step| {
+            UnitEdit::Cloaked(until).apply_in(step.world, unit);
+        });
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
         use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
-        let class = if class != 0 { class } else { crate::units::rec::unit_class_handle(unit) };
-        let Some(k) = class_fields_opt(class) else { return };
-        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-        let collidable = k.mIsCollidable
-            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
-            && !k.mIsProjectile
-            && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-        let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-            || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
-        self.edit_unit(unit, UnitEdit::Collidable(collidable));
-        self.edit_unit(unit, UnitEdit::Hideable(hideable));
+        UnitStep::live(unit, |step| {
+            let Some(id) = step.key else { return };
+            let class = if class == 0 {
+                step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
+            } else {
+                step.world.unit_classes().by_handle(class)
+            };
+            let Some(k) = class.map(|c| &c.fields) else { return };
+            let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+            let collidable = k.mIsCollidable
+                && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+                && !k.mIsProjectile
+                && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+            let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+                || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+            if let Some(unit) = step.world.units_mut().get_mut(id) {
+                unit.complex.mIsCollidable = i32::from(collidable);
+                unit.complex.mCanBeHidden = hideable;
+            }
+        });
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
