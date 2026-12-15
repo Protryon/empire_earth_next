@@ -114,7 +114,7 @@ pub(crate) fn restore_loaded_contacts(
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::{DopEdit, RecordEdit};
+    use crate::units::dop_records::{observe, Appearance, RecordEdit};
     use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut};
     use crate::units::{dm_body::game::Game, dm_dop, rec};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
@@ -174,10 +174,6 @@ pub(crate) mod game {
         RecordEdit::CopyView(other).commit(dop);
     }
 
-    fn tile(unit: u64) -> [i32; 2] {
-        rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
-
     pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64) {
         let complex = rec::complex_handle(unit);
         dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile);
@@ -197,26 +193,21 @@ pub(crate) mod game {
             crate::units::host_fwd::unit_model(unit) as usize
         };
         let model = GraphicObjectHandle::from_raw(model);
-        if complex != 0 {
-            RecordEdit::SeenComplex { source: complex, model }.commit(dop);
+        let appearance = if complex != 0 {
+            Appearance::Complex(complex)
         } else {
-            let (scale, half) = rec::with_unit_class(unit, |_, c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5))
-                .unwrap_or_default();
-            with_doppelganger_mut(dop, |d| {
-                d.complex.mModel = model;
-                place_simple(&mut d.complex, scale);
-            });
-            let pos = tile_center(tile(unit), half, crate::terrain::ground::mesh_z);
-            RecordEdit::Doppelganger(DopEdit::Position(pos)).commit(dop);
+            let (tile, scale, half) = rec::with_unit_and_class(unit, |_, u, c| {
+                let (scale, half) = c.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
+                ([u.rts.mTileX, u.rts.mTileY], scale, half)
+            })
+            .unwrap_or_default();
+            let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
+            Appearance::Simple { scale, position }
+        };
+        let graphic = crate::world::game_hooks::with_world_mut(|w| observe(w, dop, unit, model, appearance));
+        if let Some(graphic) = graphic {
+            crate::units::upgrade_media::object_media(graphic.raw(), true);
         }
-        let [x, y] = tile(unit);
-        let handle = with_doppelganger_mut(dop, |d| {
-            d.complex.mTileX = x;
-            d.complex.mTileY = y;
-            d.complex.mModel.raw()
-        })
-        .unwrap_or(0);
-        crate::units::upgrade_media::object_media(handle, true);
     }
 }
 
