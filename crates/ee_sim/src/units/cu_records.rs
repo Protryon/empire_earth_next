@@ -204,7 +204,7 @@ pub trait RecordQuery: Copy {
         crate::world::game_hooks::with_world(|world| self.resolve(world, unit))
     }
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> Self::Value;
+    fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -244,7 +244,7 @@ impl RecordQuery for FloatField {
     }
 
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> f32 {
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> f32 {
         let field = self;
         let key = peer.unwrap_or(0);
         let trace = if peer.is_some() { Trace::PeerFloat(field) } else { Trace::ReadFloat(field) };
@@ -255,7 +255,7 @@ impl RecordQuery for FloatField {
 impl RecordQuery for Query {
     type Value = i64;
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> i64 {
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> i64 {
         let (key, a, b) = self.trace(peer);
         read(key, a, b)
     }
@@ -983,6 +983,7 @@ mod recording {
         TileDestination,
         MoveToLocation,
         CommandType,
+        ScriptAction,
         UnitTile,
         GoalQueueCount,
         HoldPeer,
