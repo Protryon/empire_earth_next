@@ -89,13 +89,6 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
 }
 
-/// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
-#[cfg(not(test))]
-pub(crate) fn random_long(min: i32, max: i32) -> i32 {
-    let physics = super::globals::get!(gPhysics) as *mut c_void;
-    crate::rts::physics::physics_random_range(physics as usize, (min, max))
-}
-
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
 pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
     let count = rec::g_rts().mNumPlayers as i32;

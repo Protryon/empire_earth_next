@@ -1919,7 +1919,6 @@ shims! {
     fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_chat_type() = civ_direct2::civf_chat_type;
     fn civf_chat() = civ_direct2::civf_chat;
-    fn civf_random() = civ_direct2::civf_random;
     fn civf_strings_clear() = str_direct::civf_strings_clear;
     fn civf_text_clear() = str_direct::civf_text_clear;
     // EEAreaEffect.cpp's host (area_effect_host.rs)
