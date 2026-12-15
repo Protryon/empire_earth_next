@@ -360,7 +360,7 @@ use crate::screens::game_cpp::{Cpp, Ffi};
 
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
-fn civ_upgrades_requested(m: P) {
+pub(crate) fn civ_upgrades_requested(m: P) {
     let index = get_byte(m, 1);
     let mut request = CivRequest {
         index,
@@ -406,7 +406,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
         if Ffi.civf_multiplayer() {
             Ffi.civf_send(message);
         } else {
-            Ffi.civf_execute(message);
+            civ_upgrades_purchased(message);
             Ffi.civf_release(message);
         }
     }
