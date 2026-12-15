@@ -73,16 +73,16 @@ fn with_groups_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 }
 
 fn with_group_ref<R>(g: G, f: impl FnOnce(&Group) -> R) -> R {
-    try_group(raw_of(g), f).expect("live group handle")
+    try_group(raw_of(g), |gr, _| f(gr)).expect("live group handle")
 }
 
 fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
     try_group_mut(raw_of(g), f).expect("live group handle")
 }
 
-pub(super) fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
+fn try_group<R>(g: u64, f: impl FnOnce(&Group, &World) -> R) -> Option<R> {
     let id = crate::ids::GroupId::from_raw(g)?;
-    crate::world::game_hooks::with_world(|world| world.groups().get(id).map(f))
+    crate::world::game_hooks::with_world(|world| world.groups().get(id).map(|gr| f(gr, world)))
 }
 
 fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
@@ -102,22 +102,22 @@ pub fn formation_of_in(w: &World, g: u64) -> u64 {
 
 /// Returns the owning player handle of group `g` (0 if none/stale).
 pub fn player_of(g: u64) -> u64 {
-    try_group(g, |gr| gr.player).unwrap_or(0)
+    try_group(g, |gr, _| gr.player).unwrap_or(0)
 }
 
-/// Returns the formation handle of group `g` (0 if none/stale).
-pub fn formation_of(g: u64) -> u64 {
-    try_group(g, |gr| gr.formation).unwrap_or(0)
+/// Look up the group and its formation in one world generation.
+pub fn formation_type(group: u64) -> i32 {
+    try_group(group, |gr, w| formations::formation_fields_in(w, gr.formation).mType).expect("live group handle")
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
 pub fn kind_flags_of(g: u64) -> i32 {
-    try_group(g, |gr| gr.kind_flags).unwrap_or(0)
+    try_group(g, |gr, _| gr.kind_flags).unwrap_or(0)
 }
 
 /// Returns the active group's owned goal handle (0 if none/stale).
 pub fn goal_of(g: u64) -> u64 {
-    try_group(g, |gr| gr.goal).unwrap_or(0)
+    try_group(g, |gr, _| gr.goal).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -127,7 +127,7 @@ pub(crate) fn set_goal_raw(g: u64, goal: u64) {
 
 /// Returns a selection's saved-group handle (0 if none/stale).
 pub fn saved_group_of(g: u64) -> u64 {
-    try_group(g, |gr| gr.saved_group).unwrap_or(0)
+    try_group(g, |gr, _| gr.saved_group).unwrap_or(0)
 }
 
 /// Sets a selection's saved-group handle.
@@ -137,17 +137,17 @@ pub fn set_saved_group(g: u64, saved: u64) {
 
 /// Returns a selection's last change timestamp (0 if none/stale).
 pub fn change_time_of(g: u64) -> i32 {
-    try_group(g, |gr| gr.change_time).unwrap_or(0)
+    try_group(g, |gr, _| gr.change_time).unwrap_or(0)
 }
 
 /// Returns whether a selection needs sorting (`mNeedsSort`).
 pub fn needs_sort_of(g: u64) -> bool {
-    try_group(g, |gr| gr.needs_sort).unwrap_or(false)
+    try_group(g, |gr, _| gr.needs_sort).unwrap_or(false)
 }
 
 /// Returns a copy of an active group's plain fields (`EeUnitsActiveGroupFields`).
 pub fn active_group_fields(g: u64) -> EeUnitsActiveGroupFields {
-    try_group(g, |gr| gr.fields).unwrap_or_default()
+    try_group(g, |gr, _| gr.fields).unwrap_or_default()
 }
 
 /// Mutates an active group's plain fields (`EeUnitsActiveGroupFields`).
@@ -450,13 +450,13 @@ fn cancel_request<H: GroupHost>(h: &mut H, r: &mut PathRequest) {
 
 /// `GetNumUnits()`.
 pub fn len(g: G) -> usize {
-    try_group(raw_of(g), |gr| gr.units.len()).unwrap_or(0)
+    try_group(raw_of(g), |gr, _| gr.units.len()).unwrap_or(0)
 }
 
 /// Read the bounds and handle together. Recheck after every host call because
 /// removing a member shifts the next unit into the same index.
 fn member_at(g: G, i: usize) -> Option<u64> {
-    try_group(raw_of(g), |gr| gr.units.get(i).copied()).flatten()
+    try_group(raw_of(g), |gr, _| gr.units.get(i).copied()).flatten()
 }
 
 /// `GetUnit(i)` (0 past the end, where the original read past it).
@@ -466,7 +466,7 @@ pub fn unit_at(g: G, i: usize) -> u64 {
 
 /// The units (a copy).
 pub fn units(g: G) -> Vec<u64> {
-    try_group(raw_of(g), |gr| gr.units.clone()).unwrap_or_default()
+    try_group(raw_of(g), |gr, _| gr.units.clone()).unwrap_or_default()
 }
 
 /// Read the selected and running groups against the same unit arena as their owner.
@@ -561,22 +561,22 @@ pub fn first_unit(g: G) -> u64 {
 
 /// `Contains(unit)`.
 pub fn contains(g: G, unit: u64) -> bool {
-    try_group(raw_of(g), |gr| gr.units.contains(&unit)).unwrap_or(false)
+    try_group(raw_of(g), |gr, _| gr.units.contains(&unit)).unwrap_or(false)
 }
 
 /// `HasUnitType(type)`.
 pub fn has_unit_type(g: G, unit_type: i64) -> bool {
-    try_group(raw_of(g), |gr| gr.type_counts.contains_key(&unit_type)).unwrap_or(false)
+    try_group(raw_of(g), |gr, _| gr.type_counts.contains_key(&unit_type)).unwrap_or(false)
 }
 
 /// `GetUnitTypeCount(type)`: 0 when absent.
 pub fn unit_type_count(g: G, unit_type: i64) -> i64 {
-    try_group(raw_of(g), |gr| gr.type_counts.get(&unit_type).copied().unwrap_or(0)).unwrap_or(0)
+    try_group(raw_of(g), |gr, _| gr.type_counts.get(&unit_type).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The type counts in their order (the active groups' save, tests).
 pub fn type_counts(g: G) -> Vec<(i64, i64)> {
-    try_group(raw_of(g), |gr| gr.type_counts.iter().map(|(&k, &v)| (k, v)).collect()).unwrap_or_default()
+    try_group(raw_of(g), |gr, _| gr.type_counts.iter().map(|(&k, &v)| (k, v)).collect()).unwrap_or_default()
 }
 
 /// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
@@ -785,8 +785,8 @@ pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
 }
 
 /// `SetFormation(formation)`: the reference moves.
-pub fn set_formation(g: G, source: FormationSource) {
-    formations::replace_formation(FormationChange::Group { group: raw_of(g), source });
+pub fn set_formation(group: u64, source: FormationSource) {
+    formations::replace_formation(FormationChange::Group { group, source });
 }
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
@@ -885,7 +885,7 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     let count = len(other);
     clear(h, g);
     let formation = with_group(other, |gr| gr.formation);
-    set_formation(g, FormationSource::Shared(formation));
+    set_formation(raw_of(g), FormationSource::Shared(formation));
     with_group(g, |gr| gr.units.reserve(count));
     for i in 0..count {
         let unit = unit_at(other, i);
@@ -1117,7 +1117,7 @@ pub fn load<F: SaveIo + ?Sized>(g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        set_formation(g, FormationSource::New(kind as i32));
+        set_formation(raw_of(g), FormationSource::New(kind as i32));
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1640,7 +1640,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         gr.goal = 0;
     });
     let formation = with_group(selection, |gr| gr.formation);
-    set_formation(g, FormationSource::Shared(formation));
+    set_formation(raw_of(g), FormationSource::Shared(formation));
     if sort == 0 {
         sort_units(h, selection);
     }
