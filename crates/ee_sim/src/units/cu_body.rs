@@ -313,8 +313,6 @@ pub trait UnitActions {
     fn has_camouflage(&mut self, unit: u64) -> bool;
     fn camouflage_set(&mut self, unit: u64) -> u64;
 
-    fn insurance_sound(&mut self, unit: u64) -> u64;
-    fn play_at_volume(&mut self, unit: u64, sound: u64);
     fn model(&mut self, unit: u64) -> AnimationModel;
     fn effect_dereference(&mut self, unit: u64, effect: u64);
     fn activate(&mut self, unit: u64);
@@ -559,7 +557,12 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]);
     #[cfg(test)]
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
-        self.record(crate::units::cu_records::Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
+        use crate::units::cu_records::Trace;
+        self.record(Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
+        let sound = self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
+        if sound != 0 {
+            self.record(Trace::PlayAtVolume, unit, sound, 0, 0, &mut [0.0; 4]);
+        }
     }
 
     /// `unit->mPhysicalModel.SetLocation(*m)`.
@@ -1264,10 +1267,6 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             }
         }
         crate::units::cu_small::insurance_chat(h, unit, player, resource, i64::from(shown));
-        let sound = h.insurance_sound(unit);
-        if sound != 0 {
-            h.play_at_volume(unit, sound);
-        }
     }
 }
 
@@ -1365,10 +1364,25 @@ pub mod game {
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
-            if let Some(colour) = crate::units::rec::with_player(player, |p| p.color()) {
-                crate::world::game_hooks::shared()
-                    .ui
-                    .post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            use crate::units::player::PlayerQuery;
+            struct Recipient;
+            impl PlayerQuery for Recipient {
+                type Output = (Option<[f32; 3]>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let colour =
+                        world.player_by_handle(player).map(|p| crate::world::PlayerView::from_player(p).color());
+                    (colour, world.shared.clone())
+                }
+            }
+            let (colour, assets) = Recipient.query(player);
+            if let Some(colour) = colour {
+                assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            }
+            let catalog = &assets.sounds;
+            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
+            if sound != 0 {
+                let volume = catalog.volume(sound as u64);
+                catalog.one_shot(sound, [volume, 0., 1.]);
             }
         }
 

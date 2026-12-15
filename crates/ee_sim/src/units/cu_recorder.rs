@@ -834,12 +834,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.record(Trace::CamouflageSet, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
 
-    fn insurance_sound(&mut self, unit: u64) -> u64 {
-        self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn play_at_volume(&mut self, unit: u64, sound: u64) {
-        self.record(Trace::PlayAtVolume, unit, sound, 0, 0, &mut [0.0; 4]);
-    }
     fn model(&mut self, unit: u64) -> super::AnimationModel {
         super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
     }

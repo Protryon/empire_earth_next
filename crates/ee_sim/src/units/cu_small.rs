@@ -268,7 +268,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
     text
 }
 
-/// PayInsurance's notice for `player`: [`insurance_text`] in the chat log.
+/// Post [`insurance_text`] to the chat log before playing the insurance cue.
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
     h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
@@ -566,7 +566,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(ops(&r), [Trace::SInsuranceChatLine]);
+        assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
         let text = insurance_text(3, 100);
         assert_eq!(text.last(), Some(&0));

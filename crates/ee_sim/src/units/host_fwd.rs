@@ -899,14 +899,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         camouflage_set(0)
     }
 
-    fn insurance_sound(&mut self, _unit: u64) -> u64 {
-        crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
-            as u64
-    }
-    fn play_at_volume(&mut self, _unit: u64, sound: u64) {
-        let vol = audio::volume(sound);
-        audio::one_shot(sound as usize, [vol, 0.0, 1.0]);
-    }
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
