@@ -293,6 +293,12 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
 /// wanted kind the first tile around it on one. (x, y).
+#[cfg(not(test))]
+pub fn find_area_tile<H: CuHost + ?Sized>(_: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
+    super::eu_body::area_tile(unit, land, range, true)
+}
+
+#[cfg(test)]
 pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
     let s = &mut S { h, unit };
     let mut u = s.h.read_record(s.unit, Query::Container) as u64;
@@ -343,32 +349,69 @@ pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
     unit: u64,
     capture: crate::astar::area_ops::GeometryCapture,
 ) -> u64 {
-    use crate::astar::area_ops::{hull_closest_outline_point_with_capture, hull_contains_with_capture};
-    use crate::astar::hull::EeHullPoint;
+    h.read_record(unit, NearestTown(capture))
+}
 
-    let s = &mut S { h, unit };
-    let pt =
-        EeHullPoint::new(s.h.read_record(s.unit, Query::TileX) as i32, s.h.read_record(s.unit, Query::TileY) as i32);
+#[derive(Clone, Copy)]
+struct NearestTown(crate::astar::area_ops::GeometryCapture);
+
+fn closest_town(
+    point: crate::astar::hull::EeHullPoint,
+    towns: impl IntoIterator<Item = u64>,
+    mut outline: impl FnMut(u64) -> Option<crate::astar::hull::EeHullPoint>,
+) -> u64 {
     let mut result = 0;
     let mut best = i32::MAX;
-    let count = s.h.read_record(s.unit, Query::TownCount);
-    for i in 0..count {
-        let town = s.h.read_record(s.unit, Query::TownAt(i as u32 as usize)) as u64;
-        // A containing town wins immediately. Missing areas kept the original
-        // zero outline point, so they participate in the same distance comparison.
-        let outline = crate::astar::objects::with_area(town, |area, _| {
-            (!hull_contains_with_capture(area, pt, capture))
-                .then(|| hull_closest_outline_point_with_capture(area, pt, capture))
-        })
-        .unwrap_or_else(|| Some(EeHullPoint::default()));
-        let Some(closest) = outline else { return town };
-        let distance = crate::astar::hull::distance_squared(pt, closest);
+    for town in towns {
+        let Some(closest) = outline(town) else {
+            return town;
+        };
+        let distance = crate::astar::hull::distance_squared(point, closest);
         if distance < best {
             result = town;
             best = distance;
         }
     }
     result
+}
+
+impl super::cu_records::RecordQuery for NearestTown {
+    type Value = u64;
+    fn resolve(self, world: &crate::World, unit: u64) -> u64 {
+        use crate::units::player_lists::PlayerList;
+        let Some(unit) = world.units().get_by_handle(unit) else {
+            return 0;
+        };
+        let Some(id) = unit.rts.mPlayer else {
+            return 0;
+        };
+        let owner = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)));
+        let Some(lists) = owner.and_then(|owner| owner.lists.as_deref()) else {
+            return 0;
+        };
+        let point = crate::astar::hull::EeHullPoint::new(unit.rts.mTileX as i32, unit.rts.mTileY as i32);
+        closest_town(point, lists[PlayerList::Towns].iter().copied(), |town| {
+            crate::astar::area_ops::town_outline(world, town, point, self.0)
+        })
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u64 {
+        use crate::astar::area_ops::{hull_closest_outline_point_with_capture, hull_contains_with_capture};
+        use crate::astar::hull::EeHullPoint;
+        let point = EeHullPoint::new(
+            Query::TileX.recorded(peer, &mut read) as i32,
+            Query::TileY.recorded(peer, &mut read) as i32,
+        );
+        let count = Query::TownCount.recorded(peer, &mut read);
+        let towns = (0..count).map(|i| Query::TownAt(i as u32 as usize).recorded(peer, &mut read) as u64);
+        closest_town(point, towns, |town| {
+            crate::astar::objects::with_area(town, |area, _| {
+                (!hull_contains_with_capture(area, point, self.0))
+                    .then(|| hull_closest_outline_point_with_capture(area, point, self.0))
+            })
+            .unwrap_or_else(|| Some(EeHullPoint::default()))
+        })
+    }
 }
 
 /// `MoveToLocation(x, y, update_tiles)`: the unit to the tile under a point, its contacts, flight height and swim
@@ -571,17 +614,36 @@ pub fn immunity_graphic(unit: u64) -> Option<usize> {
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
 pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let s = &mut S { h, unit };
-    let mut result = 0u64;
-    while result == 0 && s.h.read_record(s.unit, Query::TargetCount) > 0 {
-        let target = s.h.read_record(s.unit, Query::BuildTarget(0)) as u64;
-        s.h.write_record(s.unit, Change::Field(Field::RemoveTarget(0)));
-        if s.h.read_peer(s.unit, target, Query::Valid) != 0 {
-            result = target;
+    loop {
+        #[cfg(not(test))]
+        let next = super::step::UnitStep::live(unit, |step| step.pop_target());
+        #[cfg(test)]
+        let next = (h.read_record(unit, Query::TargetCount) > 0).then(|| {
+            let target = h.read_record(unit, Query::BuildTarget(0)) as u64;
+            h.write_record(unit, Change::Field(Field::RemoveTarget(0)));
+            (target, h.read_peer(unit, target, Query::Valid) != 0)
+        });
+        let Some((target, valid)) = next else {
+            return 0;
+        };
+        h.dereference(unit, target);
+        if valid && target != 0 {
+            return target;
         }
-        s.h.dereference(s.unit, target);
     }
-    result
+}
+
+impl super::step::UnitStep<'_> {
+    /// Remove the entry before releasing its holder. Even a stale link must
+    /// leave the queue, and popping the last entry keeps the shift flag.
+    fn pop_target(self) -> Option<(u64, bool)> {
+        let queue = &mut self.world.units_mut().get_mut(self.key?)?.complex.mCitizenBuildQueue;
+        if queue.is_empty() {
+            return None;
+        }
+        let target = queue.remove(0).and_then(|id| self.world.units().get(id));
+        Some(target.map_or((0, false), |unit| (unit.as_handle(), unit.rts.mIsValid)))
+    }
 }
 
 /// `GoFanatic()`: the unit fanatic for a while, for a share of its hit points (at least 1 left), tinted.

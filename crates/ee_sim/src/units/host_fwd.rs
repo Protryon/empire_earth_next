@@ -376,13 +376,6 @@ pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     }
 }
 
-/// `gContinentManager.GetContinentByID(id)` (the continents' records, astar cm_io.rs)
-fn continent_by_id(id: u16) -> u64 {
-    crate::astar::world_view::cm().map_or(0, |r| {
-        r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
-    })
-}
-
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
 pub(super) fn node_kind(unit: u64) -> i32 {
@@ -406,11 +399,6 @@ pub(super) fn calamity_goal(unit: u64) -> u64 {
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
-
-/// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
-pub(crate) fn map_size(b: i64) -> u32 {
-    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width } else { r.height })
-}
 
 /// Plan each model change from a single snapshot. Resolving a graphic against
 /// the shared graphics catalog and releasing the old model happen afterwards.
@@ -720,9 +708,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
         cm().region_id(x as i32, y as i32, PATH_NON_SPACE)
     }
-    fn continent_id(&mut self, x: i64, y: i64) -> u16 {
-        cm().continent_id_at(x as i32, y as i32)
-    }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         let resource = super::step::UnitStep::live(unit, |step| step.release_resource())?;
         Some(if resource == 0 {
@@ -954,12 +939,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(unit);
     }
-    fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
-        crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
-    }
-    fn continent_by_id(&mut self, _unit: u64, continent: u16) -> u64 {
-        continent_by_id(continent)
-    }
     fn fanaticism_cost(&mut self, _unit: u64) -> f32 {
         ee_data::tables::ee_data_world_entry(W::kWorldFanaticism as u32).mFloatValue
     }
@@ -975,12 +954,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn continent_non_space(&mut self, unit: u64) -> u16 {
         cm().unit_region_id(unit, PATH_NON_SPACE)
-    }
-    fn continent_at(&mut self, _unit: u64, other: u64) -> u64 {
-        cm().unit_continent_at(other)
-    }
-    fn map_size(&mut self, _unit: u64, axis: i64) -> u32 {
-        map_size(axis)
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
         is_space_map()

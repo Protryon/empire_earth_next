@@ -89,17 +89,17 @@ pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
 
 /// Read the registered manager and its owning tables together. The raw
 /// registration can also be used by exclusive construction passes.
-pub(super) struct RegisteredManager(*mut EeAStarCmRecord);
+pub(crate) struct RegisteredManager(*mut EeAStarCmRecord);
 
 impl RegisteredManager {
-    pub(super) fn record(self) -> Option<&'static EeAStarCmRecord> {
+    pub(crate) fn record(self) -> Option<&'static EeAStarCmRecord> {
         // SAFETY: the host registers a live record for the program lifetime
         // (host contract, unverified: census-laundering.md).
         (!self.0.is_null()).then(|| unsafe { &*self.0 })
     }
 }
 
-pub(super) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
+pub(crate) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
     read_world(|world| read(world, RegisteredManager(world.continent_record.load(Ordering::Relaxed))))
 }
 
