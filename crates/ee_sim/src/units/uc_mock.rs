@@ -597,8 +597,19 @@ impl UcHost for Mock {
     fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
         self.attack_goal
     }
-    fn remains_class(&mut self, _: u64) -> u64 {
-        self.remains
+    fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
+        let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut transform.m);
+        if self.remains == 0 {
+            return None;
+        }
+        Some(crate::units::uc_create::RemainsSite {
+            class: self.remains,
+            transform,
+            tile: self.tile_coords(unit),
+            size: self.class_profile(class).tile_size,
+            human: self.human_owner(unit),
+        })
     }
     fn place_death_class(&mut self, class: u64, unit: u64) {
         self.death_calls.push((class, unit));
