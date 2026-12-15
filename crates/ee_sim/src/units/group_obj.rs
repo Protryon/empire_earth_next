@@ -350,7 +350,7 @@ impl Membership {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn change_membership(self, change: Membership) -> u32 {
+    pub(super) fn change_membership(&mut self, change: Membership) -> u32 {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
         }
@@ -368,7 +368,7 @@ pub struct AddedMember {
 impl super::step::UnitStep<'_> {
     /// Retaining a unit only increments its arena holder count, so publish its
     /// membership and update the type counts under the same world borrow.
-    pub(super) fn append_member(mut self, group: u64, unit: &GroupUnit, sort: bool) -> AddedMember {
+    pub(super) fn append_member(&mut self, group: u64, unit: &GroupUnit, sort: bool) -> AddedMember {
         self.world.groups_mut().get_raw_mut(group).expect("live group handle").units.push(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_raw_mut(group).expect("live group handle");
@@ -388,11 +388,12 @@ pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
-    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> AddedMember;
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> AddedMember;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// Store the unit's link and update the group in the same arena. Return the unit's RTS id.
-    fn change_membership(&mut self, unit: u64, change: Membership) -> u32;
+    /// On removal, recalculate speeds and detach the member from its pending path.
+    /// Return any emptied path for cancellation outside the world borrow.
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64>;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -772,7 +773,7 @@ pub fn type_counts(g: G) -> Vec<(i64, i64)> {
 
 /// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
 pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    h.append_member(raw_of(g), unit, false);
+    h.append_member(raw_of(g), unit, false, false);
 }
 
 /// `Add(unit)` (virtual): a hot-key group takes a living unit and refreshes its button when it became the first; a
@@ -784,7 +785,7 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if h.unit(unit).hit_points <= 0 {
                 return;
             }
-            if let Some((owner, index)) = h.append_member(raw_of(g), unit, false).refresh {
+            if let Some((owner, index)) = h.append_member(raw_of(g), unit, false, false).refresh {
                 h.post_saved_group(&owner, index);
             }
         }
@@ -956,9 +957,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if old != 0 {
                 dereference(h, old as G);
             }
-            let id = h.change_membership(unit, Membership::Remove(raw_of(g)));
-            h.compute_values(g as u64);
-            if let Some(path) = RemovePathMember(g, id).apply() {
+            if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))) {
                 let path_id = h.path_id(path);
                 cancel_path_request(h, g, path_id);
             }
@@ -967,19 +966,14 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     }
 }
 
-struct RemovePathMember(G, u32);
-
-impl PlayerMutation for RemovePathMember {
-    type Output = Option<u64>;
-    fn apply_in(self, world: &mut World) -> Self::Output {
-        for request in live_group(world, self.0).requests.values_mut() {
-            if let Some(pos) = request.unit_ids.iter().position(|&id| id == self.1 as i32) {
-                request.unit_ids.remove(pos);
-                return request.unit_ids.is_empty().then_some(request.path);
-            }
+pub(super) fn remove_path_member(world: &mut World, group: G, member_id: u32) -> Option<u64> {
+    for request in live_group(world, group).requests.values_mut() {
+        if let Some(pos) = request.unit_ids.iter().position(|&id| id == member_id as i32) {
+            request.unit_ids.remove(pos);
+            return request.unit_ids.is_empty().then_some(request.path);
         }
-        None
     }
+    None
 }
 
 struct TakeRequest(G, i64);
@@ -1814,7 +1808,7 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
 /// and the outlines refreshed; the time stamped.
 pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    let player = h.append_member(raw_of(g), unit, sort).player;
+    let player = h.append_member(raw_of(g), unit, sort, false).player;
     if let Some(owner) = h.selection_owner(player) {
         h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
@@ -2024,8 +2018,7 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
         }
     }
     unit_set_active_group(h, unit, g);
-    base_add(h, g, unit);
-    h.compute_values(g as u64);
+    h.append_member(raw_of(g), unit, false, true);
 }
 
 /// `ClearGoal()`.
@@ -2168,6 +2161,23 @@ impl PlayerMutation for Reservation {
     type Output = ();
     fn apply_in(self, world: &mut World) {
         live_group(world, self.group).destinations.insert(self.id, self.location);
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn reserve_destination(self, group: Option<G>, location: [f32; 3]) {
+        let group = match group {
+            Some(group) => group,
+            None => {
+                let Some(group) =
+                    self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mActiveGroup)
+                else {
+                    return;
+                };
+                group.to_raw() as G
+            }
+        };
+        Reservation { group, id: self.id, location }.apply_in(self.world);
     }
 }
 
@@ -2924,14 +2934,16 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     let raw = key.to_raw();
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
+    UnitStep::new(&mut world, handle, false).reserve_destination(None, [1.; 3]);
     let group = world.groups_mut().get_raw_mut(raw).unwrap();
     assert_eq!(group.references, 2);
-    group.destinations.insert(420, [1.; 3]);
+    assert_eq!(group.destinations.get(&420), Some(&[1.; 3]));
     group.destinations.insert(421, [2.; 3]);
     // Releasing the old reference precedes the membership change.
     group.references -= 1;
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
+    UnitStep::new(&mut world, handle, false).reserve_destination(None, [3.; 3]);
     let group = world.groups().get_raw(raw).unwrap();
     assert_eq!(group.references, 1);
     assert!(!group.destinations.contains_key(&420));
@@ -2963,9 +2975,9 @@ fn path_edits_preserve_duplicate_keys_and_consume_the_first_member_in_key_order(
     install(4, 29, vec![20], false).apply_in(&mut world);
     install(2, 17, vec![20, 20], false).apply_in(&mut world);
     install(2, 88, vec![20], false).apply_in(&mut world);
-    assert_eq!(RemovePathMember(group, 20).apply_in(&mut world), None);
-    assert_eq!(RemovePathMember(group, 20).apply_in(&mut world), Some(17));
-    assert_eq!(RemovePathMember(group, 20).apply_in(&mut world), Some(29));
+    assert_eq!(remove_path_member(&mut world, group, 20), None);
+    assert_eq!(remove_path_member(&mut world, group, 20), Some(17));
+    assert_eq!(remove_path_member(&mut world, group, 20), Some(29));
     install(2, 66, vec![21], true).apply_in(&mut world);
     AttachPath(group, 2, 67).apply_in(&mut world);
     let restored = TakeRequest(group, 2).apply_in(&mut world).unwrap();

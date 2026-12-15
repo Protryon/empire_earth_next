@@ -136,12 +136,16 @@ impl GroupHost for World {
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(world, self))
     }
-    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> AddedMember {
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> AddedMember {
         let member = self.snapshot(unit);
         self.reference_unit(unit);
-        crate::world::game_hooks::with_world_mut(|world| {
+        let result = crate::world::game_hooks::with_world_mut(|world| {
             super::step::UnitStep::new(world, unit, false).append_member(group, &member, sort)
-        })
+        });
+        if update_speeds {
+            self.compute_values(group);
+        }
+        result
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -153,13 +157,17 @@ impl GroupHost for World {
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
     }
-    fn change_membership(&mut self, unit: u64, change: Membership) -> u32 {
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
         let id = self.units.get_mut(&unit).map_or(0, |u| {
             u.active_group = change.link();
             u.id
         });
-        crate::world::game_hooks::with_world_mut(|w| change.update_group(w.groups_mut(), id));
-        id
+        crate::world::game_hooks::with_world_mut(|w| {
+            change.update_group(w.groups_mut(), id);
+            let Membership::Remove(group) = change else { return None };
+            self.compute_values(group);
+            remove_path_member(w, group as G, id)
+        })
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
