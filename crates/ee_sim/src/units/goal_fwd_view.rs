@@ -34,8 +34,12 @@ fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
 
-fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_unit(unit, f)
+fn read_unit<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    f: impl FnOnce(&crate::world::unit::Unit) -> R,
+) -> Option<R> {
+    crate::units::rec::with_unit_in(owner, unit, f)
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -46,12 +50,13 @@ pub(crate) fn goal_fwd(
     b: u64,
     io: &mut EeUnitsGoalIo,
 ) -> Option<i64> {
+    let world_owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
     {
         Some(match op {
             // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
             // (player_body.rs)
             GoalOp::Reference => {
-                crate::units::cu_fwd_view::unit_reference(a);
+                crate::units::cu_fwd_view::add_unit_ref_in(world_owner, a);
                 0
             }
             GoalOp::CalamityPlace => {
@@ -118,7 +123,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::Dereference => {
-                crate::units::cu_fwd_view::unit_dereference(a);
+                crate::units::cu_fwd_view::release_unit_ref_in(world_owner, a);
                 0
             }
             GoalOp::PlayerGroup => {
@@ -200,7 +205,7 @@ pub(crate) fn goal_fwd(
                 let t0 = [io.i[0] as i32, io.i[1] as i32];
                 let t1 = [io.i[2] as i32, io.i[3] as i32];
                 let t2 = [io.i[4] as i32, io.i[5] as i32];
-                let (cargo, class) = rec::with_unit_and_class(a, |world, u, class| {
+                let (cargo, class) = rec::with_unit_and_class_in(world_owner, a, |world, u, class| {
                     (world.units().handle_of_opt(u.complex.mCargo[0]), class.map_or(0, |c| c.as_handle()))
                 })
                 .unwrap_or_default();
@@ -229,15 +234,10 @@ pub(crate) fn goal_fwd(
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`
             GoalOp::LastWaypoint => {
-                let loc = match owner {
-                    Some(owner) => owner.inspect(|w| {
-                        rec::unit_in(w, a)
-                            .and_then(|u| u.waypoints.as_deref().and_then(|wps| wps.back().map(|wp| wp.location)))
-                    }),
-                    None => {
-                        read_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.back().map(|wp| wp.location))).flatten()
-                    }
-                }
+                let loc = read_unit(world_owner, a, |u| {
+                    u.waypoints.as_deref().and_then(|wps| wps.back().map(|wp| wp.location))
+                })
+                .flatten()
                 .expect("the unit's path has a last waypoint");
                 io.f[..3].copy_from_slice(&loc);
                 0
@@ -252,7 +252,9 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::LoadClassMedia => {
-                let kind = rec::with_unit_class(b, |_, c| c.fields.mUnitType as u64).unwrap_or(0);
+                let kind =
+                    rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mUnitType as u64))
+                        .unwrap_or(0);
                 crate::units::player_rest::media_check(
                     &mut crate::units::player_rest::game::Game,
                     cu_fwd_view::owner(a),
@@ -271,7 +273,8 @@ pub(crate) fn goal_fwd(
                 a,
             ) as i64,
             GoalOp::CanProduce => {
-                let tech = rec::with_unit_class(b, |_, c| c.fields.mTechnology).unwrap_or(0);
+                let tech = rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mTechnology))
+                    .unwrap_or(0);
                 let owner = p(cu_fwd_view::owner(a));
                 let ok = crate::units::player_kind::can_produce(owner as u64, (tech, 0x20, 1), true, 3, None);
                 i64::from(ok)
@@ -326,8 +329,11 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::SelectNextResource | GoalOp::LookupResourceOfKind => {
-                let (class, category) =
-                    rec::with_unit_class(a, |_, c| (c.as_handle(), c.fields.mCategory)).unwrap_or_default();
+                let (class, category) = rec::with_unit_and_class_in(world_owner, a, |_, _, c| {
+                    c.map(|c| (c.as_handle(), c.fields.mCategory))
+                })
+                .flatten()
+                .unwrap_or_default();
                 if op == GoalOp::SelectNextResource {
                     crate::units::uc_rest::find_next_resource(
                         &mut crate::units::uc_body::game::Game::default(),
@@ -369,8 +375,11 @@ pub(crate) fn goal_fwd(
             GoalOp::FindRendezvous => {
                 let mut out_transport = [io.i[0] as i32, io.i[1] as i32];
                 let mut out_unit = [io.i[2] as i32, io.i[3] as i32];
-                let (class, cat) =
-                    rec::with_unit_class(a, |_, c| (c.as_handle(), c.fields.mCategory)).unwrap_or_default();
+                let (class, cat) = rec::with_unit_and_class_in(world_owner, a, |_, _, c| {
+                    c.map(|c| (c.as_handle(), c.fields.mCategory))
+                })
+                .flatten()
+                .unwrap_or_default();
                 let class = if kinds::class_kinds_of(cat) & kinds::EE_CLASS_KIND_TRANSPORT != 0 { class } else { 0 };
                 crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(
                     class,
@@ -411,7 +420,7 @@ pub(crate) fn goal_fwd(
             GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map()),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
-                let (tx, ty) = rec::with_unit(b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
+                let (tx, ty) = read_unit(world_owner, b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
                 crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32);
                 0
             }

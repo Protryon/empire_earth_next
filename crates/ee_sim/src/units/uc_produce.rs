@@ -329,7 +329,11 @@ pub(crate) mod game {
         }
         fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             use ee_base::math::{transform::RotationOrder, types::GeTransformation};
-            let Some(mut adj) = rec::with_unit(unit, |u| u.physical_model.location) else { return };
+            let Some(mut adj) =
+                rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.physical_model.location)
+            else {
+                return;
+            };
             let yaw = GeTransformation { m: placement }.orientation().yaw;
             adj.set_orientation(RotationOrder::Ypr, yaw, 0., 0.);
             *adjusted = adj.m;
@@ -388,14 +392,19 @@ pub(crate) mod game {
             );
         }
         fn can_garrison(&mut self, created: u64) -> bool {
-            rec::with_unit_class(created, |_, c| c.fields.mCanGarrison).unwrap_or_default()
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, created, |_, _, c| {
+                c.is_some_and(|c| c.fields.mCanGarrison)
+            })
+            .unwrap_or_default()
         }
         fn load_container(&mut self, goal: u64) -> u64 {
             let goal = if self.goal_type(goal) == GOAL_LOAD_GARRISON { goal } else { 0 };
             goal_obj::invoke_in(&crate::astar::world_view::RegisteredWorld, goal, GoalAction::LoadFields, (0, 0)) as u64
         }
         fn add_to_load(&mut self, container: u64, created: u64) {
-            let active = rec::with_unit(container, |u| u.complex.mActiveGoal).flatten();
+            let active =
+                rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, container, |u| u.complex.mActiveGoal)
+                    .flatten();
             if let Some(active) = active {
                 let raw = active.to_raw();
                 if self.goal_type(raw) == GOAL_LOAD_GARRISON {
@@ -417,21 +426,26 @@ pub(crate) mod game {
             );
         }
         fn collision_sphere(&mut self, unit: u64) -> f32 {
-            rec::with_unit_class(unit, |_, c| c.fields.mOuterCollisionSphere).unwrap_or_default()
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+                c.map_or(0.0, |c| c.fields.mOuterCollisionSphere)
+            })
+            .unwrap_or_default()
         }
         fn is_citizen(&mut self, unit: u64) -> bool {
-            rec::with_unit_class(unit, |_, c| {
-                matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+                c.is_some_and(|c| {
+                    matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+                })
             })
             .unwrap_or_default()
         }
         fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
+            let owner = &crate::astar::world_view::RegisteredWorld;
             let target = self.attack_unit_target(attack);
-            let tile = rec::with_unit(target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
+            let tile = rec::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
             if !crate::units::eu_body::game::run_can_gather((created, target), tile, (false, true)) {
                 return None;
             }
-            let owner = &crate::astar::world_view::RegisteredWorld;
             let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
             goal_obj::delete_goal_in(owner, attack);
             Some(gather)
@@ -458,7 +472,10 @@ pub(crate) mod game {
                 .map_or(0, |id| atc::host_free_cargo_weight(id, std::ptr::with_exposed_provenance_mut(unit as usize)))
         }
         fn transport_capacity(&mut self, unit: u64) -> i32 {
-            rec::with_unit_class(unit, |_, c| c.fields.mTransportCapacity).unwrap_or_default()
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+                c.map_or(0, |c| c.fields.mTransportCapacity)
+            })
+            .unwrap_or_default()
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {
             crate::units::cu_cargo::load_cargo(

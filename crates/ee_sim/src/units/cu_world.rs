@@ -441,8 +441,8 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
 
 /// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
 #[cfg(not(test))]
-pub fn set_growth<H: CuHost + ?Sized>(_h: &mut H, unit: u64, scale: f32) {
-    super::step::UnitStep::live(unit, |step| step.grow(scale));
+pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
+    super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.grow(scale));
 }
 
 impl super::step::UnitStep<'_> {
@@ -512,7 +512,9 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
     let mut slots = 0..4;
     #[cfg(not(test))]
-    while let Some(template) = super::step::UnitStep::live(unit, |step| next_effect(step, &mut slots)) {
+    while let Some(template) =
+        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
+    {
         h.install_area_effect(unit, template);
     }
     #[cfg(test)]
@@ -641,7 +643,7 @@ pub(crate) fn immunity_effect(unit: u64) -> Option<(crate::world::effects::Provi
 pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     loop {
         #[cfg(not(test))]
-        let next = super::step::UnitStep::live(unit, |step| step.pop_target());
+        let next = super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.pop_target());
         #[cfg(test)]
         let next = (h.read_record(unit, Query::TargetCount) > 0).then(|| {
             let target = h.read_record(unit, Query::BuildTarget(0)) as u64;
@@ -755,17 +757,24 @@ impl HeldRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run(mut self, unit: u64, reset: bool) {
-        use super::{cu_fwd_view::unit_dereference, step::UnitStep};
+    pub(super) fn run(self, unit: u64, reset: bool) {
+        self.run_in(&crate::astar::world_view::RegisteredWorld, unit, reset);
+    }
+
+    #[cfg(not(test))]
+    fn run_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
+        use super::{cu_fwd_view::release_unit_ref_in, step::UnitStep};
         loop {
             if self.reciprocal.is_some() {
-                unit_dereference(unit);
-                self.target = UnitStep::live(unit, |step| self.clear_holder(step.world));
+                release_unit_ref_in(owner, unit);
+                self.target = UnitStep::for_owner(owner, unit, |step| self.clear_holder(step.world));
             }
             if self.target != 0 {
-                unit_dereference(self.target);
+                release_unit_ref_in(owner, self.target);
             }
-            let Some(next) = UnitStep::live(unit, |step| Self::next(step.world, self.owner, self.index, reset)) else {
+            let Some(next) =
+                UnitStep::for_owner(owner, unit, |step| Self::next(step.world, self.owner, self.index, reset))
+            else {
                 return;
             };
             self = next;
@@ -775,10 +784,13 @@ impl HeldRelease {
 
 /// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
 #[cfg(not(test))]
-pub fn release_held_units<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
-    let first = super::step::UnitStep::live(unit, |step| HeldRelease::next(step.world, step.key?, usize::MAX, false));
+pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    let owner = h.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+    let first = super::step::UnitStep::for_owner(owner, unit, |step| {
+        HeldRelease::next(step.world, step.key?, usize::MAX, false)
+    });
     if let Some(release) = first {
-        release.run(unit, false);
+        release.run_in(owner, unit, false);
     }
 }
 
@@ -879,7 +891,7 @@ impl crate::units::step::UnitStep<'_> {
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::live(unit, |step| step.detach_contacts());
+    let drain = crate::units::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.detach_contacts());
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
@@ -889,7 +901,9 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 #[cfg(not(test))]
 pub(super) fn clear_loaded_contacts(unit: u64, saved_id: u32) {
-    let drain = crate::units::step::UnitStep::live(unit, |step| step.detach_loaded_contacts(saved_id));
+    let drain = crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+        step.detach_loaded_contacts(saved_id)
+    });
     release_contacts(&mut crate::units::cu_body::game::Game::default(), unit, drain);
 }
 
@@ -1134,7 +1148,9 @@ impl Reload {
 #[cfg(not(test))]
 pub(crate) fn refresh_reload_timer(unit: u64, source: crate::combat::world::ReloadSource) {
     let mut game = crate::units::cu_body::game::Game::default();
-    let draw = super::step::UnitStep::live(unit, |step| Reload::prepare(step, source, || game.reload_range(unit)));
+    let draw = super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+        Reload::prepare(step, source, || game.reload_range(unit))
+    });
     if let Some(draw) = draw {
         draw.draw(&mut game, unit);
     }

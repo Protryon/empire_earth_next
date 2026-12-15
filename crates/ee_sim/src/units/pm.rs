@@ -1955,10 +1955,11 @@ impl StepStart {
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
-    let (recording, start) = super::step::UnitStep::live(obj as u64, |step| {
-        let recording = step.capture.then(|| step.world.shared.recording.clone());
-        (recording, StepStart::prepare(step, k, 0))
-    });
+    let (recording, start) =
+        super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, obj as u64, |step| {
+            let recording = step.capture.then(|| step.world.shared.recording.clone());
+            (recording, StepStart::prepare(step, k, 0))
+        });
     start.run(obj as u64, k, None, recording.as_ref());
 }
 
@@ -2005,9 +2006,9 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
-pub fn step_of_class(class: u64, unit: u64) {
+pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     use super::step::UnitStep;
-    let Some((key, kind, input, recording, start)) = UnitStep::live(unit, |step| {
+    let Some((key, kind, input, recording, start)) = UnitStep::for_owner(owner, unit, |step| {
         let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
         let recording = step.capture.then(|| step.world.shared.recording.clone());
         Some((step.key, kind, input, recording, StepStart::prepare(step, kind, input.action)))
@@ -2015,14 +2016,19 @@ pub fn step_of_class(class: u64, unit: u64) {
         return;
     };
     start.run(unit, kind, Some(input), recording.as_ref());
-    if let Some(owner) = recording {
-        if let Some(out) = UnitStep::live(unit, |step| {
+    if let Some(recording_owner) = recording {
+        if let Some(out) = UnitStep::for_owner(owner, unit, |step| {
             if step.key != key {
                 return None;
             }
             step.note_physics(kind as u32, input.action)
         }) {
-            crate::units::pm_note::publish(out, owner);
+            crate::units::pm_note::publish(out, recording_owner);
         }
     }
+}
+
+#[cfg(not(test))]
+pub fn step_of_class(class: u64, unit: u64) {
+    step_of_class_in(&crate::astar::world_view::RegisteredWorld, class, unit);
 }

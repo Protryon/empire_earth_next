@@ -532,7 +532,9 @@ pub mod game {
         }
         let mut previous = None;
         loop {
-            match crate::units::step::UnitStep::live(unit, |step| step.planet_step(PlanetScope::Single, previous)) {
+            match crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+                step.planet_step(PlanetScope::Single, previous)
+            }) {
                 Break(result) => return result,
                 Continue(next) => previous = next.resolve().0,
             }

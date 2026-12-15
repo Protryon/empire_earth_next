@@ -111,7 +111,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         step_goal_in(&crate::astar::world_view::RegisteredWorld, goal, unit);
     }
     fn traffic_type(&mut self, unit: u64) -> i32 {
-        rec::with_unit_class(unit, |_, c| c.fields.mAirTrafficType).unwrap_or_default()
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+            c.map_or(0, |c| c.fields.mAirTrafficType)
+        })
+        .unwrap_or_default()
     }
     fn ground_target(&mut self, goal: u64) -> [f32; 3] {
         let pt = crate::combat::goal_objects::ee_combat_ground_target_point(goal);
@@ -127,10 +130,14 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::combat::goal_attack::attack_of(goal).target
     }
     fn complex(&mut self, unit: u64) -> u64 {
-        rec::complex_handle(unit)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| rec::complex_handle_in(w, unit))
     }
     fn has_projectile(&mut self, unit: u64) -> bool {
-        rec::with_unit_class(unit, |_, c| c.links.mProjectileClass.is_some()).unwrap_or(false)
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, c| {
+            c.is_some_and(|c| c.links.mProjectileClass.is_some())
+        })
+        .unwrap_or(false)
     }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, target)
@@ -139,8 +146,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         host_fwd::unit_location(unit)
     }
     fn footprint(&mut self, unit: u64) -> ([i32; 2], i32) {
-        rec::with_unit_and_class(unit, |_, u, c| ([u.rts.mTileX, u.rts.mTileY], c.map_or(0, |c| c.fields.mTileSize)))
-            .unwrap_or_default()
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, u, c| {
+            ([u.rts.mTileX, u.rts.mTileY], c.map_or(0, |c| c.fields.mTileSize))
+        })
+        .unwrap_or_default()
     }
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
         crate::units::uc_body::UcHost::tile_coords(self, unit)
@@ -190,13 +199,14 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn home_facing(&mut self, unit: u64) -> u32 {
         let base = self.home(unit);
-        rec::with_unit(base, |b| b.complex.mFacing).unwrap_or_default()
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, base, |b| b.complex.mFacing).unwrap_or_default()
     }
     fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
         ucn_noted::ee_units_ucn_approach_runway(class, unit, dir.0, dir.1);
     }
     fn targets_enemies(&mut self, unit: u64) -> bool {
-        let behavior = rec::with_unit(unit, |u| u.complex.mBehavior).flatten();
+        let behavior =
+            rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.complex.mBehavior).flatten();
         crate::world::unit_fields::behavior_fields(behavior).is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
@@ -257,7 +267,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         self.set_goal(unit, goal);
     }
     fn velocity(&mut self, unit: u64) -> f32 {
-        rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
     fn range(&mut self, unit: u64) -> f32 {
         FloatField::Range.live(unit)
@@ -271,7 +281,8 @@ impl UcaRust for crate::units::uc_body::game::Game {
         }
     }
     fn transform(&mut self, unit: u64) -> GeTransformation {
-        rec::with_unit(unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.physical_model.location)
+            .unwrap_or(GeTransformation::IDENTITY)
     }
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3] {
         let model = host_fwd::unit_model_state(unit);
@@ -280,8 +291,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         if part.tag_count.is_none() || part.points.is_empty() {
             return [0., 0., 0.5];
         }
-        let (index, frame) =
-            rec::with_unit(unit, |u| (u.complex.mWeaponTagPoint as usize, u.physical_model.frame)).unwrap_or_default();
+        let (index, frame) = rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            (u.complex.mWeaponTagPoint as usize, u.physical_model.frame)
+        })
+        .unwrap_or_default();
         let pt = part.points.get(index).map(|&tag| resources.models.tag_chain(tag, frame).offset()).unwrap_or_default();
         [pt.x, pt.y, pt.z]
     }
@@ -303,7 +316,8 @@ impl UcaRust for crate::units::uc_body::game::Game {
         FloatField::AreaEffect.live(unit)
     }
     fn ammunition(&mut self, unit: u64) -> u32 {
-        rec::with_unit(unit, |u| u.complex.mAmmunition).unwrap_or_default()
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| u.complex.mAmmunition)
+            .unwrap_or_default()
     }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::ee_units_waypoints_drop(unit);
@@ -316,7 +330,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::uc_view::physics_model_kind(model.raw())
     }
     fn angular_velocity(&self, unit: u64) -> GeOrientation {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAngularVelocity).unwrap_or_default()
+        crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            u.complex.mAngularVelocity
+        })
+        .unwrap_or_default()
     }
     fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
         crate::units::pm::ee_units_pm_compute_roll(model, crate::units::host_fwd::p(unit), yaw)

@@ -169,6 +169,7 @@ mod game {
     use crate::world::RecordRead;
 
     struct World<'t> {
+        owner: &'t dyn crate::world::game_hooks::GameWorld,
         t: &'t RecordRead,
     }
 
@@ -211,7 +212,7 @@ mod game {
             crate::astar::objects::with_sub(sub, |s, _| s.kind as i64).unwrap_or(0)
         }
         fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
-            crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+            crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
                 let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
                 movement_flags(world, unit, class.expect("a unit's class"), stats)
             })
@@ -270,7 +271,9 @@ mod game {
 
     /// The goal host's `GATHER_SPOT`.
     pub fn game_find_spot(unit: u64, resource: u64) -> Option<[f32; 3]> {
-        RecordRead::scope(|t| find_spot(&mut World { t }, unit, resource))
+        RecordRead::scope(|t| {
+            find_spot(&mut World { owner: &crate::astar::world_view::RegisteredWorld, t }, unit, resource)
+        })
     }
 
     /// The goal host's `ACCESSIBLE`.

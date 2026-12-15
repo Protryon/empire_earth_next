@@ -409,6 +409,10 @@ impl crate::units::dop_records::RecordUpdate for ProductionEdit {
 }
 
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
+
     fn production_edit(&mut self, unit: u64, edit: Field) -> ProductionNotice {
         #[cfg(not(test))]
         {
@@ -469,7 +473,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// callback populated excess queues, remove them last-first, one at a time.
     #[cfg(not(test))]
     fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        let pending = crate::units::step::UnitStep::live(unit, |step| {
+        let pending = crate::units::step::UnitStep::for_optional_owner(self.world_owner(), unit, |step| {
             let id = step.key?;
             let u = step.world.units_mut().get_mut(id)?;
             Some((id, change.apply_to_unit(u)))
@@ -484,7 +488,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(not(test))]
     fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
-        crate::units::step::UnitStep::live(unit, |step| step.begin_copy(source))
+        crate::units::step::UnitStep::for_optional_owner(self.world_owner(), unit, |step| step.begin_copy(source))
     }
 
     #[cfg(test)]
@@ -495,7 +499,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn copy_movement(&mut self, handles: [u64; 2]) -> crate::units::cu_life::PassengerTransfer {
         #[cfg(not(test))]
         {
-            crate::units::step::UnitStep::live(handles[0], |step| step.copy_movement(handles[1]))
+            crate::units::step::UnitStep::for_optional_owner(self.world_owner(), handles[0], |step| {
+                step.copy_movement(handles[1])
+            })
         }
         #[cfg(test)]
         {
@@ -511,7 +517,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// then release the world before calling the land-building predicate.
     #[cfg(not(test))]
     fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
-        crate::units::host_fwd::with_unit_and_class(unit, |world, record, class| {
+        let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        crate::units::rec::with_unit_and_class_in(owner, unit, |world, record, class| {
             let stats =
                 if has_stats { world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats)) } else { None };
             crate::units::unit_bulk::EeUnitsComplexResetIn {
@@ -560,7 +567,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn death_activity(&mut self, unit: u64) -> Option<i32> {
         #[cfg(not(test))]
         {
-            super::step::UnitStep::live(unit, |step| {
+            super::step::UnitStep::for_optional_owner(self.world_owner(), unit, |step| {
                 if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
                     crate::app::active_ffi::queue_unit_in(step.world, unit, true);
                 }
@@ -580,7 +587,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// changes its step membership, using its post-placement tile.
     fn unloaded_activity(&mut self, _unit: u64, cargo: u64) {
         #[cfg(not(test))]
-        super::step::UnitStep::live(cargo, |step| {
+        super::step::UnitStep::for_optional_owner(self.world_owner(), cargo, |step| {
             if Query::PreviousPart.get(step.world, cargo) == 0 {
                 let on_map = Query::TileX.get(step.world, cargo) as i32 != -10000;
                 crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
@@ -604,7 +611,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         self.part_set_away(part);
         #[cfg(not(test))]
         {
-            super::step::UnitStep::live(part, |step| {
+            super::step::UnitStep::for_optional_owner(self.world_owner(), part, |step| {
                 crate::app::active_ffi::queue_unit_in(step.world, part, false);
                 Query::NextPart.get(step.world, part) as u64
             })
@@ -638,7 +645,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
-        super::step::UnitStep::live(unit, |mut step| step.change(change))
+        super::step::UnitStep::for_optional_owner(self.world_owner(), unit, |mut step| step.change(change))
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
@@ -655,7 +662,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// Recording fixtures must still observe every write in order.
     fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) {
         #[cfg(not(test))]
-        super::step::UnitStep::live(unit, |mut step| {
+        super::step::UnitStep::for_optional_owner(self.world_owner(), unit, |mut step| {
             for change in changes {
                 step.change(change);
             }
@@ -668,7 +675,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(not(test))]
     fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
-        super::step::UnitStep::live(peer, |mut step| step.change(change));
+        super::step::UnitStep::for_optional_owner(self.world_owner(), peer, |mut step| step.change(change));
     }
     #[cfg(test)]
     fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
@@ -1352,7 +1359,7 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command));
     }
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| step.install_command(action as i32));
+    super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.install_command(action as i32));
 }
 
 impl super::step::UnitStep<'_> {
@@ -1407,7 +1414,9 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         foundation
     };
     #[cfg(not(test))]
-    let Some(foundation) = super::step::UnitStep::live(unit, |step| step.switch_part(part, paused)) else {
+    let Some(foundation) =
+        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.switch_part(part, paused))
+    else {
         return;
     };
     if !foundation {
@@ -1424,7 +1433,8 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         h.read_record(unit, Query::Sound) != 0
     };
     #[cfg(not(test))]
-    let has_sound = super::step::UnitStep::live(unit, |step| step.advance_animation(next as i32));
+    let has_sound =
+        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.advance_animation(next as i32));
     if has_sound {
         h.stop_sound(unit, true);
         h.release_sound(unit);
@@ -1585,6 +1595,10 @@ pub mod game {
     }
 
     impl CuHost for Game {
+        fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+            Some(&crate::astar::world_view::RegisteredWorld)
+        }
+
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
@@ -1621,14 +1635,19 @@ pub mod game {
         }
 
         fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool {
-            let stats =
-                crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
+            let stats = crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+                crate::ids::StatsHandle::opt_u64(u.unit.mStats)
+            })
+            .unwrap_or(0);
             let mut pitch = 0.0f32;
             crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, from, to, &mut pitch) != 0
         }
 
         fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
-            let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
+            let (tx, ty) = crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+                (u.rts.mTileX, u.rts.mTileY)
+            })
+            .unwrap_or((0, 0));
             let (mut wall, mut bx, mut by) = (0u64, 0i32, 0i32);
             crate::units::uu_adapt::ee_units_uu_line_blocked_at(tx, ty, x as i32, y as i32, &mut wall, &mut bx, &mut by)
         }

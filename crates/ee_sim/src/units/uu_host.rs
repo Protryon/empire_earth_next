@@ -219,7 +219,9 @@ impl UuHost for Game {
         crate::units::ucn_noted::facing_quarter(x, y)
     }
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        super::step::UnitStep::live(unit, |step| step.farm_candidate(player, free_only))
+        super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+            step.farm_candidate(player, free_only)
+        })
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
         GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
