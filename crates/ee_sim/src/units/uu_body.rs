@@ -1189,10 +1189,7 @@ pub mod game {
         }
 
         fn step_unit<R>(&mut self, unit: u64, apply: impl FnOnce(crate::units::step::UnitStep<'_>) -> R) -> R {
-            match self.owner {
-                Some(owner) => owner.update(|w| apply(crate::units::step::UnitStep::for_tick(w, unit))),
-                None => crate::units::step::UnitStep::live(unit, apply),
-            }
+            crate::units::step::UnitStep::for_optional_owner(self.owner, unit, apply)
         }
     }
 
@@ -1382,13 +1379,14 @@ pub mod game {
     /// then empty the source after the receiver has applied its capacity limit.
     pub(crate) fn take_over_load(unit: u64, other: u64) {
         use crate::units::{cu_body, cu_cargo, rec};
-        let (amount, population) = rec::with_unit_and_class(unit, |w, _, class| {
-            let (count, pop) =
-                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-            (count - initial, pop)
-        })
-        .unwrap_or_default();
+        let (amount, population) =
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, _, class| {
+                let (count, pop) = rec::unit_in(w, other)
+                    .map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
+                let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
+                (count - initial, pop)
+            })
+            .unwrap_or_default();
         cu_cargo::add_garrison(&mut cu_body::game::Game::default(), unit, i64::from(amount), i64::from(population));
         crate::units::uu_cases::clear_garrison(other);
     }
@@ -1841,6 +1839,7 @@ pub mod game {
     /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
     pub(crate) fn can_ballistic_hit(unit: u64, target: u64) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
+        let owner = &crate::astar::world_view::RegisteredWorld;
         let mut tag = [0.; 3];
         uu_fill::game::ee_units_lf_attach_point(unit, &mut tag);
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, target) {
@@ -1848,11 +1847,11 @@ pub mod game {
         }
         let mut drop = [0.; 3];
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, target, &mut drop);
-        let stats = rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
+        let stats = rec::with_unit_in(owner, unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
         if uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, tag, drop, &mut 0.) == 0 {
             return false;
         }
-        let over = rec::with_unit_and_class(unit, |w, u, c| {
+        let over = rec::with_unit_and_class_in(owner, unit, |w, u, c| {
             c.is_some_and(|c| c.fields.mShootsHigh)
                 || w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
                     .is_some_and(|s| s.fields.mCanFireOverWalls)
@@ -1864,7 +1863,10 @@ pub mod game {
     pub(crate) fn can_priest_convert(unit: u64, target: u64) -> bool {
         use crate::units::{rec, ucp_people};
         target != 0
-            && rec::with_unit_class(unit, |_, class| class.fields.is_priest()).unwrap_or(false)
+            && rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, class| {
+                class.is_some_and(|c| c.fields.is_priest())
+            })
+            .unwrap_or(false)
             && ucp_people::game::conversion(unit, target).0
     }
 

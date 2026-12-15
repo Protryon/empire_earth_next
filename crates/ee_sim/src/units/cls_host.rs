@@ -25,7 +25,10 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 }
 
 pub(super) fn current_goal(unit: u64) -> u64 {
-    rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
+    rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+        u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)
+    })
+    .unwrap_or_default()
 }
 pub(super) fn movement_goal(unit: u64) -> Option<(u64, Ge3DPoint)> {
     UnitQueries { unit, class: 0 }.inspect_target(|target| {
@@ -34,7 +37,7 @@ pub(super) fn movement_goal(unit: u64) -> Option<(u64, Ge3DPoint)> {
     })
 }
 pub(super) fn air_control(unit: u64) -> Option<crate::ids::AtcId> {
-    rec::with_unit_and_class(unit, air_control_in).flatten()
+    rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, air_control_in).flatten()
 }
 
 pub(super) fn air_control_in(
@@ -73,7 +76,7 @@ impl TrHost for ClsGame {
         })
     }
     fn unit(&mut self, obj: u64) -> tr::TrUnit {
-        crate::units::host_fwd::with_unit_and_class(obj, |world, u, cls| tr::TrUnit {
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |world, u, cls| tr::TrUnit {
             uu: crate::units::uu::unit_record(world, obj),
             tile: [u.rts.mTileX, u.rts.mTileY],
             class: cls.map(|c| c.fields).unwrap_or_default(),
@@ -171,7 +174,8 @@ impl TrHost for ClsGame {
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
-        let class = crate::units::rec::unit_class_handle(unit);
+        let class = (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
         crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
@@ -222,7 +226,7 @@ impl AirHost for ClsGame {
         self.0.read_placement(|r| (r.transform(unit), r.capture()))
     }
     fn plain(&mut self, obj: u64) -> air::Plain {
-        crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |w, u, cls| {
             let mut p = air::Plain {
                 tile: crate::units::rec::tile_handle_in(w, u.rts.mTile),
                 velocity: u.complex.mVelocity,
@@ -242,12 +246,17 @@ impl AirHost for ClsGame {
         .unwrap_or_default()
     }
     fn physics_order(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mCurrentPhysicsOrder).unwrap_or(0)
+        crate::units::rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            u.complex.mCurrentPhysicsOrder
+        })
+        .unwrap_or(0)
     }
     fn unit_type(&mut self, unit: u64) -> u32 {
-        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.fields.mUnitType))
-            .flatten()
-            .unwrap_or(0)
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, cls| {
+            cls.map(|c| c.fields.mUnitType)
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn location(&mut self, unit: u64) -> GeTransformation {
         self.0.location(unit)
@@ -371,7 +380,9 @@ impl BuildingHost for ClsGame {
         self.0.continent_at(x, y)
     }
     fn hull_center(&mut self, continent: u64) -> Tile {
-        let hc = crate::astar::objects::with_area(continent, |ar, _| ar.hull_center).unwrap_or_default();
+        let hc = (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .update(|w| crate::astar::objects::with_area_in(w, continent, |ar, _| ar.hull_center))
+            .unwrap_or_default();
         [hc.x as i32, hc.y as i32]
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
@@ -584,7 +595,7 @@ use crate::units::uai_cond;
 
 impl CondHost for ClsGame {
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
-        crate::units::host_fwd::with_unit_and_class(obj, |world, u, cls| cond::CondUnit {
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |world, u, cls| cond::CondUnit {
             uu: crate::units::uu::unit_record(world, obj),
             cx: u.complex.clone(),
             unit: u.unit,

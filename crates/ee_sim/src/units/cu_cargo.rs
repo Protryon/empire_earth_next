@@ -124,7 +124,7 @@ impl HeroSlot {
             return;
         }
         #[cfg(not(test))]
-        super::step::UnitStep::live(unit, |step| self.apply_in(step, HeroClass(index)));
+        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| self.apply_in(step, HeroClass(index)));
         #[cfg(test)]
         {
             if !h.read_record(unit, HeroClass(index)) {
@@ -293,7 +293,7 @@ impl super::step::UnitStep<'_> {
 fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<i64> {
     #[cfg(not(test))]
     {
-        super::step::UnitStep::live(unit, |step| step.take_order().map(|entry| entry.0))
+        super::step::UnitStep::for_optional_owner(_h.world_owner(), unit, |step| step.take_order().map(|entry| entry.0))
     }
     #[cfg(test)]
     {
@@ -316,7 +316,9 @@ fn refund_match<H: CuHost + ?Sized>(
 ) -> Option<i64> {
     #[cfg(not(test))]
     {
-        super::step::UnitStep::live(unit, |step| step.remove_until(technology, keep_next, kept))
+        super::step::UnitStep::for_optional_owner(_h.world_owner(), unit, |step| {
+            step.remove_until(technology, keep_next, kept)
+        })
     }
     #[cfg(test)]
     {
@@ -384,7 +386,7 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     }
     if retained || !kept.is_empty() {
         #[cfg(not(test))]
-        super::step::UnitStep::live(unit, |step| step.restore_orders(kept));
+        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.restore_orders(kept));
         #[cfg(test)]
         h.write_record(unit, Change::Field(Field::ClearQueue));
         #[cfg(test)]
@@ -422,7 +424,7 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
         }
     }
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| step.replace_orders(technology, new));
+    super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.replace_orders(technology, new));
     #[cfg(test)]
     {
         let size = h.read_record(unit, Query::QueueSize);
@@ -534,7 +536,7 @@ impl Admission {
     fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            super::step::UnitStep::live(unit, |mut step| self.update(&mut step))
+            super::step::UnitStep::for_optional_owner(_h.world_owner(), unit, |mut step| self.update(&mut step))
         }
         #[cfg(test)]
         {

@@ -36,7 +36,10 @@ pub mod game {
     };
 
     fn complex(unit: u64) -> bool {
-        rec::with_unit(unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT
+        })
+        .unwrap_or(false)
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
@@ -55,9 +58,9 @@ pub mod game {
         }
     }
     pub fn sight_here(unit: u64, on: bool) {
-        if let Some((true, x, y)) =
-            rec::with_unit(unit, |u| (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY))
-        {
+        if let Some((true, x, y)) = rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY)
+        }) {
             crate::units::sight_host::ee_units_sight(unit, x as u32, y as u32, u8::from(on));
         }
     }
@@ -81,8 +84,10 @@ pub mod game {
         }
     }
     pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
-        rec::with_unit_and_class(unit, |world, unit, class| unit_is_passable_by(world, unit, class, other))
-            .unwrap_or(false)
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |world, unit, class| {
+            unit_is_passable_by(world, unit, class, other)
+        })
+        .unwrap_or(false)
     }
     pub fn checksum(unit: u64, flags: u32) -> i64 {
         if complex(unit) {
@@ -116,7 +121,9 @@ pub mod game {
         if complex(unit) {
             dop_more::game::finish_load(unit, major as u32, minor as u32);
         }
-        crate::units::step::UnitStep::live(unit, |step| step.finish_load());
+        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+            step.finish_load()
+        });
     }
 }
 

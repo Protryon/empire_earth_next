@@ -29,12 +29,14 @@ pub(crate) fn add_unit_ref(unit: u64) {
 }
 
 pub(crate) fn add_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    owner.update(|w| UnitStep::for_tick(w, unit).retain());
+    UnitStep::for_owner(owner, unit, |mut step| {
+        step.retain();
+    });
 }
 
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
-    UnitStep::live(unit, |mut step| step.retain())
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |mut step| step.retain())
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -44,26 +46,19 @@ pub(crate) fn release_unit_ref(unit: u64) {
 }
 
 pub(crate) fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use super::cu_records::Release;
-    let Some(release) = owner.update(|w| UnitStep::for_tick(w, unit).release(|_, _| ())) else { return };
-    match release {
-        Release::Retained(()) => {}
-        Release::Complex(pending) => {
-            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
-        }
-        Release::Simple => eu_more::last_dereference(&mut Simple, unit),
-    }
+    let _ = release_and_read_in(owner, unit, |_, _| ());
 }
 
 /// Copy fields from a surviving unit while releasing the creator's holder.
 /// The projection only reads the supplied records. A last dereference can
 /// reenter unit teardown, so dispatch that after releasing the world.
-pub(crate) fn release_and_read<R>(
+pub(crate) fn release_and_read_in<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
     use super::cu_records::Release;
-    match UnitStep::live(unit, |step| step.release(inspect))? {
+    match UnitStep::for_owner(owner, unit, |step| step.release(inspect))? {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Complex(pending) => {
             crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
@@ -71,6 +66,13 @@ pub(crate) fn release_and_read<R>(
         Release::Simple => eu_more::last_dereference(&mut Simple, unit),
     }
     None
+}
+
+pub(crate) fn release_and_read<R>(
+    unit: u64,
+    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+) -> Option<R> {
+    release_and_read_in(&crate::astar::world_view::RegisteredWorld, unit, inspect)
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -98,7 +100,7 @@ pub(crate) fn class(unit: u64) -> u64 {
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
-    UnitStep::live(unit, |step| {
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
         let Some(id) = step.key else { return false };
         let units = step.world.units_mut();
         units.mark_dying(id);
@@ -330,7 +332,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         r
     }
     fn part_set_away(&mut self, part: u64) {
-        let z = super::step::UnitStep::live(part, |step| {
+        let z = super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, part, |step| {
             super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
             step.key.and_then(|id| step.world.units().get(id)).map_or(0., |u| u.complex.mLastMapPosition.z)
         });

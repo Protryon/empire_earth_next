@@ -233,7 +233,7 @@ pub(crate) mod game {
     use crate::units::{cu_body, cu_cargo, host_fwd, rec, uc_body::game::Game, uca_air::UcaRust};
     impl UcxRust for Game {
         fn boarding(&self, cargo: u64) -> Boarding {
-            rec::with_unit_and_class(cargo, |w, u, class| {
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, cargo, |w, u, class| {
                 let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
                 Boarding {
                     domains: class.map_or(0, |c| c.fields.mDomains),
@@ -279,7 +279,7 @@ pub(crate) mod game {
             cu_body::game::clear_built(unit)
         }
         fn fortress(&self, unit: u64) -> Fortress {
-            rec::with_unit_and_class(unit, |_, u, class| Fortress {
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, u, class| Fortress {
                 unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
                 capacity: class.map_or(0, |c| c.fields.mTransportCapacity),
                 power: u.complex.mPower as i32,

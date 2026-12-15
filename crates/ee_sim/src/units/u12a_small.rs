@@ -31,7 +31,7 @@ fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z:
     #[cfg(test)]
     _h.edit_unit(unit, position);
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_optional_owner(_h.world_owner(), unit, |step| {
         position.apply_in(step.world, unit);
     });
 }

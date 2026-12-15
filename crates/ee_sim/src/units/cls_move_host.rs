@@ -17,12 +17,13 @@ use crate::units::uu_tiles::Tile;
 use crate::units::{goal_obj, rec, waypoints};
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
 fn tile_of(unit: u64) -> (i32, i32) {
-    crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0))
+    rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| (u.rts.mTileX, u.rts.mTileY))
+        .unwrap_or((0, 0))
 }
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
 fn player_of(unit: u64) -> i64 {
-    crate::units::host_fwd::with_unit_and_class(unit, |w, u, _| {
+    rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, u, _| {
         u.rts.mPlayer.and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
     })
     .flatten()
@@ -51,7 +52,7 @@ impl MoveHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn melee_sphere(&mut self, obj: u64) -> Option<f32> {
-        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |_, u, cls| {
             let fields = &cls?.fields;
             (fields.mIsMelee && u.complex.mVelocity > 0.0).then_some(fields.mInnerCollisionSphere)
         })
@@ -61,18 +62,19 @@ impl MoveHost for ClsGame {
         if obj == 0 {
             return None;
         }
-        crate::units::step::UnitStep::live(obj, |step| {
+        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, obj, |step| {
             let u = step.world.units_mut().get_mut(step.key?)?;
             Some(f(mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }))
         })
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
-        crate::units::host_fwd::with_unit_and_class(obj, |_, _, cls| cls.map(|c| c.fields))
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |_, _, cls| cls.map(|c| c.fields))
             .flatten()
             .unwrap_or_default()
     }
     fn unit_tile(&mut self, obj: u64) -> Tile {
-        crate::units::rec::with_unit(obj, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or([0, 0])
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, obj, |u| [u.rts.mTileX, u.rts.mTileY])
+            .unwrap_or([0, 0])
     }
     fn position(&mut self, obj: u64) -> Ge3DPoint {
         point(self.0.position(obj))
@@ -146,7 +148,7 @@ impl MoveHost for ClsGame {
         uu_ffi::tile_direction(Some(recording), a, b)
     }
     fn path_stride(&mut self, unit: u64) -> mv::PathStride {
-        crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
+        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, u, class| {
             let rates = crate::units::pm_flight::rates_in(w, u);
             mv::PathStride::new(rates.linear.max, rates.angular.max, class.map_or(0.0, |c| c.fields.mCruiseAltitude))
         })
@@ -159,7 +161,10 @@ impl MoveHost for ClsGame {
         crate::units::cls_host::current_goal(unit)
     }
     fn active_goal(&mut self, unit: u64) -> u64 {
-        rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
+        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+            u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)
+        })
+        .unwrap_or_default()
     }
     fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture) {
         crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
@@ -212,12 +217,13 @@ impl MoveHost for ClsGame {
         change.apply(attack);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| rec::complex_handle_in(w, crate::combat::goal_attack::attack_of(goal).target))
     }
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
         // The blocker callback may have changed the unit. The movement
         // decision still uses the original goal generation.
-        crate::units::step::UnitStep::live(unit, |step| {
+        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
             if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }
                     .stop_for_collision();
@@ -335,14 +341,15 @@ impl MoveHost for ClsGame {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         use crate::units::step::UnitStep;
+        let owner = &crate::astar::world_view::RegisteredWorld;
         let (origin, mv::PathOptions { revs, graph, arg8 }) =
-            UnitStep::live(unit, |step| step.begin_path_request(goal, location));
+            UnitStep::for_owner(owner, unit, |step| step.begin_path_request(goal, location));
         let (from, modifier) = match origin {
             mv::PathOrigin::Ready(tile) => (tile, None),
             mv::PathOrigin::CheckAvoidance(player) => {
                 let modifier = crate::cp::player_game::ee_cp_pl_avoids_enemies(player, unit)
                     .then(|| new_enemy_avoidance(player_of(unit) as u32));
-                let tile = UnitStep::live(unit, |step| step.finish_path_request(goal));
+                let tile = UnitStep::for_owner(owner, unit, |step| step.finish_path_request(goal));
                 (tile, modifier)
             }
         };

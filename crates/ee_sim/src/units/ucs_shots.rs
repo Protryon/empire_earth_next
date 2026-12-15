@@ -301,7 +301,7 @@ mod game {
             (launcher.pitch, transform)
         }
         fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-            crate::units::step::UnitStep::live(unit, |step| {
+            crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
                 for edit in edits {
                     edit.apply_in(step.world, unit);
                 }
@@ -321,7 +321,10 @@ mod game {
             crate::world::RecordRead::scope(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
         }
         fn flight(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_unit(unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z)).unwrap_or_default()
+            rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
+                (u.complex.mFlightTime, u.complex.mProjectileStart.z)
+            })
+            .unwrap_or_default()
         }
         fn update(&mut self, class: u64, unit: u64) {
             crate::combat::shots::game::projectile_update(self.capture, class, unit);
@@ -345,7 +348,7 @@ mod game {
             rec::TileSource::Unit(unit).handle()
         }
         fn footprint(&mut self, unit: u64) -> Footprint {
-            rec::with_unit_and_class(unit, |world, u, c| {
+            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |world, u, c| {
                 let size = c.map_or(0, |c| c.fields.mTileSize);
                 Footprint {
                     origin: [u.rts.mTileX, u.rts.mTileY],

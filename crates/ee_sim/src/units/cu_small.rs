@@ -213,9 +213,11 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
         h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
     }
     #[cfg(not(test))]
-    if let Some(transfer) = super::step::UnitStep::live(other, |step| HoldTransfer::begin(step, unit)) {
+    if let Some(transfer) =
+        super::step::UnitStep::for_optional_owner(h.world_owner(), other, |step| HoldTransfer::begin(step, unit))
+    {
         h.dereference(other, transfer.previous);
-        super::step::UnitStep::live(other, |step| transfer.finish(step));
+        super::step::UnitStep::for_optional_owner(h.world_owner(), other, |step| transfer.finish(step));
     }
 }
 

@@ -207,7 +207,7 @@ impl AtcRef {
         takeoff: bool,
         i: usize,
     ) {
-        UnitStep::live(unit as u64, |step| {
+        UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
             planes.set_clearance(step.world.units_mut(), step.handle as Unit, false);
             self.control_mut(step.world).remove_item(s, takeoff, i);
         })
@@ -220,7 +220,7 @@ impl AtcRef {
         SlotAt(self, s).apply().expect("airport slot")
     }
     fn find(self, airport: Unit, require_capacity: bool) -> Option<usize> {
-        UnitStep::live(airport as u64, |step| {
+        UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
             let a = self.control(step.world);
             if require_capacity && a.used_cargo > a.max_cargo {
                 return None;
@@ -336,7 +336,7 @@ fn release_slot<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 
 /// `AddCargoWeight` (0x54e9a8).
 pub fn add_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
-    UnitStep::live(unit as u64, |step| {
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
         let weight = h.weight(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
         a.used_cargo = a.used_cargo.wrapping_add(weight);
@@ -345,7 +345,7 @@ pub fn add_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
 
 /// `RemoveCargoWeight` (0x54fc39).
 pub fn remove_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
-    UnitStep::live(unit as u64, |step| {
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
         let weight = h.weight(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
         a.used_cargo = a.used_cargo.wrapping_sub(weight);
@@ -355,7 +355,7 @@ pub fn remove_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit
 /// `AddAirport` (0x54e9bb): a slot with empty queues, the airport referenced, its capacity added.
 pub fn add_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) {
     h.reference(airport);
-    UnitStep::live(airport as u64, |step| {
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
         p.control_mut(step.world).slots.push(Slot::new(step.handle as Unit));
         let capacity = h.capacity(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
@@ -413,7 +413,7 @@ pub fn queue_request<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, u
         return 3;
     };
     remove_from_entry(p, h, s, unit);
-    let queued = UnitStep::live(unit as u64, |step| {
+    let queued = UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
         let world = step.world;
         let unit = step.handle as Unit;
         if kind == 1 {
@@ -442,18 +442,22 @@ pub fn queue_request<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, u
 
 /// `GetFreeCargoWeight` (0x54eaf7): the airport's room, -1 when it is not listed.
 pub fn free_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) -> i32 {
-    UnitStep::live(airport as u64, |UnitStep { world, handle, .. }| {
-        p.control(world)
-            .slots
-            .iter()
-            .find(|s| s.airport_ptr() as u64 == handle)
-            .map_or(-1, |slot| h.slot_room(world, slot))
-    })
+    UnitStep::for_owner(
+        &crate::astar::world_view::RegisteredWorld,
+        airport as u64,
+        |UnitStep { world, handle, .. }| {
+            p.control(world)
+                .slots
+                .iter()
+                .find(|s| s.airport_ptr() as u64 == handle)
+                .map_or(-1, |slot| h.slot_room(world, slot))
+        },
+    )
 }
 
 /// `RemoveFromTakeoffQueues` (0x54ec8c): the plane out of the first takeoff queue holding it, its clearance revoked.
 pub fn remove_from_takeoff_queues<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) -> bool {
-    let found = UnitStep::live(unit as u64, |step| {
+    let found = UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
         let world = step.world;
         let unit = step.handle as Unit;
         let slots = &p.control(world).slots;
@@ -587,9 +591,11 @@ pub fn dump<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, mut line: impl FnMut(Stri
 
 /// `GetCandidates` (0x54f32f): the other airports with free room, nearest (by squared tile distance) first.
 pub fn candidates<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) -> Vec<Candidate> {
-    UnitStep::live(airport as u64, |UnitStep { world, handle, .. }| {
-        p.control(world).candidates_in(world, h, handle as Unit)
-    })
+    UnitStep::for_owner(
+        &crate::astar::world_view::RegisteredWorld,
+        airport as u64,
+        |UnitStep { world, handle, .. }| p.control(world).candidates_in(world, h, handle as Unit),
+    )
 }
 
 impl EeUnitsAtc {
@@ -662,24 +668,28 @@ pub enum AirportQueue {
 
 /// Position in the requested queue at the plane's home airport, or -1.
 pub fn queue_position<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit, queue: AirportQueue) -> i32 {
-    UnitStep::live(unit as u64, |UnitStep { world, handle, .. }| {
-        let a = p.control(world);
-        let unit = handle as Unit;
-        let home = h.home_base(world, unit);
-        for slot in &a.slots {
-            if slot.airport_ptr() != home {
-                continue;
+    UnitStep::for_owner(
+        &crate::astar::world_view::RegisteredWorld,
+        unit as u64,
+        |UnitStep { world, handle, .. }| {
+            let a = p.control(world);
+            let unit = handle as Unit;
+            let home = h.home_base(world, unit);
+            for slot in &a.slots {
+                if slot.airport_ptr() != home {
+                    continue;
+                }
+                let q = match queue {
+                    AirportQueue::Takeoff => &slot.takeoff,
+                    AirportQueue::Landing => &slot.landing,
+                };
+                if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
+                    return i as i32;
+                }
             }
-            let q = match queue {
-                AirportQueue::Takeoff => &slot.takeoff,
-                AirportQueue::Landing => &slot.landing,
-            };
-            if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
-                return i as i32;
-            }
-        }
-        -1
-    })
+            -1
+        },
+    )
 }
 
 /// `IsTakeOffDone` (0x54f6e9): outside the airport and, for air traffic type 1, at 5% of the cruise altitude above
@@ -704,23 +714,24 @@ fn takeoff_done(world: &crate::World, h: &(impl PlaneRecords + ?Sized), airport:
 pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(u64, u64)]) {
     for &(old, new) in swaps {
         let (old, new) = (old as Unit, new as Unit);
-        let (old_aircraft, new_aircraft) = UnitStep::live(old as u64, |step| {
-            let old = step.handle as Unit;
-            let world = step.world;
-            let was = h.is_aircraft(world, old);
-            let now = h.is_aircraft(world, new);
-            if was {
-                let weight = h.weight(world, old);
-                let a = p.control_mut(world);
-                a.used_cargo = a.used_cargo.wrapping_sub(weight);
-            }
-            if now {
-                let weight = h.weight(world, new);
-                let a = p.control_mut(world);
-                a.used_cargo = a.used_cargo.wrapping_add(weight);
-            }
-            (was, now)
-        });
+        let (old_aircraft, new_aircraft) =
+            UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, old as u64, |step| {
+                let old = step.handle as Unit;
+                let world = step.world;
+                let was = h.is_aircraft(world, old);
+                let now = h.is_aircraft(world, new);
+                if was {
+                    let weight = h.weight(world, old);
+                    let a = p.control_mut(world);
+                    a.used_cargo = a.used_cargo.wrapping_sub(weight);
+                }
+                if now {
+                    let weight = h.weight(world, new);
+                    let a = p.control_mut(world);
+                    a.used_cargo = a.used_cargo.wrapping_add(weight);
+                }
+                (was, now)
+            });
         if !old_aircraft {
             continue;
         }
@@ -808,7 +819,7 @@ pub fn send_planes_away<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 fn drop_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     let airport = p.airport(s);
     drop_dead_planes(p, h, s);
-    UnitStep::live(airport as u64, |step| {
+    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, airport as u64, |step| {
         let capacity = h.capacity(step.world, step.handle as Unit);
         let a = p.control_mut(step.world);
         a.max_cargo = a.max_cargo.wrapping_sub(capacity);
@@ -871,14 +882,18 @@ pub fn repair_pointers<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
 /// `FindNearestAirport` (0x55014c): the nearest other airport with room for the plane, or null (also with the used
 /// cargo over the maximum).
 pub fn find_nearest_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) -> Unit {
-    UnitStep::live(unit as u64, |UnitStep { world, handle, .. }| {
-        let a = p.control(world);
-        let needed = h.weight(world, handle as Unit);
-        if a.used_cargo > a.max_cargo {
-            return None;
-        }
-        first_with_room(&a.candidates_in(world, h, handle as Unit), needed)
-    })
+    UnitStep::for_owner(
+        &crate::astar::world_view::RegisteredWorld,
+        unit as u64,
+        |UnitStep { world, handle, .. }| {
+            let a = p.control(world);
+            let needed = h.weight(world, handle as Unit);
+            if a.used_cargo > a.max_cargo {
+                return None;
+            }
+            first_with_room(&a.candidates_in(world, h, handle as Unit), needed)
+        },
+    )
     .unwrap_or_default()
 }
 
