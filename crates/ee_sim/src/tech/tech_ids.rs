@@ -51,7 +51,7 @@ impl EpochCatalog {
 
 /// `EEEpochCount()`.
 pub fn epoch_count() -> i32 {
-    store::with(|s, _| s.epochs.count)
+    store::with(|s, _| s.epoch_count())
 }
 
 /// `EEIsEpochID`: an epoch's id is its position.
@@ -75,6 +75,11 @@ pub struct DatabaseEntry {
 }
 
 impl store::TechStore {
+    /// Count from this database, which can differ from an individual tree's list length.
+    pub fn epoch_count(&self) -> i32 {
+        self.epochs.count
+    }
+
     /// Keep the previous epoch count until the entire file has been read.
     pub fn begin_database(&mut self) {
         self.epochs.node_epochs.clear();
@@ -179,6 +184,8 @@ mod tests {
         first.tech_mut().epochs.count = 16;
         first.tech_mut().epochs.node_epochs.insert(5000, 15);
         first.clear();
+        assert_eq!(first.tech().epoch_count(), 16);
+        assert_eq!(other.tech().epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
         assert_eq!(first.tech().epochs.epoch_of(15), 15);
         assert_eq!(first.tech().epochs.epoch_of(5000), 15);
         assert_eq!(first.tech().epochs.title_id(16), IDS_RANDOM_EPOCH);

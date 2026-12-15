@@ -515,18 +515,21 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// tree
 pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_RECORD);
+    let state = StateRef::charged(l, me_ptr, COST_RECORD);
     let index: i64 = if is_int(l, 1) { l.to_integer(1) as i32 as i64 } else { -1 };
     let g = input.game();
     let found = g.as_ref().and_then(|g| {
         let tr = tree(g)?;
-        if index < 0 || index >= tr.epochs() || index >= crate::tech::tech_ids::epoch_count() as i64 {
-            return None;
-        }
-        let e = tr.epoch(index)?;
-        e.data()?;
-        let node = tr.node(e.id())?;
-        Some((e, node))
+        state.read(|world, _| {
+            let store = world.tech();
+            if !(0..i64::from(store.epoch_count())).contains(&index) {
+                return None;
+            }
+            let epoch = store.tree(tr.tree_id())?.epoch(index)?;
+            let id = store.node_data(epoch)?.fields.mID;
+            let node = store.tree_get(tr.tree_id(), id)?;
+            Some((NodeView::of_id(g.t, epoch), NodeView::of_id(g.t, node)))
+        })
     });
     let (Some(g), Some((e, node))) = (g.as_ref(), found) else {
         l.push_nil();

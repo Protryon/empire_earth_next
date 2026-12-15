@@ -731,9 +731,6 @@ impl<'a> Selection for SyncRequest<'a> {
 
 impl SyncRequest<'_> {
     pub(super) fn sample(self) -> Sample {
-        if matches!(self, Self::Checksum(_)) && !crate::world::game_hooks::is_installed() {
-            return Sample::default();
-        }
         let sample = self
             .read(|w, SyncInputs { mut sample, published, dump }| {
                 if let Some(view) = published {

@@ -117,6 +117,8 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
         |change: InfluenceChange| crate::cp::read_unit(f.soldier_id, |world, unit| change.read(world, unit)).flatten();
     let mut table = EeCpInfluence::new(18, 9, 2);
     set(17);
+    let handle = f.soldier_addr as u64;
+    assert!(InfluenceChange::Place.prepare(handle).is_none(), "no published influence table");
     let place = read(InfluenceChange::Place).unwrap();
     let enter = read(InfluenceChange::Enter(10, 11)).unwrap();
     let leave = read(InfluenceChange::Leave).unwrap();

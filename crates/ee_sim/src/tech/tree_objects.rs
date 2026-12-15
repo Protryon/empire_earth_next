@@ -210,12 +210,12 @@ pub fn unload_media(node: TechNodeId, player: usize) {
 
 /// Tree predicates use only the selected records, including in headless worlds.
 impl store::TechStore {
-    pub(super) fn is_available(&self, n: TechNodeId) -> bool {
+    pub(crate) fn is_available(&self, n: TechNodeId) -> bool {
         let Some(t) = self.fields(n).mTree else { return false };
         crate::tech::nodes::available_in(self, crate::tech::nodes::Tree(t), n, self.epochs.count)
     }
 
-    pub(super) fn is_obsolete(&self, n: TechNodeId) -> bool {
+    pub(crate) fn is_obsolete(&self, n: TechNodeId) -> bool {
         let node = self.node(n).expect("a live technology");
         if node.is_epoch() {
             return node.fields.mIsObsolete;
