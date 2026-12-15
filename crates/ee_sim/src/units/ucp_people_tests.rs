@@ -345,7 +345,10 @@ impl ConversionHost for Priest {
     fn smoke(&self, _: u64) -> u32 {
         self.smoke
     }
-    fn play_tower(&mut self, _: u64) {
+    fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
+        (self.world_position(unit), Default::default())
+    }
+    fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
     fn destroy(&mut self, handle: u32) {

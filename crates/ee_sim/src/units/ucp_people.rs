@@ -293,7 +293,8 @@ trait ConversionHost: UcHost {
     fn temple(&self, class: u64) -> bool;
     fn swirl(&self, unit: u64) -> u32;
     fn smoke(&self, unit: u64) -> u32;
-    fn play_tower(&mut self, unit: u64);
+    fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
+    fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
     fn destroy(&mut self, handle: u32);
     fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
 }
@@ -329,7 +330,8 @@ fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
-    h.play_tower(unit);
+    let (at, catalog) = h.tower_source(unit);
+    h.play_tower(at, &catalog);
 }
 
 /// The signed swirl handle and unsigned smoke handle have different sentinels.
@@ -699,11 +701,13 @@ pub mod game {
         fn smoke(&self, unit: u64) -> u32 {
             rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()
         }
-        fn play_tower(&mut self, unit: u64) {
-            let (at, catalog) = crate::units::unit_geom::geometry(unit, |world, view| {
+        fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<audio::Sounds>) {
+            crate::units::unit_geom::geometry(unit, |world, view| {
                 Some((crate::units::unit_geom::position(view), world.shared.sounds.clone()))
             })
-            .expect("a live unit");
+            .expect("a live unit")
+        }
+        fn play_tower(&mut self, at: [f32; 3], catalog: &audio::Sounds) {
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
             let params = crate::units::uu_ffi::compute_sound(catalog.volume(sound as u64), at);
             catalog.play(sound, audio::Playback::Once(params));
