@@ -279,12 +279,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn clear_collision_count(&mut self, unit: u64) {
         UnitEdit::ClearCollisionCount.apply(unit);
     }
-    fn herd(&mut self, unit: u64) -> u64 {
-        with_unit(unit, |u| crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64).unwrap_or(0)
-    }
-    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields {
-        crate::units::uai_fwd_view::herd_animal_fields(herd)
-    }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(0, point)[2]
     }

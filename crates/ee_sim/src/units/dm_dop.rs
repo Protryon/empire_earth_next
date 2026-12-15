@@ -27,10 +27,7 @@ pub trait ImageRecord: DmHost {
     fn write_id(&mut self, id: u32) -> i64;
 }
 
-pub fn clear<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
     let image = h.read(|v| v.image(d));
     if image.unit != 0 {
         if !image.complex {
@@ -38,7 +35,18 @@ pub fn clear<H: ImageRecord + ?Sized>(
         }
         h.release(image.unit);
     }
-    h.update(d, Links { unit: Some(0), player: Some(0), tile: Some(0) }).complex.map(|c| c.mModel)
+}
+
+impl Links {
+    pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
+}
+
+pub fn clear<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+    release_references(h, d);
+    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
 }
 
 /// Link the image and return whether its complex tail needs initialization.

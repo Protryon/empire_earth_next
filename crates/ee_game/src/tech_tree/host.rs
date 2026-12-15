@@ -165,9 +165,6 @@ impl TechGame for Game {
     fn unload_unit_media(&self, tree: TechTreeId, class: i32) {
         h(O::PlUnloadClassMedia, tree_player(tree.to_raw() as P), &[class.into()]);
     }
-    fn enable_events(&self, enabled: bool) {
-        ee_sim::scenario::event_native::set_events_enabled(enabled);
-    }
     fn is_local(&self, tree: TechTreeId) -> bool {
         let roster = crate::gamecpp::records::PublishedWorld::capture();
         roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()
@@ -230,7 +227,7 @@ pub fn ee_gamecpp_tech_unload_all(tree: *mut c_void) {
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
 pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
     let tree = ob::live_tree(tree);
-    store::with(|s| {
+    store::with(|s, _| {
         let mut ids = Vec::new();
         for (i, &node) in s.tree_fields(tree).epochs().iter().enumerate() {
             if all || i as i64 == epoch as i64 {
@@ -254,7 +251,7 @@ struct TreeSumView {
 impl SumCostsView for TreeSumView {
     fn node(&mut self, id: i32) -> Option<SumCostsNode> {
         self.current = None;
-        let (node, d, researched, unit_class) = store::with(|s| {
+        let (node, d, researched, unit_class) = store::with(|s, _| {
             let node = s.tree_get(self.tree, id)?;
             let d = s.node_data(node).expect("a loaded tech node's data");
             Some((node, d.fields, s.fields(node).mIsResearched, d.unit_class(0)))
@@ -271,8 +268,10 @@ impl SumCostsView for TreeSumView {
     fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
         let tree = self.tree;
         let price = self.current.get_or_insert_with(|| {
-            let node = store::tree_get(tree, id).expect("the tree's tech node");
-            PreparedCost::for_node(node, unit_class)
+            store::with(|s, world| {
+                let node = s.tree_get(tree, id).expect("the tree's tech node");
+                PreparedCost::in_world(world, node, unit_class)
+            })
         });
         price.resource(resource, 1.0)
     }
@@ -293,10 +292,10 @@ pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, co
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
 /// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
 pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32, out: *mut c_void) {
-    // SAFETY: the world's bool member
-    let carbon =
-        crate::gamecpp::records::world(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize).mUsingCarbon;
-    let price = PreparedCost::for_node(node, unit_class);
+    let (carbon, price) = store::with(|_, world| {
+        let carbon = ee_sim::world::WorldView::from_world(world).is_some_and(|v| v.using_carbon());
+        (carbon, PreparedCost::in_world(world, node, unit_class))
+    });
     let mut cost = |r: i32, s: f32| price.resource(r, s);
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);

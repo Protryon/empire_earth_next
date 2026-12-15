@@ -218,10 +218,8 @@ pub trait TargetHost {
     /// `EETechnology::mData->mKind` of the candidate class's technology in the unit's tree is 6 (asked only when the
     /// call's `inArg6` is false; no technology: -1).
     fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is the unit's player or not its enemy.
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate is disabled and not protected.
-    fn disabled(&mut self, unit: EeCombatHandle) -> bool;
+    /// An enemy unit that is enabled or protected.
+    fn enabled_enemy(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's owner is player 0 (nature).
     fn nature(&mut self, unit: EeCombatHandle) -> bool;
     /// `EEIsAttackedBy(unit, candidate)`.
@@ -289,7 +287,7 @@ pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut 
         if !skip_kind {
             kind_6 = host.tech_kind_6(unit);
         }
-        if host.not_enemy(unit) || host.disabled(unit) {
+        if !host.enabled_enemy(unit) {
             continue;
         }
         if host.nature(unit) && !host.attacked_by(unit) {

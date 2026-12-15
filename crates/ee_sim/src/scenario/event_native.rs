@@ -8,12 +8,6 @@ use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
-/// Only suppress events for the tree's simulation. The event host reads
-/// the flag during the existing table lookup, before invoking any effects.
-pub fn set_events_enabled(enabled: bool) {
-    with_table(|table| table.set_events_enabled(enabled));
-}
-
 /// Resolve the player's slot or a previously captured handle while reading
 /// its live record. Never retain the world borrow through an event effect.
 enum UpgradeSource {
@@ -59,7 +53,11 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         crate::scenario::world_views::read_world(|w| EventUnit::read(w, unit))
     }
     fn first_unit(&mut self, player: u64) -> u64 {
-        crate::units::rec::with_player(player, |p| p.first_unit().map_or(0, |u| u.handle())).unwrap_or_default()
+        crate::scenario::world_views::read_world(|w| {
+            w.player_by_handle(player)
+                .and_then(|p| crate::world::PlayerView::from_player(p).first_unit_in(w))
+                .map_or(0, |u| u.handle())
+        })
     }
     fn unit_handles(&mut self, player: u64) -> Vec<u64> {
         crate::scenario::world_views::read_world(|w| {

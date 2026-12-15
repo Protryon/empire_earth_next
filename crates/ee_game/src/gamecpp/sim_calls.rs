@@ -23,11 +23,6 @@ pub fn cu_set_scaled_model(complex: P, model: P) {
     );
 }
 
-/// `Fn23CEE2(complex, own, opacity)` (the unit's translucency)
-pub fn ck_translucent(complex: P, opacity: &mut f32, own: bool) -> bool {
-    ee_sim::units::uu_cloak::game::translucent_of(complex as u64, own, opacity)
-}
-
 /// `ee_units_group_len(group)`
 pub fn group_len(group: P) -> u64 {
     // SAFETY: a live group (an EEGroup is its record)

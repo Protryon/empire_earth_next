@@ -160,7 +160,7 @@ struct RecordTables<'a> {
 
 /// Resolve the live fields without re-entering global World access.
 pub(super) fn refresh_in(world: &crate::World, r: &mut EeUnitRecord) {
-    refresh(r, RecordTables { goals: world.goals(), classes: world.unit_classes(), scripts: &world.scripts });
+    refresh(r, world.record_tables());
 }
 
 /// Refresh mirrored plain values and pointer members. Each record is removed
@@ -751,32 +751,8 @@ impl<'a> StoreCtx<'a> {
         self.store.is_empty()
     }
 
-    /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
-    /// traversal of the live chain, including units absent from this store.
-    pub(super) fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
-        let sum = if flags & 3 == 0 {
-            0
-        } else {
-            let (first, second) = self.checksums();
-            let position = if flags & 1 != 0 { first as u32 } else { 0 };
-            position.wrapping_add(if flags & 2 != 0 { second as u32 } else { 0 })
-        };
-        let head = if flags & (8 | 0x20) != 0 { super::placement::first_in(self.units) } else { 0 };
-        (sum, head)
-    }
-
-    /// Each on-map complex unit contributes to both flags at the same instant.
     pub fn checksums(&self) -> (u64, u64) {
-        self.store
-            .records
-            .values()
-            .chain(self.store.unlisted.values())
-            .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(|r| fresh(r, self.tables))
-            .fold((0u64, 0u64), |(first, second), r| {
-                let position = r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x);
-                (first.wrapping_add(position as u64), second.wrapping_add(r.flag2() as u64))
-            })
+        self.store.checksums(self.tables)
     }
 
     pub fn check_on_map(&self, chain: &[(u32, u64)]) -> u32 {
@@ -876,9 +852,51 @@ impl StoreLookup for StoreCtx<'_> {
     }
 }
 
-/// Runs `f` over the world's unit store with disjoint borrows of `goals` and `units`.
-pub fn with_store<R>(f: impl FnOnce(&mut StoreCtx<'_>) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| w.with_unit_store_ctx(|store, _| f(store)))
+impl Store {
+    /// Each on-map complex unit contributes to both flags at the same instant.
+    fn checksums(&self, tables: RecordTables<'_>) -> (u64, u64) {
+        self.records
+            .values()
+            .chain(self.unlisted.values())
+            .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .map(|r| fresh(r, tables))
+            .fold((0u64, 0u64), |(first, second), r| {
+                let position = r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x);
+                (first.wrapping_add(position as u64), second.wrapping_add(r.flag2() as u64))
+            })
+    }
+}
+
+impl crate::World {
+    fn record_tables(&self) -> RecordTables<'_> {
+        RecordTables { goals: self.goals(), classes: self.unit_classes(), scripts: &self.scripts }
+    }
+
+    /// Refresh a copy against this world's current classes, scripts and goals.
+    /// Readers do not need to borrow the mirrored store entries exclusively.
+    pub(super) fn unit_record(&self, id: u32) -> Option<EeUnitRecord> {
+        self.unit_store.records.get(&id).map(|r| fresh(r, self.record_tables()))
+    }
+
+    /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
+    /// traversal of the live chain, including units absent from this store.
+    pub(super) fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
+        let sum = if flags & 3 == 0 {
+            0
+        } else {
+            let (first, second) = self.unit_store.checksums(self.record_tables());
+            let position = if flags & 1 != 0 { first as u32 } else { 0 };
+            position.wrapping_add(if flags & 2 != 0 { second as u32 } else { 0 })
+        };
+        let head = if flags & (8 | 0x20) != 0 { super::placement::first_in(self.units()) } else { 0 };
+        (sum, head)
+    }
+}
+
+/// Read the current owner of an ID. Update sequences must still check that
+/// this is the object they began updating, since callbacks can reuse an ID.
+pub(super) fn live_record(id: u32) -> Option<EeUnitRecord> {
+    crate::world::game_hooks::with_world(|world| world.unit_record(id))
 }
 
 #[cfg(test)]
@@ -1156,19 +1174,17 @@ mod tests {
         assert_eq!(sums, (first, second));
         let (id, head) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().chain_first = Some(id);
-        world.with_unit_store_ctx(|store, _| {
-            for flags in 0..64 {
-                let mut expected = 0u32;
-                if flags & 1 != 0 {
-                    expected = expected.wrapping_add(first as u32);
-                }
-                if flags & 2 != 0 {
-                    expected = expected.wrapping_add(second as u32);
-                }
-                let start = if flags & 0x28 != 0 { head as usize } else { 0 };
-                assert_eq!(store.checksum_inputs(flags), (expected, start), "flags={flags}");
+        for flags in 0..64 {
+            let mut expected = 0u32;
+            if flags & 1 != 0 {
+                expected = expected.wrapping_add(first as u32);
             }
-        });
+            if flags & 2 != 0 {
+                expected = expected.wrapping_add(second as u32);
+            }
+            let start = if flags & 0x28 != 0 { head as usize } else { 0 };
+            assert_eq!(world.checksum_inputs(flags), (expected, start), "flags={flags}");
+        }
     }
 
     #[test]
@@ -1340,9 +1356,11 @@ mod tests {
     fn the_process_store_is_reachable() {
         // an id no other test of this crate uses (the static is shared by the test binary's threads)
         let id = 0xfd00_0001;
-        with_store(|s| s.insert(rec(id, 0xfd)));
-        assert_eq!(with_store(|s| s.get(id).copied()).unwrap().unit_type, 42);
-        assert_eq!(with_store(|s| s.clear_player(0x5000 + 0xfd)), 1);
+        use crate::world::game_hooks::with_world_mut;
+        with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec(id, 0xfd))));
+        assert_eq!(live_record(id).unwrap().unit_type, 42);
+        assert_eq!(with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.clear_player(0x5000 + 0xfd))), 1);
+        assert!(live_record(id).is_none());
     }
 
     #[test]
@@ -1380,6 +1398,9 @@ mod tests {
         cx.mIsCloaked = true;
         cx.mRoll = -0.0;
         cx.mIsBuilt = false;
+        let snapshot = world.unit_record(r.id).unwrap();
+        assert_eq!((snapshot.tile_x, snapshot.valid, snapshot.hit_points, snapshot.built), (10, 0, 0, 0));
+        let (mut s, _) = world.unit_store_parts();
         let g = *s.by_object(r.object).unwrap();
         assert_eq!(
             (g.tile_x, g.valid, g.hit_points, g.cloaked, g.roll, g.built),
@@ -1449,7 +1470,7 @@ mod tests {
             complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        with_store(|store| refresh_pointers(&mut r, true, store.tables));
+        crate::world::game_hooks::with_world(|w| refresh_pointers(&mut r, true, w.record_tables()));
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1463,7 +1484,7 @@ mod tests {
         unit.mComplexUnit = None;
         cx.mCommand = None;
         cx.mGoalState = None;
-        with_store(|store| refresh_pointers(&mut r, true, store.tables));
+        crate::world::game_hooks::with_world(|w| refresh_pointers(&mut r, true, w.record_tables()));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

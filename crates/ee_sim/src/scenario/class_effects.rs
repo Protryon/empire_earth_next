@@ -224,12 +224,16 @@ mod live {
             with_upgrade_class(self.upgrade, |_, c| c.map(|c| c.fields.mUnitType)).flatten()
         }
         fn remove_sight(&self, change: AttributeChange) -> Option<PendingSight> {
-            let (class, result) = with_upgrade_class(self.upgrade, |u, c| {
+            let (class, result, first) = crate::world::unit_class_upgrade::with_upgrade(self.upgrade, |u, world| {
+                let c = u.class_id().and_then(|id| world.class(id));
+                let first = world
+                    .player_by_handle(self.player)
+                    .and_then(|p| PlayerView::from_player(p).first_unit_in(world))
+                    .map_or(0, |u| u.handle());
                 let a = adjustment(change);
                 let base = c.map_or(0., |c| c.fields.mLineOfSight);
-                (c.map_or(0, crate::world::UnitClass::as_handle), a.scalar(base, u.fields.mLineOfSight))
+                (c.map_or(0, crate::world::UnitClass::as_handle), a.scalar(base, u.fields.mLineOfSight), first)
             })?;
-            let first = with_read(|t| PlayerView::of(t, self.player)?.first_unit().map(|u| u.handle())).unwrap_or(0);
             Some(PendingSight::remove(
                 result,
                 first,

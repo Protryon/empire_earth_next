@@ -1239,7 +1239,7 @@ impl Update {
         Some((self.cp.me(), self.choice.as_ref()?.file?))
     }
 
-    pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
+    pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>, profiled: bool) {
         let Self { cp, saved, starting, choice } = self;
         let player = cp.me();
         if starting {
@@ -1276,7 +1276,13 @@ impl Update {
             let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
             crate::units::unit_calls::shims::dereference(unit as usize);
         }
-        cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
+        if profiled {
+            // A debug handler may observe the schedule. Keep its old cursor
+            // until the caller has restored the trace and emitted the line.
+            cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
+        } else {
+            crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply();
+        }
         trace_manager(&cp, saved);
     }
 }

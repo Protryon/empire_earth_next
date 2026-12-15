@@ -271,7 +271,7 @@ pub fn ee_tech_capture_node_walk(
         return;
     };
     if let Some(node) = node {
-        crate::tech::store::with(|s| {
+        crate::tech::store::with(|s, _| {
             let tree = node_tree.map(|t| s.tree_fields(t));
             walk_record(&owner, kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
         });

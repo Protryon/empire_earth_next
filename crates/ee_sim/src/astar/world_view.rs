@@ -481,8 +481,8 @@ fn is_edge(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
 }
 
 fn has_units(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
-    let t = token();
-    let a = tile(&t, v, x, y).is_some_and(|tl| tl.units().next().is_some());
+    // The question is whether the list has a node, even if its unit is null.
+    let a = read_world(|world| tile_in(world, v, x, y).is_some_and(|tl| tl.units_in(world).next().is_some()));
     note_bool(v, Q_HAS_UNITS, x, y, a, 0, 0)
 }
 
@@ -664,33 +664,28 @@ fn can_move_on(v: &EeAStarWorldView, walker: Unit, terrain: i32) -> bool {
     note_bool(v, Q_CAN_MOVE_ON, terrain, 0, a, id, 0)
 }
 
-/// Every unit on the tile `IsPassableBy` the walker (skipping walls or trees).
-fn passable(t: &WorldRead, v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
-    let Some(tl) = tile(t, v, x, y) else { return true };
-    for u in tl.units().flatten() {
-        let c = u.class();
-        if skip == Skip::Walls && c.is_some_and(|c| c.wall()) {
-            continue;
-        }
-        if skip == Skip::Trees && c.is_some_and(|c| c.tree()) {
-            continue;
-        }
-        // SAFETY: the unit's virtual over two live units
-        if !{ passable_by(u.handle(), walker as u64) } {
-            return false;
-        }
-    }
-    true
-}
-
+/// Read the ordered occupants and their classes from one map generation.
+/// The virtual passability checks can reenter the simulation, so run them
+/// only after releasing the world. Avoid an allocation for a single occupant.
 fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
-    let t = token();
-    let a = passable(&t, v, walker, x, y, skip);
+    let (first, rest) = read_world(|world| {
+        let Some(tile) = tile_in(world, v, x, y) else { return (None, Vec::new()) };
+        let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
+            let skipped = match skip {
+                Skip::None => false,
+                Skip::Walls => u.class_in(world).is_some_and(|c| c.wall()),
+                Skip::Trees => u.class_in(world).is_some_and(|c| c.tree()),
+            };
+            (!skipped).then(|| u.handle())
+        });
+        (occupants.next(), occupants.collect::<Vec<_>>())
+    });
+    let a = first.into_iter().chain(rest).all(|unit| passable_by(unit, walker as u64));
     if skip != Skip::None {
         // `ArePassableExcept` is a modifier's read: not noted
         return a;
     }
-    note_bool(v, Q_ARE_PASSABLE, x, y, a, walker_id(&t, walker), 0)
+    note_bool(v, Q_ARE_PASSABLE, x, y, a, walker_id(&token(), walker), 0)
 }
 
 fn crowd_cost(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32) -> i32 {

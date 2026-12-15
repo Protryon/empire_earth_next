@@ -50,6 +50,22 @@ fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
         read(Order { world, handle })
     })
 }
+
+pub(super) fn can_deliver(unit: u32, site: u32, check_load: bool) -> bool {
+    inspect_order(unit, |order| {
+        crate::units::uh_body::accepts_delivery(
+            order.world,
+            order.handle,
+            order.target(site),
+            check_load.then_some(unit),
+        )
+    })
+}
+
+pub(super) fn rally_targetable(id: u32, seen: bool) -> bool {
+    inspect_order(id, |order| crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen))
+}
+
 /// Resolve the goal and its live route while its owner is still borrowed.
 pub(super) fn unit_goal_patrol_route(id: u32) -> u64 {
     inspect_order(id, |order| {

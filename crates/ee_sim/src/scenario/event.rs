@@ -14,6 +14,10 @@
 use crate::ids::{StatsHandle, TechNodeId};
 use std::num::NonZeroUsize;
 use std::os::raw::c_uchar;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use crate::app::capture_record::Record;
 use crate::tech::effects::{
@@ -1124,7 +1128,7 @@ pub struct EeScenarioEvent {
 #[derive(Debug, Default)]
 pub struct EvTable {
     /// EETechTree temporarily suppresses events while applying changes.
-    suppressed: bool,
+    suppressed: Arc<AtomicBool>,
     effects: Vec<EeScenarioEvEffect>,
     events: Vec<EeScenarioEvent>,
 }
@@ -1155,9 +1159,33 @@ impl EventFile for ee_base::fs::CppFile {
     }
 }
 
+/// Research can trigger other technology operations. Keep only the gate
+/// alive across callbacks and restore its prior state on every exit.
+#[must_use]
+pub(crate) struct EventSuppression {
+    gate: Arc<AtomicBool>,
+    previous: bool,
+}
+
+impl Drop for EventSuppression {
+    fn drop(&mut self) {
+        self.gate.store(self.previous, Ordering::Relaxed);
+    }
+}
+
 impl EvTable {
-    pub fn set_events_enabled(&mut self, enabled: bool) {
-        self.suppressed = !enabled;
+    pub(crate) fn suppress(&self) -> EventSuppression {
+        // The simulation serializes research. This flag carries no other data.
+        EventSuppression { gate: self.suppressed.clone(), previous: self.suppressed.swap(true, Ordering::Relaxed) }
+    }
+
+    fn enabled(&self) -> bool {
+        !self.suppressed.load(Ordering::Relaxed)
+    }
+
+    fn install(&mut self, table: Self) {
+        self.effects = table.effects;
+        self.events = table.events;
     }
 
     /// Read complete effect records, then event headers and their index lists.
@@ -1214,7 +1242,7 @@ impl EvTable {
             .and_then(|event| event.effects.get(index))
             .map(|&id| id as u32)
             .or(missing_key);
-        (count, key.map(|key| EventStep { key, effect: self.effect_by_index(key), enabled: !self.suppressed }))
+        (count, key.map(|key| EventStep { key, effect: self.effect_by_index(key), enabled: self.enabled() }))
     }
 }
 
@@ -1269,7 +1297,7 @@ impl EventSource {
                     (data.fields.mResearchedEvent, missing_key)
                 }
             };
-            read(world, world.event_table.event_step(event, index, fallback))
+            read(world, world.tech().events.event_step(event, index, fallback))
         })
     }
 }
@@ -1282,11 +1310,6 @@ pub(crate) fn researched_effect_count(node: TechNodeId) -> i32 {
 /// key in an existing slot still denotes a missing effect.
 pub fn researched_effect(node: TechNodeId, index: usize, missing_key: Option<u32>) -> Option<EeScenarioEvEffect> {
     EventSource::Research { node, missing_key }.sample(Some(index)).1?.effect
-}
-
-/// Run `f` with exclusive access to the world's event table.
-pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
 
 /// Apply live effects and collect capture records for one event.
@@ -1380,10 +1403,7 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
 /// Install both databases after reading them without holding a world borrow.
 pub fn ee_scenario_ev_load(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> i32 {
     let (table, status) = EvTable::load(&mut events, &mut effects);
-    with_table(|target| {
-        target.effects = table.effects;
-        target.events = table.events;
-    });
+    crate::tech::store::with_mut(|store| store.events.install(table));
     status
 }
 

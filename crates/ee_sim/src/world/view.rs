@@ -790,11 +790,6 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`; its record `EeHerdFields`'s).
-pub fn herd_id(herd: u64) -> u16 {
-    crate::astar::objects::with_herd_fields(herd, |f| f.mID).unwrap_or(0)
-}
-
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
 fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
@@ -1137,7 +1132,7 @@ impl<'t> PlayerView<'t> {
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
-        std::iter::successors(self.first_unit_in(world), move |u| u.next_in(world))
+        std::iter::successors(self.first_unit_in(world), UnitView::next)
     }
     /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
     pub fn first_unit(&self) -> Option<UnitView<'t>> {

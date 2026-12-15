@@ -40,7 +40,7 @@ pub fn with_node_mut<R>(n: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> 
 
 /// Reads fields of a live node.
 pub fn with_node<R>(n: TechNodeId, f: impl FnOnce(&EeTechNodeFields) -> R) -> R {
-    store::with(|s| f(s.fields(n)))
+    store::with(|s, _| f(s.fields(n)))
 }
 
 /// Runs `f` mutably on a live tech tree handle ([`TechTreeId::to_raw`]).
@@ -57,7 +57,7 @@ pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
 
 /// Reads a node's data, if it has some.
 pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
-    store::with(|s| s.node_data(n).map(f))
+    store::with(|s, _| s.node_data(n).map(f))
 }
 
 /// Whether the object is an epoch (`EETechTreeEpoch`).
@@ -101,7 +101,7 @@ impl EeTechTreeFields {
     }
     /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or None.
     pub fn get(&self, id: i32) -> Option<TechNodeId> {
-        crate::tech::store::with(|s| {
+        crate::tech::store::with(|s, _| {
             let epoch = s.epochs.epoch_of(id);
             let e = self.epoch(epoch as i64)?;
             if s.node_data(e).is_some_and(|d| d.fields.mID == id) {
@@ -207,7 +207,7 @@ pub(crate) fn set_button(node: TechNodeId, button: u32) {
 /// list populated until callbacks have finished, as in the original epoch walk.
 #[cfg(not(test))]
 pub fn unload_media(node: TechNodeId, player: usize) {
-    let loaded = store::with(|s| s.lists(node).map(|l| l.loaded.clone()));
+    let loaded = store::with(|s, _| s.lists(node).map(|l| l.loaded.clone()));
     if let Some(classes) = loaded {
         for class in classes {
             crate::units::host_fwd::player_class_media(

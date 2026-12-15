@@ -3,7 +3,6 @@
 
 #[cfg(not(test))]
 use crate::units::host::{GameHost, HostRef};
-use crate::units::store::with_store;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
@@ -118,7 +117,7 @@ pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
     if flags & (3 | 8 | 0x20) == 0 {
         return (0, 0);
     }
-    with_store(|store| store.checksum_inputs(flags))
+    crate::world::game_hooks::with_world(|world| world.checksum_inputs(flags))
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
@@ -432,7 +431,8 @@ pub fn ee_units_cast_calamity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::store::EeUnitRecord;
+    use crate::units::store::{live_record, EeUnitRecord};
+    use crate::world::game_hooks::with_world_mut;
 
     fn clear_player(player: u64) -> u32 {
         crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn linked_edits_follow_the_complex_link_and_reject_retired_parts() {
         use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
-        use crate::world::{game_hooks::with_world_mut, Unit};
+        use crate::world::Unit;
         let (parent, handle, part) = with_world_mut(|w| {
             let mut linked = Box::new(Unit::new(true));
             linked.complex.mPower = 13;
@@ -573,15 +573,20 @@ mod tests {
             goal_kind: -1,
             ..Default::default()
         };
-        with_store(|store| store.insert(rec));
-        assert!(crate::world::game_hooks::with_world_mut(|w| w.unit_store.set_on_map(rec.id, 0x4000, true)));
-        let out = with_store(|s| s.get(rec.id).copied()).unwrap();
-        assert_eq!(out.on_map, 1);
-        assert!(with_store(|s| !s.is_empty()));
-        assert!(!with_store(|s| s.remove(rec.id, 0x4001)));
-        assert!(with_store(|s| s.remove(rec.id, 0x4000)));
-        assert!(with_store(|s| s.get(rec.id).copied()).is_none());
-        with_store(|store| store.insert(rec));
+        with_world_mut(|w| {
+            w.with_unit_store_ctx(|s, _| s.insert(rec));
+            assert!(w.unit_store.set_on_map(rec.id, 0x4000, true));
+        });
+        assert_eq!(live_record(rec.id).unwrap().on_map, 1);
+        with_world_mut(|w| {
+            w.with_unit_store_ctx(|s, _| {
+                assert!(!s.is_empty());
+                assert!(!s.remove(rec.id, 0x4001));
+                assert!(s.remove(rec.id, 0x4000));
+            })
+        });
+        assert!(live_record(rec.id).is_none());
+        with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec)));
         assert_eq!(clear_player(0xfc00), 1);
     }
 
@@ -601,7 +606,7 @@ mod tests {
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {
-            with_store(|store| store.insert(rec(id)));
+            with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec(id))));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
         assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
@@ -621,7 +626,7 @@ mod tests {
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
-            with_store(|store| store.insert(rec(id, hp)));
+            with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec(id, hp))));
         }
         let ids = [0xfa00_0002u32, 0xfa00_0009, 0xfa00_0001];
         assert_eq!(fill_members(&ids, 2), &[2]);
@@ -636,8 +641,8 @@ mod tests {
     fn the_ground_attackers_test_reads_the_process_store() {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord { id: 0xf900_0001, player: 0xf900, can_attack_ground: 1, ..Default::default() };
-        with_store(|store| store.insert(rec));
-        let keeps = |id| with_store(|s| crate::units::group::keeps_ground_attacker(s.get(id)));
+        with_world_mut(|w| w.with_unit_store_ctx(|s, _| s.insert(rec)));
+        let keeps = |id| crate::units::group::keeps_ground_attacker(live_record(id).as_ref());
         assert!(keeps(0xf900_0001));
         assert!(!keeps(0xf900_0002));
         assert_eq!(clear_player(0xf900), 1);

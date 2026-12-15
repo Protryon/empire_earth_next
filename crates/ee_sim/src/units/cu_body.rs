@@ -419,14 +419,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         }
     }
 
-    #[cfg(not(test))]
-    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
-        if handles[0] == handles[1] || handles.contains(&0) {
-            return;
-        }
-        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
-    }
-
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
 
@@ -685,7 +677,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let power = world.civ_tables.power(Self::POWER)?;
+        let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
 

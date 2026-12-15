@@ -444,8 +444,13 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 /// The farm's draw opacity (Fn23CEE2).
 pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
-    let cx = unit_complex(head(eff(ask)).unit as P);
-    crate::gamecpp::sim_calls::ck_translucent(cx, &mut o, false);
+    let key = super::records::UnitKey::Handle(head(eff(ask)).unit as P);
+    let appearance = super::records::read_unit(key, |world, unit| {
+        let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
+        Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
+    })
+    .unwrap_or_default();
+    appearance.apply(false, &mut o, || crate::sim_world::shared().camera.free());
     o
 }
 

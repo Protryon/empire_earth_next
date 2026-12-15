@@ -151,13 +151,13 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     let (uid, unit) = world.units_mut().insert(record, true);
     let index = (Insurance::POWER - crate::tech::civ::POWER_FIRST) as usize;
     assert_eq!(Insurance.resolve(&world, unit), None);
-    world.civ_tables.powers.resize(index + 1, Default::default());
-    world.civ_tables.powers[index] =
+    world.tech_mut().civ_mut().powers.resize(index + 1, Default::default());
+    world.tech_mut().civ_mut().powers[index] =
         crate::tech::civ::EeTechCivPower { mID: Insurance::POWER, mUnitSet: 0, mAmount: 0.375, ..Default::default() };
     assert_eq!(Insurance.resolve(&world, unit), None);
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
-    world.civ_tables.powers[index].mUnitSet = -1;
+    world.tech_mut().civ_mut().powers[index].mUnitSet = -1;
     assert_eq!(Insurance.resolve(&world, unit), None);
 }
 

@@ -757,15 +757,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    // Take the pending continent block with the IDs it belongs to. The
-    // owned bytes survive map initialization without holding a World borrow.
-    let saved_regions = crate::sim_world::with_world_mut(|world| {
+    // Keep the pending continent block and its AI session through map
+    // initialization. The trace reset must still precede player creation.
+    let (saved_regions, ai_session) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
-        if loaded {
-            ee_sim::astar::cm_file::take_regions(world)
-        } else {
-            None
-        }
+        let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
+        (regions, world.ai_session().clone())
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -795,7 +792,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(); // the computer players' per-game statics cleared
+    ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
+    drop(ai_session);
     world_create_players(w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {

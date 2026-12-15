@@ -155,6 +155,24 @@ pub struct Turn<'a> {
     scripts: ScriptInputs<'a>,
 }
 
+pub(crate) struct FinishSeat {
+    pub(crate) clear_kills: Option<u64>,
+    pub(crate) time: u32,
+}
+
+impl PlayerMutation for FinishSeat {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        let schedule = &w.ai_schedule;
+        let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
+        let active = self.clear_kills.map(|player| {
+            let p = w.player_by_handle_mut(player).expect("registered player");
+            &mut p.computer_mut().expect("computer player").fields
+        });
+        w.ai_schedule.cursor = crate::cp::player_ops::finish_turn(active, cursor, seats, interval, self.time);
+    }
+}
+
 impl Turn<'_> {
     pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
         self.update.as_ref()?.civilization_file()
@@ -163,21 +181,13 @@ impl Turn<'_> {
     pub fn finish(self) {
         let Self { time, session, player, profile, update, scripts } = self;
         if let Some(update) = update {
-            update.finish(time, scripts);
-            if let Some(start) = profile {
-                // Real-time profiling includes file I/O and never feeds back into the simulation.
-                let microseconds = start.elapsed().as_micros() as i64;
-                trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
-            }
+            update.finish(time, scripts, profile.is_some());
+            // Unprofiled updates already committed their cursor with the kill list.
+            let Some(start) = profile else { return };
+            let microseconds = start.elapsed().as_micros() as i64;
+            trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
         }
-        crate::ai::ai_world_mut(|w| {
-            let s = &mut w.ai_schedule;
-            s.cursor.next_player += 1;
-            if s.cursor.next_player as usize == s.players.len() {
-                s.cursor.next_player = 0;
-            }
-            s.cursor.next_time = s.interval.wrapping_add(time);
-        });
+        FinishSeat { clear_kills: None, time }.apply();
     }
 }
 

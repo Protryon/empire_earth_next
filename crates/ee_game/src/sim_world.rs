@@ -318,6 +318,18 @@ impl WorldScope {
         Self::new(guard)
     }
 
+    /// Borrow published records during a synchronous physics callback.
+    /// The caller already owns the simulation thread or a game lock.
+    /// In particular StopAndReset updates timing before the writer enters
+    /// the gate, while the UI may be waiting for that acknowledgement.
+    /// Never reacquire the gate here. Arena accesses still require their
+    /// normal guards and this scope cannot escape the callback.
+    #[track_caller]
+    pub(crate) fn with_current<R>(body: impl FnOnce(&Self) -> R) -> R {
+        debug_assert!(!in_render_draw_pass(), "unlocked draw callback entered the world");
+        body(&Self::new(None))
+    }
+
     fn new(guard: Option<AccessMode>) -> Self {
         Self { token: crate::gamecpp::records::world_read(), _guard: guard }
     }
@@ -539,6 +551,30 @@ mod tests {
             }
             assert_eq!(held_depths(), (0, 1));
         }
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn physics_callback_borrows_the_outer_writer_even_when_it_unwinds() {
+        let outer = WorldScope::write_if(true);
+        let _enforced = ScopedEnforce::enable();
+        let result = std::panic::catch_unwind(|| {
+            WorldScope::with_current(|scope| {
+                let _ = scope.token();
+                assert_eq!(held_depths(), (0, 1));
+                panic!("abort the callback");
+            })
+        });
+        assert_eq!(result.unwrap_err().downcast_ref::<&str>().copied(), Some("abort the callback"));
+        assert_eq!(held_depths(), (0, 1));
+        drop(outer);
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn physics_timing_does_not_take_the_gate_while_processing_stop() {
+        assert_eq!(held_depths(), (0, 0));
+        WorldScope::with_current(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
     }
 

@@ -186,8 +186,12 @@ impl TechHost for World {
     fn capture_epochs(&mut self, change: EpochChange) {
         self.log.push(format!("epochs {change:?}"))
     }
-    fn begin_epoch_steps(&mut self) {
-        self.log.push("begin epochs".into())
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+        self.log.push("events false".into());
+        self.log.push("begin epochs".into());
+        let slots = self.epochs();
+        run(self, slots);
+        self.log.push("events true".into());
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         self.log.push(format!("epoch step {step} {epoch}"))
@@ -228,9 +232,6 @@ impl TechHost for World {
     }
     fn unload_unit_media(&mut self, class: i32) {
         self.log.push(format!("unload {class}"))
-    }
-    fn enable_events(&mut self, enabled: bool) {
-        self.log.push(format!("events {enabled}"))
     }
     fn is_local(&mut self) -> bool {
         self.local
@@ -601,7 +602,7 @@ fn the_media_table_files_effects_by_unit_type() {
     tech_ids::ee_tech_register_node(1001, 0);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        store::with(|s| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
+        store::with(|s, _| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));

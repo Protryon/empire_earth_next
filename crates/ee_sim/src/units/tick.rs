@@ -98,7 +98,7 @@ pub fn update_units(
 }
 
 /// Start the tick and capture the count used for collision scheduling before player updates.
-pub fn begin_unit_tick(world: &mut World, detection_unit: u32) {
+pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
     world.note_tick();
     world.collision_period = collision_period(world.update_order.len() as u32, detection_unit);
 }
@@ -112,9 +112,13 @@ fn step_target(world: &World, index: usize) -> (u32, usize) {
 }
 
 /// Run the player and unit callbacks without retaining a borrow across either.
-pub fn run_ordered_units(update_player: &mut dyn FnMut(u32), step: &mut dyn FnMut(u32, usize), num_players: u32) {
-    for i in 0..num_players {
-        update_player(i);
+pub(super) fn run_ordered_units<T>(
+    players: impl IntoIterator<Item = T>,
+    mut update_player: impl FnMut(T),
+    step: &mut dyn FnMut(u32, usize),
+) {
+    for player in players {
+        update_player(player);
     }
     // Freeze the count with the first target after the player callbacks.
     // Later steps re-resolve the current contents of each original slot.
@@ -151,15 +155,21 @@ mod tests {
             begin_unit_tick(world, 1);
         });
         let mut seen = Vec::new();
+        let next_player = std::cell::Cell::new(10);
+        let mut players_seen = Vec::new();
         run_ordered_units(
-            &mut |_| with_world_mut(|world| world.update_order.reset(&[first, second])),
+            (0..2).map(|_| next_player.get()),
+            |player| {
+                players_seen.push(player);
+                next_player.set(11);
+                with_world_mut(|world| world.update_order.reset(&[first, second]));
+            },
             &mut |id, address| {
                 seen.push((id, address));
                 if id == second {
                     ee_units_register(first, replacement);
                 }
             },
-            1,
         );
         with_world_mut(|world| {
             assert_eq!(world.collision_period, 1);
@@ -168,6 +178,7 @@ mod tests {
             world.collision_period = 1;
             world.update_order.clear();
         });
+        assert_eq!(players_seen, [10, 11]);
         assert_eq!(seen, [(second, b as usize), (first, replacement as usize)]);
         for (id, address) in [(first, a), (first, replacement), (second, b)] {
             ee_units_unregister(id, address);

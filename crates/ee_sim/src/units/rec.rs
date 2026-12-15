@@ -16,7 +16,7 @@ use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
@@ -82,14 +82,14 @@ pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
     with_world_unit(handle, |_, _, unit| f(unit))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
     if handle == 0 {
@@ -130,7 +130,7 @@ pub(crate) fn with_unit_and_class<R>(
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+/// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R) -> Option<R> {
     with_unit_and_class(handle, |_, u, class| class.map(|c| f(u, c)))?
