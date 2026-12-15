@@ -24,8 +24,6 @@ fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
 }
 
-/// The level bits of an upgrade (`kCivUpgradeLevelBits`, `kCivUpgradeLevelMask`).
-const LEVEL_BITS: u32 = 16;
 const LEVEL_MASK: u32 = 0xffff;
 /// `kCivPowerFlamingArrows` and `kCivPowerJustInTimeManufacturing` (`ee/EECivPowerIDs.h`): HasPower's range.
 const POWER_FIRST: i32 = 0x26;
@@ -159,13 +157,8 @@ pub(crate) fn apply_begin<C: Cpp + ?Sized>(
     let p = player_of(c, player);
     player_fields(&mut a.record, p);
     if p != 0 {
-        let set = ee_sim::tech::civ::ee_tech_civ_category(upgrade >> LEVEL_BITS).map(|c| c.mUnitSet);
-        if let Some(set) = set {
-            if c.civh_set_exists(set as i64) {
-                c.civc_types_clear();
-                c.civc_collect(set as i64);
-                a.types = (0..c.civc_types_count()).map(|i| c.civc_type_at(i)).collect();
-            }
+        if let Some(targets) = ee_sim::tech::civ::upgrade_targets(upgrade) {
+            a.types = targets.unit_types.into_iter().map(|id| i64::from(id as i32)).collect();
         }
     }
     a.record.u32(a.types.len() as u32);

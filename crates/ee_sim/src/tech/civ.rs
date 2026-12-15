@@ -693,16 +693,6 @@ pub fn ee_tech_civ_category_count() -> u32 {
     with_tables(CivTables::category_count)
 }
 
-/// `GetCategory`: a copy of the record, None past the categories.
-pub fn ee_tech_civ_category(category: u32) -> Option<EeTechCivCategory> {
-    with_tables(|t| t.category(category).copied())
-}
-
-/// `GetExtraCost`
-pub fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
-    ee_tech_civ_category(upgrade >> LEVEL_BITS).map_or(0, |category| category.mCost)
-}
-
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
 pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
     list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
@@ -713,7 +703,6 @@ pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCi
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct UpgradeInfo {
     pub name_id: i32,
-    pub unit_set: i32,
     pub step: i32,
     pub level: EeTechCivLevel,
 }
@@ -721,17 +710,29 @@ pub(crate) struct UpgradeInfo {
 impl CivTables {
     pub(super) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
         let row = self.category(category)?;
-        Some(UpgradeInfo {
-            name_id: row.mNameID,
-            unit_set: row.mUnitSet,
-            step: row.mCost,
-            level: self.category_level(category, index)?,
-        })
+        Some(UpgradeInfo { name_id: row.mNameID, step: row.mCost, level: self.category_level(category, index)? })
     }
 }
 
 pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
     with_tables(|t| t.upgrade_info(category, index))
+}
+
+/// Snapshot the category and its ordered set before any class callbacks.
+/// A known category with no set still applies successfully to zero classes.
+pub struct UpgradeTargets {
+    pub value: f32,
+    pub unit_types: Vec<u32>,
+}
+
+pub fn upgrade_targets(upgrade: EeTechCivUpgrade) -> Option<UpgradeTargets> {
+    crate::world::game_hooks::with_world(|world| {
+        let tables = &world.civ_tables;
+        let category = tables.category(upgrade >> LEVEL_BITS)?;
+        let level = tables.lookup_level(upgrade)?;
+        let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
+        Some(UpgradeTargets { value: level.mValue, unit_types })
+    })
 }
 
 /// `GetCategoryLevel`: false for an unknown category.

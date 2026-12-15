@@ -10,19 +10,27 @@ use std::os::raw::c_char;
 /// so nested fixtures are independent and no world borrow spans a test.
 pub(crate) struct CivFixture {
     saved: CivTables,
+    saved_sets: crate::app::unit_sets::UnitSetTable,
     // The tables must go back to the same thread's world on drop.
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 impl CivFixture {
     pub(crate) fn empty() -> Self {
-        Self { saved: with_tables_mut(std::mem::take), _thread: std::marker::PhantomData }
+        crate::world::game_hooks::with_world_mut(|world| Self {
+            saved: std::mem::take(&mut world.civ_tables),
+            saved_sets: std::mem::take(&mut world.unit_sets),
+            _thread: std::marker::PhantomData,
+        })
     }
 }
 
 impl Drop for CivFixture {
     fn drop(&mut self) {
-        with_tables_mut(|tables| std::mem::swap(tables, &mut self.saved));
+        crate::world::game_hooks::with_world_mut(|world| {
+            std::mem::swap(&mut world.civ_tables, &mut self.saved);
+            std::mem::swap(&mut world.unit_sets, &mut self.saved_sets);
+        });
     }
 }
 
@@ -82,6 +90,11 @@ fn power(id: i32, bonus: f32) -> EeTechCivPower {
 
 /// 23 powers (ids 0x26..0x3c) and three categories (the second with index 0: skipped)
 fn load_standard() {
+    use crate::app::unit_sets::{replace_records, DbUnitSet};
+    let mut rows = vec![DbUnitSet::default(); 6];
+    rows[5].mID = 5;
+    rows[5].mUnitTypes[..2].copy_from_slice(&[3, 2]);
+    replace_records(&rows);
     with_tables_mut(|t| {
         let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
         assert_eq!(t.load_powers(&bytes_of(&powers)), CIV_OK);
@@ -361,15 +374,6 @@ impl World {
 }
 
 impl CivHost for World {
-    fn set_exists(&mut self, set: i64) -> bool {
-        set == 5
-    }
-    fn class_count(&mut self) -> i64 {
-        5
-    }
-    fn set_contains(&mut self, set: i64, unit: i64) -> bool {
-        set == 5 && matches!(unit, 2 | 3)
-    }
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
         assert_eq!(player, 1);
         (1..5).contains(&unit).then(|| self.stats[unit as usize])
@@ -478,6 +482,18 @@ impl CivHost for World {
         self.log.push(Event::Allow(tech, allow))
     }
 }
+#[test]
+fn upgrade_targets_survive_set_replacement() {
+    let _fixture = CivFixture::empty();
+    load_standard();
+    let upgrade = make_upgrade(0, 1);
+    let targets = upgrade_targets(upgrade).unwrap();
+    crate::app::unit_sets::replace_records(&[]);
+    assert_eq!(targets.unit_types, [2, 3]);
+    assert_eq!(targets.value, 0.1);
+    assert!(upgrade_targets(upgrade).unwrap().unit_types.is_empty());
+}
+
 #[test]
 fn an_upgrade_walks_its_category_set() {
     let _fixture = CivFixture::empty();

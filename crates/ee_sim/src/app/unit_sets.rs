@@ -226,7 +226,7 @@ pub fn count_in(w: &crate::World) -> usize {
     w.unit_sets.sets.len()
 }
 
-/// [`set_handle`] operating directly on `w`.
+/// A live slot has an ID of index + 1, never the set address. Zero denotes no set.
 pub fn set_handle_in(w: &crate::World, index: usize) -> u64 {
     match w.unit_sets.sets.get(index) {
         Some(Some(_)) => index as u64 + 1,
@@ -234,13 +234,7 @@ pub fn set_handle_in(w: &crate::World, index: usize) -> u64 {
     }
 }
 
-/// Set `index`'s handle (`GetSet(index)`, NULL past the end or for an unused record): an id, `index + 1` (0: none),
-/// never the set's address, so no reader outlives the World borrow.
-pub fn set_handle(index: usize) -> u64 {
-    crate::world::game_hooks::with_world(|w| set_handle_in(w, index))
-}
-
-/// The table index of a [`set_handle`] (None for 0).
+/// The table index of a [`set_handle_in`] (None for 0).
 fn handle_index(handle: u64) -> Option<usize> {
     (handle as usize).checked_sub(1)
 }
@@ -321,12 +315,6 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
     (1..count).filter(|&u| contains_in(w, index, u)).collect()
 }
 
-/// `EEUnitSetManager::ForEach(index, functor)`'s walk (units round 12; was the C++ loop): set `index`'s unit types
-/// in order, none when there is no set at `index`.
-pub fn unit_types(index: usize) -> impl Iterator<Item = u32> {
-    crate::world::game_hooks::with_world(|w| unit_types_in(w, index)).into_iter()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,15 +359,15 @@ mod tests {
     fn the_table_loads_links_and_walks() {
         replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 3);
-        assert_eq!((set_handle(1), set_handle(7)), (0, 0));
-        let s = set_handle(0);
-        assert_eq!(s, 1, "an id, not an address");
-        crate::world::game_hooks::with_world(|w| {
-            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, 0, 12))
+        let s = crate::world::game_hooks::with_world(|w| {
+            assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (0, 0));
+            let s = set_handle_in(w, 0);
+            assert_eq!(s, 1, "an id, not an address");
+            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, 0, 12));
+            assert_eq!(unit_types_in(w, 0), [12, 14]);
+            assert!(unit_types_in(w, 1).is_empty());
+            s
         });
-        let snapshot: Vec<_> = unit_types(0).collect();
-        assert_eq!(snapshot, [12, 14]);
-        assert_eq!(unit_types(1).next(), None);
         let mut w = crate::World::new();
         load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
@@ -394,10 +382,10 @@ mod tests {
         assert_eq!(set_name_in(&w, 1), None);
         assert_eq!(editor_sets_in(&w), vec![(2, b"set".to_vec())]);
         // the walks: every type in order; an unused slot or no set has none
-        assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);
-        assert_eq!(unit_types(0).take(1).collect::<Vec<_>>(), [12]);
-        assert_eq!(unit_types(1).count(), 0);
-        assert_eq!(unit_types(7).count(), 0);
+        assert_eq!(unit_types_in(&w, 0), [12, 14]);
+        assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
+        assert_eq!(unit_types_in(&w, 1).len(), 0);
+        assert_eq!(unit_types_in(&w, 7).len(), 0);
         assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
         replace_records(&[]);

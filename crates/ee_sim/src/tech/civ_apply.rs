@@ -6,7 +6,7 @@
 //!
 //! The stats come in as a plain view ([`EeTechCivStats`]: the class upgrade's stats a level changes and the class's
 //! base values), read by the host before each stat and written back one stat at a time (the range through the
-//! upgrade's `SetRange`, the speed through `SetMaxVelocity`, both ee_units'). The world (the unit set, the game
+//! upgrade's `SetRange`, the speed through `SetMaxVelocity`, both ee_units'). The world (the game
 //! variant, the player's fields, the units' sight, the hit points' rescale, the power's research, media, sight pulse
 //! and camouflage, the tech tree's nodes) is the host's too ([`CivHost`]; EECivilizationManager.cpp).
 //!
@@ -14,7 +14,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::tech::civ::{self, find_attribute, find_power_rule, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK, POWER_FIRST};
+use crate::tech::civ::{self, find_attribute, find_power_rule, EeTechCivUpgrade, LEVEL_MASK, POWER_FIRST};
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -68,9 +68,6 @@ pub enum UpgradeChange {
 }
 
 pub trait CivHost {
-    fn set_exists(&mut self, set: i64) -> bool;
-    fn class_count(&mut self) -> i64;
-    fn set_contains(&mut self, set: i64, unit: i64) -> bool;
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange);
     fn variant_factor(&mut self, unit: i64) -> f32;
@@ -153,19 +150,11 @@ fn share_f32_at_least_one(base: f32, value: f32) -> f32 {
 /// unit set; false without a level value.
 pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i32) -> bool {
     let index = upgrade & LEVEL_MASK;
-    let Some(info) = civ::upgrade_info(upgrade >> LEVEL_BITS, index) else {
+    let Some(targets) = civ::upgrade_targets(upgrade) else {
         return false;
     };
-    let set = info.unit_set;
-    let value = info.level.mValue;
-    // EEUnitSetManager::ForEach: the set's EEUnitSet::ForEach when there is one (every unit type 1.. it holds)
-    if h.set_exists(set as i64) {
-        let count = h.class_count();
-        for unit_type in 1..count {
-            if h.set_contains(set as i64, unit_type) {
-                process_upgrade(h, player, index, value, unit_type);
-            }
-        }
+    for unit_type in targets.unit_types {
+        process_upgrade(h, player, index, targets.value, i64::from(unit_type));
     }
     true
 }
