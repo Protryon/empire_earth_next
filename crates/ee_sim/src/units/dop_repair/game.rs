@@ -159,13 +159,16 @@ impl Repair {
         if carrier == 0 {
             return false;
         }
-        let can_carry = rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity >= 1).unwrap_or(false);
-        let valid = can_carry
-            && rec::with_units(|units| {
-                let Some(passenger) = units.id_of_handle(self.unit) else { return false };
-                let Some(id) = units.get(passenger).map(|u| u.rts.mUnitID) else { return false };
-                units.get_by_handle(carrier).is_some_and(|u| carries(u, passenger, id))
-            });
+        // Capacity and both sides of the link must belong to the same arena
+        // generation. Release the borrow before referencing the carrier.
+        let valid = rec::with_unit_and_class(carrier, |world, carrier, class| {
+            if !class.is_some_and(|c| c.fields.mTransportCapacity >= 1) {
+                return false;
+            }
+            let Some(passenger) = world.units().id_of_handle(self.unit) else { return false };
+            world.units().get(passenger).is_some_and(|u| carries(carrier, passenger, u.rts.mUnitID))
+        })
+        .unwrap_or(false);
         if valid {
             cu_fwd_view::unit_reference(carrier);
         } else {
