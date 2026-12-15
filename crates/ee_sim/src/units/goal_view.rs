@@ -3,8 +3,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::write_complex;
 use crate::units::rust_goal::*;
+use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::{UnitView, WorldView};
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -38,8 +38,14 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live(a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
-            GoalOp::SetWorkTimer => write_complex(a, |u| u.mWorkTimer = i0 as i32).then_some(0)?,
-            GoalOp::SetFireEffect => write_complex(a, |u| u.mFireEffect.mValue = b as u32).then_some(0)?,
+            GoalOp::SetWorkTimer => {
+                EditTarget::Direct(a).edit(&mut super::eu_more::Game, UnitEdit::WorkTimer(i0 as i32))?;
+                0
+            }
+            GoalOp::SetFireEffect => {
+                EditTarget::Direct(a).edit(&mut super::eu_more::Game, UnitEdit::FireEffect(b as u32))?;
+                0
+            }
             GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).live(a).unwrap_or(0),
             GoalOp::UnitPlayerId => Query::PlayerId.live(a)?,
             GoalOp::ClassDomains => Query::Domains.live(a)?,

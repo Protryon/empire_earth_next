@@ -155,7 +155,14 @@ impl PmHost for Game {
         crate::units::rec::with_unit(obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
         read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
