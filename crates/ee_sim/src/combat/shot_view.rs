@@ -243,6 +243,7 @@ impl Shot {
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
+            None,
             self.unit,
             self.class,
             crate::units::actions::ActionSequence::Base,

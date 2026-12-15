@@ -297,6 +297,21 @@ mod tests {
     }
 
     #[test]
+    fn dump_preserves_list_positions_when_units_are_missing_or_retired() {
+        use crate::app::active::StepList;
+        use crate::app::active_ffi::{active_record_ids_in, active_set_list_in};
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.rts.mUnitID = 123;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        world.unit_ids.register(7, handle as usize);
+        active_set_list_in(&mut world, StepList::Activate, &[7, u32::MAX, 88, 7]);
+        assert_eq!(active_record_ids_in(&world, StepList::Activate), [123, 0, 0, 123]);
+        assert!(world.unit_ids.unregister(7, handle as usize));
+        assert_eq!(active_record_ids_in(&world, StepList::Activate), [0; 4]);
+    }
+
+    #[test]
     fn worlds_do_not_share_live_or_deferred_ids() {
         let mut a = crate::World::new();
         let mut b = crate::World::new();
