@@ -241,17 +241,37 @@ pub(crate) fn pop_delete_queue(unit: u64, index: usize, front: bool) {
     pop_delete_unit_queue(unit, index, front, &mut Goals);
 }
 
+enum QueueEnd {
+    Front(u64),
+    Back(u64),
+}
+
 fn pop_delete_unit_queue(unit: u64, index: usize, front: bool, w: &mut dyn GoalWorld) {
-    let goal =
-        with_queue(unit, index, |q| if front { q.goals.first().copied() } else { q.goals.last().copied() }).flatten();
-    let Some(goal) = goal else { return };
+    let end = with_queue(unit, index, |q| {
+        if front {
+            q.goals.first().copied().map(QueueEnd::Front)
+        } else {
+            q.goals.last().copied().map(QueueEnd::Back)
+        }
+    })
+    .flatten();
+    if let Some(end) = end {
+        delete_queued_goal(unit, index, end, w);
+    }
+}
+
+/// Destroy the selected goal before removing its slot. Its destructor may
+/// re-enter the unit, so resolve the queue again after it returns.
+fn delete_queued_goal(unit: u64, index: usize, end: QueueEnd, w: &mut dyn GoalWorld) {
+    let (QueueEnd::Front(goal) | QueueEnd::Back(goal)) = end;
     if goal != 0 {
         w.delete(goal);
     }
-    with_queue(unit, index, |q| {
-        if front {
+    with_queue(unit, index, |q| match end {
+        QueueEnd::Front(_) => {
             q.goals.remove(0);
-        } else {
+        }
+        QueueEnd::Back(_) => {
             q.goals.pop();
         }
     });
@@ -514,8 +534,37 @@ pub(super) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: u64) -> 
     })
 }
 
-fn is_auto_waypoint(goal: u64) -> bool {
-    goal != 0 && goal_obj::with_goals(|goals| auto_waypoint_in(goals, goal))
+enum QueueCheck {
+    Keep,
+    Replace,
+    Finished,
+}
+
+struct Front {
+    goal: u64,
+    automatic: bool,
+    action: u32,
+}
+
+/// A missing queue is different from an empty one. The current link can
+/// lag the queue, so only the finished check consults that link.
+fn queue_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Front>> {
+    crate::units::rec::with_world_unit(unit, |world, u| {
+        let queue = u.owned_goal_queue(index)?;
+        Some(queue.goals.first().map(|&goal| {
+            let (automatic, action) = match check {
+                QueueCheck::Keep => {
+                    (false, crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
+                }
+                QueueCheck::Replace => (auto_waypoint_in(world.goals(), goal), 0),
+                QueueCheck::Finished => {
+                    (u.complex.mGoalState.is_some_and(|id| auto_waypoint_in(world.goals(), id.to_raw())), 0)
+                }
+            };
+            Front { goal, automatic, action }
+        }))
+    })
+    .flatten()
 }
 
 #[derive(Clone, Copy)]
@@ -552,8 +601,11 @@ fn update_links_in(world: &mut crate::World, unit: u64, change: LinkUpdate) -> u
     first
 }
 
-fn update_links(unit: u64, change: LinkUpdate) -> u64 {
-    crate::world::game_hooks::with_world_mut(|world| update_links_in(world, unit, change))
+fn update_links(unit: u64, change: LinkUpdate) -> (u64, bool) {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let first = update_links_in(world, unit, change);
+        (first, matches!(change, LinkUpdate::Current) && auto_waypoint_in(world.goals(), first))
+    })
 }
 
 pub(crate) fn refresh_both(unit: u64) {
@@ -565,30 +617,26 @@ pub fn queued_goal(unit: u64, index: usize) -> u64 {
     with_queue(unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
 }
 
-/// `RefreshGoals()`: the current goal is the main queue's first; it.
-fn refresh_goals(unit: u64) -> u64 {
-    update_links(unit, LinkUpdate::Current)
-}
-
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)` (0x1fa2f5): the goal at the queue's front, the front goal kept
 /// (restarted at the unit's action) or else dropped with its leading automatic waypoints; on the main queue it is
 /// the current goal and, unless an automatic waypoint, the active one.
 pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn GoalWorld) {
-    let Some(front) = with_queue(unit, index, |q| q.goals.first().copied()) else { return };
-    if let Some(front) = front {
+    let check = if keep { QueueCheck::Keep } else { QueueCheck::Replace };
+    let Some(front) = queue_front(unit, index, check) else { return };
+    if let Some(mut front) = front {
         if keep {
-            let action =
-                goal_obj::with_world_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()));
-            goal_obj::set_path_attempts(front, 0, Some(action), None);
+            goal_obj::set_path_attempts(front.goal, 0, Some(front.action), None);
         } else {
-            if index < 1 {
+            if index == 0 {
                 crate::units::rec::with_unit_mut(unit, |u| u.complex.mActiveGoal = None);
             }
-            while is_auto_waypoint(queued_goal(unit, index)) {
-                pop_delete_unit_queue(unit, index, true, w);
-            }
-            if with_queue(unit, index, |q| !q.goals.is_empty()).unwrap_or(false) {
-                pop_delete_unit_queue(unit, index, true, w);
+            loop {
+                delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w);
+                if !front.automatic {
+                    break;
+                }
+                let Some(next) = queue_front(unit, index, QueueCheck::Replace).flatten() else { break };
+                front = next;
             }
         }
     }
@@ -653,20 +701,23 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 /// the main queue and the next goal starts when it suits the unit (every next one with `start_all`, else the first
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
-    let current =
-        crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
-    if is_auto_waypoint(current) && with_queue(unit, 0, |_| ()).is_some() {
+    if let Some(Front { goal: mut front, automatic: true, .. }) = queue_front(unit, 0, QueueCheck::Finished).flatten() {
         loop {
-            pop_delete_unit_queue(unit, 0, true, w);
-            let next = refresh_goals(unit);
+            delete_queued_goal(unit, 0, QueueEnd::Front(front), w);
+            let (next, auto) = update_links(unit, LinkUpdate::Current);
             if next == 0 {
                 break;
             }
-            let auto = is_auto_waypoint(next);
+            front = next;
             if start_all || !auto {
                 let suits = goal_obj::invoke(next, GoalAction::Suits, (unit, 0));
                 if suits != 0 {
                     goal_obj::invoke(next, GoalAction::Start, (unit, 0));
+                }
+                if auto {
+                    // Suits and Start may replace the queue.
+                    let Some(actual) = with_queue(unit, 0, |q| q.goal(0)).flatten() else { break };
+                    front = actual;
                 }
             }
             if !auto {
@@ -841,6 +892,63 @@ mod tests {
         assert_eq!(fake.log, ["delete 42"]);
         assert_eq!(queue_len(unit, 2), Some(0));
         crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+    }
+
+    #[test]
+    fn replacement_rechecks_the_queue_after_each_delete() {
+        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        let (unit, auto, old, replacement) = crate::world::game_hooks::with_world_mut(|w| {
+            let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let auto = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            w.goals_mut().get_mut(auto).unwrap().state = crate::world::goal::GoalKind::Location(EeUnitsLocationGoal {
+                auto_waypoint: true,
+                ..Default::default()
+            });
+            let old = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            let replacement = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            let u = w.units_mut().get_by_handle_mut(unit).unwrap();
+            u.push_owned_goal_queue(Box::new(queue(unit, &[auto.to_raw(), old.to_raw()])));
+            u.complex.mGoalState = Some(old);
+            u.complex.mActiveGoal = Some(old);
+            (unit, auto.to_raw(), old.to_raw(), replacement.to_raw())
+        });
+        // The linked goal is ordinary even though the front is automatic.
+        let mut fake = Fake::default();
+        drop_finished_goals(unit, false, &mut fake);
+        assert!(fake.log.is_empty());
+        struct Reentrant {
+            unit: u64,
+            deleted: Vec<u64>,
+        }
+        impl GoalWorld for Reentrant {
+            fn clone_goal(&mut self, _: u64) -> u64 {
+                unreachable!()
+            }
+            fn set_owner(&mut self, _: u64, unit: u64) {
+                assert_eq!(unit, self.unit);
+            }
+            fn delete(&mut self, goal: u64) {
+                self.deleted.push(goal);
+                with_queue(self.unit, 0, |q| {
+                    assert_eq!(q.goal(0), Some(goal));
+                    if self.deleted.len() == 1 {
+                        q.goals.insert(1, 0);
+                    }
+                })
+                .unwrap();
+            }
+        }
+        let mut host = Reentrant { unit, deleted: Vec::new() };
+        set_goal(unit, replacement, false, 0, &mut host);
+        assert_eq!(host.deleted, [auto]);
+        crate::world::game_hooks::with_world_mut(|w| {
+            let u = w.units_mut().remove_by_handle(unit).unwrap().unit;
+            assert_eq!(u.owned_goal_queue(0).unwrap().goals, [replacement, old]);
+            assert_eq!(u.complex.mActiveGoal.map(crate::ids::GoalId::to_raw), Some(replacement));
+            for goal in [auto, old, replacement] {
+                w.goals_mut().remove_raw(goal);
+            }
+        });
     }
 
     #[test]

@@ -305,17 +305,19 @@ mod game {
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
     /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
     pub fn refresh_path(unit: u64) {
-        let (path, count) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
             let path = u
                 .complex
                 .mActiveGroup
                 .and_then(|id| world.groups().get(id))
                 .map_or(0, |group| crate::units::group_obj::path_for_member(group, u.rts.mUnitID));
-            (path, u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len))
+            let pending = crate::ids::PathRequestId::from_raw(path)
+                .filter(|&id| world.path_requests.get(id).is_some_and(|request| !request.r.done));
+            (pending, u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len))
         })
         .unwrap_or_default();
-        let pending = path != 0 && crate::astar::request::with_request(path, |q| !q.r.done).unwrap_or(false);
-        let count = if pending {
+        let count = if let Some(request) = pending {
+            let path = request.to_raw();
             pm::call(PathCall::CompleteAutoPath { request: path });
             // Completion can replace or clear the path.
             with_list(unit, |l| l.len()).unwrap_or(0)

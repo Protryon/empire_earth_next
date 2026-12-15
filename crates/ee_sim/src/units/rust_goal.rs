@@ -1677,11 +1677,12 @@ impl BuildHost for OpHost<'_> {
     }
     fn friendly(&mut self, player: u64, unit: u64) -> bool {
         // the unit is the player's, or the player is not at war with its owner
-        read_unit(unit, |world, u| {
+        let (handle, id) = read_unit(unit, |world, u| {
             let owner = u.player_in(world).expect("a unit's player");
-            crate::world::PlayerView::from_world_handle(world, player)
-                .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
-        })
+            (owner.handle(), owner.id())
+        });
+        // The player may be staged during load and absent from the owned player slots.
+        read_player(player, |p| handle == p.handle() || p.enemy(id as usize) == 0)
     }
     fn in_cinematic(&mut self) -> bool {
         with_read(|t| crate::world::WorldView::global(t).is_some_and(|w| w.in_cinematic()))
