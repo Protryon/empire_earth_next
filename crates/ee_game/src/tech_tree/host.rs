@@ -132,6 +132,12 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
 
 #[derive(Debug)]
 pub struct Game;
+impl Game {
+    pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
+        ee_sim::tech::nodes::TreeWalk::new(self, ob::live_tree(tree))
+    }
+}
+
 impl TechGame for Game {
     #[cfg(test)]
     fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<ee_sim::ids::UnitId>) {

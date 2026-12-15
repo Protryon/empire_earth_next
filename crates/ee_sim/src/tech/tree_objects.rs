@@ -257,13 +257,6 @@ pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, 
     crate::tech::nodes::ee_tech_walk_epoch(game.as_ref(), op, tree, e, a, b, actor)
 }
 
-/// `tree->Walk(op, a, b, unit)`.
-pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: Option<crate::ids::UnitId>) {
-    let Some(tid) = TechTreeId::from_raw(t as u64) else { return };
-    let Some(game) = store::with(|s, _| s.tree(tid)?.game.clone()) else { return };
-    crate::tech::nodes::ee_tech_walk_tree(game.as_ref(), op, tid, a, b, unit)
-}
-
 /// Tree predicates use only the selected records, including in headless worlds.
 pub fn is_available(n: TechNodeId) -> bool {
     store::with(|s, _| {

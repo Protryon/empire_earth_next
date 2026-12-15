@@ -335,14 +335,7 @@ mod imp {
                     0
                 }
                 AppCmd::TechApplySaved(p) => {
-                    ee_sim::tech::nodes::ee_tech_walk_tree(
-                        &crate::tech_tree::host::Game,
-                        ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                        crate::tech_tree::objects::live_tree(p),
-                        i32::from(rec::g_fields().mLoadingSavedGame),
-                        1,
-                        None,
-                    );
+                    crate::tech_tree::host::Game.tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {

@@ -515,9 +515,9 @@ fn player_tree(player: i32) -> usize {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
 pub(crate) fn civh_research(player: i32, kind: i64) {
-    use ee_sim::tech::nodes::EeTechTreeOp;
-    // SAFETY: the player's live tree
-    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, None);
+    if let Some(id) = crate::tech_tree::objects::tree_id(player_tree(player)) {
+        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, id).research(kind as i32, None);
+    }
 }
 
 /// `tree->Get(id)` (its handle; 0: none).
