@@ -446,11 +446,43 @@ enum Retirement {
     Destroy(u8),
 }
 
+/// A stand-alone destructor hands off only the kind state. Deleting a whole
+/// goal may additionally free its slot now, or after reentrant callbacks.
+enum Removal {
+    State,
+    Goal,
+    Slot,
+}
+
+impl Removal {
+    fn apply(self, goal: u64) -> Retirement {
+        with_goals_mut(|goals| self.apply_in(goals, goal))
+    }
+    fn apply_in(self, goals: &mut Goals, goal: u64) -> Retirement {
+        match self {
+            Self::State => goals.take_kind_state(goal).map_or(Retirement::Complete, Retirement::Release),
+            Self::Goal => retire_in(goals, goal),
+            Self::Slot => {
+                goals.remove_raw(goal);
+                Retirement::Complete
+            }
+        }
+    }
+}
+
+pub(super) fn detach(goal: u64) -> Option<crate::world::GoalKind> {
+    match Removal::State.apply(goal) {
+        Retirement::Release(state) => Some(state),
+        Retirement::Complete => None,
+        Retirement::Destroy(_) => unreachable!("state removal cannot dispatch another destructor"),
+    }
+}
+
 fn retire_in(goals: &mut Goals, goal: u64) -> Retirement {
     use crate::units::{
         build::GOAL_BUILD_REPAIR,
         load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
-        rust_goal::{GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL},
+        rust_goal::{GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
     };
     use crate::world::GoalKind;
     let Some(record) = goals.get_raw_mut(goal) else {
@@ -463,6 +495,7 @@ fn retire_in(goals: &mut Goals, goal: u64) -> Retirement {
         }
         (GOAL_BUILD_REPAIR, GoalKind::Build(_))
         | (GOAL_LOAD_GARRISON | GOAL_LOAD_TRANSPORT, GoalKind::Load(_))
+        | (GOAL_UNLOAD_TRANSPORT, GoalKind::Unload(_))
         | (GOAL_CAST_CALAMITY, GoalKind::Calamity(_))
         | (GOAL_GATHER, GoalKind::Gather(_))
         | (GOAL_PATROL, GoalKind::Patrol(_)) => Retirement::Release(std::mem::take(&mut record.state)),
@@ -482,7 +515,7 @@ pub(crate) fn delete_goal(goal: u64) {
         return dealloc(goal);
     };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-    match with_goals_mut(|goals| retire_in(goals, goal)) {
+    match Removal::Goal.apply(goal) {
         Retirement::Complete => return,
         Retirement::Release(state) => {
             let mut h = OpHost(&host);
@@ -490,6 +523,7 @@ pub(crate) fn delete_goal(goal: u64) {
                 GoalKind::Build(b) => crate::units::build::release(b, &mut h),
                 GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
                 GoalKind::Load(l) => crate::units::load::release(l, &mut h),
+                GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
                 GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
                 GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
                 _ => unreachable!("only detached reference owners enter release"),
@@ -544,7 +578,7 @@ pub fn dealloc_in(w: &mut World, goal: u64) {
 /// Frees the goal object `goal` without its destroy.
 pub fn dealloc(goal: u64) {
     if goal != 0 {
-        with_goals_mut(|g| g.remove_raw(goal));
+        Removal::Slot.apply(goal);
     }
 }
 
@@ -628,6 +662,22 @@ mod tests {
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
             assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
         }
+    }
+
+    #[test]
+    fn standalone_destroy_detaches_unload_and_keeps_its_base_until_free() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let id = goals.alloc(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, false, 22);
+        goals.set_kind_state(id.to_raw(), GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(Removal::State.apply_in(&mut goals, id.to_raw()), Retirement::Release(GoalKind::Unload(_))));
+        let record = goals.get(id).unwrap();
+        assert!(matches!(&record.state, GoalKind::Empty));
+        assert_eq!(record.creation_time, 22);
+        goals.set_kind_state(id.to_raw(), GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(Removal::Goal.apply_in(&mut goals, id.to_raw()), Retirement::Release(GoalKind::Unload(_))));
+        Removal::Slot.apply_in(&mut goals, id.to_raw());
+        assert!(goals.get(id).is_none());
     }
 
     #[test]

@@ -163,10 +163,10 @@ fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
 }
 
 fn forget(goal: u64) -> Gather {
-    with_goals_mut(|goals| match goals.take_kind_state(goal) {
+    match crate::units::goal_obj::detach(goal) {
         Some(GoalKind::Gather(g)) => g,
         _ => Gather::empty(),
-    })
+    }
 }
 
 /// `GetGatherResource()`, `GetGatherStorage()`, `IsGathering()` of a gather goal (zeros for another goal).

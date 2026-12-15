@@ -139,7 +139,7 @@ pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
 }
 
 fn remove(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    crate::units::goal_obj::detach(goal);
 }
 
 /// The location goal's host calls beyond the common ones.
