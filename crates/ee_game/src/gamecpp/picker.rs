@@ -55,10 +55,9 @@ impl Drop for PickGuard {
 }
 
 /// EEUnitPicker::Contains: search the active entries from the last one.
-pub fn contains(unit: P) -> bool {
-    let id = super::unit_id(unit);
+pub fn contains(id: u32) -> bool {
     let picker = unit_picker();
-    picker.entries[..picker.count as usize].iter().rev().any(|entry| i64::from(entry.unit_id) == id)
+    picker.entries[..picker.count as usize].iter().rev().any(|entry| entry.unit_id == id)
 }
 
 /// Picks a unit from `gUnitPicker` at screen point `at`.
