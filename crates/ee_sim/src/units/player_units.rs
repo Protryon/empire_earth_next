@@ -334,7 +334,7 @@ impl UnitQuery {
     /// Resolve the owner, current viewer and live group under the same read.
     /// Queue panel notifications only after the group borrow is gone.
     #[cfg(not(test))]
-    pub(crate) fn locally_selected(self) -> bool {
+    pub(crate) fn selected_panel_owner(self) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
         self.read(|world, unit| {
             let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
             let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
@@ -342,10 +342,9 @@ impl UnitQuery {
                 return None;
             }
             let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
-            Some(world.groups().get_raw(group as u64)?.units.contains(&unit))
+            world.groups().get_raw(group as u64)?.units.contains(&unit).then(|| world.shared.clone())
         })
         .flatten()
-        .unwrap_or(false)
     }
 
     pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {

@@ -1434,12 +1434,12 @@ pub trait UcHost {
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (location, scale, model, frame, built) = crate::units::rec::with_unit(unit, |u| {
-            let m = &u.physical_model;
-            (m.location, m.scale, m.model, m.frame, m.built_volumes)
-        })
-        .expect("live sound unit");
-        let shared = crate::world::game_hooks::shared();
+        let (location, scale, model, frame, built, shared) =
+            crate::units::rec::with_unit_and_class(unit, |world, u, _| {
+                let m = &u.physical_model;
+                (m.location, m.scale, m.model, m.frame, m.built_volumes, world.shared.clone())
+            })
+            .expect("live sound unit");
         let (viewport, ortho) = shared.camera.projection();
         match built {
             Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
@@ -1466,11 +1466,11 @@ pub trait UcHost {
         panic!("unexpected range query on {unit} for {target}");
     }
     fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
-        let graphic = crate::units::rec::with_unit_class(unit, |_, c| c.links.mHealEffect.raw() as u64)?;
-        if graphic == 0 {
-            return None;
-        }
-        let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
+        let (graphic, effects) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+            let graphic = class?.links.mHealEffect.raw() as u64;
+            (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone()))
+        })??;
+        let fields = effects.active_fields(graphic).unwrap_or_default();
         Some((graphic, fields.mKind as u32))
     }
     fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
@@ -1490,8 +1490,8 @@ pub trait UcHost {
     fn refresh_active_group(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            if crate::units::player_units::UnitQuery::Unit(unit).locally_selected() {
-                crate::world::game_hooks::shared().ui.reset_panel();
+            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit).selected_panel_owner() {
+                owner.ui.reset_panel();
             }
         }
         #[cfg(test)]

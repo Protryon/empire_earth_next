@@ -274,8 +274,8 @@ mod live {
 
     fn leave_airport(id: u32) {
         airport(id, false);
-        if units::player_units::UnitQuery::ComplexById(id).locally_selected() {
-            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(owner) = units::player_units::UnitQuery::ComplexById(id).selected_panel_owner() {
+            if let Some(ui) = owner.ui.current() {
                 ui.icon_bar_once();
             }
         }
