@@ -44,6 +44,16 @@ pub fn class_flies_over(class: u64) -> bool {
     crate::units::rec::with_class(class, |c| flies_over(c.category() as usize, c.domains())).unwrap_or(false)
 }
 
+/// Aircraft require air traffic control and exclude building classes.
+pub fn is_aircraft(c: &crate::world::UnitClass) -> bool {
+    use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
+    let category = c.fields.mCategory;
+    c.fields.mAirTrafficType != 0
+        && category != kUnitCategoryNavalBuilding as u32
+        && category != kUnitCategorySpaceBuilding as u32
+        && !is_land_building(category as usize)
+}
+
 pub fn class_is_land_building(class: u64) -> bool {
     crate::units::rec::with_class(class, |c| is_land_building(c.category() as usize)).unwrap_or(false)
 }

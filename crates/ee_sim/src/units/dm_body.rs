@@ -501,7 +501,7 @@ pub mod game {
             }
         }
     }
-    use crate::units::dm_dop::{ImageRecord, Links};
+    use crate::units::dm_dop::{ImageRecord, LinkedImage, Links};
     impl ImageRecord for Game {
         fn write_flag(&mut self, flag: bool) -> i64 {
             i64::from(self.saved.as_mut().unwrap().write_flag(flag))
@@ -522,23 +522,23 @@ pub mod game {
             let model = crate::units::host_fwd::unit_stats_model(unit);
             crate::units::upgrade_media::object_media(model as usize, load);
         }
-        fn update(&mut self, image: u64, links: Links) {
+        fn update(&mut self, image: u64, links: Links) -> LinkedImage {
             use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
-            let Some(id) = crate::units::obj_fields::doppelganger_id(image) else { return };
+            let Some(id) = crate::units::obj_fields::doppelganger_id(image) else { return LinkedImage::default() };
             crate::world::game_hooks::with_world_mut(|w| {
                 let tile = links.tile.map(|t| if t == 0 { None } else { w.map()?.array_index_of_handle(t) });
-                if let Some(d) = w.doppelganger_mut(id) {
-                    if let Some(unit) = links.unit {
-                        d.base.mUnit = UnitPtrHandle::from_raw(unit as usize)
-                    }
-                    if let Some(player) = links.player {
-                        d.base.mPlayer = HumanPlayerHandle::from_raw(player as usize)
-                    }
-                    if let Some(tile) = tile {
-                        d.base.mTile = tile
-                    }
+                let Some(d) = w.doppelganger_mut(id) else { return LinkedImage::default() };
+                if let Some(unit) = links.unit {
+                    d.base.mUnit = UnitPtrHandle::from_raw(unit as usize)
                 }
-            });
+                if let Some(player) = links.player {
+                    d.base.mPlayer = HumanPlayerHandle::from_raw(player as usize)
+                }
+                if let Some(tile) = tile {
+                    d.base.mTile = tile
+                }
+                LinkedImage { unit: d.base.mUnit.raw() as u64, complex: d.base.mIsComplex.then_some(d.complex) }
+            })
         }
     }
 }

@@ -33,7 +33,7 @@ struct World {
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
-    slot_reads: usize,
+    slot_reads: std::cell::Cell<usize>,
     lists: BTreeMap<(u64, GroupList), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
@@ -89,11 +89,28 @@ impl GroupRecords for World {
     fn player_upgrades(&self, _player: u64) -> &[u64] {
         &[0, 0x900]
     }
+    fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
+        self.slot_reads.set(self.slot_reads.get() + 1);
+        PlayerGroupSlots {
+            active: self.selections[0],
+            selected: self.selections[1],
+            hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().unwrap_or(0xdead)),
+        }
+    }
+    fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
+        self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
     }
     fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
         self.upgrade_values
+    }
+    fn member_by_id(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
+    }
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units.contains_key(&unit)
     }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
@@ -119,12 +136,6 @@ impl GroupHost for World {
         if let Some(u) = self.units.get_mut(&unit) {
             u.active_group = group;
         }
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        self.units.iter().find(|(_, u)| u.id as i64 == id).map_or(0, |(&h, _)| h)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        self.units.contains_key(&unit)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
@@ -195,22 +206,11 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
-        self.slot_reads += 1;
-        PlayerGroupSlots {
-            active: self.selections[0],
-            selected: self.selections[1],
-            hot_keys: std::array::from_fn(|i| self.player_group(player, i as i64)),
-        }
-    }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
     fn player_id(&mut self, player: u64) -> u32 {
         (player >> 8) as u32
-    }
-    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
-        self.lists.get(&(player, list)).cloned().unwrap_or_default()
     }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
@@ -480,6 +480,9 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.u(a).active_group, g2 as u64);
         assert_eq!(references(g), 2);
         assert_eq!(active_group_of(&mut w, PLAYER, c), g as u64);
+        w.lists.insert((PLAYER, GroupList::Pending), vec![g2 as u64, 0]);
+        assert_eq!(active_group_of(&mut w, PLAYER, a), g2 as u64);
+        w.lists.remove(&(PLAYER, GroupList::Pending));
         // the goal, the destinations, the finish
         set_goal(&mut w, g, 0xaa, true);
         assert!(
@@ -667,14 +670,14 @@ fn the_players_groups_finish_release_and_validate() {
         w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 1);
+        assert_eq!(w.slot_reads.get(), 1);
         assert_eq!(len(busy), 0);
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
         assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
         release_others(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 2);
+        assert_eq!(w.slot_reads.get(), 2);
     }
     assert_eq!(w.refs(a), 0);
     assert!(w.inspect(|world, _| world.formations.is_empty()), "every group released its formation");
@@ -682,7 +685,7 @@ fn the_players_groups_finish_release_and_validate() {
 
 impl crate::units::selection::SelectionHost for World {
     fn player_unit(&mut self, _player: u64, id: i64) -> u64 {
-        self.world_unit(id)
+        self.member_by_id(id as u32)
     }
     fn selectable(&mut self, _unit: u64) -> bool {
         true
@@ -1095,28 +1098,33 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         self.answer("has_camouflage") != 0
     }
-    fn camouflage_set(&mut self, _player: u64) -> u64 {
+    fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body camouflage_set 0x0 0 0".to_owned());
-        self.answer("camouflage_set") as u64
-    }
-    fn camouflage_target(&mut self, _: u64, _: u64, unit: u64, on: bool) -> Option<u64> {
-        let complex = self.complex_of(unit);
-        if complex == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
-            return None;
+        if self.answer("camouflage_set") == 0 {
+            return;
         }
-        Some(complex)
-    }
-    fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
-        self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
-    }
-    fn cloakable_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
-    }
-    fn cloaked_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
-    }
-    fn clear_u32c(&mut self, unit: u64) {
-        self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+        let mut previous = 0;
+        loop {
+            previous = self.next_player_unit(player, previous);
+            if previous == 0 {
+                break;
+            }
+            let unit = self.complex_of(previous);
+            if unit == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
+                continue;
+            }
+            let timer = if on {
+                self.world_long(crate::units::player_body::WORLD_CAMOUFLAGE_TIMING) as u32
+            } else {
+                self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
+                self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
+                0
+            };
+            self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
+            if !on {
+                self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+            }
+        }
     }
     fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
         self.log.push(format!("body tile_x {:#x} 0 0", unit));
@@ -1709,5 +1717,30 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     show_selection_areas(&mut w, g);
     show_selection_areas(&mut w, g);
     assert_eq!(&w.log[1..], ["clear outlines"]);
+    dereference(&mut w, g);
+}
+
+#[test]
+fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_departed_units() {
+    let mut w = World::default();
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    for index in 1..=6 {
+        let u = w.unit(index, if index == 1 { 0x8000_0001 } else { index as u32 }, 7, 0);
+        if index != 5 {
+            add(&mut w, g, u);
+        }
+    }
+    w.u(2).hit_points = 0;
+    w.u(3).disabled = true;
+    w.u(4).has_tile = false;
+    let request =
+        PathRequest { path: 13, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
+    w.paths.insert(13, Path { done: true, refs: 1, ..Default::default() });
+    crate::world::game_hooks::with_world_mut(|world| {
+        world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(1, request);
+    });
+    move_along_found_paths(&mut w, g);
+    assert_eq!(w.paths[&13].refs, 0);
+    assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
 }

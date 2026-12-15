@@ -47,18 +47,18 @@ impl UpgradeSource {
     }
 }
 
-impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<C> {
+impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<'_, C> {
     fn loading(&mut self) -> bool {
-        crate::units::rec::loading_saved_game()
+        self.scene.view.is_some_and(|w| w.loading_saved_game())
     }
     fn player(&mut self, index: i32) -> u64 {
-        crate::scenario::world_views::player_handle(i64::from(index)).unwrap_or_default()
+        self.scene.player(index as usize).unwrap_or_default()
     }
     fn player_id(&mut self, player: u64) -> u32 {
         crate::units::host_fwd::player_id_of(player)
     }
     fn current_player(&mut self) -> u64 {
-        crate::units::cu_view::current_player().unwrap_or_default()
+        self.scene.view.and_then(|v| v.current_player()).map_or(0, |p| p.handle())
     }
     fn class_info(&mut self, index: u32) -> Option<EventClass> {
         crate::scenario::world_views::read_world(|w| w.unit_classes().at(index as usize).map(EventClass::from))
@@ -68,10 +68,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     }
     fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
         StatsHandle::from_u64(crate::units::player_upgrades::at(player, index))
-    }
-    fn upgrade_class(&mut self, upgrade: Option<StatsHandle>) -> Option<EventClass> {
-        UpgradeSource::Handle(upgrade?)
-            .read(|world, _, u| u.class_id().and_then(|id| world.class(id)).map(EventClass::from))?
     }
     fn unit_state(&mut self, unit: u64) -> EventUnit {
         crate::scenario::world_views::read_world(|w| EventUnit::read(w, unit))
@@ -205,19 +201,25 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn set_contains(&mut self, set: u32, unit_type: u32) -> bool {
         crate::scenario::world_views::read_world(|w| crate::app::unit_sets::contains_in(w, set as usize, unit_type))
     }
-    fn variant_factor(&mut self, unit_type: u32) -> f32 {
-        crate::scenario::world_views::read_world(|w| crate::units::player_civ::variant_factor(w, unit_type))
+    fn change_max_hp(
+        &mut self,
+        upgrade: Option<StatsHandle>,
+        base: i32,
+        values: &crate::tech::effects::EeTechEffectValues,
+    ) -> (u32, i32) {
+        let handle = StatsHandle::opt_u64(upgrade);
+        crate::scenario::world_views::write_world(|world| {
+            let unit_type = world
+                .upgrade(handle)
+                .and_then(|u| u.class_id())
+                .and_then(|id| world.class(id))
+                .map_or(0, |c| c.fields.mUnitType);
+            let factor = crate::units::player_civ::variant_factor(world, unit_type);
+            change_max_hp(world.upgrade_mut(handle).map(|u| &mut u.fields), base, factor, values)
+        })
     }
-    fn copy_levels(&mut self, from: Option<StatsHandle>, to: Option<StatsHandle>) {
-        if let Some(levels) = from.and_then(|h| UpgradeSource::Handle(h).read(|_, _, u| u.levels)) {
-            crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(
-                StatsHandle::opt_u64(to),
-                |upgrade, classes| {
-                    let mut target = crate::units::improvement::Record { upgrade, classes, file: () };
-                    crate::units::improvement::copy_levels_to(&mut target, &levels);
-                },
-            );
-        }
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
+        crate::scenario::world_views::write_world(|world| convert_levels(world, source, to))
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         crate::units::uu_body::replace_queued_technology(

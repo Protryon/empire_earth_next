@@ -83,40 +83,18 @@ fn capture(t: &DamageTables, rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: 
     }
 }
 
-/// [`load_damage_table`] operating directly on `w`.
-pub fn load_damage_table_in(
-    w: &mut crate::World,
-    rows: &[[i32; DAMAGE_COLUMNS]],
-    scale: f32,
-    twin1: f32,
-    twin2: f32,
-) -> u32 {
+/// Build and capture before taking the world lock. Capture may call the game.
+pub fn prepare_damage_tables(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) -> DamageTables {
     let tables = DamageTables::build(rows, scale, twin1, twin2);
     capture(&tables, rows, scale, twin1, twin2);
-    let n = tables.rows() as u32;
-    w.damage_tables = Some(tables);
-    n
+    tables
 }
 
-/// Loads the tables from `rows` of percentages (replacing any loaded ones); returns the row count.
-pub fn load_damage_table(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) -> u32 {
-    let tables = DamageTables::build(rows, scale, twin1, twin2);
-    capture(&tables, rows, scale, twin1, twin2);
-    let n = tables.rows() as u32;
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.damage_tables = Some(tables);
-    });
-    n
-}
-
-/// [`ee_combat_damage_table_clear`] operating directly on `w`.
-pub fn clear_in(w: &mut crate::World) {
-    w.damage_tables = None;
-}
-
-/// Frees the tables (`ClearDamageTables`). Every row pointer handed out before is invalid afterwards.
-pub fn ee_combat_damage_table_clear() {
-    crate::world::game_hooks::with_world_mut(clear_in);
+/// Publish all three tables together. Passing None at the start of a load
+/// discards the previous table even if the new database read fails.
+pub fn replace_damage_tables(next: Option<DamageTables>) {
+    let previous = crate::world::game_hooks::with_world_mut(|world| std::mem::replace(&mut world.damage_tables, next));
+    drop(previous);
 }
 
 /// [`ee_combat_damage_table_rows`] operating directly on `w`.
@@ -185,14 +163,19 @@ mod tests {
     #[test]
     fn the_c_tables_load_hand_out_stable_rows_and_clear() {
         let rows = rows();
-        let n = load_damage_table(&rows, 0.01, 0.5, 2.0);
-        assert_eq!(n, 3);
+        let tables = prepare_damage_tables(&rows, 0.01, 0.5, 2.0);
+        assert_eq!(tables.rows(), 3);
+        replace_damage_tables(Some(tables));
         assert_eq!(ee_combat_damage_table_rows(), 3);
         let row = damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).expect("row in range");
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
         assert_eq!(ee_combat_damage_factor(2, 7), rows[2][7] as f32 * 0.01);
         assert!(damage_table_row(0, 3).is_none());
-        ee_combat_damage_table_clear();
+        replace_damage_tables(Some(prepare_damage_tables(&rows[..1], 0.01, 0.5, 2.0)));
+        assert_eq!(ee_combat_damage_table_rows(), 1);
+        assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
+        assert!(damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());
+        replace_damage_tables(None);
         assert_eq!(ee_combat_damage_table_rows(), 0);
         assert_eq!(ee_combat_damage_factor(2, 7), 0.0);
     }

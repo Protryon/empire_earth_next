@@ -41,6 +41,7 @@ pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
 #[cfg(test)]
 use crate::units::player_save::EeUnitsPlayerSaved;
+#[cfg(test)]
 use crate::units::player_stats::EeUnitsPlayerStats;
 use crate::units::save_prim::SaveIo;
 
@@ -432,6 +433,17 @@ pub trait PlayerHost {
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit)))
+    }
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        let mut units = Vec::new();
+        let mut previous = 0;
+        while let Some((x, u)) = self.next_unit_info(previous) {
+            previous = x;
+            if u.unit_type == unit_type {
+                units.push((x, u));
+            }
+        }
+        units
     }
 }
 
@@ -1096,11 +1108,11 @@ pub fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player:
     crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f))
 }
 
-/// `EEPlayerRefs(player)`: the player, the registered host and its statistics' series (None before a player was made).
+/// The player and its registered host. Resolve the live statistics only when
+/// requested, so constructing a host context never retains a world pointer to them.
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
     let host = PLAYER_HOST.get().copied()?;
-    let stats = with_player(player, |pl| pl.statistics.mStats.as_ptr().cast_const()).unwrap_or(std::ptr::null());
-    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host, stats })
+    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host })
 }
 
 /// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
@@ -1109,12 +1121,11 @@ pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
     refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
 }
 
-/// What a call needs: the player (the host's context), the host and the statistics.
+/// The player handle and the registered game services.
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
     pub host: &'static dyn PlayerServices,
-    pub stats: *const EeUnitsPlayerStats,
 }
 
 /// A query copies its result from a borrowed simulation world. A result
@@ -1178,6 +1189,9 @@ impl PlayerHost for EeUnitsPlayerRefs {
 
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping()
+    }
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        self.read(super::player_units::ImprovedUnits(unit_type))
     }
 
     #[cfg(not(test))]

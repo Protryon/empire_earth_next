@@ -9,6 +9,8 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 use std::ffi::c_void;
 
 #[cfg(not(test))]
@@ -175,15 +177,39 @@ pub fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i3
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
 #[cfg(not(test))]
 pub fn detach_unit(player: u64, unit: u64) {
-    match kind_of(player) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_detach_unit(unit),
-        _ => {
-            crate::units::rec::with_unit_mut(unit, |u| {
-                if !u.complex.mIsDetachedFromAI {
-                    u.complex.mIsDetachedFromAI = true;
-                }
-            });
+    super::player_native::PlayerEdit::Detach { player, unit }.apply();
+}
+
+pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
+    let computer = world.player_by_handle(player).is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Computer);
+    let Some(unit) = super::rec::unit_mut_in(world, unit) else { return };
+    if computer {
+        if unit.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            crate::cp::player_ops::detach_unit(&mut unit.complex);
         }
+    } else {
+        unit.complex.mIsDetachedFromAI = true;
+    }
+}
+
+#[test]
+fn only_computer_owned_complex_units_enter_the_detached_state() {
+    let mut w = crate::World::new();
+    for (kind, complex, detached, expected) in [
+        (EeUnitsPlayerKindTag::Human, true, true, 45),
+        (EeUnitsPlayerKindTag::Computer, false, false, 45),
+        (EeUnitsPlayerKindTag::Computer, true, true, 290008),
+    ] {
+        let mut p = Box::new(crate::world::Player::new());
+        p.kind.mKind = kind;
+        let player = w.register_unplaced_player(p);
+        let mut unit = Box::new(crate::world::unit::Unit::new(complex));
+        unit.rts.mObjectKind.mValue = if complex { super::kinds::EE_OBJECT_COMPLEX_UNIT } else { 0 };
+        unit.complex.mAIState = 45;
+        let (id, handle) = w.units_mut().insert(unit, false);
+        detach_in(&mut w, player, handle);
+        let c = &w.units().get(id).unwrap().complex;
+        assert_eq!((c.mIsDetachedFromAI, c.mAIState), (detached, expected));
     }
 }
 
@@ -336,11 +362,9 @@ pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
 /// `UnitGoalDone(unit)`.
 #[cfg(not(test))]
 pub fn unit_goal_done(p: u64, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
-        _ => {
-            crate::units::player_rest::unit_goal_done(&mut crate::units::player_rest::game::Game, unit);
-        }
+    use super::player_rest::{self, GoalFinish};
+    if let GoalFinish::Computer = player_rest::unit_goal_done(&mut player_rest::game::Game, p, unit) {
+        cp::ee_cp_pl_unit_goal_done(p, unit);
     }
 }
 

@@ -648,14 +648,6 @@ impl<'t> UnitView<'t> {
     pub fn launcher_class_id(&self) -> Option<crate::ids::ClassId> {
         self.complex_fields().mLauncherClass
     }
-    /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
-    /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
-    pub fn launcher_class_handle(&self) -> u64 {
-        self.complex_fields()
-            .mLauncherClass
-            .and_then(|cid| crate::world::unit_class::class_handle_at(cid.index()))
-            .unwrap_or(0)
-    }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
         self.complex_fields().mPatrolGroup
     }

@@ -315,13 +315,17 @@ const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeMan
 
 pub(crate) fn show_dialog() {
     #[cfg(not(test))]
-    ee_sim::scenario::round::show_dialog(&mut crate::gamecpp::world::direct::scenario_host());
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+        ee_sim::scenario::round::show_dialog(host)
+    });
     #[cfg(test)]
     panic!("no world in the tests");
 }
 fn scenario_replace_unit(old: i32, new: i32) {
     #[cfg(not(test))]
-    ee_sim::scenario::cinematic::replace_unit(&mut crate::gamecpp::world::direct::scenario_host(), old, new);
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+        ee_sim::scenario::cinematic::replace_unit(host, old, new)
+    });
     #[cfg(test)]
     panic!("no world in the tests ({old}, {new})");
 }
@@ -1054,19 +1058,16 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
             unit = hp(O::UnitNext, unit, &[]);
         }
     }
-    for i in 0..num_players() {
-        let player = player_at(i);
-        if flags & 0x200 != 0 {
-            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| groups.checksum())
-                .expect("live player in synchronization checksum");
+    if flags & (0x200 | 0x40) != 0 {
+        for i in 0..num_players() {
+            let player = player_at(i);
+            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
+                let selection = if flags & 0x200 != 0 { groups.checksum() } else { 0 };
+                let traffic = if flags & 0x40 != 0 { groups.air_traffic_checksum() } else { 0 };
+                selection.wrapping_add(traffic)
+            })
+            .expect("live player in synchronization checksum");
             sum = sum.wrapping_add(contribution);
-        }
-        if flags & 0x40 == 0 {
-            continue;
-        }
-        for k in 0..4 {
-            let atc = objects(player).mAirTraffic[k].map_or(0, ee_sim::units::atc::ee_units_atc_checksum);
-            add(&mut sum, atc as i64);
         }
     }
     let r = p;
@@ -1195,14 +1196,18 @@ pub fn ticks_done() -> Option<u64> {
     (physics != 0).then(|| get!(physics, mNumTicksDone) as u64)
 }
 
-fn scenario_id() -> ee_sim::ids::ScenarioManagerId {
-    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
+fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
+    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
         .expect("live scenario manager")
 }
 
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
-fn with_scenario<R>(f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    ee_sim::scenario::store::with_manager_mut(scenario_id(), |mgr| f(&mut mgr.fields)).expect("live scenario manager")
+fn with_scenario<R>(
+    view: WorldView<'_>,
+    f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
+) -> R {
+    ee_sim::scenario::store::with_manager_mut(scenario_id(view), |mgr| f(&mut mgr.fields))
+        .expect("live scenario manager")
 }
 
 /// The world's live effect manager (its Rust object is the first member).
@@ -1309,19 +1314,19 @@ fn finish_tick<'t>(p: P, token: &'t ee_sim::world::WorldRead, view: WorldView<'t
     }
     let mut result = 0;
     if !view.in_cinematic() {
-        result = with_scenario(|s| s.mGameResult) as i64;
+        result = with_scenario(view, |s| s.mGameResult) as i64;
     }
     #[cfg(not(test))]
     {
-        let manager = scenario_id();
+        let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty);
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty, view);
     }
-    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
+    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
         new_result = crate::gamecpp::game_over::result(token, view) as i32 as i64;
         if new_result != 0 {
-            with_scenario(|s| s.mGameResult = new_result as i32);
+            with_scenario(view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1);
         }
     } else if result == 0 {
@@ -1362,7 +1367,7 @@ fn finish_tick<'t>(p: P, token: &'t ee_sim::world::WorldRead, view: WorldView<'t
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
-        || with_scenario(|s| s.mIsShowingDialog)
+        || with_scenario(view, |s| s.mIsShowingDialog)
     {
         return;
     }
@@ -1577,9 +1582,12 @@ fn swap_unit(old: P, new: P) {
         old as u64,
         new as u64,
     );
-    let [old_id, new_id] = crate::gamecpp::records::with_units(|units| {
-        [old, new].map(|handle| units.get_by_handle(handle as u64).expect("live swap unit").rts.mUnitID as i32)
-    });
+    let (old_id, new_id) =
+        crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(old), |world, before| {
+            let after = world.units().get_by_handle(new as u64)?;
+            Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
+        })
+        .expect("live swap units");
     scenario_replace_unit(old_id, new_id);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }

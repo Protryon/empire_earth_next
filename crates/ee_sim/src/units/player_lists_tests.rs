@@ -213,7 +213,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         assert_eq!(view.list(PlayerList::Towns), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
-    let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);
+    let center_x = |index| with_player_town(Roster::Player(player), index, |area| area.hull_center.x);
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);

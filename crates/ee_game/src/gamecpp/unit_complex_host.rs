@@ -5,25 +5,33 @@
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::CppFile;
 
-use crate::gamecpp::records::{self as rec};
-
 fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
     CppFile(spec.cast()).as_file_mut().write_bytes(s);
 }
 
 pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec) {
-    let handles = rec::with_units(ee_sim::world::unit::Units::pooled_handles);
+    // Capture names and action kinds before writing to the filesystem.
+    let leaks = crate::sim_world::with_world(|world| {
+        let units = world.units();
+        units
+            .pooled_handles()
+            .into_iter()
+            .rev()
+            .filter_map(|handle| {
+                let u = units.get_by_handle(handle)?;
+                let cname = u
+                    .unit
+                    .mUnitClass
+                    .and_then(|id| world.class(id))
+                    .map(|c| c.name_str().to_owned())
+                    .unwrap_or_default();
+                let command = ee_sim::units::script::command_kind(world, u.complex.mCommand);
+                Some((u.rts.mTileX, u.rts.mTileY, u.rts.mUnitID, command, u.complex.mGrowth, cname))
+            })
+            .collect::<Vec<_>>()
+    });
     write_fs_str(file, b"\n\n**********LEAKED UNITS*********\n\n");
-    for handle in handles.into_iter().rev() {
-        let lu = handle as usize;
-        let Some((x, y, id, cmd, growth)) = rec::try_with_unit(lu, |unit| {
-            (unit.rts.mTileX, unit.rts.mTileY, unit.rts.mUnitID, unit.complex.mCommand, unit.complex.mGrowth)
-        }) else {
-            continue;
-        };
-        let cname = rec::try_with_unit_class(lu, |class| class.name_str().to_owned()).unwrap_or_default();
-        let cmd_type =
-            ee_sim::units::script::action_kind(ee_sim::ids::ActionHandle::opt_raw(cmd) as u64).unwrap_or_default();
+    for (x, y, id, cmd_type, growth, cname) in leaks {
         let raw = ee_sim::units::script::action_name(cmd_type);
         let aname = String::from_utf8_lossy(raw.strip_suffix(b"\0").unwrap_or(raw));
         let line = format!(

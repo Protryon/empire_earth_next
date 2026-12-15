@@ -75,7 +75,7 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             out.values.push(bonus.to_bits() as i64);
             level.is_some() as i64
         }
-        EE_SCREENS_CBW_EXTRA_COST => civ::with_tables(|t| t.extra_cost(a as u32)) as i64,
+        EE_SCREENS_CBW_EXTRA_COST | EE_SCREENS_CBW_C_EXTRA_COST => civ::with_tables(|t| t.extra_cost(a as u32)) as i64,
         EE_SCREENS_CBW_CATEGORY_NAME_ID => {
             let id = civ::with_tables(|t| t.category(a as u32).map(|category| category.mNameID));
             out.values.push(id.unwrap_or(0) as i64);
@@ -99,7 +99,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         }
         // the civilization's cost members (ee/EECivilization.h: the manager's tables, its purchased upgrades)
         EE_SCREENS_CBW_C_BASE_COST => ee_sim::tech::civilization::ee_tech_civ_base_cost(a as u32) as i32 as i64,
-        EE_SCREENS_CBW_C_EXTRA_COST => civ::ee_tech_civ_extra_cost(a as u32) as i64,
         EE_SCREENS_CBW_C_COMPUTE => (a as i32).wrapping_add((b as i32).wrapping_mul(cc as i32)) as i64,
         EE_SCREENS_CBW_C_COUNT => {
             let list: Vec<u32> = (0..c.cbh_civ_purchased_count(p)).map(|i| c.cbh_civ_purchased(p, i)).collect();

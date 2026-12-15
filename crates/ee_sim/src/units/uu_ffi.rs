@@ -320,11 +320,15 @@ pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) ->
 
 /// `EECanStandOn` (8).
 pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
+    u8::from(stand_check([x, y], unit, || uu::can_stand_on(&mut Game, [x, y], unit)))
+}
+
+pub(super) fn stand_check([x, y]: Tile, unit: u64, check: impl FnOnce() -> bool) -> bool {
     let n = Note::begin(8);
     n.i(x.into()).i(y.into()).u(unit);
-    let r = uu::can_stand_on(&mut Game, [x, y], unit);
+    let r = check();
     n.b(r);
-    u8::from(r)
+    r
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).

@@ -57,24 +57,17 @@ impl Default for Series {
 
 use crate::wide_text::WideText;
 
-crate::units::player_objects::define_player_handle! {
-    /// `Send`-safe opaque handle to [`EeUnitsPlayerStats`].
-    PlayerStatsHandle => EeUnitsPlayerStats;
-}
-
-/// `EEPlayerStatistics`'s members: the 31 series (Rust's), the end time and the name (saved).
+/// End time and name metadata. The series are owned directly by `Player::stats_store`.
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
-    pub mStats: PlayerStatsHandle,
     pub mEndTime: u32,
     pub mName: WideText,
 }
 
 impl Default for EeUnitsPlayerStatistics {
-    /// no series, a null name handle (the test fakes' state; the constructor makes them)
     fn default() -> Self {
-        EeUnitsPlayerStatistics { mStats: PlayerStatsHandle::NONE, mEndTime: 0, mName: WideText::null() }
+        EeUnitsPlayerStatistics { mEndTime: 0, mName: WideText::null() }
     }
 }
 
@@ -268,42 +261,35 @@ impl Tribute {
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 
-    /// Release the player's record before consulting editor state for the statistics series.
+    /// Update the lifetime total even when gameplay statistics are suppressed.
     #[cfg(not(test))]
     pub fn record(self, player: u64, received: bool) {
-        crate::units::player::with_player_mut(player, |pl| self.credit(&mut pl.saved.mTributes, received));
-        series(player, 0x11 + i32::from(received)).raise(self.amount);
+        series(player, 0x11 + i32::from(received)).write(SeriesChange::Tribute(self, received));
     }
 }
 
-/// Session state sampled after unit changes. An editor outside gameplay
-/// commits placements immediately and suppresses gameplay statistics.
-#[cfg(not(test))]
-#[derive(Default)]
-pub(super) struct Activity {
-    time: i64,
-    loading: bool,
-    active: bool,
+enum SeriesChange {
+    Set(u32),
+    Raise(u32),
+    Lower(u32),
+    Tribute(Tribute, bool),
 }
-#[cfg(not(test))]
-impl Activity {
-    pub(super) fn current() -> Self {
-        if !crate::world::game_hooks::is_installed() {
-            return Self::default();
+
+impl SeriesChange {
+    fn record(self, pl: &mut crate::world::Player, index: usize, time: u32, flags: u32) {
+        let stats = &mut pl.stats_store;
+        match self {
+            Self::Set(value) => stats.set(index, value, time, flags),
+            Self::Raise(amount) => stats.raise(index, amount, time, flags),
+            Self::Lower(amount) => stats.lower(index, amount, time, flags),
+            Self::Tribute(transfer, received) => {
+                transfer.credit(&mut pl.saved.mTributes, received);
+                stats.raise(index, transfer.amount as u32, time, flags);
+            }
         }
-        crate::units::rec::with_read(|t| {
-            crate::world::WorldView::global(t)
-                .map(|w| Self { time: w.game_time(), loading: w.loading_saved_game(), active: w.game_screen_active() })
-                .unwrap_or_default()
-        })
-    }
-    pub(super) fn editing(&self) -> bool {
-        crate::world::game_hooks::shared().editor.in_editor() && !self.active
     }
 }
 
-/// One statistic on a live player. Sample the time and recording gates before
-/// borrowing the player. The read/modify/write of a counter is one transaction.
 #[cfg(not(test))]
 pub struct PlayerSeries {
     player: u64,
@@ -318,29 +304,51 @@ pub fn series(player: u64, index: i32) -> PlayerSeries {
 #[cfg(not(test))]
 impl PlayerSeries {
     pub fn set(self, value: i32) {
-        self.write(|stats, index, time, flags| stats.set(index, value as u32, time, flags));
+        self.write(SeriesChange::Set(value as u32));
     }
     pub fn raise(self, amount: i32) {
-        self.write(|stats, index, time, flags| stats.raise(index, amount as u32, time, flags));
+        self.write(SeriesChange::Raise(amount as u32));
     }
     pub fn lower(self, amount: i32) {
-        self.write(|stats, index, time, flags| stats.lower(index, amount as u32, time, flags));
+        self.write(SeriesChange::Lower(amount as u32));
     }
 
-    fn write(self, apply: impl FnOnce(&mut EeUnitsPlayerStats, usize, u32, u32)) {
-        let state = Activity::current();
+    fn write(self, change: SeriesChange) {
+        use super::player_native::PlayerMutation;
+        if self.player == 0 {
+            return;
+        }
+        // Access the independent UI registration before taking the world guard.
+        let editor = crate::world::game_hooks::shared().editor.in_editor();
+        Record { series: self, change, editor }.apply();
+    }
+}
+
+#[cfg(not(test))]
+struct Record {
+    series: PlayerSeries,
+    change: SeriesChange,
+    editor: bool,
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for Record {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let state = crate::world::WorldView::from_world(world);
         let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
             EE_UNITS_STATS_SHUTDOWN
-        } else if state.loading {
+        } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
             EE_UNITS_STATS_LOADING
-        } else if state.editing() {
+        } else if self.editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
             EE_UNITS_STATS_EDITOR
         } else {
             0
         };
-        crate::units::player::with_player_mut(self.player, |pl| {
-            apply(&mut pl.stats_store, self.index, state.time as u32, flags)
-        });
+        let time = state.map_or(0, |v| v.game_time() as u32);
+        if let Some(pl) = world.player_by_handle_mut(self.series.player) {
+            self.change.record(pl, self.series.index, time, flags);
+        }
     }
 }
 

@@ -157,15 +157,18 @@ pub fn clone(goal: u64) -> u64 {
 /// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
 #[cfg(not(test))]
 pub fn set_transport(goal: u64, unit: u32) {
-    let complex = if unit == EE_UNIT_ID_NONE {
-        0
-    } else {
-        crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
-            let units = world.units();
-            units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-        })
-    };
-    crate::units::goal_obj::invoke(goal, GoalAction::UnloadSetTransport, (complex, 0));
+    let action = GoalAction::UnloadSetTransport;
+    if unit == EE_UNIT_ID_NONE {
+        crate::units::goal_obj::invoke(goal, action, (0, 0));
+        return;
+    }
+    let (call, complex) = crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
+        let units = world.units();
+        let complex = units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
+        let call = crate::units::goal_obj::GoalCall::from_record(goal, action, world.goals().get_raw(goal));
+        (call, complex)
+    });
+    call.invoke((complex, 0));
 }
 
 /// The unload goal's `CanUnloadAtDestination()`.
@@ -186,9 +189,7 @@ fn initialize(goal: u64, p: &GoalPlan) {
     io.f[..4].copy_from_slice(&p.f);
     crate::units::goal_obj::initialize(goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
-        let mut record = crate::units::location::get(goal);
-        record.group_movement = g;
-        crate::units::location::put(goal, record);
+        crate::units::goal_calls::set_group_movement(goal, g);
     }
 }
 

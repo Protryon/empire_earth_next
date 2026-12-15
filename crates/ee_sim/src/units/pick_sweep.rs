@@ -110,11 +110,11 @@ fn sweep_records(
 
 use crate::world::view::WorldView;
 
-const PICK_TAG: u32 = u32::from_le_bytes(*b"USPK");
-const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
+pub(super) const PICK_TAG: u32 = u32::from_le_bytes(*b"USPK");
+pub(super) const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
 
 /// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
-fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
+pub(super) fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
     (0..view.num_players() as usize)
         .rfind(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
         .map_or(-1, |i| i as i32)
@@ -155,30 +155,6 @@ impl SelectionInputs {
             sweep_records(Sweep::Fill, &self.fills, store, |row| records.push((FILL_TAG, row)));
             records
         })
-    }
-}
-
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    use crate::app::capture::active_recording;
-
-    fn capture_index(player: u64) -> i32 {
-        crate::units::rec::with_read(|t| WorldView::global(t).map_or(-1, |w| player_index(&w, player)))
-    }
-
-    /// TEST ONLY: the USPK record of a pick (`EESelectPickCapture`; `player` an `EEPlayer*`).
-    pub fn ee_units_select_pick_capture(case: u32, player: u64, ids: &[u32], picked: &[u32]) {
-        if let Some(owner) = active_recording() {
-            owner.commit(PICK_TAG, &pick_record(case, capture_index(player), ids, picked));
-        }
-    }
-
-    /// TEST ONLY: the USFL record of a fill (`EEFillCapture`; the units as their ids).
-    pub fn ee_units_fill_capture(case: u32, player: u64, ids: &[u32], slot: i64, taken: &[u32]) {
-        if let Some(owner) = active_recording() {
-            owner.commit(FILL_TAG, &fill_record(case, capture_index(player), slot, ids, taken));
-        }
     }
 }
 

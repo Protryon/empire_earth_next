@@ -1075,7 +1075,7 @@ mod imp {
     }
 
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
-        let id = rec::read_class(rec::ClassKey::Handle(class), ee_sim::world::UnitClass::id);
+        let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
         rec::cx(unit).mLauncherClass = id;
     }
 

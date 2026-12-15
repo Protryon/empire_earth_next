@@ -22,11 +22,6 @@ pub(crate) fn unit_dereference(unit: P) {
     super::unit_dereference(unit);
 }
 
-/// Number of units queued for placement.
-pub(crate) fn num_pending(player: P) -> i64 {
-    player_op(player as u64, PlayerList::Pending, ListOp::Len) as u32 as i64
-}
-
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
@@ -79,11 +74,6 @@ pub(crate) fn dump_textures_and_models(file: P) {
         manager.dump(file);
     }
     file.write_stream(&ee_render::model_cache::cache().dump_text());
-}
-
-/// `upgrade->GetUnitClass()->mUnitType`.
-pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
-    rec::stats_links(upgrade).mUnitClass.map_or(0, |id| i64::from(id.raw()))
 }
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.

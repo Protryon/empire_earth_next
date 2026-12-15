@@ -243,9 +243,9 @@ pub(crate) fn with_statistics(
     } else {
         0
     };
-    let st = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64));
-    let stats = super::records::ref_mut(st.mStats.as_ptr());
-    write(stats, time, flags);
+    ee_sim::units::player::with_player_mut(pl as u64, |player| {
+        write(&mut player.stats_store, time, flags);
+    });
 }
 
 /// Message replay tests run without a live simulation player.

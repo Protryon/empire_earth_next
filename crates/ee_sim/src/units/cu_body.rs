@@ -118,8 +118,6 @@ pub trait UnitProperties {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn goal_is_build(&mut self, unit: u64) -> bool;
     fn goal_kind(&mut self, unit: u64) -> u8;
-    fn behavior(&mut self, unit: u64) -> u64;
-    fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -211,7 +209,6 @@ pub trait UnitServices {
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
@@ -307,8 +304,6 @@ pub trait UnitActions {
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
@@ -322,7 +317,6 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn waypoint_count(&mut self, unit: u64) -> usize;
-    fn copy_waypoints(&mut self, unit: u64, other: u64);
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
@@ -675,20 +669,40 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         };
         self.record(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]);
     }
+}
 
-    /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)`.
-    #[cfg(not(test))]
-    fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool;
+/// A policy covers only members of its unit set. A farm must also be built.
+/// Copy the amount before paying, since the refund can reenter the simulation.
+#[derive(Clone, Copy)]
+struct Insurance;
+
+impl Insurance {
+    const POWER: i32 = crate::tech_consts::EECivPowerID::kCivPowerInsurance as i32;
+
+    fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
+        (query(Query::InUnitSet(power.mUnitSet as u32)) != 0
+            && (query(Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM || query(Query::Built) != 0))
+            .then_some(power.mAmount)
+    }
+}
+
+impl RecordQuery for Insurance {
+    type Value = Option<f32>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = world.civ_tables.power(Self::POWER)?;
+        Self::coverage(power, |q| q.get(world, unit))
+    }
+
     #[cfg(test)]
-    fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
-        self.record(
-            crate::units::cu_records::Trace::GetInsurance,
-            unit,
-            0,
-            std::ptr::from_mut(out) as usize as i64,
-            0,
-            &mut [0.0; 4],
-        ) != 0
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        if read(crate::units::cu_records::Trace::GetInsurance, 0, 0) == 0 {
+            return None;
+        }
+        Self::coverage(&Default::default(), |q| q.recorded(peer, &mut read))
     }
 }
 
@@ -752,18 +766,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             }
         }
     }
-    // the insurance power's record (units round 14: the body's, was a C++ scratch static)
-    let mut power = crate::tech::civ::EeTechCivPower::default();
-    if refund
-        && killed
-        && !suppress
-        && h.has_insurance(unit)
-        && h.get_insurance(unit, &mut power)
-        && h.read_record(unit, Query::InUnitSet(power.mUnitSet as u32)) != 0
-        && (h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM
-            || h.read_record(unit, Query::Built) != 0)
-    {
-        h.pay_insurance(unit, power.mAmount);
+    if refund && killed && !suppress && h.has_insurance(unit) {
+        if let Some(amount) = h.read_record(unit, Insurance) {
+            h.pay_insurance(unit, amount);
+        }
     }
     let attacker = h.read_record(unit, Query::LastAttacker) as u64;
     if attacker != 0 {
@@ -1349,13 +1355,6 @@ pub mod game {
             } else {
                 crate::units::uu_ffi::square_ring(x, y, size, size, true)
             };
-        }
-
-        fn get_insurance(&mut self, _unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
-            const KCIV_POWER_INSURANCE: i32 = 45;
-            let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
-            *out = found.unwrap_or_default();
-            found.is_some()
         }
     }
 

@@ -788,8 +788,7 @@ shims! {
     fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
-    fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
-    fn world_options_set_map_type(name: EeScreensShimText) = ui15a_direct::world_options_set_map_type;
+    fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
     fn header_load_file(header: usize, file: usize) -> i32 = scr_direct::header_load;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;
@@ -922,10 +921,7 @@ shims! {
     fn mf_wall_start_y(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: &mut u32) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: &FormCallHead) = tk_direct::mf_info_set_text;
-    fn mf_info_unit_type(rec: &FormCallHead) -> u32 = uit_direct::mf_info_unit_type;
-    fn unit_class_count() -> u32 = ui14a_direct::unit_class_count;
-    fn unit_class_exists(kind: u32) -> bool = ui14a_direct::unit_class_exists;
-    fn player_class_has_button(kind: u32) -> bool = tech_direct::player_class_has_button;
+    fn mf_info_has_button(rec: &FormCallHead) -> bool = ui15a_direct::mf_info_has_button;
     fn mf_info_portrait_id(rec: &FormCallHead) -> i64 = ui15a_direct::mf_info_portrait_id;
     fn mf_info_load_sound(rec: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) = ui15a_direct::mf_info_load_sound;
     fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) = ui14a_direct::mf_poll_new;
@@ -1846,9 +1842,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
-    fn civh_set_exists(set: i64) -> bool = civ_direct::civh_set_exists;
-    fn civh_class_count() -> i64 = civ_direct::civh_class_count;
-    fn civh_set_contains(set: i64, kind: i64) -> bool = civ_direct::civh_set_contains;
     fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
     fn civh_upgrade(player: i32, kind: i64) -> usize = civ_direct::civh_upgrade;
     fn civh_put_range(up: usize, v: f32) = civ_direct2::civh_put_range;
@@ -2134,10 +2127,6 @@ shims! {
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
-    fn civc_types_clear() = civ_direct::civc_types_clear;
-    fn civc_collect(set: i64) = civ_direct::civc_collect;
-    fn civc_types_count() -> usize = civ_direct::civc_types_count;
-    fn civc_type_at(index: usize) -> i64 = civ_direct::civc_type_at;
     fn civc_class_upgrade(player: usize, kind: i64) -> usize = civ_direct::civc_class_upgrade;
     fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
