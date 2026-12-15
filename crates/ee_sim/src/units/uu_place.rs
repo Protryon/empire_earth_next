@@ -5,7 +5,9 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
-use crate::units::uu::{can_stand_on, tile_units_standing, units_on, units_on_tiles, UuClassView, UuHost, UuView};
+use crate::units::uu::{
+    can_stand_on, tile_units_standing, units_on, units_on_tiles, PlacementRead, UuClassView, UuHost, UuView,
+};
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -353,7 +355,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 units_on(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    sort_unique(h, &mut units);
+                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
                 }
                 m.set_orientation(RotationOrder::Ypr, yaw - HALF_PI, 0.0, 0.0);
                 let mut direction = m.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
@@ -370,7 +372,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 units_on(h, &across, &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    sort_unique(h, &mut units);
+                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
                 }
                 let mut blocked = false;
                 for &u in &units {
@@ -415,12 +417,4 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
 fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
     h.valid_tile(ux, uy) && h.space_tile(ux, uy) && !h.shore_tile(floor(x), floor(y))
-}
-
-/// `EESortUnique(units, EEUUUnitIDGreater, EEUUUnitIDSame)`.
-fn sort_unique<H: UuHost + ?Sized>(h: &mut H, units: &mut Vec<u64>) {
-    let mut keyed: Vec<(u32, u64)> = units.iter().map(|&u| (UuView(h.unit(u)).id(), u)).collect();
-    crate::units::msvc_sort::sort_by(&mut keyed, |a, b| a.0 > b.0);
-    keyed.dedup_by(|b, a| a.0 == b.0);
-    *units = keyed.into_iter().map(|(_, u)| u).collect();
 }
