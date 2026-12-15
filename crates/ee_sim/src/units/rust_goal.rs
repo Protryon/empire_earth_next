@@ -528,6 +528,7 @@ pub(super) enum BodySnapshot {
     #[default]
     Other,
     Heal([u32; 3]),
+    Explore(crate::units::explore::Search),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Gather(crate::units::gather::Gather),
@@ -546,6 +547,7 @@ impl BodySnapshot {
             GoalKind::Patrol(p) => Self::Patrol(*p),
             GoalKind::Location(l) => Self::Location(*l),
             GoalKind::Heal(h) => Self::Heal(h.location),
+            GoalKind::Explore(e) => Self::Explore(e.into()),
             _ => Self::Other,
         }
     }
