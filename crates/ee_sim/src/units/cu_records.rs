@@ -101,7 +101,7 @@ pub enum Query {
     Hostile(u64),
     Friend(u64),
     HasComputer,
-    HasHuman,
+    InSpace,
     ComplexDisabled,
     ComplexProtected,
     IsHuman,
@@ -318,6 +318,20 @@ impl Query {
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
                     .map_or(0, |cls| cls.as_handle() as i64)
             }
+            Self::InSpace => {
+                let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
+                let (x, y) = source().map_or((0, 0), |u| {
+                    let m = &u.physical_model.location.m;
+                    (tile(m[0][3]), tile(m[1][3]))
+                });
+                // The published map may differ from the active map during load.
+                return i64::from(
+                    crate::world::WorldView::from_world(world)
+                        .and_then(|w| w.map())
+                        .and_then(|map| map.tile(x, y))
+                        .is_some_and(|t| t.terrain_type() == 12),
+                );
+            }
             Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
@@ -379,6 +393,7 @@ impl Query {
             | Self::Class(_)
             | Self::SelectedClass(..)
             | Self::LookupClass(_)
+            | Self::InSpace
             | Self::AtcCargoRoom(..) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
@@ -397,7 +412,6 @@ impl Query {
                 complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
             ),
             Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
-            Self::HasHuman => i64::from(registered().is_some_and(|p| !p.objects.mHumanPlayer.is_null())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
                 let selected = owner().and_then(|p| world.groups().get_raw(p.objects.mSelectedGroup.raw() as u64));
@@ -1716,7 +1730,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert_eq!(Query::HasHuman.get(&world, a), 0);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);
