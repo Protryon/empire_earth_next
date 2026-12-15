@@ -227,3 +227,19 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     assert_eq!(step.avoidance_cost(&view, &table, 0, 1), 14);
     assert_eq!(step.avoidance_cost(&view, &table, 9, 2), 14);
 }
+
+#[test]
+fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
+    let shaper = new_storm_shaper(AStarRect::default(), AStarRect::default(), 3, true, false);
+    let (weather, query) = world_view::read_world(|w| {
+        assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
+        (w.shared.environment.clone(), TileModifier::resolve(w, ptr_of(&shaper)).unwrap())
+    });
+    let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
+    assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
+    let other = crate::World::new();
+    let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));
+    assert_eq!(accepted, expected.generate() <= 0.5);
+    assert_eq!(weather.random.seed(), expected.seed);
+    assert_eq!(other.shared.random.seed(), 1);
+}

@@ -223,11 +223,11 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     }
     let work_timer = h.elapsed(unit);
     let tick_seconds = h.tick_seconds();
-    let i = h.attempt(unit, target, work_timer, tick_seconds);
+    let (i, random) = h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
     if o.due != 0 {
-        if h.random() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
+        if random.generate() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
             convert_target(h, class, unit, target, convert);
         } else {
             h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
@@ -296,8 +296,13 @@ trait ConversionHost: UcHost {
     fn warn(&mut self, unit: u64, target: u64);
     fn too_soon(&self, unit: u64, class: u64) -> bool;
     fn elapsed(&mut self, unit: u64) -> i32;
-    fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn;
-    fn random(&mut self) -> f32;
+    fn attempt(
+        &self,
+        unit: u64,
+        target: u64,
+        work_timer: i32,
+        tick_seconds: f32,
+    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>);
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn stats(&self, unit: u64) -> u64;
@@ -661,13 +666,19 @@ pub mod game {
         fn elapsed(&mut self, unit: u64) -> i32 {
             self.work_timer(unit)
         }
-        fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
+        fn attempt(
+            &self,
+            unit: u64,
+            target: u64,
+            work_timer: i32,
+            tick_seconds: f32,
+        ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>) {
             use crate::units::cu_records::{FloatField, RecordQuery};
             use crate::units::unit_queries::UnitQueries;
             let resistance = FloatField::ConversionResistance.live(target);
             let can_adapt = resistance == 1.
                 && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32);
-            let (rate, factor, adaptation) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
+            let (rate, factor, adaptation, random) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
                 let world = source.world;
                 let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
                 let adaptation = can_adapt
@@ -682,19 +693,19 @@ pub mod game {
                 let rate = source.stats().map_or(0., |s| s.mConversionRate);
                 let factor =
                     other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor);
-                (rate, factor, adaptation)
+                (rate, factor, adaptation, world.shared.random.clone())
             });
-            EeCombatConversionIn {
-                work_timer,
-                tick_seconds,
-                resistance,
-                adaptation: i32::from(adaptation),
-                rate,
-                factor,
-            }
-        }
-        fn random(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
+            (
+                EeCombatConversionIn {
+                    work_timer,
+                    tick_seconds,
+                    resistance,
+                    adaptation: i32::from(adaptation),
+                    rate,
+                    factor,
+                },
+                random,
+            )
         }
         fn available(&self, target: u64) -> bool {
             rec::with_unit(rec::complex_handle(target), |u| {

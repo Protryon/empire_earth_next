@@ -10,7 +10,9 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Default)]
 pub struct Environment {
-    pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
+    pub random: Arc<ee_base::random::RandomStream>,
+    /// Weather and calamity actions share area templates and their graphics.
+    pub areas: Arc<crate::tech::area_records::AreaRecords>,
     pub calamities: Arc<Calamities>,
     storms: RwLock<Storms>,
 }
@@ -44,8 +46,8 @@ impl StormArea {
 }
 
 impl Environment {
-    pub(super) fn with_effects(graphic_effects: Arc<super::graphic_effects::GraphicEffects>) -> Self {
-        Self { graphic_effects, ..Default::default() }
+    pub fn graphic_effects(&self) -> &Arc<super::graphic_effects::GraphicEffects> {
+        &self.areas.graphic_effects
     }
 
     pub fn install_manager(&self, manager: usize) {

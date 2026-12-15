@@ -336,7 +336,8 @@ pub fn dump_state(path: &str) {
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
     o.push("STATE ");
     o.push(&checksum_text());
-    let physics = super::sim_host::physics_record();
+    let session = gc::records::physics_obj(gc::globals::get!(gPhysics) as usize).shared.clone();
+    let physics = session.clock.saved();
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
         hexf(f64::from(physics.mGameClock)),
@@ -363,9 +364,7 @@ pub fn dump_state(path: &str) {
         dump_unit(&mut o, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
-    if let Some(env) = gc::persist_parts::calamity_owner(gc::records::g_fields().mCalamityHelper as usize) {
-        dump_calamities(&mut o, &env.calamities);
-    }
+    dump_calamities(&mut o, &session.environment.calamities);
     dump_regions(&mut o);
 }
 

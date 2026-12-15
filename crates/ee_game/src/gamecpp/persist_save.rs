@@ -240,20 +240,26 @@ fn delete_persistent(item: P) {
     super::persistent::delete_handle(item)
 }
 
-/// WriteSaveGameChunks: each listed chunk written to a file; on success the chunks deleted and the list emptied; the
-/// first error.
-fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
+/// The writer owns the chunk wrappers from before the header write until
+/// the last payload or the first error. Individual wrappers retain their
+/// existing ownership rules for game objects.
+struct SaveChunks(Vec<P>);
+
+impl Drop for SaveChunks {
+    fn drop(&mut self) {
+        for item in self.0.drain(..) {
+            delete_persistent(item);
+        }
+    }
+}
+
+fn write_chunks(list: &[P], file: P) -> i64 {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
     for (chunk, &item) in chunks.iter_mut().zip(list.iter()) {
         r = chunk.write_persistent(item, file);
         if r != PF_OK {
             break;
-        }
-    }
-    if r == PF_OK {
-        for item in list.drain(..) {
-            delete_persistent(item);
         }
     }
     drop(chunks);
@@ -269,12 +275,12 @@ fn hdr_versions(header: P) -> (u32, u32) {
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
 fn write_save(name: &[u8], time: u32, file: P, other: P) -> i64 {
     let header = super::persist_parts::Header::new();
-    let mut list = build_chunks();
-    fill_header(name, header.0, &list);
+    let list = SaveChunks(build_chunks());
+    fill_header(name, header.0, &list.0);
     super::persist_parts::hdr_mut(header.0).mChecksum = time;
     let mut r = super::persist_parts::ee_gamecpp_hdr_save(header.0 as *mut c_void, file as *mut c_void) as i64;
     if r == PF_OK {
-        r = write_chunks(&mut list, other);
+        r = write_chunks(&list.0, other);
     }
     r
 }
@@ -826,7 +832,11 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
             PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,
             PS_TAG_EFFECTS => {
                 let manager = super::persistent::chunk_object(c);
-                super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
+                let old = tail(st).mEffectManager as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Effects(old));
+                    super::app_direct_ops::st_delete_effects(old);
+                }
                 tail(st).mEffectManager = manager as *mut _;
                 session.restorables.push(Restorable::Effects(manager));
                 super::persistent::chunk_unown(c);
@@ -852,12 +862,20 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CALAMITIES => {
+                let old = tail(st).mCalamityHelper as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Calamities(old));
+                }
                 super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
                 session.restorables.push(Restorable::Calamities(c));
                 item = 0;
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
+                let old = tail(st).mEnvironmentManager as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Environment(old));
+                }
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
                 session.restorables.push(Restorable::Environment(manager));
                 super::persistent::chunk_unown(c);
@@ -1030,6 +1048,29 @@ fn delete_text_twin(s: &ee_base::fs::spec::EeFsSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_write_releases_only_owned_objects_including_unwritten_chunks() {
+        use super::super::{persistent, weather};
+        use std::sync::Arc;
+
+        let session = ee_sim::World::new().shared.clone();
+        let env = &session.environment;
+        let live = weather::new_manager(env.clone());
+        let before = Arc::strong_count(env);
+        let borrowed = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, live);
+        persistent::chunk_unown(borrowed);
+        let owned = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, weather::new_manager(env.clone()));
+        {
+            let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned]);
+            let file = persistent::MemFile::new(32, 1);
+            assert_eq!(Pf(file.0).f().delete(), 0);
+            assert_ne!(write_chunks(&chunks.0, file.0), PF_OK);
+        }
+        assert_eq!(Arc::strong_count(env), before);
+        assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
+        weather::delete_manager(live);
+    }
 
     #[test]
     fn the_text_twin_is_the_save_with_a_txt_extension() {

@@ -42,10 +42,10 @@ impl Default for SharedWorld {
     fn default() -> Self {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
-        let areas = Arc::new(AreaRecords::default());
-        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
+        let environment = Arc::new(super::environment::Environment::default());
+        let areas = environment.areas.clone();
         Self {
-            random: Default::default(),
+            random: environment.random.clone(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
@@ -128,8 +128,6 @@ pub struct GameHooks {
     pub records: super::view::PublishedWorld,
     /// `gPhysics->mRandom.Generate()`.
     pub physics_generate: fn() -> f32,
-    /// `gEffectDetail` preference value.
-    pub effect_detail: fn() -> u32,
 }
 
 // This registration still exposes the active game and is tracked as a
@@ -364,11 +362,6 @@ pub fn is_world_units_head(link: u64) -> bool {
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
 pub fn physics_generate() -> f32 {
     hooks().map_or(0.0, |h| (h.physics_generate)())
-}
-
-/// `gEffectDetail` preference value (0 if unregistered).
-pub fn effect_detail() -> u32 {
-    hooks().map_or(0, |h| (h.effect_detail)())
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).

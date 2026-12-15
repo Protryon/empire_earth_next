@@ -107,9 +107,10 @@ pub fn player_of(g: u64) -> u64 {
     try_group(g, |gr, _| gr.player).unwrap_or(0)
 }
 
-/// Look up the group and its formation in one world generation.
-pub fn formation_type(group: u64) -> i32 {
-    try_group(group, |gr, w| formations::formation_fields_in(w, gr.formation).mType).expect("live group handle")
+/// Command markers use the formation and effects table of the same world.
+pub fn marker_assets(group: u64) -> (i32, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>) {
+    try_group(group, |gr, w| (formations::formation_fields_in(w, gr.formation).mType, w.shared.graphic_effects.clone()))
+        .expect("live group handle")
 }
 
 struct SelectedFormation;

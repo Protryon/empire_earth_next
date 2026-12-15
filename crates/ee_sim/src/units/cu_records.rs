@@ -151,7 +151,9 @@ pub enum Query {
     ComplexProtected,
     IsHuman,
     Selected,
+    #[cfg(test)]
     TownCount,
+    #[cfg(test)]
     TownAt(usize),
     SamePlayer(u64),
     SameType(u64),
@@ -220,6 +222,7 @@ pub enum Query {
     TimesUpdated,
     HasActiveGroup,
     Height,
+    #[cfg(test)]
     Valid,
     CollisionFlag,
     Planet,
@@ -256,6 +259,24 @@ pub trait RecordQuery: Copy {
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
+}
+
+/// Keep the session stream alive until after the record borrow ends.
+/// A draw may invoke the trace observer, which can inspect the simulation.
+pub(super) enum PendingDraw {
+    Stream(std::sync::Arc<ee_base::random::RandomStream>),
+    #[cfg(test)]
+    Recorded(f32),
+}
+
+impl PendingDraw {
+    pub(super) fn generate(self) -> f32 {
+        match self {
+            Self::Stream(random) => random.generate(),
+            #[cfg(test)]
+            Self::Recorded(value) => value,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -468,6 +489,7 @@ impl Query {
         let explicit = |handle: u64| world.player(world.player_id_of_addr(handle as usize)?);
         // Object/list queries also accept players staged during a load.
         let registered = || owner().or_else(|| world.player_by_handle(world.player_handle(x.rts.mPlayer?)));
+        #[cfg(test)]
         let lists = || registered()?.lists.as_deref();
         let classes = |other| {
             let left = world.class(x.unit.mUnitClass?)?;
@@ -523,10 +545,12 @@ impl Query {
                 let selected = owner().and_then(|p| world.groups().get_raw(p.objects.mSelectedGroup.raw() as u64));
                 i64::from(selected.is_some_and(|group| group.units.contains(&units.handle_of_opt(x.unit.mComplexUnit))))
             }
+            #[cfg(test)]
             Self::TownCount => lists().map_or(0, |l| {
                 use crate::units::player_lists::PlayerList;
                 i64::from(l[PlayerList::Towns].len() as u32)
             }),
+            #[cfg(test)]
             Self::TownAt(index) => lists().map_or(0, |l| {
                 use crate::units::player_lists::PlayerList;
                 l[PlayerList::Towns].get(index).copied().unwrap_or(0) as i64
@@ -615,6 +639,7 @@ impl Query {
             Self::TimesUpdated => complex().map_or(0, |u| i64::from(u.complex.mTimesUpdated)),
             Self::HasActiveGroup => i64::from(complex().is_some_and(|u| u.complex.mActiveGroup.is_some())),
             Self::Height => complex().map_or(0, |u| i64::from(u.complex.mHeight.to_bits())),
+            #[cfg(test)]
             Self::Valid => i64::from(x.rts.mIsValid),
             Self::CollisionFlag => i64::from(cx.mIsCollidable),
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
@@ -1031,7 +1056,6 @@ mod recording {
         UnitStatsReset,
         UnitStatsLower,
         TakeOverLoad,
-        RandomBetween,
         CreateRemainsUnit,
         IgnoreTarget,
         TargetIgnored,
@@ -1440,7 +1464,6 @@ mod recording {
                 | Self::ModelSound2
                 | Self::NewLocationGoal
                 | Self::PartLoadButtons
-                | Self::RandomBetween
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset

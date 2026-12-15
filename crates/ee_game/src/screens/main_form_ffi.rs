@@ -33,7 +33,7 @@ impl FormHost for Host<'_, '_> {
                 _ => {}
             }
         }
-        if let Some(value) = self.0.field_operation(op, a, b) {
+        if let Some(Some(value)) = self.0.with_fields(|fields| super::main_form_fields::op(fields, op, a, b)) {
             return value;
         }
         if let Some(r) = crate::screens::hud_views::main_form(self.0.scope, op, a) {

@@ -6,6 +6,7 @@ use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
 use crate::units::host::{GameHost, HostRef};
 use std::collections::HashMap;
+#[cfg(test)]
 use std::ffi::c_void;
 
 /// Addresses are opaque identities. Each registration and its deferred references are

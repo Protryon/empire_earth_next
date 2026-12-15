@@ -4,7 +4,7 @@
 //! (ASRN) notes each answer of a view that is not quiet, as the C++ view did (`Note`, the query numbers below).
 //!
 //! The reads go through the world views (`crate::world`) and the continent manager's Rust record; a unit's
-//! `IsPassableBy` and the physics stream's draw are the units' (pm_host.rs `passable_by`, `physics_random`), the
+//! `IsPassableBy` comes from the unit host, the storm's random stream comes from its owning session, the
 //! continent manager's `GetPathAreaAt` and `GetHillAt` the CNTQ queries (`ee_astar_view_cm_*`). The goals' modifiers
 //! are Rust objects (`modifier_obj.rs`).
 //!
@@ -27,7 +27,7 @@ use std::sync::atomic::Ordering;
 // ---- the C++ facts
 
 #[cfg(not(test))]
-use crate::units::pm_host::{passable_by, physics_random};
+use crate::units::pm_host::passable_by;
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
@@ -48,9 +48,6 @@ pub(crate) mod cpp {
     pub(super) fn passable_by(_u: u64, _w: u64) -> bool {
         true
     }
-    pub(super) fn physics_random() -> f32 {
-        0.5
-    }
 }
 #[cfg(test)]
 use cpp::*;
@@ -60,6 +57,7 @@ use cpp::*;
 pub struct EeAStarWorldView {
     pub map: u64,
     pub quiet: bool,
+    pub(crate) storm_random: Option<std::sync::Arc<ee_base::random::RandomStream>>,
     pub(crate) notes: search_note::Notes,
     #[cfg(test)]
     pub(crate) terrain_rows: Vec<Vec<u8>>,
@@ -71,6 +69,7 @@ impl Default for EeAStarWorldView {
         Self {
             map: 0,
             quiet: true,
+            storm_random: None,
             choke: None,
             notes: Default::default(),
             #[cfg(test)]
@@ -89,17 +88,17 @@ pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
 
 /// Read the registered manager and its owning tables together. The raw
 /// registration can also be used by exclusive construction passes.
-pub(super) struct RegisteredManager(*mut EeAStarCmRecord);
+pub(crate) struct RegisteredManager(*mut EeAStarCmRecord);
 
 impl RegisteredManager {
-    pub(super) fn record(self) -> Option<&'static EeAStarCmRecord> {
+    pub(crate) fn record(self) -> Option<&'static EeAStarCmRecord> {
         // SAFETY: the host registers a live record for the program lifetime
         // (host contract, unverified: census-laundering.md).
         (!self.0.is_null()).then(|| unsafe { &*self.0 })
     }
 }
 
-pub(super) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
+pub(crate) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
     read_world(|world| read(world, RegisteredManager(world.continent_record.load(Ordering::Relaxed))))
 }
 
@@ -858,9 +857,8 @@ fn has_hill(_v: &EeAStarWorldView, x: i32, y: i32) -> bool {
     view_hill_at(x, y) != 0
 }
 
-fn random_at_most(_v: &EeAStarWorldView, chance: f32) -> bool {
-    // one draw of the physics stream
-    physics_random() <= chance
+fn random_at_most(v: &EeAStarWorldView, chance: f32) -> bool {
+    v.storm_random.as_ref().expect("only a storm shaper draws").generate() <= chance
 }
 
 /// The callbacks over `view` (`EEAIAStarView::Callbacks`).

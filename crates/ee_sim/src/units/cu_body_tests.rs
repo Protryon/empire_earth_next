@@ -443,3 +443,24 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     world.remove_upgrade(key);
     assert!(AreaTemplate::read(&world, key, 3).is_none());
 }
+
+#[test]
+fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
+    let mut world = crate::World::new();
+    let mut expected = ee_base::random::URandom::new(17);
+    world.shared.random.set_seed(expected.seed);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_CITIZEN as u32;
+    let id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = crate::world::Unit::new(true);
+    unit.unit.mUnitClass = Some(id);
+    let handle = world.units_mut().insert(Box::new(unit), true).1;
+    assert!(CitizenChoice(4).resolve(&world, 0).is_none());
+    let selected = CitizenChoice(3).resolve(&world, handle).unwrap();
+    let fallback = CitizenChoice(4).resolve(&world, handle).unwrap();
+    assert_eq!(world.shared.random.seed(), expected.seed);
+    assert_eq!(selected.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(fallback.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(world.shared.random.seed(), expected.seed);
+}

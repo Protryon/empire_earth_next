@@ -31,9 +31,6 @@ pub(crate) fn uim_has_manager() -> bool {
 pub(crate) fn sh_has_user_interface() -> bool {
     have!(gUserInterface)
 }
-pub(crate) fn mm_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
 pub(crate) fn ug_sight_on() {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();
     ee_sim::units::uu_cases::set_sight_updates(true);
@@ -48,7 +45,8 @@ pub(crate) fn sh_ghost_count() -> u32 {
     ghost_count()
 }
 pub(crate) fn pt_node_build_time(node: usize) -> i64 {
-    ee_sim::tech::tree_objects::build_time(crate::tech_tree::objects::live(node)) as i64
+    let node = crate::tech_tree::objects::live(node);
+    ee_sim::tech::store::with(|_, world| ee_sim::tech::tree_objects::build_time(world, node)) as i64
 }
 pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
     use crate::tech_tree::objects::{live, nd};

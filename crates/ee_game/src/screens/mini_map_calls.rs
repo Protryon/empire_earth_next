@@ -34,6 +34,7 @@ pub(crate) enum HudTarget {
 /// mouse, recheck its capture or poll the keyboard after the event was queued.
 pub(crate) fn hud_target(
     c: &mut impl Cpp,
+    map: &ee_sim::app::minimap_state::MiniMap,
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
@@ -49,7 +50,9 @@ pub(crate) fn hud_target(
         if event.drag {
             return None;
         }
-        let matrix = MM_ENTRIES.map(|(row, column)| c.mm_pixel_to_map(row, column));
+        // Read all six coefficients from one projection and release the map before querying the tile.
+        let matrix =
+            map.visit(|m| MM_ENTRIES.map(|(row, column)| m.layers.pixel_to_map.m[row as usize][column as usize]))?;
         let (x, y) = flare_tile(&matrix, [local.x, local.y]);
         return c.mm_tile_exists(x, y).then_some(HudTarget::Flare { x, y });
     }

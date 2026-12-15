@@ -393,3 +393,20 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let graphic = UnitGraphic::read(&world, &unit);
     assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (0, None, 0));
 }
+
+#[test]
+fn only_a_due_idle_loop_draws_from_its_animation_stream() {
+    let mut h = Mock::default().with_ms(100);
+    h.animation_paused = true;
+    h.animation_state = 7;
+    h.animation_models.insert(7, EeUnitsAnimateIn { loops: true, hold_time: 101, ..Default::default() });
+    h.animation_random.set_seed(0x1234);
+    animate(&mut h, 1, 2);
+    assert_eq!(h.animation_random.seed(), 0x1234);
+    h.animation_models.get_mut(&7).unwrap().hold_time = 100;
+    let mut expected = ee_base::random::URandom::new(0x1234);
+    let index = if expected.generate() < 0.5 { 7 } else { 8 };
+    animate(&mut h, 1, 2);
+    assert_eq!(h.animations, [(2, index)]);
+    assert_eq!(h.animation_random.seed(), expected.seed);
+}

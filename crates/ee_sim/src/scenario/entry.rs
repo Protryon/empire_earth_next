@@ -124,7 +124,6 @@ pub mod game {
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
         const GROUP_MARKER: crate::units::ag::MarkerSender;
-        fn seed() -> u32;
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
@@ -155,7 +154,7 @@ pub mod game {
 
     impl<'w> v::ScenarioContext<'w> {
         pub(crate) fn round<G>(self) -> EeScenarioRoundHost<'w, G> {
-            EeScenarioRoundHost::new(self.manager().expect("live manager"), None, self.view)
+            EeScenarioRoundHost::new(self.manager().expect("live manager"), None, self)
         }
     }
     /// Retain only the caller's published view over callbacks. Resolve the current
@@ -307,7 +306,7 @@ pub mod game {
                 self.at(lists::ScenarioElementKind::Triggers, index),
                 time,
                 self.difficulty(),
-                self.world(),
+                self.scene,
             );
         }
         fn effect_exists(&mut self, index: u32) -> bool {
@@ -315,7 +314,7 @@ pub mod game {
         }
         fn execute(&mut self, index: u32, cinematic: bool) {
             ee_scenario_en_effect_execute::<G>(
-                self.world().into(),
+                self.scene,
                 self.at(lists::ScenarioElementKind::Effects, index as usize),
                 cinematic,
             );
@@ -326,7 +325,7 @@ pub mod game {
         fn capture(&mut self, human: bool) {
             if crate::app::capture_record::active() {
                 cap::ee_scenario_cap_update::<G>(
-                    self.world(),
+                    self.scene,
                     core::ptr::without_provenance_mut(self.manager.to_raw() as usize),
                     human,
                     save_version(),
@@ -437,7 +436,7 @@ pub mod game {
         }
         fn execute_pending(&mut self, index: usize) {
             if let Some(id) = self.element(lists::ScenarioElementKind::Pending, index) {
-                ee_scenario_en_effect_execute::<G>(self.world().into(), elem_ptr(id), false);
+                ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(id), false);
             }
         }
         fn object_count(&mut self) -> usize {
@@ -559,7 +558,7 @@ pub mod game {
         }
         if op == ScenarioRead::CaptureSeed {
             // the capture's seed (-1 outside a capture)
-            return if active() { G::seed() as i64 } else { -1 };
+            return if active() { scene.seed() as i64 } else { -1 };
         }
         let hctx = ctx.host_mut();
         crate::scenario::host_native::read::<G>(scene, hctx, op, &unit_by_id)
@@ -614,7 +613,7 @@ pub mod game {
     }
 
     pub fn destroy_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
-        mc::destroy(&mut EeScenarioRoundHost::<G>::new(manager, None, None));
+        mc::destroy(&mut EeScenarioRoundHost::<G>::new(manager, None, Default::default()));
         store::remove_manager(manager);
     }
 
@@ -641,7 +640,9 @@ pub mod game {
             .expect("live condition");
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
-        captured(active(), &mut G::seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition::<G>(scene, c, r, s))
+        captured(active(), &mut || scene.seed(), &mut run, &mut |r, s| {
+            cap::ee_scenario_cap_condition::<G>(scene, c, r, s)
+        })
     }
 
     /// `EESMCondition::Copy`: the name, text and chat text, then every number.
@@ -715,7 +716,7 @@ pub mod game {
         let r = if !active() {
             find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random)
         } else {
-            let s = G::seed();
+            let s = scene.seed();
             let r = find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
             cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, try_random, r, [px, py], s);
@@ -745,7 +746,7 @@ pub mod game {
             if !active() {
                 return find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
             }
-            let s = G::seed();
+            let s = scene.seed();
             let r = find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
             cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, false, r, [px, py], s);
@@ -817,10 +818,10 @@ pub mod game {
         random: bool,
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if active() { G::seed() } else { 0 };
+        let s = if active() { scene.seed() } else { 0 };
         let id = unit_id(unit);
         {
-            let mut h = crate::scenario::host_native::LiveChange::<G>::new(unit);
+            let mut h = crate::scenario::host_native::LiveChange::<G>::new(scene, unit);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if active() {
@@ -842,11 +843,12 @@ pub mod game {
         t: *mut c_void,
         time: f32,
         difficulty: i32,
-        world: crate::world::WorldView<'_>,
+        scene: v::ScenarioContext<'_>,
     ) {
+        let world = scene.view.expect("active trigger");
         let run = || {
             let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
-            let mut h = host::<G>(&mut ctx, world.into());
+            let mut h = host::<G>(&mut ctx, scene);
             trigger_members::evaluate_trigger(&mut h, elem_id(t), time, world);
         };
         if !active() {
@@ -854,9 +856,9 @@ pub mod game {
             return;
         }
         let before = cap::ee_scenario_cap_trigger_before(t);
-        let s = G::seed();
+        let s = scene.seed();
         run();
-        cap::ee_scenario_cap_trigger::<G>(t, &before, world, time, s);
+        cap::ee_scenario_cap_trigger::<G>(t, &before, scene, time, s);
     }
 
     // ------------------------------------------------------------------------------------------ the effect
@@ -874,7 +876,7 @@ pub mod game {
             let mut h = host::<G>(&mut ctx, scene);
             crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
         };
-        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_player_attribute::<G>(scene, player, attribute, mode, amount, s, save_version())
         });
     }
@@ -885,7 +887,7 @@ pub mod game {
             let fields = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields).expect("live effect");
             with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &fields, cinematic));
         };
-        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_effect::<G>(scene, e, cinematic, s, save_version())
         });
     }
@@ -921,7 +923,7 @@ pub mod game {
             return;
         };
         let capture = active();
-        let s = if capture { G::seed() } else { 0 };
+        let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
         let expanded = crate::scenario::tokens::expand_tokens(&mut host::<G>(&mut ctx, scene), &kept);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
@@ -999,8 +1001,10 @@ pub mod game {
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
         view: crate::world::WorldView<'_>,
+        random: &ee_base::random::RandomStream,
     ) {
-        let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), Some(view));
+        let scene = v::ScenarioContext { view: Some(view), random: Some(random) };
+        let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), scene);
         crate::scenario::round::update(&mut host);
     }
 
@@ -1019,10 +1023,21 @@ pub mod game {
         });
     }
 
-    pub fn prepare_manager<G: ScenarioGame>(view: crate::world::WorldView<'_>) {
-        let scene = v::ScenarioContext::from(view);
+    pub fn prepare_and_apply_pending<G: ScenarioGame>(
+        view: crate::world::WorldView<'_>,
+        random: &ee_base::random::RandomStream,
+        prepare: bool,
+    ) {
+        let scene = v::ScenarioContext { view: Some(view), random: Some(random) };
+        if prepare {
+            prepare_manager::<G>(scene);
+        }
+        cinematic::apply_pending(&mut scene.round::<G>());
+    }
+
+    fn prepare_manager<G: ScenarioGame>(scene: v::ScenarioContext<'_>) {
         let manager = scene.manager().expect("live manager");
-        let mut h = EeScenarioRoundHost::<G>::new(manager, None, None);
+        let mut h = EeScenarioRoundHost::<G>::new(manager, None, Default::default());
         cinematic::unload_media(&mut h, true);
         let mut ctx = EeScenarioHostContext::default();
         let mut sh = host::<G>(&mut ctx, scene);
@@ -1039,7 +1054,7 @@ pub mod game {
     ) -> i32 {
         let mut stream = stream.as_file_mut();
         let file = stream.as_spec_mut();
-        let scene = v::ScenarioContext { view };
+        let scene = v::ScenarioContext { view, random: None };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
         let mut doc = crate::scenario::text_file::Document::<F> {
             scene,

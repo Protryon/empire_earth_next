@@ -112,11 +112,6 @@ fn class_of(obj: u64) -> u64 {
     crate::units::rec::unit_class_handle(obj)
 }
 
-/// `gPhysics->GetRandom()`: the physics stream's draw (its `URandom` member).
-pub(crate) fn physics_random() -> f32 {
-    crate::units::uc_view::physics_generate()
-}
-
 /// `unit->IsPassableBy(obj)` (a unit's virtual).
 pub(crate) fn passable_by(unit: u64, obj: u64) -> bool {
     // SAFETY: the caller's contract: live units
@@ -139,8 +134,18 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 pub struct Game;
 
 impl PmHost for Game {
-    fn random(&mut self) -> f32 {
-        physics_random()
+    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
+        let (original, kind, gate, random) = crate::units::unit_queries::UnitQueries { unit: obj, class: 0 }
+            .inspect_link(|world, unit| {
+                let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+                (
+                    unit.map(|u| u.physical_model.location).unwrap_or_default(),
+                    class.map_or(0, |c| c.fields.mUnitType),
+                    class.is_some_and(|c| c.fields.mCategory == super::pm::CATEGORY_GATE),
+                    world.shared.random.clone(),
+                )
+            });
+        (super::pm_ground::collapse_pose(original, kind, step, epsilon, || random.generate()), gate)
     }
     fn noting(&mut self) -> bool {
         crate::units::notes::noting()

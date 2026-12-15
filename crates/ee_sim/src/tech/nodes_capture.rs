@@ -259,28 +259,18 @@ pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps
     });
 }
 
-/// TNMT records have no steps or tree trailer. A media query includes the
-/// node's tree state, read alongside its epoch count under one borrow.
-pub fn ee_tech_capture_node_walk(
-    kind: i32,
-    node: Option<&EeTechNodeFields>,
-    data: Option<&EeTechNodeDataFields>,
-    node_tree: Option<crate::ids::TechTreeId>,
-    a: i32,
-    b: i32,
-    result: i32,
-) {
-    let Some(owner) = capture::active_recording() else {
+/// TNMT has no steps or tree trailer. Record the same world and node that
+/// supplied the result, even when there is no game host installed.
+pub(super) fn node_walk(world: &crate::World, kind: i32, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
+    if !world.recording.active() {
         return;
-    };
-    if let Some(node) = node {
-        crate::tech::store::with(|s, _| {
-            let tree = node_tree.map(|t| s.tree_fields(t));
-            walk_record(&owner, kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
-        });
-    } else {
-        walk_record(&owner, kind, -1, 0, None, None, a, b, result, &[]);
     }
+    let s = world.tech();
+    let snapshot = node.map(|id| {
+        let n = s.fields(id);
+        (n, s.node_data(id).map(|d| &d.fields), n.mTree.map(|tree| s.tree_fields(tree)))
+    });
+    walk_record(&world.recording, kind, -1, s.epochs.count, None, snapshot, a, b, result, &[]);
 }
 
 #[cfg(test)]

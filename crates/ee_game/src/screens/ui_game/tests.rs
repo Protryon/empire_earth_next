@@ -13,6 +13,16 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     }
 }
 
+// Operations 89 and 90 are the original edit and create calls in the UI replay.
+impl CivilizationBuilder for Replay {
+    fn edit_civilization(&mut self) {
+        self.op(89, 0, 0, 0);
+    }
+    fn create_civilization(&mut self, civ: usize, reload: bool) {
+        self.op(90, civ as i64, i64::from(reload), 0);
+    }
+}
+
 fn posted([message, first, second]: [i64; 3]) -> EeTsPosted {
     EeTsPosted { message: message as u32, parameter1: first as _, parameter2: second as _ }
 }

@@ -8,7 +8,6 @@ enum Capture {
     Move([f32; 3], f32),
     Together(u64, bool),
     Location(u64),
-    Random,
 }
 #[derive(Default)]
 struct Calls(Vec<Capture>);
@@ -24,10 +23,6 @@ impl GroupCapture for Calls {
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
         self.0.push(Capture::Location(goal));
         (goal as u8, goal as u32, [3., 2., 1.])
-    }
-    fn random(&mut self) -> i32 {
-        self.0.push(Capture::Random);
-        0
     }
 }
 #[test]
@@ -46,9 +41,14 @@ fn a_record_draws_once_after_the_pending_groups() {
     assert_eq!(&r.data[4..8], &2u32.to_le_bytes());
     assert_eq!(&r.data[r.data.len() - 4..], &3u32.to_le_bytes());
     let pending_end = r.data.len();
-    record_call(&mut h, &mut r, 11, &[]);
-    assert_eq!(h.0, [Capture::Random]);
-    assert_eq!(&r.data[pending_end..], &0i32.to_le_bytes());
+    let expected = ee_base::random::RandomStream::default();
+    world.shared.random.set_seed(37);
+    expected.set_seed(37);
+    let draw = expected.generate_int(0, 0x3fff_ffff);
+    record_call(&mut h, &mut r, 11, &[], &world.shared.random);
+    assert!(h.0.is_empty());
+    assert_eq!(&r.data[pending_end..], &draw.to_le_bytes());
+    assert_eq!(world.shared.random.seed(), expected.seed());
 }
 
 #[test]

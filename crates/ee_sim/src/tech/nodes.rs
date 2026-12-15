@@ -205,7 +205,6 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
-    fn needs_unit_media(&self, node: TechNodeId) -> bool;
     fn media(&self, areas: &crate::tech::area_records::AreaRecords, player: usize, kind: Media, id: i32, load: bool);
 }
 
@@ -1700,7 +1699,7 @@ impl TechHost for TreeWalk<'_> {
         self.game.show_epoch_name(self.t.0, id)
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
-        self.game.needs_unit_media(node)
+        store::with(|_, world| crate::tech::tree_objects::needed_unit_media(world, node).is_some())
     }
     fn media(
         &mut self,
@@ -1814,9 +1813,11 @@ impl TreeWalk<'_> {
     pub(crate) fn make_available(mut self, node: TechNodeId) {
         node_make_available(&mut self, node);
     }
+    #[cfg(not(test))]
     pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32) {
         epoch_research_kind(&mut self, epoch, kind, true);
     }
+    #[cfg(not(test))]
     pub(crate) fn epoch_media(mut self, epoch: TechNodeId, kind: i32, load: bool, player: usize) {
         crate::tech::node_media::epoch_media_of_kind(&mut self, epoch, kind, load, player);
     }

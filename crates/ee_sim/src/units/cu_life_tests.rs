@@ -864,3 +864,18 @@ fn reset_defers_held_units_until_the_last_queue_destructor() {
     let QueueCleanup::Held(pending) = next else { panic!("expected the first held link") };
     assert_eq!(pending.owner, owner);
 }
+
+#[test]
+fn random_heading_is_drawn_once_even_without_a_class() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let handle = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1;
+    let mut expected = ee_base::random::URandom::new(23);
+    world.shared.random.set_seed(expected.seed);
+    assert!(ResetHeading { random: false }.resolve(&world, handle).2.is_none());
+    let (has_class, has_stats, draw) = ResetHeading { random: true }.resolve(&world, handle);
+    assert!(!has_class && !has_stats);
+    assert_eq!(world.shared.random.seed(), expected.seed);
+    assert_eq!(draw.unwrap().generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(world.shared.random.seed(), expected.seed);
+}

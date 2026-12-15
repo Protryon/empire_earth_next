@@ -221,10 +221,11 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let (graphics, (model, anim)) =
-                UnitStep::live(self.host.unit, |step| (step.world.shared.graphics.clone(), step.animation_source()));
+            let (graphics, random, (model, anim)) = UnitStep::live(self.host.unit, |step| {
+                (step.world.shared.graphics.clone(), step.world.shared.random.clone(), step.animation_source())
+            });
             let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
-            crate::units::uc_view::physics_random_range(0, hold) as u32
+            random.generate_int(0, hold) as u32
         }
     }
     pub(super) fn begin_space_fade(&mut self) {

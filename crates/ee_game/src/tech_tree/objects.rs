@@ -54,11 +54,6 @@ pub(crate) fn nf(node: TechNodeId) -> EeTechNodeFields {
     store::fields(node)
 }
 
-/// Changes the node's record.
-pub(crate) fn update<R>(node: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    store::update(node, f)
-}
-
 /// Whether the node has data.
 pub(crate) fn has_data(node: TechNodeId) -> bool {
     nf(node).mData.is_some()
@@ -69,18 +64,9 @@ pub(crate) fn nd(node: TechNodeId) -> EeTechNodeDataFields {
     store::data_fields(node).expect("a loaded tech node's data")
 }
 
-/// Changes the node's data (with its unit classes; the node has data).
-pub(crate) fn update_data<R>(node: TechNodeId, f: impl FnOnce(&mut store::TechNodeData) -> R) -> R {
-    store::with_mut(|s| f(s.node_data_mut(node).expect("a loaded tech node's data")))
-}
-
 /// The node's tree (`mTree`).
 pub(crate) fn tree_of(node: TechNodeId) -> P {
     to::tree_raw(nf(node).mTree)
-}
-
-pub(crate) fn set_tree(node: TechNodeId, tree: P) {
-    update(node, |n| n.mTree = tree_id(tree));
 }
 
 /// The research command's icon.
@@ -89,45 +75,13 @@ pub(crate) fn button(node: TechNodeId) -> P {
     nf(node).mButton.raw()
 }
 
-/// `mButton = EEButtonObject::Get(id)`.
-pub(crate) fn set_button_id(node: TechNodeId, id: i32) {
-    let button = ee_sim::world::unit_class_fields::ButtonHandle::from_index(id);
-    update(node, |n| n.mButton = button);
-}
-
-/// `mData = new RTSTechTreeNodeData()`.
-pub(crate) fn data_new(node: TechNodeId) {
-    to::data_new(node);
-}
-
 /// `delete std::exchange(mData, nullptr)` (its data the load made: not shared with a live copy, Unload's contract).
 pub(crate) fn data_delete(node: TechNodeId) {
     to::data_delete(node);
 }
 
-/// `new EETechTreeNode`.
-pub(crate) fn node_new() -> TechNodeId {
-    to::node_new(false)
-}
-
 pub(crate) fn is_epoch(node: TechNodeId) -> bool {
     to::is_epoch(node)
-}
-
-/// `mEpochs.size()`.
-pub(crate) fn epoch_count(tree: P) -> i64 {
-    with_tree(tree, |t| t.epochs().len() as i64)
-}
-
-/// `&mEpochs[i]` (an index on the list).
-pub(crate) fn epoch_at(tree: P, i: i64) -> TechNodeId {
-    with_tree(tree, |t| t.epoch(i).expect("an epoch on the tree's list"))
-}
-
-/// `mEpochs.Resize(n)`: new epochs until there are `n`.
-pub(crate) fn epochs_resize(tree: P, n: i64) {
-    let tid = live_tree(tree);
-    store::with_mut(|s| s.grow_epochs(tid, n.max(0) as usize));
 }
 
 /// `Get(id)`.
@@ -247,5 +201,5 @@ pub(crate) fn allowed(node: TechNodeId) -> bool {
 }
 
 pub(crate) fn set_allowed(node: TechNodeId, value: bool) {
-    update(node, |n| n.mIsAllowed = value);
+    ee_sim::tech::store::update(node, |n| n.mIsAllowed = value);
 }

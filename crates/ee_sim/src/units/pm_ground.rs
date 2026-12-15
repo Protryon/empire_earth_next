@@ -1226,28 +1226,35 @@ pub(crate) fn spaceship_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
 
 // ---- EEPMBuilding
 
-/// `EEPMBuilding::Step2`: a collapsing building tilted (not an airport), jittered within its tile (two draws) and
-/// lowered; a gate's first part also sinks its last linked carrier and its last linked part.
-pub(crate) fn building_step2(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let original = c.h.location(u.obj);
+pub(super) fn collapse_pose(
+    original: GeTransformation,
+    unit_type: u32,
+    step: f32,
+    epsilon: f32,
+    mut draw: impl FnMut() -> f32,
+) -> GeTransformation {
     let mut t = original;
     let mut l = position(&t);
-    let step = c.t.tick_seconds;
-    let class = c.h.class(u.obj);
-    if class.unit_type != UNIT_TYPE_AIRPORT {
+    if unit_type != UNIT_TYPE_AIRPORT {
         let r = forward(&t);
         let yaw = um_arctan2(-r.x, r.y);
         let pitch = um_arccos(-r.z) - HALF_PI - step * 0.03;
         ypr(&mut t, yaw, pitch, 0.0);
     }
-    let epsilon = c.t.height_epsilon;
-    l.x += (0.5 - c.h.random()) * epsilon;
-    l.y = (0.5 - c.h.random()) * epsilon + l.y;
+    l.x += (0.5 - draw()) * epsilon;
+    l.y = (0.5 - draw()) * epsilon + l.y;
     l.z = l.z - step * 0.13;
     if floor(l.x) == floor(original.x()) && floor(l.y) == floor(original.y()) {
         set_position(&mut t, l);
     }
-    if let Some([carrier, last]) = c.h.collapse(u.obj, &t, class.category == CATEGORY_GATE) {
+    t
+}
+
+/// `EEPMBuilding::Step2`: a collapsing building tilted (not an airport), jittered within its tile (two draws) and
+/// lowered; a gate's first part also sinks its last linked carrier and its last linked part.
+pub(crate) fn building_step2(c: &mut Ctx, u: EeUnitsPmUnit) {
+    let (t, gate) = c.h.collapse_pose(u.obj, c.t.tick_seconds, c.t.height_epsilon);
+    if let Some([carrier, last]) = c.h.collapse(u.obj, &t, gate) {
         if carrier != 0 {
             let part = c.h.view(carrier);
             building_step2(c, part);

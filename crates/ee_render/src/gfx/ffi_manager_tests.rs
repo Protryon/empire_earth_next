@@ -12,9 +12,6 @@ use crate::gfx::effect_obj::tests::{setup, take, unused};
 
 static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mut());
 
-fn detail(_: i64) -> u32 {
-    0xff
-}
 fn current_manager() -> *mut EeGfxEffectManager {
     CURRENT.load(Ordering::Relaxed)
 }
@@ -33,7 +30,6 @@ fn world_once() {
     ONCE.call_once(|| {
         let w = Box::leak(Box::new(EeGfxManagerWorld {
             damaged_tick: unused(),
-            effect_detail: detail,
             current: current_manager,
             goals: EeGfxGoalHost {
                 context: std::ptr::null_mut(),
@@ -68,6 +64,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let token =
         EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     let session = ee_sim::world::game_hooks::test_shared();
+    session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
     let m = ee_gfx_manager_new(std::sync::Arc::clone(&session));
     assert!(std::sync::Arc::ptr_eq(&session, &super::session(m)));
