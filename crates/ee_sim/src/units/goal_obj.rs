@@ -379,6 +379,7 @@ pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64,
 }
 
 enum Dispatch {
+    Unload(crate::units::unload::Unload),
     Explore(crate::units::explore::ExploreRead),
     Kind(u8),
     Build(crate::units::build::BuildRead, crate::units::build::Build),
@@ -427,6 +428,30 @@ impl GoalOrder {
                 if let Some(read) = crate::units::location::LocationRead::for_action(action) {
                     return Dispatch::Location(read, l);
                 }
+            }
+            (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u))
+                if matches!(
+                    action,
+                    GoalAction::Clone
+                        | GoalAction::Checksum
+                        | GoalAction::Dump
+                        | GoalAction::DebugLine
+                        | GoalAction::DebugText
+                        | GoalAction::Location
+                        | GoalAction::Destination
+                        | GoalAction::Start
+                        | GoalAction::Repair
+                        | GoalAction::Evaluate
+                        | GoalAction::ReplaceUnit
+                        | GoalAction::Suits
+                        | GoalAction::UnloadSetTransport
+                        | GoalAction::UnloadCanUnload
+                        | GoalAction::UnloadForgetTransport
+                        | GoalAction::UnloadSetDestination
+                        | GoalAction::UnloadFields
+                ) =>
+            {
+                return Dispatch::Unload(u);
             }
             (crate::units::rust_goal::GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
                 if let Some(read) = search.prepare(action) {
@@ -492,6 +517,7 @@ impl GoalCall {
             Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut OpHost(host)),
             Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut OpHost(host)),
+            Dispatch::Unload(u) => u.run(self.action, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Explore(read) => read.run(targets, io, &mut OpHost(host)),
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
@@ -883,6 +909,20 @@ mod tests {
         update_attempts(world.goals_mut(), goal, 42, Some(87), true);
         let g = goal_base_in(&world, other).unwrap();
         assert_eq!((g.action, g.path_attempts), (ACTION_IDLE, 0));
+    }
+
+    #[test]
+    fn unload_step_refreshes_the_transport_after_reading_the_unit_command() {
+        use crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT;
+        let mut goals = Goals::new();
+        let id = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+        goals.set_kind_state(id.to_raw(), crate::world::GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::UnloadFields), Dispatch::Unload(_)));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_UNLOAD_TRANSPORT)));
+        assert!(matches!(
+            resolve_dispatch(goals.get(id), GoalAction::Save),
+            Dispatch::Archive(GOAL_UNLOAD_TRANSPORT, _)
+        ));
     }
 
     #[test]
