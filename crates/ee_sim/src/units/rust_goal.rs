@@ -521,14 +521,15 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
-/// Copy only the fixed-size goal bodies needed after a World borrow.
-/// Manifest lists and exploration sets stay with the arena.
+/// Retain fixed-size fields or an immutable manifest. An order never
+/// copies passenger lists or the sparse set of rejected destinations.
 #[derive(Default)]
 pub(super) enum BodySnapshot {
     #[default]
     Other,
     Heal([u32; 3]),
-    Explore(crate::units::explore::Search),
+    Explore(crate::units::explore::Explore),
+    Load(std::sync::Arc<crate::units::load::Load>),
     Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
@@ -548,7 +549,8 @@ impl BodySnapshot {
             GoalKind::Patrol(p) => Self::Patrol(*p),
             GoalKind::Location(l) => Self::Location(*l),
             GoalKind::Heal(h) => Self::Heal(h.location),
-            GoalKind::Explore(e) => Self::Explore(e.into()),
+            GoalKind::Explore(e) => Self::Explore(e.clone()),
+            GoalKind::Load(l) => Self::Load(l.clone()),
             GoalKind::Unload(u) => Self::Unload(*u),
             _ => Self::Other,
         }
@@ -560,6 +562,8 @@ impl BodySnapshot {
 pub(super) enum GoalEffect {
     Done,
     Restored(BodySnapshot),
+    Detached(crate::world::GoalKind),
+    Destroy(u8),
     Reference(u64),
     Release(u64),
     ReleaseAll(Vec<u64>),
@@ -569,6 +573,12 @@ pub(super) enum GoalEffect {
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    /// Remove only the body, leaving the arena slot to its owner.
+    Detach,
+    /// Start retirement and return any pending callbacks.
+    Delete,
+    /// Finish retirement by generation, after any callbacks.
+    FreeSlot,
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
     Manifest(crate::units::load::Edit),
@@ -577,18 +587,29 @@ pub(super) enum GoalUpdate {
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
     Active(bool),
-    Attempts { value: i32, has_host: bool },
-    Explore { state: crate::units::explore::Explore, reset_attempts: bool },
+    Attempts {
+        value: i32,
+        has_host: bool,
+    },
+    Explore {
+        state: crate::units::explore::Explore,
+        reset_attempts: bool,
+    },
     ExploreTile(crate::astar::continent_grid::EePoint),
 }
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world.goals_mut(), goal))
     }
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
         match self {
+            Self::Detach => return goals.take_kind_state(goal).map_or(GoalEffect::Done, GoalEffect::Detached),
+            Self::Delete => return goal_obj::retire_in(goals, goal),
+            Self::FreeSlot => {
+                goals.remove_raw(goal);
+            }
             Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Manifest(edit) => return edit.apply_in(goals, goal),
@@ -2169,6 +2190,9 @@ pub(super) fn run_record(
             return i64::from(result);
         }
         match (dispatch.1, start) {
+            (GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
+                return i64::from(crate::units::explore::load_state(search, goal, &mut h))
+            }
             (GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u)) => {
                 return u.run(GoalAction::Load, goal, targets, io, &mut h)
             }

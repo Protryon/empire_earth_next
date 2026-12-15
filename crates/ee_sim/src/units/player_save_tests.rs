@@ -220,8 +220,9 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("upgrade", i64::from(index)));
         OK
     }
-    fn goal_counter(&mut self) -> u32 {
-        self.goal_counter as u32
+    type Technology = ();
+    fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
+        (self.goal_counter as u32, self.tech.then_some(()))
     }
     fn reset_tech(&mut self, goal_counter: Option<u32>) {
         if let Some(value) = goal_counter {
@@ -229,16 +230,11 @@ impl PlayerArchive for Mock {
         }
         self.log.push((Trace::TechDelete, 0, 0));
     }
-    fn has_tech(&mut self) -> bool {
-        self.tech
-    }
     fn load_tech(&mut self) -> i32 {
         self.obj("tech", 0)
     }
-    fn save_tech(&mut self) -> i32 {
-        if self.tech {
-            self.out.push(Tok::Obj("tech", 0));
-        }
+    fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
+        self.out.push(Tok::Obj("tech", 0));
         OK
     }
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
@@ -701,6 +697,7 @@ fn tech_reset_on_failed_counter_read_preserves_counter_and_deletes_old_tree() {
 
 #[test]
 fn archive_resolves_replaced_technology_tree_after_copy() {
+    use crate::units::player::PlayerQuery;
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let old = world.tech_mut().new_tree();
@@ -710,10 +707,14 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
         assert_eq!(ArchiveTree::BeforeDelete { player, goal_counter }.resolve(&mut world), Some(old));
         assert_eq!(world.goal_counter(), 0x8fff_ffff);
     }
+    let saved = SavedTree.read(&world, player);
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mTechnologies = Some(new);
     p.rts.mPlayerID = 12;
     assert_eq!(ArchiveTree::AfterCopy { player }.resolve(&mut world), Some(new));
+    assert_eq!(saved, (0x8fff_ffff, Some(old)));
+    assert_eq!(SavedTree.read(&world, player), (0x8fff_ffff, Some(new)));
+    assert_eq!(SavedTree.read(&world, 0), (0x8fff_ffff, None));
     assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
     assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
 }

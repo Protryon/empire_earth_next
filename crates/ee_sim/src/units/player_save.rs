@@ -55,6 +55,17 @@ pub enum Patrol {
     Regular,
 }
 
+/// Snapshot after saving the RTS player. The two intervening primitive
+/// writes have no simulation callbacks. Release the borrow before writing
+/// either field or entering the technology tree file handler.
+struct SavedTree;
+impl crate::units::player::PlayerQuery for SavedTree {
+    type Output = (u32, Option<crate::ids::TechTreeId>);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        (world.goal_counter(), world.player_by_handle(player).and_then(|p| p.objects.mTechnologies))
+    }
+}
+
 /// Resolve the tree at each archive boundary. Delete and copy callbacks
 /// may re-enter the simulation, so no tree borrow survives either call.
 enum ArchiveTree {
@@ -114,11 +125,11 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn upgrade_slots(&mut self) -> usize;
     fn has_upgrade(&mut self, index: u32) -> bool;
     fn save_upgrade(&mut self, index: u32) -> i32;
-    fn goal_counter(&mut self) -> u32;
+    type Technology;
+    fn tech_header(&mut self) -> (u32, Option<Self::Technology>);
     fn reset_tech(&mut self, goal_counter: Option<u32>);
-    fn has_tech(&mut self) -> bool;
     fn load_tech(&mut self) -> i32;
-    fn save_tech(&mut self) -> i32;
+    fn save_tech(&mut self, tree: Self::Technology) -> i32;
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]);
     fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
@@ -560,15 +571,15 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
         }
     }
     h.save_rts();
-    let goal_counter = h.goal_counter();
-    result = h.write_ulong(goal_counter as u32);
+    let (goal_counter, tree) = h.tech_header();
+    result = h.write_ulong(goal_counter);
     if result == OK {
-        let have_tech_tree = h.has_tech();
-        result = h.write_bool(have_tech_tree);
+        result = h.write_bool(tree.is_some());
     }
     if result == OK {
-        // the tree's record when it has one (the host answers OK without)
-        result = h.save_tech();
+        if let Some(tree) = tree {
+            result = h.save_tech(tree);
+        }
         if result == OK {
             result = h.write_long(rec.get().mPopLimit);
         }
