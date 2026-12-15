@@ -190,8 +190,9 @@ impl PlayerArchive for PlayerFile<'_> {
         let Some(tb) = tree::tree_bodies() else { return OK };
         (tb.file)(self.tree(), self.file.file, false, self.file.major, self.file.minor) as i32
     }
-    fn store_player_table(&mut self) {
-        crate::units::us_fill::game::ee_units_store_player_table(self.player);
+    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
+        debug_assert!(matches!(*rec, Rec::Player(p) if p == self.player));
+        crate::units::player_native::PlayerEdit::LoadStances { player: self.player, enemies, send_chat }.apply();
     }
     fn clear_patrols(&mut self) {
         player_op(self.player, PlayerList::Patrols, ListOp::Clear(false));

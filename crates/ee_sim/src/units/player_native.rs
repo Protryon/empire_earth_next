@@ -29,6 +29,10 @@ pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world:
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    ResetRecord { player: u64 },
+    ResetControls { player: u64 },
+    Stance { player: u64, target: usize, stance: u32 },
+    LoadStances { player: u64, enemies: [u32; 17], send_chat: [bool; 17] },
     OffMapReason { unit: u64, reason: i32 },
     RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
@@ -50,6 +54,20 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
+            Self::ResetRecord { player } => super::players::reset_record(world, player),
+            Self::ResetControls { player } => {
+                super::atc::initialize_player(world, player);
+                let starting =
+                    ee_data::tables::ee_data_world_entry(super::player_body::WORLD_STARTING_CITIZENS).mLongValue;
+                let limit = ee_data::tables::ee_data_world_entry(super::player_body::WORLD_GATHERERS_MAX).mLongValue;
+                let pl = world.player_by_handle_mut(player)?;
+                super::player::reset_fields(&mut pl.fields, starting, limit);
+                pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
+            }
+            Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
+            Self::LoadStances { player, enemies, send_chat } => {
+                super::players::load_stances(world, player, enemies, send_chat)
+            }
             Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
             Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
