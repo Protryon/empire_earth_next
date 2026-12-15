@@ -358,9 +358,8 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(player: u32, bytes: &[u8]) {
-    let shared = crate::sim_world::shared();
-    let mut l = shared.log.writer();
+pub fn ee_game_log_chat(log: &GameLog, player: u32, bytes: &[u8]) {
+    let mut l = log.writer();
     if !l.is_open() {
         return;
     }

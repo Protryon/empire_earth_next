@@ -1301,7 +1301,7 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
 /// dropped.
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
     let physics = object(p);
-    let game_log = physics.shared.log.clone();
+    let shared = physics.shared.clone();
     let _queue = physics.rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(p, mTicksToProcess) != 0 && crate::gamecpp::records::physics_rts(p).timer_running() {
@@ -1383,14 +1383,14 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                crate::gamecpp::mrecord::execute(input, 1);
-                physics_log(&game_log, frame, input, game_time, 1);
+                crate::gamecpp::mrecord::execute(input, 1, &shared);
+                physics_log(&shared.log, frame, input, game_time, 1);
             } else {
-                physics_log(&game_log, frame, input, game_time, 0);
+                physics_log(&shared.log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
-                    crate::gamecpp::mrecord::execute(input, 2); // ExecuteMessage
+                    crate::gamecpp::mrecord::execute(input, 2, &shared); // ExecuteMessage
                 } else {
-                    crate::lle::nemsg::execute(input);
+                    crate::lle::nemsg::execute(input, &shared);
                 }
             }
             if let Some(hook) = MESSAGE_HOOK.get() {

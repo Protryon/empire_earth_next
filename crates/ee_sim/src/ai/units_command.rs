@@ -8,7 +8,7 @@ use crate::message_ids::EEMessageID;
 pub trait CommandExecutor {
     /// Diplomacy applies directly without borrowing a human network slot.
     fn set_diplomacy(&self, order: crate::units::player_diplomacy::WorldStance);
-    fn execute(&self, message: &Message, slot: u8);
+    fn execute(&self, message: &Message, slot: u8, shared: &crate::world::game_hooks::SharedWorld);
 }
 
 /// The slot id a computer player answers to while its order runs.
