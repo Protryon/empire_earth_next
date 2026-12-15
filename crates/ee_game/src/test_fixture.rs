@@ -443,13 +443,10 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 rec::physics_obj(phys as usize).members.mInputMessagesProcessed as i64
             }
         }
-        O::DmCxCommand => {
-            if p == 0 {
-                return Some(-1);
-            }
-            let cmd = ee_sim::ids::ActionHandle::opt_raw(rec::cx(p).mCommand);
-            ee_sim::units::script::action_kind(cmd as u64).map_or(-1, |kind| i64::from(kind as i32))
-        }
+        O::DmCxCommand => rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+            ee_sim::units::script::registered_command(world, unit.complex.mCommand)
+        })
+        .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
             let Some(effect) = unit_effect(p, a[0], true) else { return Some(0) };
             let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(effect).mUnit);
