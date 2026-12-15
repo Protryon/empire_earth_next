@@ -198,8 +198,8 @@ impl UiPosts {
         }
     }
 
-    /// JIT manufacturing changes each post a group refresh in queue order.
-    pub fn update_jit(&self) {
+    /// JIT manufacturing and player changes post group refreshes in queue order.
+    pub fn refresh_group(&self) {
         self.post(0x416, 0);
     }
 
@@ -282,8 +282,8 @@ mod tests {
         let sim = ui.current().unwrap();
         sim.saved_group(-1);
         thread.post(&PlatHost, 0x427, core::ptr::null_mut(), core::ptr::null_mut(), true);
-        sim.update_jit();
-        sim.update_jit();
+        sim.refresh_group();
+        sim.refresh_group();
         sim.background_media();
         assert!(sim.icon_bar_once());
         assert!(!game.icon_bar_once());
