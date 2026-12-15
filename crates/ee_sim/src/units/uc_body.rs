@@ -546,11 +546,12 @@ pub trait UcHost {
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared()
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            model
+                .assets
                 .graphics
                 .part(
-                    model,
+                    model.handle,
                     state as u8 as usize,
                     crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
                 )
@@ -717,12 +718,12 @@ pub trait UcHost {
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            let graphics = &crate::world::game_hooks::shared().graphics;
-            (0..graphics.turret_count(model))
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let graphics = &model.assets.graphics;
+            (0..graphics.turret_count(model.handle))
                 .map(|index| {
                     let mut part = crate::units::turret::EeUnitsTurretPart::default();
-                    if let Some(geometry) = graphics.turret(model, index) {
+                    if let Some(geometry) = graphics.turret(model.handle, index) {
                         part.position = geometry.position;
                         part.transform = geometry.transform;
                     }
@@ -1369,7 +1370,8 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            crate::world::game_hooks::shared()
+            model
+                .assets
                 .graphics
                 .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
                 .sounds
@@ -1730,7 +1732,7 @@ pub(crate) mod game {
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
+            let part = model.assets.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),
