@@ -25,6 +25,10 @@ fn owned_world() -> WorldStore {
     let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
+        world.shared.recording.set_astar_events(
+            std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
+                .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1')),
+        );
         let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file));
         if let Err(error) = result {
             eprintln!("Could not open simulation capture {path:?}: {error}");
