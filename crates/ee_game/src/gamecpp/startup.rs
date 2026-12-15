@@ -1527,7 +1527,7 @@ fn ee_gamecpp_startup_delete_database(env: &ee_sim::world::environment::Environm
     ee_sim::combat::damage_table::replace_damage_tables(None);
     let calamities = &env.calamities;
     if calamities.loaded() {
-        crate::gamecpp::calamity_objects::calamity_destroy_classes(calamities);
+        crate::gamecpp::calamity_objects::calamity_destroy_classes(env);
     }
     ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
