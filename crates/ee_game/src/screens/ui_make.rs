@@ -75,10 +75,11 @@ pub(crate) fn new_hud(data: FormSpec, session: std::sync::Arc<ee_sim::world::gam
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
 pub(crate) fn um_new_editor(manager: usize) {
+    let Some(owner) = super::ui_objects::manager_for(manager) else { return };
     let mut editor = crate::civilization::EeGameCivFields::default();
     crate::civilization::ee_gamecpp_civ_init(&mut editor);
     let form = world_form::register_editor(editor);
-    super::editor_form_ffi::construct_editor(form);
+    super::editor_form_ffi::construct_editor(form, owner.session.clone());
     if let Some(fields) = super::ui_objects::manager_for(manager) {
         fields.set_editor_form(form);
     } else {

@@ -389,10 +389,10 @@ pub struct EditorForm {
 }
 
 impl EditorForm {
-    pub fn new(shell: usize) -> Self {
+    pub fn new(shell: usize, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
         EditorForm {
             shell,
-            session: crate::sim_world::shared(),
+            session,
             model: SharedEditorModel::default(),
             #[cfg(not(test))]
             shortcuts: Mutex::default(),

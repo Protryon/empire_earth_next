@@ -76,10 +76,10 @@ impl SeplHost for Host {
 static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
 
 /// Publish the editor before building the tabs that access its model.
-pub(crate) fn construct_editor(form: *mut c_void) {
+pub(crate) fn construct_editor(form: *mut c_void, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let shell = form as usize;
     construct(&mut super::editor_sefmx::cpp, shell, || {
-        let editor = EDITORS.register(shell);
+        let editor = EDITORS.register(shell, session);
         super::camera_ffi::ee_screens_camera_grab_reset(1);
         editor.build(&mut Host);
     });
@@ -95,11 +95,11 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
     read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
 }
 
-pub(super) fn building_units(
+pub(super) fn building_tab(
     shell: usize,
 ) -> (SharedEditorModel, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     read_editor(shell, |form| (form.model.clone(), form.session.clone()))
-        .expect("editor registered before building the Units tab")
+        .expect("editor registered before building the tab")
 }
 
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
