@@ -57,6 +57,20 @@ impl PlayerMutation for UpgradeRecord {
 }
 
 impl PlayerFile<'_> {
+    fn list_count(&self, list: PlayerList) -> u32 {
+        self.owner.inspect(|w| {
+            let lists =
+                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            lists[list].len() as u32
+        })
+    }
+    fn listed_unit_id(&self, list: PlayerList, index: u32) -> u32 {
+        self.owner.inspect(|w| {
+            let lists =
+                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            lists[list].get(index as usize).and_then(|&h| w.units().get_by_handle(h)).map_or(0, |u| u.rts.mUnitID)
+        })
+    }
     fn queue(&mut self) -> &mut EeUnitsQueued {
         self.queued.as_deref_mut().expect("player save queue")
     }
@@ -252,25 +266,37 @@ impl PlayerArchive for PlayerFile<'_> {
         patrol_group::game_save(patrol, self.file.major, self.file.minor, self.file.file as u64)
     }
     fn construction_count(&mut self) -> u32 {
-        player_op(self.player, PlayerList::Sites, ListOp::Len) as u32
+        self.list_count(PlayerList::Sites)
     }
     fn wonder_count(&mut self) -> u32 {
-        player_op(self.player, PlayerList::Wonders, ListOp::Len) as u32
+        self.list_count(PlayerList::Wonders)
     }
     fn herd_count(&mut self) -> u32 {
-        player_op(self.player, PlayerList::Herds, ListOp::Len) as u32
+        self.list_count(PlayerList::Herds)
     }
     fn construction_id(&mut self, index: u32) -> u32 {
-        unit_id(player_op(self.player, PlayerList::Sites, ListOp::At(index as usize))) as u32
+        self.listed_unit_id(PlayerList::Sites, index)
     }
     fn push_construction(&mut self, value: i32) {
-        player_op(self.player, PlayerList::SiteIds, ListOp::Add(value as u64));
+        self.owner.update(|w| {
+            let lists = w
+                .player_by_handle_mut(self.player)
+                .and_then(|p| p.lists.as_deref_mut())
+                .expect("live player for mLists");
+            lists[PlayerList::SiteIds].push(value as u64);
+        });
     }
     fn wonder_id(&mut self, index: u32) -> u32 {
-        unit_id(player_op(self.player, PlayerList::Wonders, ListOp::At(index as usize))) as u32
+        self.listed_unit_id(PlayerList::Wonders, index)
     }
     fn push_wonder(&mut self, value: i32) {
-        player_op(self.player, PlayerList::WonderIds, ListOp::Add(value as u64));
+        self.owner.update(|w| {
+            let lists = w
+                .player_by_handle_mut(self.player)
+                .and_then(|p| p.lists.as_deref_mut())
+                .expect("live player for mLists");
+            lists[PlayerList::WonderIds].push(value as u64);
+        });
     }
     fn clear_wonders(&mut self) {
         player_op(self.player, PlayerList::Wonders, ListOp::Clear(true));
@@ -336,8 +362,8 @@ impl UnitArchive for PlayerFile<'_> {
                 std::f32::consts::PI,
             );
             let result = self.unit_file(unit, true);
-            if crate::units::rec::with_unit(unit, |u| u.rts.mIsQueuedForDelete).unwrap_or(false) {
-                crate::units::player_units::kill_unit(self.player, unit, true);
+            if self.owner.inspect(|w| w.units().get_by_handle(unit).is_some_and(|u| u.rts.mIsQueuedForDelete)) {
+                self.owner.update(|w| crate::units::player_units::queue_kill_in(w, self.player, unit, true));
             }
             return result;
         }
@@ -345,7 +371,14 @@ impl UnitArchive for PlayerFile<'_> {
         // its id and release the temporary object even if the read failed.
         let unit = if complex { u12a_small::game::create_unit() } else { crate::units::eu_more::game::new_unit() };
         let result = self.unit_file(unit, true);
-        player_op(self.player, PlayerList::LoadedIds, ListOp::Add(unit_id(unit)));
+        self.owner.update(|w| {
+            let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+            let lists = w
+                .player_by_handle_mut(self.player)
+                .and_then(|p| p.lists.as_deref_mut())
+                .expect("live player for mLists");
+            lists[PlayerList::LoadedIds].push(u64::from(id));
+        });
         unit_calls::game::repair_pointers(unit, self.file.major, self.file.minor);
         unit_calls::game::clear(unit);
         unit_calls::shims::dereference(unit as usize);
