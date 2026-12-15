@@ -85,6 +85,9 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
 }
 
 impl go::GroupRecords for crate::World {
+    fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.read(self, ids)
+    }
     type Layout<'a> = crate::formations::units::PathFormation<'a>;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
         crate::formations::units::PathFormation::new(self, formation, units)
@@ -327,8 +330,6 @@ impl GroupHost for GameGroups {
             })
         })
     }
-    fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
     fn clear_area_outlines_if_shown(&mut self) {
         crate::units::rec::MapWrite::ClearOutlines.edit(|m| m.tile_runs.clear());
@@ -421,7 +422,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        crate::units::ffi::Selection::Pick(player).collect(ids)
+        self.inspect(|world, _| crate::units::ffi::Selection::Pick(player).read(world, ids)).finish()
     }
 }
 
