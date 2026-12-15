@@ -7,6 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::BehaviorId;
 use crate::units::cu_body::*;
 use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
@@ -191,10 +192,9 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 
 /// `kGoalUnloadTransport`
 const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-/// the behaviour table's harass, cautious and default entries
-const BEHAVIOR_HARASS: i64 = 3;
-const BEHAVIOR_CAUTIOUS: i64 = 4;
-const BEHAVIOR_DEFAULT: i64 = 5;
+const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
+const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
+const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
 /// `kActionIdle`, `kActionWaitForOpenPosition`, `kActionGatherResource`, `kActionMoveToWaitingArea`,
 /// `kActionPrepareToMove`
 const ACTION_IDLE: i64 = 5000;
@@ -239,12 +239,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::CopyTransform(other));
     }
     s.h.copy_step(pair, CopyStep::State { same_size });
-    if (s.h.read_record(s.unit, Query::IsHuman) != 0)
-        && (s.h.behavior_is(s.unit, BEHAVIOR_HARASS) || s.h.behavior_is(s.unit, BEHAVIOR_CAUTIOUS))
-    {
-        s.h.set_behavior(s.unit, 0);
-    }
-    default_behavior(s);
+    s.h.write_record(unit, Change::RestoreBehavior);
     s.h.copy_step(pair, CopyStep::Height);
     let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
     if owner != 0 {
@@ -311,18 +306,28 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.unit_copy_from(s.unit, rts);
 }
 
-/// A unit without a behaviour takes its class's, else the table's default.
-fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
-    if s.h.behavior(s.unit) == 0 {
-        if s.h.read_record(s.unit, Query::HasClass) != 0 {
-            let b = s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64;
-            s.h.set_behavior(s.unit, b);
-        }
-        if s.h.behavior(s.unit) == 0 {
-            let b = s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT);
-            s.h.set_behavior(s.unit, b);
-        }
-    }
+/// Human replacements drop harass and cautious. A missing table row
+/// counts as no behaviour, even when a saved identifier is still present.
+pub(super) fn inherited_behavior(
+    current: Option<BehaviorId>,
+    human: bool,
+    class: Option<BehaviorId>,
+    available: impl Fn(&BehaviorId) -> bool,
+) -> Option<BehaviorId> {
+    current
+        .filter(|id| !human || !matches!(*id, BEHAVIOR_HARASS | BEHAVIOR_CAUTIOUS))
+        .filter(&available)
+        .or_else(|| class.filter(&available))
+        .or_else(|| Some(BEHAVIOR_DEFAULT).filter(available))
+}
+
+/// Reset falls back to the table default only for a classless unit.
+pub(super) fn reset_behavior(
+    has_class: bool,
+    class: Option<BehaviorId>,
+    available: impl Fn(&BehaviorId) -> bool,
+) -> Option<BehaviorId> {
+    (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
@@ -341,13 +346,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
     s.h.update_life(unit, LifeUpdate::ResetRecord(input));
-    let behavior = if has_class {
-        s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64
-    } else {
-        s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT)
-    };
-    s.h.set_behavior(s.unit, behavior);
-    s.h.update_life(unit, LifeUpdate::ResetLinks);
+    s.h.write_record(unit, Change::ResetLinks { has_class });
     s.h.clear_model(s.unit);
     s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
     s.h.edit_unit(
@@ -794,7 +793,6 @@ pub enum LifeUpdate {
     ResetCollections,
     ResetMapState,
     ResetRecord(EeUnitsComplexResetIn),
-    ResetLinks,
     ResetAppearance { queues: usize },
     ResetAfterRelease,
     FreeParts,
@@ -849,7 +847,6 @@ impl LifeUpdate {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
             Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
-            Self::ResetLinks => reset_links(cx),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::LoadParts(mut parts) => {

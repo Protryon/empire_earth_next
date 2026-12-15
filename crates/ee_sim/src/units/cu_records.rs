@@ -25,7 +25,6 @@ pub enum ClassField {
     AirTrafficType,
     HasDeathSpawn,
     HasRemains,
-    Behavior,
     IsProjectile,
     GarrisonCapacity,
     TileSize,
@@ -57,7 +56,6 @@ impl ClassField {
             Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
             Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
             Self::HasRemains => i64::from(cls.links.mRemainsClass.is_some()),
-            Self::Behavior => crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64,
             Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
@@ -525,6 +523,8 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    RestoreBehavior,
+    ResetLinks { has_class: bool },
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -602,6 +602,28 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::RestoreBehavior | Self::ResetLinks { .. } => {
+                let Some(unit) = world.units().get(id) else {
+                    return false;
+                };
+                let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).and_then(|cls| cls.links.mBehavior);
+                let available = |id: &crate::ids::BehaviorId| {
+                    crate::world::unit_fields::behavior_id_from_index(id.index()).is_some()
+                };
+                let behavior = if let Self::ResetLinks { has_class } = self {
+                    crate::units::cu_life::reset_behavior(has_class, class, available)
+                } else {
+                    let human = Query::IsHuman.get(world, handle) != 0;
+                    crate::units::cu_life::inherited_behavior(unit.complex.mBehavior, human, class, available)
+                };
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                unit.complex.mBehavior = behavior;
+                if matches!(self, Self::ResetLinks { .. }) {
+                    crate::units::cu_life::reset_links(&mut unit.complex);
+                }
+            }
             Self::InitializeClass(handle) => {
                 let class = if handle == 0 {
                     world.units().get(id).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id))
@@ -976,8 +998,8 @@ mod recording {
         GoalKindOf,
         GoalIsBuild,
         GoalKind,
-        Behavior,
-        SetBehavior,
+        RestoreBehavior,
+        ResetLinks,
         InReach,
         PatrolReference,
         CloakedEnemy,
@@ -1048,8 +1070,6 @@ mod recording {
         PostUnloadTechnology,
         PostLoadTechnology,
         ContinentCategory,
-        BehaviorIs,
-        BehaviorTable,
         ContinentById,
         FanaticismCost,
         ReloadRange,
@@ -1342,6 +1362,8 @@ mod recording {
     impl Change {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64, i64) {
             let (key, a, b, c) = match self {
+                Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
+                Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),

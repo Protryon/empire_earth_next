@@ -118,8 +118,6 @@ pub trait UnitProperties {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn goal_is_build(&mut self, unit: u64) -> bool;
     fn goal_kind(&mut self, unit: u64) -> u8;
-    fn behavior(&mut self, unit: u64) -> u64;
-    fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -307,8 +305,6 @@ pub trait UnitActions {
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
