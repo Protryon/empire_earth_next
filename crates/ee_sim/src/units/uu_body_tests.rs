@@ -199,11 +199,8 @@ impl UbHost for Mock {
     fn attack_goal(&self, _unit: u64) -> u64 {
         self.attack_goal
     }
-    fn gate_ends(&self, _link: u64) -> [u64; 2] {
-        self.ends
-    }
-    fn distance_squared(&self, _unit: u64, target: u64) -> f32 {
-        self.distances[&target]
+    fn gate_candidates(&self, _unit: u64, _link: u64) -> [(u64, f32); 2] {
+        self.ends.map(|target| (target, self.distances[&target]))
     }
     fn placement(&self, unit: u64) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()

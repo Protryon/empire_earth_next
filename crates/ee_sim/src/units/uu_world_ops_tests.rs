@@ -150,6 +150,11 @@ impl Records for Mock {
     fn is_ambient(&mut self, unit: u64) -> bool {
         self.record(IsAmbient, unit, 0) != 0
     }
+    fn gate_positions(&mut self, unit: u64) -> [[f32; 3]; 2] {
+        self.record_point(GateCarrierPosition, unit);
+        self.record_point(GateLinkedPosition, unit);
+        [[7., 8., 9.], [4., 5., 6.]]
+    }
     fn scale(&mut self, unit: u64) -> f32 {
         self.record_point(Scale, unit);
         2.
@@ -245,15 +250,6 @@ impl UuOps for Mock {
     fn position(&mut self, unit: u64) -> [f32; 3] {
         self.record_point(Position, unit);
         [7., 8., 9.]
-    }
-    fn gate_position(&mut self, unit: u64, carrier: bool) -> [f32; 3] {
-        if carrier {
-            self.record_point(GateCarrierPosition, unit);
-            [7., 8., 9.]
-        } else {
-            self.record_point(GateLinkedPosition, unit);
-            [4., 5., 6.]
-        }
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         self.record_point(BoxTop, unit);
@@ -405,4 +401,5 @@ fn path_area_and_gate_ends() {
     assert_eq!(m.log.last().unwrap(), &('s', PathAreaId, 0x1234, 0));
     let mut m = Mock::default();
     assert_eq!(gate_ends(&mut m, 5), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(m.reads, 1);
 }

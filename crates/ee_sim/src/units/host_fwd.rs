@@ -281,19 +281,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, unit_position_in).unwrap_or_default()
-}
-
-fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32; 3] {
-    if let Some(cid) = u.unit.mComplexUnit {
-        w.units().get(cid).map_or([0.0; 3], |cu| {
-            let m = &cu.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-    } else {
-        let h = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
-    }
+    with_world_unit(unit, super::uu_cases::unit_position_in).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -366,33 +354,7 @@ pub(crate) fn graphic_effect(index: u32) -> u64 {
     crate::world::game_hooks::shared().graphic_effects.get(index) as u64
 }
 
-/// `uc_rest::last_linked` only follows next-part links. A stale id resolves
-/// to a null handle and ends the walk just like a missing link.
-pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::world::Unit) -> &'a crate::world::Unit {
-    while let Some(next) = part.complex.mNextPart.and_then(|id| world.units().get(id)) {
-        part = next;
-    }
-    part
-}
-
-/// Spot 13 is the carrier of the last part, spot 14 the last part itself.
-pub(super) fn gate_position_in(world: &crate::World, unit: &crate::world::Unit, carrier: bool) -> [f32; 3] {
-    let mut head = unit;
-    while let Some(id) = head.complex.mPreviousPart {
-        let Some(previous) = world.units().get(id) else {
-            // OutermostCarrier returns its original unit on a stale link.
-            head = unit;
-            break;
-        };
-        head = previous;
-    }
-    let last = linked_tail_in(world, head);
-    if carrier {
-        last.complex.mPreviousPart.and_then(|id| world.units().get(id)).map_or([0.; 3], |u| unit_position_in(world, u))
-    } else {
-        unit_position_in(world, last)
-    }
-}
+pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
 const POWER_INSURANCE: i32 = 45;

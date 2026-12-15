@@ -37,6 +37,7 @@ pub trait Records {
     fn hit_points(&mut self, unit: u64) -> i32;
     fn has_complex(&mut self, unit: u64) -> bool;
     fn is_ambient(&mut self, unit: u64) -> bool;
+    fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2];
     fn scale(&mut self, unit: u64) -> f32;
     fn apply(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3];
 }
@@ -69,7 +70,6 @@ pub trait UuOps {
     fn path_area_id(&mut self, area: u64) -> u16;
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
     fn position(&mut self, unit: u64) -> [f32; 3];
-    fn gate_position(&mut self, unit: u64, carrier: bool) -> [f32; 3];
     fn box_top(&mut self, unit: u64) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, a: i32, b: i32, c: i32);
@@ -231,7 +231,7 @@ pub fn path_area_id<H: UuOps + ?Sized>(h: &mut H, x: i32, y: i32) -> u16 {
 }
 
 pub fn gate_ends<H: UuOps + ?Sized>(h: &mut H, gate: u64) -> [[f32; 3]; 2] {
-    [h.gate_position(gate, true), h.gate_position(gate, false)]
+    h.read(|r| r.gate_positions(gate))
 }
 
 #[cfg(test)]
