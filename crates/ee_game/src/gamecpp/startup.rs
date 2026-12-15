@@ -1634,7 +1634,7 @@ mod tests {
             table.push(row, |_| TestMedia);
         }
         let handles: Vec<_> = table.indices().keys().copied().collect();
-        session.shared.graphics.replace(table, |_| {});
+        drop(session.shared.graphics.replace(table, |_| {}));
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
