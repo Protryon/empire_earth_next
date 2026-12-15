@@ -38,11 +38,8 @@ pub(crate) fn ug_sight_on() {
 
 // ---- other modules' exports
 
-pub(crate) fn ghost_count() -> u32 {
-    ee_sim::app::ghosts::ee_app_ghost_count() as u32
-}
-pub(crate) fn sh_ghost_count() -> u32 {
-    ghost_count()
+pub(crate) fn ghost_count(rec: &super::hud_direct::FormCallHead) -> u32 {
+    rec.owner.map_or(0, |owner| owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) as u32)
 }
 pub(crate) fn pt_node_build_time(node: usize) -> i64 {
     let node = crate::tech_tree::objects::live(node);

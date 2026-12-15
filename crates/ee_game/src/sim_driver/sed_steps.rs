@@ -322,16 +322,6 @@ pub fn unit_ref(word: &str) -> u32 {
     id
 }
 
-/// The ghost `g`'s record (`g` its id's `to_raw`; under the ghosts' lock), by value.
-fn ghost_at(g: usize) -> ee_sim::units::obj_fields::EeUnitsGhostFields {
-    gc::records::ghost(g as u64).map(|o| o.fields).unwrap_or_default()
-}
-
-/// The ghost `g`'s record changed by `f` (`g` its id's `to_raw`).
-fn ghost_set(g: usize, f: impl FnOnce(&mut ee_sim::units::obj_fields::EeUnitsGhostFields)) {
-    ee_sim::units::obj_fields::with_ghost_mut(g as u64, |o| f(&mut o.fields));
-}
-
 /// The ghosts put on the tile (X, Y) as EEPreviewPlacement puts them under the mouse over the map: each on the tile
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
@@ -343,17 +333,31 @@ fn put_ghosts(
 ) {
     let guard = session.ghost_units.section.lock();
     session.ghost_units.set_visible(true);
-    let n = h(O::GhostCount, 0, &[]) as u32;
+    use ee_sim::{app::ghosts, units::obj_fields::GhostKey};
+    let n = owner.inspect(std::panic::Location::caller(), ghosts::count_in);
     for i in 0..n {
-        let ghost = h(O::GhostAt, 0, &[i as i64]) as usize;
-        ghost_set(ghost, |g| (g.mTileX, g.mTileY) = (tx, ty));
-        let kind = h(O::GhostUnitType, ghost, &[]) as i32;
-        // kUnitTypeFarm, kUnitTypeRoboticFarm
-        if (kind == 0x2a || kind == 0x33a) && h(O::GhostCount, 0, &[]) != 1 {
-            h(O::GhostSetFarmSlot, ghost, &[i as i64]);
-        }
-        let half = if (h(O::GhostTileSize, ghost, &[]) & 1) == 0 { 0.0f32 } else { 0.5f32 };
-        let (gx, gy) = (ghost_at(ghost).mTileX, ghost_at(ghost).mTileY);
+        let Some((id, class, multiple)) = owner.update(std::panic::Location::caller(), |world| {
+            let id = ghosts::at_in(world, i)?;
+            let fields = &mut world.ghost_mut(id)?.fields;
+            (fields.mTileX, fields.mTileY) = (tx, ty);
+            let class = GhostKey::Handle(id.to_raw()).snapshot_in(world)?.class;
+            Some((id, class, ghosts::count_in(world) != 1))
+        }) else {
+            continue;
+        };
+        // Keep the recorded farm-slot calculation outside the arena borrow.
+        let [gx, gy] = if matches!(class.kind, 0x2a | 0x33a) && multiple {
+            let slot = ee_sim::units::uu_ffi::slot_tile(tx, ty, i as i32);
+            owner.update(std::panic::Location::caller(), |world| {
+                if let Some(ghost) = world.ghost_mut(id) {
+                    (ghost.fields.mTileX, ghost.fields.mTileY) = (slot[0], slot[1]);
+                }
+            });
+            slot
+        } else {
+            [tx, ty]
+        };
+        let half = if class.size & 1 == 0 { 0.0f32 } else { 0.5f32 };
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
@@ -365,37 +369,55 @@ fn put_ghosts(
                 pz = 0.0;
             }
         }
-        hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
-        gc::ghost_preview::fill_ghost_square(owner, session, ghost as u64);
-        hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
-        let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
-        if h(O::MapGetTile, 0, &[gx, gy]) == 0 {
-            ghost_set(ghost, |g| g.mCanPlace = false);
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(ghost) = world.ghost_mut(id) {
+                let m = &mut ghost.transformation.m;
+                (m[0][3], m[1][3], m[2][3]) = (px, py, pz);
+            }
+        });
+        gc::ghost_preview::fill_ghost_square(owner, session, id.to_raw());
+        let Some([gx, gy]) =
+            owner.update(std::panic::Location::caller(), |world| ghosts::locate(world, id, [px, py, pz]))
+        else {
+            continue;
+        };
+        if h(O::MapGetTile, 0, &[gx as i64, gy as i64]) == 0 {
+            owner.update(std::panic::Location::caller(), |world| {
+                if let Some(ghost) = world.ghost_mut(id) {
+                    ghost.fields.mCanPlace = false;
+                }
+            });
         }
     }
     drop(guard);
 }
 
-/// The ghosts' tiles and whether each can be placed (the step's output).
-fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
-    let mut s = "  ghosts".to_string();
-    let guard = session.ghost_units.section.lock();
-    for i in 0..h(O::GhostCount, 0, &[]) {
-        let ghost = h(O::GhostAt, 0, &[i]) as usize;
-        s += &format!(
-            " {}@{},{}{}",
-            h(O::GhostUnitType, ghost, &[]) as i32,
-            ghost_at(ghost).mTileX,
-            ghost_at(ghost).mTileY,
-            if (ghost_at(ghost).mCanPlace as i64) != 0 { "+" } else { "-" }
-        );
-    }
-    drop(guard);
-    s
+/// Copy each tile and its placement result from the same world, in list order.
+fn ghost_text(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) -> String {
+    let _guard = session.ghost_units.section.lock();
+    owner.inspect(std::panic::Location::caller(), |world| {
+        use ee_sim::units::obj_fields::GhostKey;
+        let mut s = "  ghosts".to_string();
+        for i in 0..ee_sim::app::ghosts::count_in(world) {
+            let Some(g) = GhostKey::Index(i).snapshot_in(world) else {
+                s.push_str(" 0@0,0-");
+                continue;
+            };
+            s += &format!(
+                " {}@{},{}{}",
+                g.class.kind as i32,
+                g.fields.mTileX,
+                g.fields.mTileY,
+                if g.fields.mCanPlace { "+" } else { "-" }
+            );
+        }
+        s
+    })
 }
 
-/// The ghosts cleared (the move's and the placement's end).
 fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
+    #[cfg(test)]
+    let _ = owner;
     let guard = session.ghost_units.section.lock();
     #[cfg(not(test))]
     crate::gamecpp::world::clear_ghosts(owner);
@@ -628,13 +650,17 @@ fn with_command(
                 return;
             }
             let guard = owner().ghost_units.section.lock();
-            for k in 0..h(O::GhostCount, 0, &[]) {
-                let ghost = h(O::GhostAt, 0, &[k]) as usize;
+            let world = target().0;
+            let count = world.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in);
+            for k in 0..count {
+                let id = world.inspect(std::panic::Location::caller(), |w| ee_sim::app::ghosts::at_in(w, k));
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));
-                ee_sim::units::obj_fields::with_ghost_mut(ghost as u64, |g| g.transformation = t);
-                ghost_set(ghost, |g| {
-                    (g.mTileX, g.mTileY) = (l(1) as i32, l(2) as i32);
-                    g.mCanPlace = true;
+                world.update(std::panic::Location::caller(), |w| {
+                    if let Some(ghost) = id.and_then(|id| w.ghost_mut(id)) {
+                        ghost.transformation = t;
+                        (ghost.fields.mTileX, ghost.fields.mTileY) = (l(1) as i32, l(2) as i32);
+                        ghost.fields.mCanPlace = true;
+                    }
                 });
             }
             drop(guard);
@@ -704,11 +730,11 @@ fn with_command(
                 );
             }
             put_ghosts(target().0, owner(), l(3), l(4));
-            out.push(ghost_text(owner()));
+            out.push(ghost_text(target().0, owner()));
         }),
         "ghostat" => Box::new(|out: &mut Vec<String>| {
             put_ghosts(target().0, owner(), l(1), l(2));
-            out.push(ghost_text(owner()));
+            out.push(ghost_text(target().0, owner()));
         }),
         "placeghost" | "drop" => Box::new(|out: &mut Vec<String>| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
@@ -1461,7 +1487,7 @@ fn with_command(
                 get(SEUN_GET_LISTED_SORT),
                 get(SEUN_GET_LISTED_LAYER),
                 angle as f64,
-                h(O::GhostCount, 0, &[]) as u32
+                target().0.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) as u32
             );
             let cargo = x::editor_snapshot().cargo;
             line += &format!(" cargo {}:", cargo.ids.len());

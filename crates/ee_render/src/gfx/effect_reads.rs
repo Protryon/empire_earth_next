@@ -486,10 +486,6 @@ impl Ask<'_> {
         }
         self.unit.with_views(|v| [v.endpoint(a, *from), v.endpoint(b, *to)])
     }
-    /// `gWorld.GetNumGhostUnits()` (the world's own read: not under another world access, which would nest)
-    pub fn ghost_units(&self) -> u32 {
-        ee_sim::app::ghosts::count() as u32
-    }
     /// `mUnit->GetPosition()` (`EEUnit::GetPosition`, a virtual: a complex unit's location, else its tile's centre on
     /// its tile's height)
     pub fn unit_position(&self) -> Ge3DPoint {

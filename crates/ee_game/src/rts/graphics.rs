@@ -153,7 +153,7 @@ pub struct EeRtsGraphicsFields {
     /// message 0x40a
     pub mIsSlowPlayback: bool,
     signals: Arc<GraphicsSignals>,
-    session: Option<Arc<ee_sim::world::game_hooks::SharedWorld>>,
+    session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// (named by the ctor's asserts)
     mThread: *mut ee_base::ts::EeTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -238,7 +238,7 @@ mod rust {
     }
     pub fn game_handle_message(graphics: usize, message: u32, first: usize, second: usize) {
         let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
-        let session = Arc::clone(gf(&mut Ffi, graphics).session.as_ref().expect("graphics session"));
+        let session = Arc::clone(&gf(&mut Ffi, graphics).session.as_ref().expect("graphics session").1);
         game::ee_gamecpp_gfx_handle_message(&session, g, message as u32, a, b)
     }
     pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
@@ -313,6 +313,7 @@ fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: usize) -> &'a mut EeRtsGraphicsFi
 pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     c: &mut C,
     p: &mut P,
+    session: (&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>),
     graphics: usize,
     rasterizer: usize,
     screen: u32,
@@ -335,7 +336,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     set_surface(c, graphics, surface);
     c.set_mouse(graphics, mouse);
     let f = gf(c, graphics);
-    f.session = Some(crate::sim_world::shared());
+    f.session = Some(session);
     f.mScreen = screen;
     f.signals = Arc::clone(&state);
     f.mIsQuitting = false;
@@ -722,8 +723,16 @@ use ee_base::shim::ShimFfi as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 #[cfg(not(test))]
-pub fn construct_direct(graphics: usize, rasterizer: usize, screen: u32, mouse: usize, priority: i32) {
-    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, priority);
+pub fn construct_direct(
+    owner: &'static crate::sim_world::WorldCell,
+    shared: Arc<ee_sim::world::game_hooks::SharedWorld>,
+    graphics: usize,
+    rasterizer: usize,
+    screen: u32,
+    mouse: usize,
+    priority: i32,
+) {
+    construct(&mut Ffi, &mut Plat, (owner, shared), graphics, rasterizer, screen, mouse, priority);
     crate::gamecpp::render_to::register_viewport(true);
 }
 
@@ -769,8 +778,8 @@ pub fn render_direct(graphics: usize, draw_mouse: bool, show_scene: bool) {
 /// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
 #[cfg(not(test))]
 pub fn objects_pass_direct(graphics: usize, which: u32) {
-    let session = Arc::clone(gf(&mut Ffi, graphics).session.as_ref().expect("graphics session"));
-    objects_pass(&mut Ffi, graphics, which, |kind, pass| crate::rts::render_objects::pass(&session, kind, pass))
+    let (owner, session) = gf(&mut Ffi, graphics).session.clone().expect("graphics session");
+    objects_pass(&mut Ffi, graphics, which, |kind, pass| crate::rts::render_objects::pass(owner, &session, kind, pass))
 }
 
 /// `RTSGraphics::Shutdown`.
@@ -979,7 +988,7 @@ mod tests {
         let mut f = record();
         let session = Arc::default();
         let weak = Arc::downgrade(&session);
-        f.session = Some(session);
+        f.session = Some((crate::sim_world::cell(), session));
         let waiter = Arc::clone(&f.signals);
         let mut c = fake(&mut f);
         destruct(&mut c, 1, |_| assert!(weak.upgrade().is_some()));

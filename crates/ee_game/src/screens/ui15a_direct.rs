@@ -748,22 +748,9 @@ pub(crate) fn remove_cargo(shell: usize) {
     }
 }
 
-pub(crate) fn sh_ghost_turns(index: u32) -> bool {
-    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return false };
-    g.class.handle != 0
-        && r::with_class_at(g.class.kind as u32 as usize, |c| c.fields().get().mAngularAcceleration > 0.)
-            .unwrap_or_default()
-}
-
 // A placement edit copies the transform in, changes its orientation, then writes it back.
 // Keep the zero initial matrix and release the lock before calling into the simulation.
 static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
-
-pub(crate) fn sh_tr_from_ghost(index: u32) {
-    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return };
-    let t = g.transformation;
-    *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = t;
-}
 
 pub(crate) fn sh_tr_orient(angle: f32) {
     PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).set_orientation(
@@ -772,12 +759,6 @@ pub(crate) fn sh_tr_orient(angle: f32) {
         0.0,
         0.0,
     );
-}
-
-pub(crate) fn sh_tr_to_ghost(index: u32) {
-    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
-    let t = *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner());
-    ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {

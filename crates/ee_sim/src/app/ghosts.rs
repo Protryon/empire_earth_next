@@ -7,7 +7,7 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{with_world, GameWorld, SharedWorld};
+use crate::world::game_hooks::{GameWorld, SharedWorld};
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -30,23 +30,23 @@ impl GhostPreview {
     }
 }
 
-/// [`count`] operating directly on `w`.
+/// Number of placement slots, including pending removals.
 pub fn count_in(w: &crate::World) -> usize {
     w.app_ghosts.len()
-}
-
-/// The number of ghosts (`EEWorld::GetNumGhostUnits`).
-pub fn count() -> usize {
-    inspect(GhostKey::Index(0), |list| list.count)
 }
 
 /// The draw pass fixes the upper bound before any media callbacks. Resolve
 /// the first slot with that bound, then sample subsequent slots lazily as
 /// a callback may have replaced or removed a pending placement.
-pub fn draw_records(preview: &GhostPreview) -> impl Iterator<Item = GhostSnapshot> {
-    let (end, first) =
-        if preview.visible() { inspect(GhostKey::Index(0), |list| (list.count, list.snapshot())) } else { (0, None) };
-    first.into_iter().chain((1..end).filter_map(|index| GhostKey::Index(index).snapshot()))
+pub fn draw_records<'a>(world: &'a dyn GameWorld, preview: &GhostPreview) -> impl Iterator<Item = GhostSnapshot> + 'a {
+    let (end, first) = if preview.visible() {
+        inspect(world, GhostKey::Index(0), |list| (list.count, list.snapshot()))
+    } else {
+        (0, None)
+    };
+    first
+        .into_iter()
+        .chain((1..end).filter_map(move |index| inspect(world, GhostKey::Index(index), |list| list.snapshot())))
 }
 
 /// The ordered suffix for indexed placement, or a single handle for an
@@ -77,33 +77,37 @@ impl Window<'_> {
     }
 }
 
-/// Read the ghost generation, class, view line and published terrain under
-/// one borrow. Callers update the tile only after that borrow ends.
-pub fn location_to_tile(handle: u64, position: [f32; 3]) -> Option<[i32; 2]> {
-    use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
-    inspect(GhostKey::Handle(handle), |window| {
-        let world = window.world;
-        let fields = &world.ghost(*window.slots.first()?)?.fields;
-        let unchanged = [fields.mTileX, fields.mTileY];
-        let Some(class) = fields.mUnitClass.and_then(|id| world.class(id)) else {
-            return Some(unchanged);
-        };
-        let class = &class.fields;
-        let Some(projection) =
-            Projection::for_class(class_kinds_of(class.mCategory), i64::from(class.mUnitType), class.mCruiseAltitude)
-        else {
-            return Some(unchanged);
-        };
-        let rts = crate::world::WorldView::from_world(world).expect("active world").rts();
-        Some(projection.tile(rts.get().mLine, position, |point| {
-            let map = world.map_by_handle(rts.get().mMap.addr() as u64).expect("terrain map");
-            crate::terrain::ground::ground_point(&map.terrain, point).z
-        }))
-    })
+/// Project a placement under its owner's terrain borrow. No media callback
+/// runs between sampling the class and writing the matching generation.
+pub fn locate(world: &mut crate::World, id: GhostId, position: [f32; 3]) -> Option<[i32; 2]> {
+    let tile = projected_tile(world, id, position)?;
+    world.ghost_mut(id)?.tile(tile[0], tile[1]);
+    Some(tile)
 }
 
-pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
-    with_world(|world| {
+fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Option<[i32; 2]> {
+    use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
+    let fields = &world.ghost(id)?.fields;
+    let unchanged = [fields.mTileX, fields.mTileY];
+    let Some(class) = fields.mUnitClass.and_then(|id| world.class(id)) else {
+        return Some(unchanged);
+    };
+    let class = &class.fields;
+    let Some(projection) =
+        Projection::for_class(class_kinds_of(class.mCategory), i64::from(class.mUnitType), class.mCruiseAltitude)
+    else {
+        return Some(unchanged);
+    };
+    let rts = crate::world::WorldView::from_world(world).expect("active world").rts();
+    Some(projection.tile(rts.get().mLine, position, |point| {
+        let map = world.map_by_handle(rts.get().mMap.addr() as u64).expect("terrain map");
+        crate::terrain::ground::ground_point(&map.terrain, point).z
+    }))
+}
+
+pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl Fn(Window<'_>) -> R) -> R {
+    let mut result = None;
+    owner.read(Location::caller(), &mut |world| {
         let handle;
         let slots = match key {
             GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
@@ -112,28 +116,21 @@ pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R
                 handle.as_slice()
             }
         };
-        read(Window { world, count: count_in(world), slots })
-    })
+        result = Some(read(Window { world, count: count_in(world), slots }));
+    });
+    result.expect("placement world supplied a window")
 }
 
 /// A gate needs three parts, ordinary placements need one.
-pub(crate) fn parts<const N: usize>(index: usize) -> (usize, [Option<GhostId>; N]) {
-    inspect(GhostKey::Index(index), |list| (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied())))
+pub(crate) fn parts<const N: usize>(world: &dyn GameWorld, index: usize) -> (usize, [Option<GhostId>; N]) {
+    inspect(world, GhostKey::Index(index), |list| {
+        (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied()))
+    })
 }
 
 /// [`at`] operating directly on `w`.
 pub fn at_in(w: &crate::World, i: usize) -> Option<GhostId> {
     w.app_ghosts.get(i).copied()
-}
-
-/// The ghost `i` (`mGhostUnits[i]`), None past the end.
-pub fn at(i: usize) -> Option<GhostId> {
-    parts::<1>(i).1[0]
-}
-
-/// `mGhostUnits.size()`.
-pub fn ee_app_ghost_count() -> usize {
-    count()
 }
 
 /// Append a placement after its final edit.
@@ -230,7 +227,14 @@ pub fn clear(world: &dyn GameWorld) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::game_hooks::with_world_mut;
+    use crate::world::game_hooks::{with_world, with_world_mut};
+
+    fn count() -> usize {
+        with_world(count_in)
+    }
+    fn at(index: usize) -> Option<GhostId> {
+        with_world(|w| at_in(w, index))
+    }
 
     struct Fixture;
     impl GameWorld for Fixture {
@@ -241,7 +245,11 @@ mod tests {
             with_world_mut(f);
         }
     }
-    use crate::units::obj_fields::{with_ghost_mut, GhostEdit};
+    use crate::units::obj_fields::{GhostEdit, GhostObj};
+
+    fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+        with_world_mut(|world| target.into().apply(world, edit))
+    }
 
     #[test]
     fn draw_freezes_bounds_but_resolves_each_remaining_record_after_callbacks() {
@@ -253,16 +261,16 @@ mod tests {
         };
         add(1);
         let b = add(2);
-        assert!(draw_records(&preview).next().is_none());
+        assert!(draw_records(&Fixture, &preview).next().is_none());
         preview.set_visible(true);
-        let mut records = draw_records(&preview);
+        let mut records = draw_records(&Fixture, &preview);
         assert_eq!(records.next().unwrap().fields.mTileX, 1);
         with_ghost_mut(b.to_raw(), |g| {
             g.fields.mTileX = 7;
             g.fields.mCanPlace = true;
         });
-        assert!(inspect(GhostKey::Index(1), |list| list.placeable()));
-        assert_eq!(inspect(GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
+        assert!(inspect(&Fixture, GhostKey::Index(1), |list| list.placeable()));
+        assert_eq!(inspect(&Fixture, GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
         add(3);
         assert_eq!(records.next().unwrap().fields.mTileX, 7);
         assert!(records.next().is_none());
@@ -270,9 +278,24 @@ mod tests {
             let first = at_in(w, 0).unwrap();
             w.remove_ghost(first).unwrap();
         });
-        assert_eq!(draw_records(&preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        assert_eq!(draw_records(&Fixture, &preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
         clear(&Fixture);
+    }
+
+    #[test]
+    fn stale_and_null_placement_commands_leave_the_replacement_untouched() {
+        let mut world = crate::World::new();
+        let stale = world.register_ghost(Default::default());
+        world.remove_ghost(stale).unwrap();
+        let current = world.register_ghost(Default::default());
+        world.ghost_mut(current).unwrap().tile(9, 14);
+        assert!(GhostKey::Handle(0).snapshot_in(&world).is_none());
+        for handle in [0, stale.to_raw()] {
+            assert!(GhostEdit::Update(handle).apply(&mut world, |o| o.position([1.; 3])).is_none());
+        }
+        assert_eq!(locate(&mut world, stale, [2.; 3]), None);
+        assert_eq!(locate(&mut world, current, [2.; 3]), Some([9, 14]));
     }
 
     #[test]
@@ -392,11 +415,11 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         preview.set_visible(true);
-        let (count_at_gate, gate) = parts::<3>(0);
+        let (count_at_gate, gate) = parts::<3>(&Fixture, 0);
         assert_eq!(count_at_gate, 2);
         assert_eq!(gate, [Some(a), Some(b), None]);
-        assert_eq!(parts::<3>(1).1, [Some(b), None, None]);
-        assert_eq!(parts::<3>(usize::MAX).1, [None; 3]);
+        assert_eq!(parts::<3>(&Fixture, 1).1, [Some(b), None, None]);
+        assert_eq!(parts::<3>(&Fixture, usize::MAX).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
         clear(&Fixture);
         assert_eq!((count(), preview.visible()), (0, true));

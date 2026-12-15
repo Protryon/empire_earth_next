@@ -47,8 +47,8 @@ impl Placement {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn get(g: u64) -> Option<Self> {
-        crate::app::ghosts::inspect(GhostKey::Handle(g), |list| list.placement())
+    pub(crate) fn get(owner: &dyn crate::world::game_hooks::GameWorld, g: u64) -> Option<Self> {
+        crate::app::ghosts::inspect(owner, GhostKey::Handle(g), |list| list.placement())
     }
 }
 
@@ -66,7 +66,8 @@ mod live {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
-            let Some((mut placement, graphics)) = ghosts::inspect(GhostKey::Handle(g), |list| list.pose_source())
+            let Some((mut placement, graphics)) =
+                ghosts::inspect(self.owner, GhostKey::Handle(g), |list| list.pose_source())
             else {
                 return;
             };
@@ -92,7 +93,7 @@ mod live {
             self.preview.set_visible(on);
         }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
-            let (count, parts) = ghosts::parts::<N>(i);
+            let (count, parts) = ghosts::parts::<N>(self.owner, i);
             (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
@@ -130,13 +131,17 @@ mod live {
             self.pose(g, |_| index);
         }
         fn placeable_at(&self, index: usize) -> bool {
-            ghosts::inspect(GhostKey::Index(index), |list| list.placeable())
+            ghosts::inspect(self.owner, GhostKey::Index(index), |list| list.placeable())
         }
         fn placement(&self, g: u64) -> Placement {
-            Placement::get(g).unwrap_or_default()
+            Placement::get(self.owner, g).unwrap_or_default()
         }
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
-            obj_fields::with_ghost_mut(g, edit);
+            let target = g.into();
+            let mut action = Some(edit);
+            self.owner.write(std::panic::Location::caller(), &mut |world| {
+                target.apply(world, action.take().expect("one placement edit"));
+            });
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
             rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type())).flatten()
@@ -174,7 +179,7 @@ mod live {
             host_fwd::is_edge_tile(x, y)
         }
         fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
-            ghosts::inspect(GhostKey::Handle(g), |list| list.immunity_source())
+            ghosts::inspect(self.owner, GhostKey::Handle(g), |list| list.immunity_source())
                 .is_some_and(|(id, areas)| self.queries.volcano_blocked(&areas, id, tile))
         }
         fn space_site_open(&self, g: u64) -> bool {
@@ -215,8 +220,10 @@ mod live {
             crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let Some([x, y]) = ghosts::location_to_tile(g, position) else { return };
-            self.edit(g, |o| o.tile(x, y));
+            let Some(id) = ghost_id(g) else { return };
+            self.owner.write(std::panic::Location::caller(), &mut |world| {
+                ghosts::locate(world, id, position);
+            });
         }
         fn pick(&self) -> u64 {
             self.queries.pick_unit()

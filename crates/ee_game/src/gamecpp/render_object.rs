@@ -1275,10 +1275,10 @@ fn fill_doppelganger_unit(
 }
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
-fn fill_ghost_records(session: &ee_sim::world::game_hooks::SharedWorld) {
+fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut record = EeGfxListGhost::default();
     let _guard = session.ghost_units.section.lock();
-    for obj in ee_sim::app::ghosts::draw_records(&session.ghost_units) {
+    for obj in ee_sim::app::ghosts::draw_records(owner, &session.ghost_units) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
         let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);
@@ -1434,7 +1434,10 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn ee_gamecpp_ro_fill_render_lists(session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_ro_fill_render_lists(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -1553,7 +1556,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(session: &ee_sim::world::game_hooks::Shar
         }
     }
     super::picker::lock_default(false);
-    fill_ghost_records(session);
+    fill_ghost_records(owner, session);
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before

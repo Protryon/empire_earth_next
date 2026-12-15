@@ -56,7 +56,7 @@ pub(crate) fn construct(
     match Media::load(initial.free_camera, no_media) {
         Media::Immediate => {
             player_rest::media_check(&mut player_rest::game::Game, player, class.kind as i32, false);
-            if let Some(upgrade) = Placement::get(g).and_then(|p| p.upgrade) {
+            if let Some(upgrade) = Placement::get(world, g).and_then(|p| p.upgrade) {
                 upgrade_media::game::player_media(upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             }
         }

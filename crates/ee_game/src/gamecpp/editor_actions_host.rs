@@ -314,13 +314,6 @@ pub(crate) fn seax(
             }
             0
         }
-        EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
-            // `p` is the ghost's id (`EE_SCREENS_SEAX_GHOST`'s `to_raw`)
-            if let Some(g) = rec::ghost(p as u64) {
-                *t.expect("placement transformation") = g.transformation;
-            }
-            0
-        }
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
             #[cfg(not(test))]
             crate::gamecpp::player_class_media(

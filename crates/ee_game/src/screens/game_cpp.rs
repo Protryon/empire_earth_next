@@ -903,11 +903,11 @@ shims! {
     fn first_distance_squared(rec: &FormCallHead, x: f32, y: f32, z: f32) -> f32 = ui15a_direct::first_distance_squared;
     fn first_min_range(rec: &FormCallHead) -> f32 = ui14a_direct::first_min_range;
     fn player_add_event(x: i64, y: i64, kind: i32) = ui15a_direct::player_add_event;
-    fn ghost_count() -> u32 = uit_globals::ghost_count;
-    fn ghost_can_place(ghost: u32) -> bool = uit_direct::ghost_can_place;
-    fn ghost_type(ghost: u32) -> u32 = uit_direct::ghost_type;
-    fn ghost_tile_x(ghost: u32) -> i64 = uit_direct::ghost_tile_x;
-    fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
+    fn ghost_count(rec: &FormCallHead) -> u32 = uit_globals::ghost_count;
+    fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_can_place;
+    fn ghost_type(rec: &FormCallHead, ghost: u32) -> u32 = uit_direct::ghost_type;
+    fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_x;
+    fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
     fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;
@@ -1658,11 +1658,7 @@ shims! {
     fn md_set_entity_group(rec: &FormCallHead, group: i64) = ui14a_direct::md_set_entity_group;
     fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
-    fn sh_ghost_turns(index: u32) -> bool = ui15a_direct::sh_ghost_turns;
-    fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
-    fn sh_tr_to_ghost(index: u32) = ui15a_direct::sh_tr_to_ghost;
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
     fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
     fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
