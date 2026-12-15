@@ -404,7 +404,7 @@ pub trait GroupHost {
     /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
     /// `gAEManager.mTemplates[template]->mRadius`
-    fn area_effect_radius(&mut self, template: i64) -> f32;
+    fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32;
     /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
     fn player_units(&mut self, player: u64) -> Vec<u64>;
 }
@@ -1736,15 +1736,15 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
                     return None;
                 }
                 let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
-                Some((u.unit_type, u.ae_scale, template))
+                Some((u.unit_type, u.ae_scale, template, world.shared.areas.clone()))
             })
         });
         Some((player, building))
     }) else {
         return;
     };
-    if let Some((unit_type, scale, template)) = building {
-        let radius = scale * h.area_effect_radius(template);
+    if let Some((unit_type, scale, template, records)) = building {
+        let radius = scale * h.area_effect_radius(&records, template);
         let mut areas = Vec::new();
         let mut continents = Vec::new();
         for other in h.player_units(player) {

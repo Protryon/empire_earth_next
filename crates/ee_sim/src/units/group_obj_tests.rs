@@ -258,7 +258,7 @@ impl GroupHost for World {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
         self.areas_shown = true;
     }
-    fn area_effect_radius(&mut self, _template: i64) -> f32 {
+    fn area_effect_radius(&mut self, _records: &crate::tech::area_records::AreaRecords, _template: i64) -> f32 {
         2.0
     }
     fn player_units(&mut self, _player: u64) -> Vec<u64> {
