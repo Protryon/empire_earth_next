@@ -6,24 +6,18 @@
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::Game;
+use crate::astar::objects::AreaEdit;
 use crate::units::player_save::SaveCtx;
 
-/// Runs `body` over the live herd identified by handle `h`. The body runs host calls that take the World, so it works
-/// on a copy of the herd's record: the World keeps the record meanwhile (a nested reader, another herd's merge or a
-/// unit's herd lookup, sees the herd as it was, never an empty one), and afterwards only the members the body changed
-/// are written back, so a nested write to another member is kept.
+fn edit_herd<R>(edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> (u64, R) {
+    edit.run(|herd, fields, transition| {
+        let mut game = Game { herd, transition };
+        (herd, body(&mut Herd::new(&mut game, fields)))
+    })
+}
+
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
-    let before = crate::astar::objects::with_herd_fields(h, EeHerdFields::clone);
-    let mut fields = before.clone().unwrap_or_default();
-    let mut game = Game { herd: h };
-    let result = {
-        let mut herd = Herd::new(&mut game, &mut fields);
-        body(&mut herd)
-    };
-    if let Some(before) = before {
-        crate::astar::objects::with_herd_fields_mut(h, |stored| stored.merge_changed(&before, fields));
-    }
-    result
+    edit_herd(AreaEdit::Update(h), body).1
 }
 
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
@@ -31,19 +25,16 @@ const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default() -> u64 {
-    let h = crate::astar::objects::new_herd(AREA_KIND_HERD);
-    with_herd(h, |x| {
+    edit_herd(AreaEdit::Create(AREA_KIND_HERD), |x| {
         x.reset_handles();
         x.clear();
-    });
-    h
+    })
+    .0
 }
 
 /// `new EEHerd(player, animal, id)`: its handle.
 pub fn new_herd(player: u64, animal: i32, id: u16) -> u64 {
-    let h = crate::astar::objects::new_herd(AREA_KIND_HERD);
-    with_herd(h, |x| x.construct(player, animal, id));
-    h
+    edit_herd(AreaEdit::Create(AREA_KIND_HERD), |x| x.construct(player, animal, id)).0
 }
 
 /// `delete` of a herd (0: nothing): `Clear`, then the area's hull and tile set.
@@ -51,8 +42,7 @@ pub fn delete_herd(h: u64) {
     if h == 0 {
         return;
     }
-    with_herd(h, |x| x.clear());
-    crate::astar::objects::delete_herd_storage(h);
+    edit_herd(AreaEdit::Delete(h), |x| x.clear());
 }
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).

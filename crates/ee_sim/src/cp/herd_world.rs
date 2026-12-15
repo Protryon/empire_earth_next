@@ -169,6 +169,7 @@ pub mod game {
 
     pub(crate) struct Game {
         pub(crate) herd: u64,
+        pub(crate) transition: (bool, bool),
     }
 
     fn bounds(area: u64) -> EeHerdRect {
@@ -415,8 +416,7 @@ pub mod game {
             [x, y]
         }
         fn flags(&mut self) -> (bool, bool) {
-            let flags = crate::cp::transition_flags();
-            (flags & 1 != 0, flags & 2 != 0)
+            self.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64) -> bool {
             let goal = crate::units::goal_calls::attack(true, u, target, false);
