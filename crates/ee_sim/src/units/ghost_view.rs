@@ -136,7 +136,11 @@ mod live {
             Placement::get(g).unwrap_or_default()
         }
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
-            obj_fields::with_ghost_mut(g, edit);
+            let target = g.into();
+            let mut action = Some(edit);
+            self.owner.write(std::panic::Location::caller(), &mut |world| {
+                target.apply(world, action.take().expect("one placement edit"));
+            });
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
             rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type())).flatten()
@@ -215,8 +219,10 @@ mod live {
             crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let Some([x, y]) = ghosts::location_to_tile(g, position) else { return };
-            self.edit(g, |o| o.tile(x, y));
+            let Some(id) = ghost_id(g) else { return };
+            self.owner.write(std::panic::Location::caller(), &mut |world| {
+                ghosts::locate(world, id, position);
+            });
         }
         fn pick(&self) -> u64 {
             self.queries.pick_unit()

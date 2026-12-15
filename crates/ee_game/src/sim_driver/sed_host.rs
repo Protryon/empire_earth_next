@@ -34,16 +34,8 @@ pub enum EeSimDriverSed {
     PlayerResourceCap,
     PlayerEnemy,
     NodeUnitPlayer,
-    // the ghosts
-    GhostCount = Self::NodeUnitPlayer as u32 + 2,
-    GhostAt,
-    GhostUnitType = Self::GhostAt as u32 + 2,
-    GhostTileSize,
-    GhostSetFarmSlot,
-    GhostSetPosition,
-    GhostLocationToTile = Self::GhostSetPosition as u32 + 3,
-    // the scenario manager
-    SmTimedCount,
+    // the scenario manager (retain trace numbers after removing placement operations)
+    SmTimedCount = Self::NodeUnitPlayer as u32 + 12,
     SmTimedEffect,
     SmTimedTime,
     SmFindCondition = Self::SmTimedTime as u32 + 2,
@@ -481,12 +473,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
     let manager =
         || lists::LiveLists::new(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id"));
     let r = match op {
-        // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
+        // the world, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
         O::NodeUnitPlayer => gc::records::unit_player(p) as i64,
-        O::GhostCount => ee_sim::app::ghosts::ee_app_ghost_count() as u32 as i64,
-        // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
-        O::GhostAt => ee_sim::app::ghosts::at(a[0] as usize).map_or(0, |g| g.to_raw() as i64),
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
