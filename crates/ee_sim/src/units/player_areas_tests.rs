@@ -366,3 +366,23 @@ fn only_off_map_buildings_use_the_floored_last_position() {
     assert_eq!(assignment_tile((3, -2), OFF_MAP, last), (7, -2));
     assert_eq!(assignment_tile((3, -2), 3, last), (3, -2));
 }
+
+#[test]
+fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
+    let mut world = crate::World::new();
+    let other = crate::World::new();
+    world.area_ids = AreaIds { town: i32::MAX, herd: u16::MAX };
+    assert_eq!(reserve(&mut world, Town, 0), Some(Reservation::Town(i32::MIN)));
+    assert_eq!(reserve(&mut world, Herd, 0), None);
+    assert_eq!(world.area_ids.herd, u16::MAX);
+    let class_id = crate::ids::ClassId::new(7);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAnimalID = 32;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(crate::world::unit::Unit::new(false));
+    unit.unit.mUnitClass = Some(class_id);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(reserve(&mut world, Herd, handle), Some(Reservation::Herd { animal: 32, id: 0 }));
+    assert_eq!(other.area_ids, AreaIds::default());
+    assert_eq!(world.area_ids.town, i32::MIN);
+}
