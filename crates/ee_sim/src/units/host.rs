@@ -189,6 +189,10 @@ pub trait Host {
     fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool;
     /// `target->CanTake(unit, unit->mResourceType)`
     fn can_take(&mut self, target: u32, unit: u32) -> bool;
+    /// Non-farm orders require a positive load before checking the destination.
+    fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
+        self.unit(unit).is_some_and(|u| u.resource_amount > 0) && self.can_take(target, unit)
+    }
     /// `unit->SetGatheredResource(NULL)`
     fn unit_drop_gathered(&mut self, unit: u32);
     /// `EEWorkFarm(farm, unit)`
@@ -233,12 +237,10 @@ pub trait Host {
     fn player_selection(&mut self, player: HostRef) -> HostRef;
     /// `EEIsSeenBy(unit, player, true)`, read on the objects
     fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool;
-    /// one of the doppelgangers of the unit's tile is the unit's (`mTile->mDoppelgangers[i]->mUnit == unit`)
-    fn unit_ghost_seen(&mut self, unit: u32) -> bool;
     /// `unit->mUnitClass->CanBeAttacked() && EEDamageFactor(unit->mUnitClass->mFamily, index) > 0.0f`
     fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool;
-    /// `EEUUGetIsUnitClassTargetable(NULL, unit->mUnitClass)`
-    fn unit_class_targetable(&mut self, unit: u32) -> bool;
+    /// A rally target must be visible or have a live image, and have a targetable class.
+    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool;
     /// `unit->mComplexUnit->CanAttackClass(target->mUnitClass)`
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool;
     /// `unit->mStats->mMaxHitPoints`
@@ -714,22 +716,10 @@ pub mod game {
             uh::farm_drop_sites(&mut UhGame::default(), farm, out)
         }
         fn can_take(&mut self, target: u32, unit: u32) -> bool {
-            if target == EE_UNIT_ID_NONE || unit == EE_UNIT_ID_NONE {
-                return false;
-            }
-            crate::units::ffi::with_resolved_id(target, false, |world, handle| {
-                if handle == 0 {
-                    return false;
-                }
-                let other = world.unit_ids.resolve(unit, false);
-                if other == 0 {
-                    return false;
-                }
-                let resource =
-                    |object: usize| world.units().get_by_handle(object as u64).map_or(0, |u| u.unit.mResourceType);
-                let have = resource(handle);
-                have == 1 || have == resource(other)
-            })
+            crate::units::grp_fwd_view::can_deliver(unit, target, false)
+        }
+        fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
+            crate::units::grp_fwd_view::can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
@@ -834,9 +824,6 @@ pub mod game {
             // SAFETY: a registered unit and a live player
             crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit), player.0 as u64, true)
         }
-        fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-            unit != EE_UNIT_ID_NONE && crate::units::ffi::with_resolved_id(unit, false, uh::unit_ghost_seen)
-        }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             let object = crate::units::goal_spec::resolve(unit);
             if object == 0 {
@@ -849,10 +836,8 @@ pub mod game {
                 },
             )
         }
-        fn unit_class_targetable(&mut self, unit: u32) -> bool {
-            // `EEUUGetIsUnitClassTargetable(NULL, unit->mUnitClass)`
-            let class = view_of(unit, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
-            crate::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
+        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+            crate::units::grp_fwd_view::rally_targetable(unit, seen)
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
@@ -1697,16 +1682,17 @@ pub(crate) mod tests {
             self.calls.push(Call::SeenBy(unit, player));
             self.seen.contains(&unit)
         }
-        fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-            self.calls.push(Call::GhostSeen(unit));
-            // a unit off the tiles (in a carrier) has no tile and so no doppelganger (EEUnitHost.cpp)
-            !self.off_tiles.contains(&unit) && self.ghosts.contains(&unit)
-        }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             self.calls.push(Call::Attackable(unit, damage_index));
             self.attackable.contains(&unit)
         }
-        fn unit_class_targetable(&mut self, unit: u32) -> bool {
+        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+            if !seen {
+                self.calls.push(Call::GhostSeen(unit));
+                if self.off_tiles.contains(&unit) || !self.ghosts.contains(&unit) {
+                    return false;
+                }
+            }
             self.calls.push(Call::Targetable(unit));
             self.targetable.contains(&unit)
         }

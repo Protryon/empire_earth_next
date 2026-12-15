@@ -180,8 +180,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
                 host.work_farm(farm, unit);
                 continue;
             }
-            let carried = host.unit(unit).map_or(0, |u| u.resource_amount);
-            let (goal, action) = if carried > 0 && host.can_take(target, unit) {
+            let (goal, action) = if host.can_drop_carried(target, unit) {
                 let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
                 (host.goal_new(&spec), EE_ACTION_MOVE_TO_STORAGE)
             } else {
