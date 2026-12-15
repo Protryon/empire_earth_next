@@ -781,11 +781,11 @@ mod tests {
     #[test]
     fn has_teams_tracks_world_team_state() {
         let _w = WorldScope::write_if(true);
-        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+        with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
-        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Append(vec![vec![1]]));
+        with_world_mut(|world| ee_sim::app::teams_ffi::append_in(world, vec![vec![1]]));
         assert!(has_teams());
-        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+        with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
     }
 }
