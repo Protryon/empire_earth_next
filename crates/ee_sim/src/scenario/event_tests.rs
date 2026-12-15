@@ -30,6 +30,7 @@ struct Fake {
     replaced: Vec<(u64, i32, u64)>,
     /// unit handle -> (hit points, complex, next)
     units: BTreeMap<u64, (u64, bool, u64)>,
+    unit_reads: Vec<u64>,
     capture: bool,
     enabled: bool,
     names: Vec<(Option<StatsHandle>, f32)>,
@@ -75,7 +76,7 @@ impl EventEffects for Fake {
         PLAYER
     }
     fn class_info(&mut self, _index: u32) -> Option<EventClass> {
-        Some(EventClass { handle: CLASS, unit_type: self.class.mUnitType, technology: self.class.mTechnology })
+        Some(EventClass { handle: CLASS, unit_type: self.class.mUnitType })
     }
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
         if target.unit_type < 10 {
@@ -88,10 +89,8 @@ impl EventEffects for Fake {
         self.upgrades.push((player, index));
         self.upgrade_slot
     }
-    fn upgrade_class(&mut self, _upgrade: Option<StatsHandle>) -> Option<EventClass> {
-        self.class_info(0)
-    }
     fn unit_state(&mut self, unit: u64) -> EventUnit {
+        self.unit_reads.push(unit);
         let (hp, complex, next) = self.units.get(&unit).copied().unwrap_or_default();
         EventUnit {
             id: (unit & 0xff) as u32,
@@ -109,6 +108,15 @@ impl EventEffects for Fake {
     fn first_unit(&mut self, _player: u64) -> u64 {
         self.units.keys().next().copied().unwrap_or_default()
     }
+    fn unit_handles(&mut self, player: u64) -> Vec<u64> {
+        let mut units = Vec::new();
+        let mut u = self.first_unit(player);
+        while u != 0 {
+            units.push(u);
+            u = self.units.get(&u).map_or(0, |record| record.2);
+        }
+        units
+    }
     fn pending(&mut self, _player: u64, index: usize) -> Option<u64> {
         self.pending.get(index).copied()
     }
@@ -121,7 +129,9 @@ impl EventEffects for Fake {
     fn node_kind(&mut self, _node: TechNodeId) -> i32 {
         0
     }
-    fn delay(&mut self, _node: TechNodeId) {}
+    fn prepare_conversion(&mut self, _source: ClassTarget, _to: u32, _mode: effects::EeTechConversion) -> u64 {
+        CLASS
+    }
     fn research(&mut self, _node: TechNodeId) -> i32 {
         0
     }
@@ -169,16 +179,18 @@ impl EventEffects for Fake {
     fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
         false
     }
-    fn variant_factor(&mut self, _unit_type: u32) -> f32 {
-        1.0
+    fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
+        change_max_hp(upgrade.map(|_| self.upgrade.as_mut()), base, 1., values)
     }
-    fn copy_levels(&mut self, from: Option<StatsHandle>, to: Option<StatsHandle>) {
-        self.copies.push((from, to))
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
+        let destination = self.upgrade(source.player, to as usize);
+        let origin = self.upgrade(source.player, source.unit_type as usize);
+        self.copies.push((origin, destination));
+        (CLASS, self.class.mTechnology)
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         self.queued.push((player, class, technology))
     }
-    fn move_queued(&mut self, _target: ClassTarget, _to: u32) {}
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
         self.replaced.push((request.unit, request.player as i32, request.class));
         self.replacement
@@ -347,6 +359,60 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 203;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![handle, handle];
+    let player = world.register_unplaced_player(player);
+    let source = ClassTarget { player, unit_type: 0 };
+    assert_eq!(convert_levels(&mut world, source, 1), (class_handle, 203));
+    assert_eq!(convert_levels(&mut world, source, 2), (class_handle, 0));
+    assert_eq!(convert_levels(&mut world, ClassTarget { player, unit_type: 2 }, 0), (0, 203));
+    let _removed = world.remove_upgrade(handle);
+    assert_eq!(convert_levels(&mut world, source, 1), (0, 0));
+}
+
+#[test]
+fn single_conversions_delay_research_and_mass_conversions_move_queued_improvements() {
+    use crate::world::{Player, UnitClass};
+    let mut world = crate::World::new();
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 0;
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mID = 0;
+    store.fields_mut(epoch).mData = Some(data);
+    store.fields_mut(epoch).mResearchDelay = i32::MAX;
+    store.tree_fields_mut(tree).mEpochs = Some(Box::new(vec![epoch]));
+    let mut p = Box::new(Player::new());
+    p.objects.mTechnologies = Some(tree);
+    *p.fields.mQueued.entry(1) = (4.0, vec![7, 8]);
+    let player = world.register_unplaced_player(p);
+    let source = ClassTarget { player, unit_type: 1 };
+    let single = effects::conversion(true, true, true, 0);
+    assert_eq!(prepare_conversion(&mut world, source, 2, single), handle);
+    assert_eq!(world.tech().fields(epoch).mResearchDelay, i32::MIN);
+    assert_eq!(world.player_by_handle(player).unwrap().fields.mQueued.first_improvement(1), 7);
+    let mass = effects::conversion(false, false, true, 0);
+    assert_eq!(prepare_conversion(&mut world, source, 2, mass), handle);
+    assert_eq!(world.tech().fields(epoch).mResearchDelay, i32::MIN);
+    let source = ClassTarget { player, unit_type: 2 };
+    assert_eq!(prepare_conversion(&mut world, source, 3, mass), 0);
+    let queue = &world.player_by_handle(player).unwrap().fields.mQueued;
+    assert_eq!(queue.map.len(), 1);
+    assert_eq!(queue.map[&3], (4.0, vec![7, 8]));
+}
+
+#[test]
 fn max_hit_points_rescale_the_units_then_the_pending_ones() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mOffset: 100.0, ..effect(2, 6) }];
@@ -425,8 +491,11 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     h.enabled = true;
     h.replacement = 0x99;
     h.units.insert(0x10, (50, true, 0));
+    h.capture = true;
     h.of_type = vec![0x10];
     assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0), 0);
+    assert_eq!(h.unit_reads, [0x10]);
+    assert_eq!(h.steps, [(0x10, true, 0)]);
     assert_eq!(h.copies, [(UPGRADE, UPGRADE)]);
     assert_eq!(h.queued, [(PLAYER, CLASS, 55)]);
     assert_eq!(h.replaced, [(0x10, 1, CLASS)]);

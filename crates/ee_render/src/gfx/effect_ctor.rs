@@ -265,10 +265,9 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
-            (*e).target_id = effect_reads::resolve_unit_id(to);
+            (*e).target_id = if to == 0 { None } else { (world().unit_reference)(to) };
         }
         if to != 0 {
-            (world().unit_reference)(to);
             rec(e).tracer.target_point = pick_point(to);
         }
         rec(e).tracer.weapon_tag_point = read(from).complex.expect("the beam's complex unit").weapon_tag_point as i32;

@@ -41,6 +41,12 @@ pub struct Explore {
     no_nonvisible: bool,
 }
 
+impl Explore {
+    pub(super) fn tile(&self) -> (i32, i32) {
+        (self.x, self.y)
+    }
+}
+
 /// A copy of the goal's state (no lock held across a host call).
 fn get(goal: u64) -> Explore {
     with_goals(|g| match g.kind_state(goal) {
@@ -50,7 +56,14 @@ fn get(goal: u64) -> Explore {
 }
 
 fn put(goal: u64, state: Explore) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Explore(state)));
+    let _ = replace(goal, Some(state));
+}
+
+fn replace(goal: u64, state: Option<Explore>) -> Option<Explore> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Explore))) {
+        Some(GoalKind::Explore(previous)) => Some(previous),
+        _ => None,
+    }
 }
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
@@ -100,13 +113,12 @@ pub fn create(goal: u64) {
 }
 
 pub fn destroy(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    let _ = replace(goal, None);
 }
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    let e = get(goal);
-    (e.x, e.y)
+    get(goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {

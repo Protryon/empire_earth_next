@@ -90,7 +90,6 @@ pub(crate) fn native(
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
     let map = || g_rts().mMap as *mut c_void;
-    let pv = p as *mut c_void;
     let n = core::ptr::null_mut();
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
@@ -251,7 +250,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_UPDATE_TILE => {
-            crate::rts::units::ffi::ee_rts_unit_update_tile(pv, map());
+            ee_sim::units::player_units::update_unit_tile(p as u64, map() as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {

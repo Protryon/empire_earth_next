@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::{place_at, with_formation_fields, FormationSource, Placement};
+use crate::formations::units::FormationSource;
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -94,6 +94,31 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 }
 
 impl go::GroupRecords for crate::World {
+    type Layout<'a> = crate::formations::units::PathFormation<'a>;
+    fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
+        crate::formations::units::PathFormation::new(self, formation, units)
+    }
+
+    fn member_by_id(&self, id: u32) -> u64 {
+        crate::units::uu_cases::world_unit_in(self, id)
+    }
+
+    fn is_complex(&self, unit: u64) -> bool {
+        self.units()
+            .get_by_handle(unit)
+            .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+    }
+
+    fn path_member(&self, id: u32) -> Option<u64> {
+        let handle = self.member_by_id(id);
+        let unit = UnitView::from_world_handle(self, handle)?;
+        (unit.is_complex()
+            && unit.hit_points() > 0
+            && !unit.complex_fields().mIsDisabled
+            && unit.tile_in(self).is_some())
+        .then_some(handle)
+    }
+
     fn snapshot(&self, unit: u64) -> GroupUnit {
         UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
@@ -157,18 +182,6 @@ impl GroupHost for GameGroups {
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
-    }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as i32 as u32)
-    }
-    fn is_complex(&mut self, unit: u64) -> bool {
-        read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
-    }
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        with_formation_fields(formation, |f| f.mCenter = center)
-    }
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
-        place_at(center, Placement::Path { formation, units }).into_iter().map(|s| s.position).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -274,7 +287,23 @@ impl GroupHost for GameGroups {
         with_lists(player, |l| l.get_mut(list).push(group))
     }
     fn compute_values(&mut self, group: u64) {
-        crate::units::ag::compute_values(&mut crate::units::ag_host::AgGame, group)
+        let cap = ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
+        )
+        .mFloatValue;
+        let values = self.inspect(|world, _| {
+            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+            crate::units::ag::compute_values(
+                cap,
+                members.iter().map(|&handle| {
+                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                    let Some(stats) = unit.stats() else { return [0.0; 4] };
+                    let f = &stats.upgrade().fields;
+                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+                }),
+            )
+        });
+        go::with_fields_mut(group, |fields| fields.set_values(&values));
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame, goal)
@@ -364,7 +393,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         let sound = crate::world::game_hooks::with_world_mut(|w| {
             let selection = cue == crate::units::selection::Sound::Selection;
             let world = WorldView::from_world(w);
-            if selection && !world.as_ref()?.fields().get().mExecutingLocalSelection {
+            if selection && (world.is_none() || !w.executing_local_selection) {
                 return None;
             }
             let local = world.map(|view| view.current_player().map_or(0, |p| p.handle()));

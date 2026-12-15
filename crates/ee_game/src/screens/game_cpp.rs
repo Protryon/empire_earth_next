@@ -788,8 +788,7 @@ shims! {
     fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
-    fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
-    fn world_options_set_map_type(name: EeScreensShimText) = ui15a_direct::world_options_set_map_type;
+    fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
     fn header_load_file(header: usize, file: usize) -> i32 = scr_direct::header_load;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;

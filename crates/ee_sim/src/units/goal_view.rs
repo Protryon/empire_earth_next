@@ -187,12 +187,10 @@ impl Query {
             let u = || UnitView::from_world_handle(world, unit);
             Some(match self {
                 Self::ClassAction(class, id) => {
-                    let script = world.unit_classes().by_handle(class)?.links.mAIScript.raw() as u64;
-                    crate::units::script::find_action_in(&world.scripts, script, id) as i64
+                    crate::units::script::class_action(world, world.unit_classes().by_handle(class)?, id) as i64
                 }
                 Self::FindAction(id) => {
-                    let script = u()?.class_in(world)?.unit_class().links.mAIScript.raw() as u64;
-                    crate::units::script::find_action_in(&world.scripts, script, id) as i64
+                    crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
                 }
                 Self::InteriorTile(x, y) => {
                     let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;

@@ -379,7 +379,7 @@ pub mod game {
             fwd::unit_dereference(unit)
         }
         fn reference(&mut self, unit: u64) {
-            fwd::unit_reference(unit)
+            fwd::unit_reference(unit);
         }
     }
     impl Forest for Game {

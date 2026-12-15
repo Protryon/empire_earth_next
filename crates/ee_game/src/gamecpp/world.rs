@@ -342,8 +342,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mUnitImprovementsAllowed = true;
     wf(w).mCheatsEnabled = true;
     wf(w).mTeamsLocked = false;
-    wf(w).mTownIDCounter = 0;
-    wf(w).mHerdIDCounter = 0;
     wf(w).mClearing = false;
     wf(w).mStartTime = 0;
     wf(w).mLagStatus = 0;
@@ -355,7 +353,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
     wf(w).mCollisionDetectionFlags = 15;
-    wf(w).mExecutingLocalSelection = false;
     super::stats_history::with(|s| s.reset());
 }
 
@@ -537,12 +534,9 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     set_player(w, index as i32, new);
     let tech = crate::tech_tree::objects::player_tree(new);
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
-    let mut k: i64 = 0;
-    while k < super::app_direct::num_pending(new) {
-        let u = direct::pending_unit(new, k);
-        direct::update_tile(u, m as P);
-        ee_sim::units::placement::queue(u as u64, 0);
-        k += 1;
+    let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
+    while let Some(next) = pending.next_on(m as u64) {
+        ee_sim::units::placement::queue(next.unit, 0);
     }
     rts_release_pending(new);
     super::app_direct_ops::tech_apply_saved(tech);
@@ -792,8 +786,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mInCinematic = false;
     wf(w).mSavedGameSpeed = 0.0;
     wf(w).mMaxPlayers = sf(st).mNumPlayersMade;
-    wf(w).mTownIDCounter = sf(st).mTownIDCounter;
-    wf(w).mHerdIDCounter = sf(st).mHerdIDCounter as u16;
+    // New games stage zeros. A loaded state must not overwrite the running
+    // game's counters until this point, after the old world has been cleared.
+    let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
+    crate::sim_world::with_world_mut(|world| world.area_ids = ids);
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
@@ -1070,18 +1066,15 @@ fn world_create_players(w: P, st: P) {
                 end as i32,
             );
         }
-        let mut j: i64 = 0;
-        while j < super::app_direct::num_pending(pl) {
-            let u = direct::pending_unit(pl, j);
-            direct::update_tile(u, sf(st).mMap as P);
-            if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+        let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
+        while let Some(next) = placements.next_on(sf(st).mMap as u64) {
+            if !sf(st).mIsLoadedGame && next.linked {
                 ee_sim::units::cu_world::make_area_effects(
                     &mut ee_sim::units::cu_body::game::Game::default(),
-                    u as u64,
+                    next.unit,
                 );
             }
-            ee_sim::units::placement::queue(u as u64, 0);
-            j += 1;
+            ee_sim::units::placement::queue(next.unit, 0);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);
@@ -1099,17 +1092,12 @@ fn world_create_players(w: P, st: P) {
             super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut k: i64 = 0;
-        while k < crate::tech_tree::objects::class_count() {
-            let upgrade = ee_sim::units::player_upgrades::at(pl as u64, k as usize) as P;
-            if upgrade == 0 {
-                k += 1;
-                continue;
-            }
-            let unit_type = super::app_direct::upgrade_unit_type(upgrade);
+        let mut start = 0;
+        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
             let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
-            k += 1;
+            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
+            start = index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);
@@ -1544,26 +1532,6 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    use super::P;
-    #[cfg(not(test))]
-    use std::ffi::c_void;
-
-    /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
-    pub fn pending_unit(player: P, index: i64) -> P {
-        #[cfg(not(test))]
-        return ee_sim::units::player_units::pending_unit(player as u64, index as u32 as usize).unwrap_or(0) as P;
-        #[cfg(test)]
-        panic!("no C++ in the tests (the pending unit {player:#x} {index})")
-    }
-
-    /// `unit->RTSUnit::UpdateTile(map)`.
-    pub fn update_tile(unit: P, map: P) {
-        #[cfg(not(test))]
-        crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
     pub fn apply_pending() {
         #[cfg(not(test))]
         ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {

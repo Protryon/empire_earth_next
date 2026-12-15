@@ -32,36 +32,57 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    pub(super) model: u64,
+    pub(super) model: Option<u64>,
     input: EeUnitsAnimateIn,
 }
 
 impl AnimationSnapshot {
-    pub(super) fn read(w: &crate::World, unit: &crate::world::Unit, class: u64, tick_ms: u32) -> Option<Self> {
-        let cx = &unit.complex;
-        // Foundations select a player-specific model through a callback. Keep
-        // that lookup on the ordered statement path, as for unregistered data.
-        if cx.mIsFoundation {
-            return None;
-        }
-        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
-        let fields = &w.unit_classes().by_handle(class)?.fields;
-        Some(Self {
-            model: stats.links.mModel.raw() as u64,
+    pub(super) fn sample(class: u64, unit: u64) -> Self {
+        crate::world::game_hooks::with_world(|world| {
+            let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+            Self::read(world, world.units().get_by_handle(unit), class, tick)
+        })
+    }
+
+    fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
+        let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
+        let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        // Projection of a player-specific foundation model may call back into
+        // the simulation. Its clock is sampled again after that projection.
+        let model = match (unit, fields, stats, tick_ms) {
+            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => {
+                Some(stats.links.mModel.raw() as u64)
+            }
+            _ => None,
+        };
+        Self {
+            model,
             input: EeUnitsAnimateIn {
-                paused: cx.mIsAnimationPaused,
-                state: cx.mAnimation,
-                time: cx.mAnimationTime,
-                frame: unit.physical_model.frame,
-                tick_ms,
-                can_fire_over_walls: stats.fields.mCanFireOverWalls,
-                velocity: cx.mVelocity,
-                yaw_velocity: cx.mAngularVelocity.yaw,
-                max_velocity: fields.mMaxVelocity,
-                max_angular_velocity: fields.mMaxAngularVelocity,
+                paused: unit.is_some_and(|u| u.complex.mIsAnimationPaused),
+                state: unit.map_or(0, |u| u.complex.mAnimation),
+                time: unit.map_or(0, |u| u.complex.mAnimationTime),
+                frame: unit.map_or(0, |u| u.physical_model.frame),
+                tick_ms: tick_ms.unwrap_or_default(),
+                can_fire_over_walls: stats.is_some_and(|s| s.fields.mCanFireOverWalls),
+                velocity: unit.map_or(0., |u| u.complex.mVelocity),
+                yaw_velocity: unit.map_or(0., |u| u.complex.mAngularVelocity.yaw),
+                max_velocity: fields.map_or(0., |c| c.mMaxVelocity),
+                max_angular_velocity: fields.map_or(0., |c| c.mMaxAngularVelocity),
                 ..Default::default()
             },
-        })
+        }
+    }
+
+    pub(super) fn apply_clock(self, input: &mut EeUnitsAnimateIn) {
+        input.tick_ms = self.input.tick_ms;
+        input.time = self.input.time;
+        input.frame = self.input.frame;
+        if !input.paused && input.speed_scaled {
+            input.velocity = self.input.velocity;
+            input.max_velocity = self.input.max_velocity;
+            input.yaw_velocity = self.input.yaw_velocity;
+            input.max_angular_velocity = self.input.max_angular_velocity;
+        }
     }
 
     pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
@@ -104,13 +125,7 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
     h.animation_model(unit, &mut i);
     i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
-    i.tick_ms = h.tick_ms() as u32;
-    i.time = h.animation_time(unit);
-    i.frame = h.animation_frame(unit);
-    if !i.paused && i.speed_scaled {
-        i.velocity = h.unit_velocity(unit);
-        (i.max_velocity, i.yaw_velocity, i.max_angular_velocity) = h.animation_speeds(class, unit);
-    }
+    h.animation_clock(class, unit, &mut i);
     i
 }
 

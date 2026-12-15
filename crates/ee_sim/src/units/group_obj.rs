@@ -227,9 +227,28 @@ impl PlayerGroupSlots {
     }
 }
 
+/// Projection of one fixed member list at successive path centres.
+pub trait PathLayout {
+    fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]>;
+}
+
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    type Layout<'a>: PathLayout;
+    fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a>;
+    /// Resolve a player-local world ID, preserving the high player byte.
+    fn member_by_id(&self, id: u32) -> u64;
+    fn is_complex(&self, unit: u64) -> bool;
+    fn complex_by_id(&self, id: u32) -> Option<u64> {
+        let unit = self.member_by_id(id);
+        (unit != 0 && self.is_complex(unit)).then_some(unit)
+    }
+    fn path_member(&self, id: u32) -> Option<u64> {
+        let unit = self.complex_by_id(id)?;
+        let facts = self.snapshot(unit);
+        (facts.hit_points > 0 && !facts.disabled && facts.has_tile).then_some(unit)
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit;
     fn class_count(&self) -> u64;
     fn player_upgrades(&self, player: u64) -> &[u64];
@@ -265,13 +284,6 @@ pub trait GroupHost {
     fn dereference_unit(&mut self, unit: u64);
     /// the unit's `mActiveGroup` pointer, stored (no reference counted)
     fn set_active_group_member(&mut self, unit: u64, group: u64);
-    /// `gWorld.GetUnit(id)`
-    fn world_unit(&mut self, id: i64) -> u64;
-    /// whether `unit` is an `EEComplexUnit` (`EEUnitCast`, `dynamic_cast`)
-    fn is_complex(&mut self, unit: u64) -> bool;
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]);
-    /// `Place(units, slots)`: the slots' positions in order
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]>;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -886,41 +898,36 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
 /// formation slot at each step of the found path (the step's centre when the slot lies in another path area); an
-/// empty path when none was found. The formation's centre is put back after.
+/// empty path when none was found. Path centres are local and never change a shared formation.
 fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
-    let mut units = Vec::new();
-    let mut paths: Vec<Vec<[f32; 3]>> = Vec::new();
-    for &id in r.unit_ids.iter().rev() {
-        let unit = h.world_unit(id as i64);
-        if unit == 0 || !h.is_complex(unit) {
-            continue;
-        }
-        let u = h.unit(unit);
-        if u.hit_points <= 0 || u.disabled || !u.has_tile || !contains(g, unit) {
-            continue;
-        }
-        units.push(unit);
-        paths.push(Vec::new());
-    }
-    let (formation, original) = h.inspect(|world, _| {
-        let formation = world.groups().get_raw(raw_of(g)).expect("live group handle").formation;
-        let original =
-            if formation != 0 { formations::formation_fields_in(world, formation).mCenter } else { [0.0; 3] };
-        (formation, original)
+    // Membership and path eligibility are read before
+    // any path or placement callbacks, including for an empty result.
+    let (units, formation) = h.inspect(|world, records| {
+        let group = world.groups().get_raw(raw_of(g)).expect("live group handle");
+        let units = r
+            .unit_ids
+            .iter()
+            .rev()
+            .filter_map(|&id| records.path_member(id as u32))
+            .filter(|unit| group.units.contains(unit))
+            .collect::<Vec<_>>();
+        (units, group.formation)
     });
     let tiles = if r.path != 0 { h.path_tiles(r.path) } else { Vec::new() };
     if r.path != 0 && tiles.len() > 1 {
         if !units.is_empty() {
+            let mut paths = vec![Vec::new(); units.len()];
             let mut steps = Vec::new();
             for &(x, y) in &tiles[1..tiles.len() - 1] {
                 let (sx, sy) = h.subsector_at(x, y);
                 steps.push([sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]);
             }
+            // Area queries only inspect the path map. Keep recording the placement
+            // before each query, but release the borrowed unit classes first.
+            let layout = (formation != 0 && !steps.is_empty())
+                .then(|| h.inspect(|_, records| records.path_layout(formation, &units)));
             for &point in &steps {
-                let mut slots = Vec::new();
-                if formation != 0 {
-                    slots = h.formation_place(formation, point, &units);
-                }
+                let mut slots = layout.as_ref().map_or_else(Vec::new, |layout| layout.positions(point));
                 if slots.is_empty() {
                     slots.push(point);
                 }
@@ -945,9 +952,6 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
         for &u in units.iter().rev() {
             h.set_group_path(u, &[]);
         }
-    }
-    if formation != 0 {
-        h.set_formation_center(formation, original);
     }
 }
 
@@ -977,13 +981,18 @@ pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
 
 /// `RequestPath(from, to, cluster)`: one path for the cluster's units; followed at once when already found, else
 /// kept by its id.
-fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64, i64), cluster: &Cluster) {
-    if cluster.units.is_empty() {
+fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster) {
+    let Some((&first, tail)) = cluster.units.split_first() else {
         return;
-    }
-    let ids: Vec<i32> =
-        h.inspect(|_, records| cluster.units.iter().rev().map(|&u| records.snapshot(u).id as i32).collect());
-    let player = with_group(g, |gr| gr.player);
+    };
+    let (from, ids, player) = h.inspect(|world, records| {
+        let start = records.snapshot(first);
+        let mut ids = Vec::with_capacity(cluster.units.len());
+        ids.extend(tail.iter().rev().map(|&u| records.snapshot(u).id as i32));
+        ids.push(start.id as i32);
+        let player = world.groups().get_raw(raw_of(g)).expect("live group handle").player;
+        ((start.tile_x, start.tile_y), ids, player)
+    });
     let player_id = h.player_id(player);
     let path = h.path_request(player_id, from, to, &cluster.flags);
     if path != 0 {
@@ -1176,11 +1185,15 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
         ids
     });
     for id in ids {
-        let unit = h.world_unit(id as i64);
-        if unit == 0 {
-            continue;
-        }
-        let complex = h.unit(unit).complex;
+        // Each Add may change membership, so resolve only this id before it.
+        let complex = h.inspect(|_, records| {
+            let unit = records.member_by_id(id as u32);
+            if unit == 0 {
+                0
+            } else {
+                records.snapshot(unit).complex
+            }
+        });
         if complex != 0 {
             add(h, g, complex);
         }
@@ -1675,8 +1688,7 @@ pub fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
     }
     let clusters = make_clusters(h, units, 10, true);
     for c in clusters.iter().rev() {
-        let first = h.unit(c.units[0]);
-        request_path(h, g, (first.tile_x, first.tile_y), to, c);
+        request_path(h, g, to, c);
     }
     !clusters.is_empty()
 }
@@ -2050,10 +2062,7 @@ pub trait PathWaits {
 pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut SavedGroup) -> G {
     let g = new(h, GroupKind::Active, player, 0);
     for &(id, member) in &s.units {
-        let unit = h.world_unit(id as i64);
-        if unit == 0 || !h.is_complex(unit) {
-            continue;
-        }
+        let Some(unit) = h.inspect(|_, records| records.complex_by_id(id as u32)) else { continue };
         base_add(h, g, unit);
         if member {
             unit_set_active_group(h, unit, g);

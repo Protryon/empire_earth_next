@@ -468,3 +468,22 @@ fn the_queue_ffi_erases_moves_and_reads() {
     assert!(q.map.is_empty());
     assert_ne!(d, ee_units_queued_digest(&q));
 }
+
+#[test]
+fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let staged = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let slot = PlayerLookup::SlotOf(staged);
+    let handle = PlayerLookup::Handle(staged);
+    assert!(slot.get(&world).is_none());
+    world.stage_player(id, staged as usize);
+    assert!(slot.get_mut(&mut world).is_none());
+    handle.get_mut(&mut world).unwrap().rts.mPlayerID = 7;
+    assert!(slot.get(&world).is_none());
+    assert_eq!(handle.get(&world).unwrap().raw_id(), 7);
+    world.install_player_from_handle(id, staged);
+    assert_eq!(slot.get(&world).unwrap().raw_id(), 7);
+    slot.get_mut(&mut world).unwrap().rts.mPlayerID = 3;
+    assert_eq!(handle.get(&world).unwrap().raw_id(), 3);
+}

@@ -260,8 +260,8 @@ pub trait PlaceHost {
     /// `gWorld.GetUnit(id)`
     fn world_unit(&mut self, id: u32) -> u64;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
-    /// `a->DistanceSquaredToUnit(b)` (complex unit `a`)
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32;
+    /// Compare the drop site against the centre's stored unit ids.
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
     /// `EEUnitClassCount()`, `gUnitClassTable[class] != NULL`, its `GetTileSize()`, `mTerrainTypes[terrain]`
     fn class_count(&mut self) -> u32;
     fn class_exists(&mut self, class: i32) -> bool;

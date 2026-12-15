@@ -216,8 +216,8 @@ impl Loader for Context {
         let unit = self.unit;
         if let Some(value) = saved_action(action, |id| {
             self.project(|world, u| {
-                let script = u.class_in(world)?.unit_class().links.mAIScript.raw() as u64;
-                Some(crate::units::script::find_action_in(&world.scripts, script, id as i32) != 0)
+                let class = u.class_in(world)?;
+                Some(crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
             })
             .unwrap_or(false)
         }) {

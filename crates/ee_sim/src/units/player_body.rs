@@ -4,7 +4,7 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::units::group_obj::{self as go, G};
+use crate::units::group_obj::{self as go, GroupRecords, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
 use crate::world::group::GroupKind;
@@ -36,7 +36,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn set_active(&mut self, player: u64, group: u64);
     fn set_selected(&mut self, player: u64, group: u64);
     fn set_hot_key(&mut self, player: u64, group: u64, slot: usize);
-    fn set_executing_local(&mut self, local: bool);
+    fn begin_selection_message(&mut self, player: u64) -> (u64, u64);
+    fn end_selection_message(&mut self, player: u64, group: u64) -> u64;
     fn selected_viewed(&mut self, player: u64) -> u64;
     fn set_selected_viewed(&mut self, player: u64, unit: u64);
     fn next_complex(&mut self, player: u64, previous: u64) -> u64;
@@ -166,23 +167,37 @@ pub fn set_selected_viewed_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64)
     }
 }
 
+/// The server temporarily makes the network selection active. Keep the
+/// viewed unit alive while the caller releases the guard and runs the message.
+fn begin_selection(world: &mut crate::World, player: u64) -> (u64, u64) {
+    let (unit, active) = world
+        .player_by_handle(player)
+        .map(|pl| (pl.objects.mViewedUnit.raw() as u64, pl.objects.mActiveGroup.raw() as u64))
+        .unwrap_or_default();
+    if let Some(id) = world.units().id_of_handle(unit) {
+        world.units_mut().add_holder(id);
+    }
+    if let Some(pl) = world.player_by_handle_mut(player) {
+        pl.objects.mActiveGroup = pl.objects.mSelectedGroup;
+    }
+    world.executing_local_selection = true;
+    (unit, active)
+}
+
+fn end_selection(world: &mut crate::World, player: u64, group: u64) -> u64 {
+    world.executing_local_selection = false;
+    let Some(pl) = world.player_by_handle_mut(player) else { return 0 };
+    pl.objects.mSelectedGroup = pl.objects.mActiveGroup;
+    pl.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+    pl.objects.mViewedUnit.raw() as u64
+}
+
 /// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
 /// the local selection flag up); the viewed unit is kept across it.
 pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
-    let unit = h.viewed_unit(p);
-    let group = h.player_selection(p).active;
-    if unit != 0 {
-        h.retain_view(unit);
-    }
-    let selected = h.player_selection(p).selected;
-    h.set_active(p, selected);
-    h.set_executing_local(true);
+    let (unit, group) = h.begin_selection_message(p);
     execute(h);
-    h.set_executing_local(false);
-    let active = h.player_selection(p).active;
-    h.set_selected(p, active);
-    h.set_active(p, group);
-    let viewed = h.viewed_unit(p);
+    let viewed = h.end_selection_message(p, group);
     set_selected_viewed_unit(h, p, viewed);
     sel::update_selection(h, p, unit, false);
     if unit != 0 {
@@ -509,9 +524,15 @@ impl PlayerRepair {
             let mut j = 0;
             while j < h.list_len(p, list) {
                 let id = h.list_at(p, list, j);
-                let unit = h.world_unit(id as i32 as i64);
-                if unit != 0 && h.unit(unit).has_tile_node {
-                    let complex = h.unit(unit).complex;
+                let placed = h.inspect(|_, records| {
+                    let unit = records.member_by_id(id as u32);
+                    if unit == 0 {
+                        return None;
+                    }
+                    let value = records.snapshot(unit);
+                    value.has_tile_node.then_some(value.complex)
+                });
+                if let Some(complex) = placed {
                     h.list_op(p, container, ListOp::Add(complex));
                 }
                 j += 1;
@@ -593,8 +614,9 @@ pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: i32) {
     let mut units = Vec::new();
     if by_id {
-        if h.world_unit(id as i64) != 0 {
-            units.push(h.world_unit(id as i64));
+        let unit = h.inspect(|_, records| records.member_by_id(id as u32));
+        if unit != 0 {
+            units.push(unit);
         }
     } else {
         each_unit(h, p, |h, u| {
@@ -957,6 +979,29 @@ pub mod game {
             Some(player_lists::OffMapOp::Add { unit: self.0, x, y: u.rts.mTileY as i32, time })
         }
     }
+    /// The fast client path already has its network group active.
+    pub fn mark_local_selection(local: bool) {
+        native::PlayerEdit::LocalSelection(local).apply();
+    }
+
+    struct BeginSelection(u64);
+    impl PlayerMutation for BeginSelection {
+        type Output = (u64, u64);
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            begin_selection(world, self.0)
+        }
+    }
+    struct EndSelection {
+        player: u64,
+        group: u64,
+    }
+    impl PlayerMutation for EndSelection {
+        type Output = u64;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            end_selection(world, self.player, self.group)
+        }
+    }
+
     impl PlayerBodyHost for GameGroups {
         fn delete_town(&mut self, town: u64) {
             crate::cp::town_game::delete_town(town);
@@ -982,8 +1027,11 @@ pub mod game {
         fn set_hot_key(&mut self, player: u64, group: u64, slot: usize) {
             with_player_mut(player, |p| p.objects.mGroups[slot] = po::GroupHandle::from_raw(group as usize));
         }
-        fn set_executing_local(&mut self, local: bool) {
-            rec::with_world_fields_mut(|w| w.mExecutingLocalSelection = local);
+        fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
+            BeginSelection(player).apply()
+        }
+        fn end_selection_message(&mut self, player: u64, group: u64) -> u64 {
+            EndSelection { player, group }.apply()
         }
         fn selected_viewed(&mut self, player: u64) -> u64 {
             with_player(player, |p| p.objects.mSelectedViewedUnit.raw() as u64).unwrap_or_default()
@@ -1342,5 +1390,36 @@ pub mod game {
     /// `UnitsSwapped(swaps)`.
     pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
         units_swapped(&mut GameGroups, player, swaps)
+    }
+}
+
+#[cfg(test)]
+mod selection_transaction_tests {
+    use super::*;
+    use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn a_network_selection_holds_the_original_view_and_keeps_the_updated_network_group() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mActiveGroup = SelectedGroupHandle::from_raw(7);
+        player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(11);
+        player.objects.mViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+        let p = world.register_unplaced_player(player);
+        let before = world.units().holders(id).unwrap();
+        let (saved, group) = begin_selection(&mut world, p);
+        assert_eq!((saved, group), (unit, 7));
+        assert_eq!(world.units().holders(id), Some(before + 1));
+        assert!(world.executing_local_selection);
+        let live = &mut world.player_by_handle_mut(p).unwrap().objects;
+        assert_eq!(live.mActiveGroup.raw(), 11);
+        live.mActiveGroup = SelectedGroupHandle::from_raw(12);
+        live.mViewedUnit = RtsUnitHandle::from_raw(0);
+        assert_eq!(end_selection(&mut world, p, group), 0);
+        assert!(!world.executing_local_selection);
+        let live = &world.player_by_handle(p).unwrap().objects;
+        assert_eq!(live.mSelectedGroup.raw(), 12);
+        assert_eq!(live.mActiveGroup.raw(), 7);
+        assert_eq!(world.units().holders(id), Some(before + 1));
     }
 }

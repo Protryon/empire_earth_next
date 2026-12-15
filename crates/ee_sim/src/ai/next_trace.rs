@@ -493,15 +493,34 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
         let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
+        // No orders are issued during this report. Read each store and
+        // resource position once instead of resolving every pair of handles.
+        let stores: Vec<_> = stores
+            .into_iter()
+            .map(|store| {
+                let takes = store.class().map_or(0, |class| class_resource(&class));
+                let [x, y, _] = store.location();
+                (takes, [x, y])
+            })
+            .collect();
         for r in &gathered {
             let rtype = r.resource_type() as usize;
+            let to = match r.complex_unit() {
+                Some(complex) => {
+                    let [x, y, _] = complex.location();
+                    [x, y]
+                }
+                None => {
+                    let (x, y) = r.tile_xy();
+                    [x as i32 as f32, y as i32 as f32]
+                }
+            };
             let mut best = -1.0f32;
-            for s in &stores {
-                let takes = s.class().map_or(0, |k| class_resource(&k));
+            for &(takes, from) in &stores {
                 if takes != RESOURCE_ANY && takes != rtype as i32 {
                     continue;
                 }
-                let d = crate::cp::place_world::ee_cp_distance_squared_to_unit(s.handle(), r.handle());
+                let d = crate::units::unit_geom::distance_squared_y_first(from, to);
                 if best < 0.0 || d < best {
                     best = d;
                 }

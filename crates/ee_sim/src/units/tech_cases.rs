@@ -273,13 +273,6 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     }
 }
 
-pub(super) fn class_epoch(node: TechNodeId) -> i32 {
-    fields(Some(node)).mEpoch as i32
-}
-pub(super) fn is_calamity(node: TechNodeId) -> bool {
-    data(Some(node)).mKind == 5
-}
-
 /// Resolve one completed queue entry. A unit-producing node returns its
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
@@ -302,8 +295,28 @@ pub(crate) fn gate_class(player: u64, technology: i32) -> u64 {
         .map_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology), |k| k as u64)
 }
 #[cfg(not(test))]
-pub(crate) fn space_gates(player: u64, class: u64) -> bool {
-    available(node_of(player as usize, T::kTechGateSpace as i64))
+pub(super) struct GateResearch {
+    pub editor: bool,
+}
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for GateResearch {
+    // No node is returned if placement must run first. It may update the tree.
+    type Output = Option<TechNodeId>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        if self.editor && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active()) {
+            return None;
+        }
+        let owner = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
+        let tree = owner.and_then(|pl| pl.objects.mTechnologies);
+        let node = tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32));
+        Some(node.expect("a live tech node"))
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn space_gates(node: TechNodeId, class: u64) -> bool {
+    available(Some(node))
         && class_unit_type(class as usize)
             .is_some_and(|kind| kind != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64)
 }

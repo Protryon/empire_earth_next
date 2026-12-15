@@ -68,15 +68,6 @@ pub fn goal_set_b1d_in(w: &mut World, goal: u64, value: bool) {
     }
 }
 
-/// Sets a goal object's `mB1D` flag.
-pub fn goal_set_b1d(goal: u64, value: bool) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.b1d = value;
-        }
-    });
-}
-
 /// A goal object's `mPathAttempts` in `w` (0 for none/stale).
 pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
     w.goals().get_raw(goal).map_or(0, |x| x.path_attempts)
@@ -277,7 +268,7 @@ pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(u8, bool, T)>)
 type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
 static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
-fn registered() -> Option<EeUnitsGoalHostOp> {
+pub(super) fn registered() -> Option<EeUnitsGoalHostOp> {
     REGISTERED.get().copied()
 }
 
@@ -421,12 +412,68 @@ pub(crate) fn invoke_io(goal: u64, action: GoalAction, targets: (u64, u64), io: 
     dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
-/// Deletes `goal` safely: runs its kind's destroy, then removes it from the `Goals` arena.
+/// The kinds that release references after clearing their state can hand
+/// ownership to the caller while their base goal stays in the arena. Combat
+/// callbacks can inspect live state and still use the regular destroy body.
+enum Retirement {
+    Complete,
+    Release(crate::world::GoalKind),
+    Destroy(u8),
+}
+
+fn retire_in(goals: &mut Goals, goal: u64) -> Retirement {
+    use crate::units::{
+        build::GOAL_BUILD_REPAIR,
+        load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
+        rust_goal::{GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL},
+    };
+    use crate::world::GoalKind;
+    let Some(record) = goals.get_raw_mut(goal) else {
+        return Retirement::Complete;
+    };
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION | GOAL_EXPLORE, _) => {
+            goals.remove_raw(goal);
+            Retirement::Complete
+        }
+        (GOAL_BUILD_REPAIR, GoalKind::Build(_))
+        | (GOAL_LOAD_GARRISON | GOAL_LOAD_TRANSPORT, GoalKind::Load(_))
+        | (GOAL_CAST_CALAMITY, GoalKind::Calamity(_))
+        | (GOAL_GATHER, GoalKind::Gather(_))
+        | (GOAL_PATROL, GoalKind::Patrol(_)) => Retirement::Release(std::mem::take(&mut record.state)),
+        (kind, _) => Retirement::Destroy(kind),
+    }
+}
+
+/// The owner never holds the arena during a reference release. A callback
+/// can inspect the base or delete and recycle its slot before deallocation.
 pub(crate) fn delete_goal(goal: u64) {
+    use crate::units::rust_goal::{run_goal, OpHost};
+    use crate::world::GoalKind;
     if goal == 0 {
         return;
     }
-    invoke(goal, GoalAction::Destroy, (0, 0));
+    let Some(op) = registered() else {
+        return dealloc(goal);
+    };
+    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+    match with_goals_mut(|goals| retire_in(goals, goal)) {
+        Retirement::Complete => return,
+        Retirement::Release(state) => {
+            let mut h = OpHost(&host);
+            match state {
+                GoalKind::Build(b) => crate::units::build::release(b, &mut h),
+                GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
+                GoalKind::Load(l) => crate::units::load::release(l, &mut h),
+                GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
+                GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
+                _ => unreachable!("only detached reference owners enter release"),
+            }
+        }
+        Retirement::Destroy(kind) => {
+            run_goal((GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+        }
+    }
     dealloc(goal);
 }
 
@@ -581,6 +628,25 @@ mod tests {
         for action in [GoalAction::Save, GoalAction::Load] {
             assert!(matches!(resolve_dispatch(goals.get(id), action), Dispatch::Kind(GOAL_LOCATION)));
         }
+    }
+
+    #[test]
+    fn retiring_a_move_discards_the_slot_but_a_reference_owner_keeps_its_base() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let movement = goals.alloc(GOAL_LOCATION, false, 0);
+        assert!(matches!(retire_in(&mut goals, movement.to_raw()), Retirement::Complete));
+        assert!(goals.get(movement).is_none());
+        let gather = goals.alloc(GOAL_GATHER, true, 0);
+        goals.set_kind_state(gather.to_raw(), GoalKind::Gather(crate::units::gather::Gather::empty()));
+        assert!(matches!(retire_in(&mut goals, gather.to_raw()), Retirement::Release(GoalKind::Gather(_))));
+        let record = goals.get(gather).unwrap();
+        assert!(record.b1c && matches!(record.state, GoalKind::Empty));
+        goals.remove(gather);
+        let replacement = goals.alloc(2, false, 0);
+        assert!(matches!(retire_in(&mut goals, gather.to_raw()), Retirement::Complete));
+        assert!(matches!(retire_in(&mut goals, replacement.to_raw()), Retirement::Destroy(2)));
+        assert!(goals.get(replacement).is_some());
     }
 
     #[test]
