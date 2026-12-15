@@ -813,3 +813,32 @@ fn weather_uses_only_the_manager_installed_on_each_world() {
     assert!(!WorldView::fixture(&second).weather_enabled());
     assert!(WorldView::fixture(&first).weather_enabled());
 }
+
+#[test]
+fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
+    use crate::astar::cm::EeAStarCmRecord;
+    use crate::units::player_lists::PlayerList;
+    let mut owner = crate::World::new();
+    let mut record = FakeWorld::default();
+    let (_, h1) = owner.areas_mut().alloc_herd(1);
+    let (_, h2) = owner.areas_mut().alloc_herd(1);
+    let (_, t1) = owner.towns_mut().alloc_town(0);
+    let (_, t2) = owner.towns_mut().alloc_town(0);
+    let (_, h3) = owner.areas_mut().alloc_herd(1);
+    let mut first = Box::new(crate::world::Player::new());
+    let lists = first.lists.get_or_insert_with(Default::default);
+    lists[PlayerList::Herds] = vec![h1, 0, h2];
+    lists[PlayerList::Towns] = vec![t1, t2];
+    let mut second = Box::new(crate::world::Player::new());
+    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3];
+    record.rts.mPlayers[2] = owner.register_unplaced_player(second) as *mut _;
+    record.rts.mPlayers[0] = owner.register_unplaced_player(first) as *mut _;
+    record.rts.mNumPlayers = 3;
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let mut manager = EeAStarCmRecord::new();
+    manager.last_serial = 50;
+    assert!(manager.restore_loaded_in(&mut owner, &[0; 8]).is_none());
+    manager.register_rebuilt_areas(&mut owner);
+    assert_eq!(manager.last_serial, 55);
+    assert_eq!([51, 52, 53, 54, 55].map(|id| manager.tables().area(id)), [h2, h1, t2, t1, h3]);
+}

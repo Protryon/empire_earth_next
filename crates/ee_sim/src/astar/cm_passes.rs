@@ -212,9 +212,7 @@ impl Cm {
     }
 
     fn new_serial(&mut self) -> u32 {
-        let r = self.rec_mut();
-        r.last_serial = r.last_serial.wrapping_add(1);
-        r.last_serial
+        self.rec_mut().next_area_serial()
     }
 }
 

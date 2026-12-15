@@ -756,7 +756,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, session) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, session) = owner.update(std::panic::Location::caller(), |world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
         (regions, world.ai_session().clone(), world.shared.clone())
@@ -889,7 +889,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
     if let Some(block) = saved_regions {
-        super::app_direct::continents_restore(&block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+        super::app_direct::continents_restore(owner, &block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
         super::app_direct::continents_build_regions(map(w));
     }

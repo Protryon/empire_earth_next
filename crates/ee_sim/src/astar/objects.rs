@@ -582,7 +582,6 @@ impl<'a> AreaMut<'a> {
     }
 }
 
-#[cfg(not(test))]
 pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Option<u32>) -> Option<u32> {
     let area = &mut AreaMut::resolve(world, handle)?.base()?.area;
     if let Some(serial) = saved {
