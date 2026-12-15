@@ -358,6 +358,7 @@ pub(super) struct GameHost<C = ()> {
 }
 
 impl GameHost {
+    #[cfg(test)]
     pub(super) fn live() -> Self {
         Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
