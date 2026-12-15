@@ -406,6 +406,35 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
 }
 
 #[test]
+fn world_pulse_skips_expired_and_repeat_samples_and_rechecks_the_generation() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mIsTinted = true;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1).is_none());
+    world.units_mut().get_mut(key).unwrap().complex.mCloaked = 1250;
+    let sample = PulseSample::begin(UnitStep::new(&mut world, handle, false), 1000).unwrap();
+    let params = [1., 0., 0., 0., 0., 0.];
+    sample.finish(UnitStep::new(&mut world, handle, false), 500, params);
+    let palette = world.fanaticism_colors;
+    assert_eq!(palette.color, [0.5, 0., 0.]);
+    assert_eq!(palette.time, 1000);
+    world.units_mut().get_mut(key).unwrap().complex.mColor.red = 0.;
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1000).is_none());
+    assert_eq!(world.units().get(key).unwrap().complex.mColor.red, 0.5);
+    let pending = PulseSample::begin(UnitStep::new(&mut world, handle, false), 1250).unwrap();
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1251).is_none());
+    let c = &world.units().get(key).unwrap().complex;
+    assert!(!c.mIsTinted);
+    assert_eq!(c.mCloaked, 0);
+    world.units_mut().remove(key);
+    let (_, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    pending.finish(UnitStep::new(&mut world, other, false), 500, params);
+    assert_eq!(world.fanaticism_colors, palette);
+}
+
+#[test]
 fn the_fanaticism_colour_pulses_once_a_tick() {
     let mut world = crate::World::new();
     let c = &mut world.fanaticism_colors;
