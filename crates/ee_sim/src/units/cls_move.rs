@@ -128,8 +128,6 @@ pub trait MoveHost {
     fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint;
     fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint>;
     fn next_waypoint(&mut self, unit: u64);
-    fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint;
-    fn queue_goals(&mut self, unit: u64) -> i32;
     fn distance_squared_3d(&mut self, unit: u64, point: Ge3DPoint) -> f32;
     /// `mBoundedPathTiles.clear()` / `push_back`
     fn clear_bounded_tiles(&mut self, unit: u64);
@@ -467,32 +465,27 @@ pub fn next_waypoint<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `EEUnitClass::BaseHasArrived(unit, value)`: whether the unit has reached its current waypoint, given the
 /// distance left.
-pub fn base_has_arrived<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    if h.cx(unit).mCollisionState == 8 {
+pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, radius: f32, value: f32) -> bool {
+    if unit.complex.mCollisionState == 8 {
         return true;
     }
-    let count = h.waypoints(unit);
-    let mut location = h.next_waypoint_point(unit);
-    location.z = 0.0;
-    let goal = h.goal(unit);
+    let path = unit.waypoints.as_deref();
+    let count = path.map_or(0, |list| list.len() as i32);
     let intermediate = count > 1
-        || (goal != 0 && {
-            let queued = h.queue_goals(unit) > 1;
-            let kind = i32::from(h.goal_base(goal).kind);
-            (queued && kind == MV_GOAL_LOCATION) || kind == MV_GOAL_EXPLORE
+        || unit.complex.mGoalState.and_then(|id| world.goals().get(id)).is_some_and(|goal| {
+            let kind = i32::from(goal.kind);
+            kind == MV_GOAL_EXPLORE
+                || (kind == MV_GOAL_LOCATION && unit.owned_goal_queue(0).is_some_and(|q| q.goals.len() as i32 > 1))
         });
-    if intermediate {
-        if value <= class_rec(h, class).mInnerCollisionSphere {
-            let tile = h.unit_tile(unit);
-            tile == floor_tile(location) || value < 0.05
-        } else {
-            false
-        }
-    } else if count == 1 {
-        value < 0.05
-    } else {
-        false
+    if !intermediate {
+        return count == 1 && value < 0.05;
     }
+    let location = path.and_then(|list| list.front()).map_or_else(Ge3DPoint::default, |point| Ge3DPoint {
+        x: point.location[0],
+        y: point.location[1],
+        z: 0.0,
+    });
+    value <= radius && ([unit.rts.mTileX, unit.rts.mTileY] == floor_tile(location) || value < 0.05)
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`: a waypoint `z` above the tile's ground (on water at `z`);

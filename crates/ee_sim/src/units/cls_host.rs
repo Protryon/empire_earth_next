@@ -572,13 +572,6 @@ pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
     }
 }
 
-/// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
-pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
-    rec::with_world_unit(unit, |world, u| air::Approach::read(world, class, u))
-        .unwrap_or_default()
-        .arrived(value, animal)
-}
-
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
 use crate::units::uai_cond;
 

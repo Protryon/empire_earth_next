@@ -39,8 +39,9 @@ fn class_effects_keep_derived_class_exceptions() {
 
 #[test]
 fn arrival_and_room_use_the_most_specific_transport() {
-    assert_eq!(arrival_for(class_kinds_of(0x1c)), Arrival::Landing(true));
-    assert_eq!(arrival_for(class_kinds_of(3)), Arrival::Landing(false));
+    let arrival_for = |k| arrival_for(k, |animal| animal, || unreachable!());
+    assert_eq!(arrival_for(class_kinds_of(0x1c)), Arrival::Decided(true));
+    assert_eq!(arrival_for(class_kinds_of(3)), Arrival::Decided(false));
     assert_eq!(arrival_for(class_kinds_of(0x12)), Arrival::Transport);
     assert_eq!(arrival_for(EE_CLASS_KIND_NAVAL), Arrival::Naval);
     assert!(room_for(EE_CLASS_KIND_LAND_TRANSPORT, || unreachable!()));

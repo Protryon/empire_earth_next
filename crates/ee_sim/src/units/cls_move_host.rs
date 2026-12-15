@@ -245,12 +245,6 @@ impl MoveHost for ClsGame {
     fn next_waypoint(&mut self, unit: u64) {
         waypoints::advance_waypoint(unit);
     }
-    fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint {
-        crate::units::cls_transport::TrHost::next_waypoint(self, unit)
-    }
-    fn queue_goals(&mut self, unit: u64) -> i32 {
-        crate::units::cls_transport::TrHost::queue_goals(self, unit, 0)
-    }
     fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
         crate::units::uc_rest::game::distance_3d(unit, [p.x, p.y, p.z])
     }
@@ -345,11 +339,6 @@ pub fn ee_units_mv_find_path(class: u64, unit: u64) {
 /// `EEUnitClass::NextWaypoint(unit)`.
 pub fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
     mv::next_waypoint(&mut game(), class, unit);
-}
-
-/// `EEUnitClass::BaseHasArrived(unit, value)`.
-pub fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
-    u8::from(mv::base_has_arrived(&mut game(), class, unit, value))
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.
