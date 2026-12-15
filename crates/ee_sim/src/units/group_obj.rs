@@ -24,6 +24,7 @@ use crate::units::save_prim::SaveIo;
 use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
+use crate::world::unit::Units;
 use std::collections::BTreeMap;
 
 /// Opaque handle marker for unit groups stored in [`crate::world::group::Groups`].
@@ -67,8 +68,9 @@ fn raw_of(g: G) -> u64 {
     g as usize as u64
 }
 
-fn with_groups<R>(f: impl FnOnce(&Groups) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.groups()))
+fn read_group<R>(g: u64, read: impl FnOnce(&Group, &Units) -> R) -> Option<R> {
+    let id = crate::ids::GroupId::from_raw(g)?;
+    crate::world::game_hooks::with_world(|w| Some(read(w.groups().get(id)?, w.units())))
 }
 
 fn with_groups_mut<R>(f: impl FnOnce(&mut Groups) -> R) -> R {
@@ -84,8 +86,7 @@ fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
 }
 
 fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
-    let id = crate::ids::GroupId::from_raw(g)?;
-    with_groups(|groups| groups.get(id).map(f))
+    read_group(g, |group, _| f(group))
 }
 
 fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
@@ -469,6 +470,47 @@ pub fn unit_at(g: G, i: usize) -> u64 {
 /// The units (a copy).
 pub fn units(g: G) -> Vec<u64> {
     try_group(raw_of(g), |gr| gr.units.clone()).unwrap_or_default()
+}
+
+fn serialized_ids<'a>(group: &'a Group, units: &'a Units) -> impl Iterator<Item = u32> + 'a {
+    group.units.iter().map(|&handle| units.get_by_handle(handle).expect("live group member").rts.mUnitID)
+}
+
+/// Copy the member IDs in group order before starting diagnostic output.
+pub fn member_ids(g: u64) -> Vec<u32> {
+    read_group(g, |group, units| serialized_ids(group, units).collect()).unwrap_or_default()
+}
+
+/// The same sequence as the diagnostic dump, without allocating during a checksum.
+pub fn member_checksum(g: u64, player: u32) -> u32 {
+    read_group(g, |group, units| {
+        serialized_ids(group, units).fold(0u32, |sum, id| sum.wrapping_add(id.wrapping_mul(player)))
+    })
+    .unwrap_or(0)
+}
+
+#[test]
+fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
+    use crate::world::{game_hooks::with_world_mut, unit::Unit};
+    let (id, a, b) = with_world_mut(|w| {
+        let mut insert = |value| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = value;
+            w.units_mut().insert(unit, true)
+        };
+        let (a, first) = insert(u32::MAX - 1);
+        let (b, second) = insert(7);
+        (w.groups_mut().alloc(Group { units: vec![first, second, first], ..Group::default() }), a, b)
+    });
+    assert_eq!(member_ids(id.to_raw()), [u32::MAX - 1, 7, u32::MAX - 1]);
+    assert_eq!(member_checksum(id.to_raw(), 3), 9);
+    with_world_mut(|w| {
+        w.groups_mut().remove(id);
+        w.units_mut().remove(a);
+        w.units_mut().remove(b);
+    });
+    assert!(member_ids(id.to_raw()).is_empty());
+    assert_eq!(member_checksum(id.to_raw(), 3), 0);
 }
 
 /// `GetFirstUnit()`: 0 when empty.

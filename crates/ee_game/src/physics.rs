@@ -460,18 +460,6 @@ fn player_shift_mode(pl: P) -> bool {
     player_view(pl, |v| v.player().fields.mShiftMode)
 }
 
-/// Snapshot the ordered members before borrowing the unit arena. The dump
-/// writer and player callbacks must run outside both borrows.
-fn group_unit_ids(group: P) -> Vec<u32> {
-    let members = ee_sim::units::group_obj::units(crate::gamecpp::message::group(group));
-    if members.is_empty() {
-        return Vec::new();
-    }
-    crate::gamecpp::records::with_units(|units| {
-        members.into_iter().map(|handle| units.get_by_handle(handle).expect("live group member").rts.mUnitID).collect()
-    })
-}
-
 /// `gWorld.mGameOptions`' plain members (the world's options record).
 fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     crate::gamecpp::records::world_options_mut(world())
@@ -942,7 +930,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
         let group = active_group(player);
         if group != 0 {
             put(file, "\n");
-            let ids = group_unit_ids(group);
+            let ids = ee_sim::units::group_obj::member_ids(group as u64);
             let count = ids.len();
             put(
                 file,
@@ -964,7 +952,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
         );
         for (j, group) in running_groups.into_iter().enumerate() {
             put(file, "\n");
-            let ids = group_unit_ids(group);
+            let ids = ee_sim::units::group_obj::member_ids(group as u64);
             let count = ids.len();
             put(
                 file,
@@ -1069,9 +1057,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
             let group = active_group(player);
             if group != 0 {
                 let player_id = player_id(player) as u32;
-                for id in group_unit_ids(group) {
-                    sum = sum.wrapping_add(id.wrapping_mul(player_id));
-                }
+                sum = sum.wrapping_add(ee_sim::units::group_obj::member_checksum(group as u64, player_id));
             }
         }
         if flags & 0x40 == 0 {
