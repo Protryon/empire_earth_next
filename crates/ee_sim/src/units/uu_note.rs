@@ -85,7 +85,7 @@ impl Note {
 
     /// Retain the starting simulation until the utility returns. A nested
     /// operation can re-enter gameplay before the tick boundary is observed.
-    pub(super) fn for_recording(kind: u32, recording: Option<&crate::app::capture::Recording>) -> Self {
+    pub(crate) fn for_recording(kind: u32, recording: Option<&crate::app::capture::Recording>) -> Self {
         // Legacy hosts lacking a session retain their original capture gate.
         let capturing = recording.map_or_else(enabled, crate::app::capture::Recording::active);
         let record = kind != KIND_SOUND_PARAMETERS;

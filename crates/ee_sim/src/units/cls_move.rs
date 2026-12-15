@@ -125,7 +125,14 @@ pub trait MoveHost {
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool;
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool;
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile>;
-    fn tile_line(&mut self, from: Tile, to: Tile, ends: bool, thin: bool) -> Vec<Tile>;
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile>;
     fn move_in_direction(
         &mut self,
         recording: &crate::app::capture::Recording,
@@ -146,7 +153,7 @@ pub trait MoveHost {
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
     fn active_goal(&mut self, unit: u64) -> u64;
-    fn blocking_unit(&mut self, unit: u64) -> u64;
+    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture);
     fn last_attacker(&mut self, unit: u64) -> u64;
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
@@ -294,7 +301,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
         found
     };
-    let carrier = h.blocking_unit(unit);
+    let (carrier, capture) = h.blocking_unit(unit);
     if carrier != 0 {
         if h.unit_class_fields(carrier).mInnerCollisionSphere >= 2.0 {
             for t in h.unit_tiles(carrier, 0.0) {
@@ -309,7 +316,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
-    let mut line = h.tile_line(from, to, false, true);
+    let mut line = h.tile_line(&capture, from, to, false, true);
     if (from[0] - to[0]).abs() == 1 && (from[1] - to[1]).abs() == 1 {
         line.push([from[0], to[1]]);
         line.push([to[0], from[1]]);

@@ -367,6 +367,8 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    fn capture(&self) -> crate::units::uu_line::CombatCapture;
+    fn class_record_for(&mut self, handle: u64) -> EeUnitsUuClass;
     fn map_handle(&mut self) -> u64;
     fn tile_handle(&mut self, map: u64, at: Tile) -> u64;
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass>;
@@ -384,6 +386,15 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn capture(&self) -> crate::units::uu_line::CombatCapture {
+        crate::units::uu_line::CombatCapture::new(&self.0.shared.recording)
+    }
+    fn class_record_for(&mut self, handle: u64) -> EeUnitsUuClass {
+        super::rec::ClassRef::Handle(handle)
+            .resolve(self.0)
+            .map(|c| class_record(&ClassView::from_class(c)))
+            .unwrap_or_default()
+    }
     fn map_handle(&mut self) -> u64 {
         crate::units::rec::MapSource::Published.select(self.0).map_or(0, |map| map.as_handle())
     }
@@ -430,6 +441,12 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn capture(&self) -> crate::units::uu_line::CombatCapture {
+        Default::default()
+    }
+    fn class_record_for(&mut self, handle: u64) -> EeUnitsUuClass {
+        self.class(handle)
+    }
     fn map_handle(&mut self) -> u64 {
         self.map()
     }
@@ -533,7 +550,14 @@ pub trait UuHost {
     /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
-    fn tile_line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, ends: bool, thin: bool) -> Vec<Tile>;
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile>;
     /// `group->IsReserved(point)`
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         self.read_placement(|r| r.reservation(group, point))
@@ -570,7 +594,7 @@ pub trait UuHost {
     fn continent_category(&mut self, continent: u64) -> u8;
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
     /// The center and four corners of the ship's clearance square.
-    fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
+    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture);
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
     fn goal_kind(&mut self, unit: u64) -> i32;
     fn stats_range(&mut self, unit: u64) -> f32;
@@ -1147,11 +1171,16 @@ pub fn extend_wall<H: UuHost + ?Sized>(
 
 /// `EEGetWallLine` (0x24b794): the tile line between two tiles (ends included, thin), its diagonal corners and
 /// repeats dropped; the tile itself when both are one.
-pub fn wall_line<H: UuHost + ?Sized>(h: &mut H, from: Tile, to: Tile) -> Vec<Tile> {
+pub fn wall_line<H: UuHost + ?Sized>(
+    h: &mut H,
+    capture: &crate::units::uu_line::CombatCapture,
+    from: Tile,
+    to: Tile,
+) -> Vec<Tile> {
     if from == to {
         return vec![from];
     }
-    let mut out = h.tile_line(from[0], from[1], to[0], to[1], true, true);
+    let mut out = h.tile_line(capture, from, to, true, true);
     crate::units::uu_tiles::drop_diagonal_corners(&mut out);
     crate::units::uu_tiles::drop_repeated_tiles(&mut out);
     out

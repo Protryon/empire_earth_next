@@ -77,7 +77,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     from: [f32; 3],
     to: [f32; 3],
 ) -> (bool, f32) {
-    let i = h.records(|w| {
+    let (i, recording) = h.records(|w| {
         let u = unit_in(w, unit);
         let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
         let upgrade = w.upgrade(stats);
@@ -85,7 +85,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
         let high = class.is_some_and(|c| c.fields.mShootsHigh)
             || (upgrade.is_some_and(|s| s.fields.mCanFireOverWalls)
                 && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8));
-        EeCombatBallisticIn {
+        let input = EeCombatBallisticIn {
             from_x: from[0],
             from_y: from[1],
             from_z: from[2],
@@ -95,11 +95,11 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
             speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
             acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
             high: i32::from(high),
-        }
+        };
+        (input, h.active_capture(w))
     });
     let out: EeCombatBallisticOut = ballistic(&i);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBBP);
+    if let Some(mut r) = recording.record(TAG_CBBP) {
         write_ballistic_in(&mut r, &i);
         write_ballistic_out(&mut r, &out);
         h.commit(&r);
@@ -110,7 +110,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
 pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let i = h.records(|w| {
+    let (i, recording) = h.records(|w| {
         let healer = unit_in(w, unit);
         let other = unit_in(w, target);
         let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
@@ -120,7 +120,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
             let ty = other.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType);
             crate::app::unit_sets::contains_in(w, set, ty)
         };
-        EeCombatCanHealIn {
+        let input = EeCombatCanHealIn {
             has_set: i32::from(set != 0),
             repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.mIsBuilt)),
             hit_points,
@@ -133,11 +133,11 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
             ),
             allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
             in_set: i32::from(in_set),
-        }
+        };
+        (input, h.active_capture(w))
     });
     let result = can_heal(&i);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBCH);
+    if let Some(mut r) = recording.record(TAG_CBCH) {
         write_can_heal_in(&mut r, &i);
         r.i32(result);
         h.commit(&r);
@@ -150,7 +150,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
 /// CBAP records it.
 pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool, [f32; 3]) {
     let model = h.model(unit);
-    let (slot, mut i) = h.records(|w| {
+    let (slot, mut i, recording) = h.records(|w| {
         let u = unit_in(w, unit);
         (
             u.map_or(0, |u| u.complex.mAnimation as usize),
@@ -161,6 +161,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
                 location: location(u),
                 ..Default::default()
             },
+            h.active_capture(w),
         )
     });
     let part = h.part(&model, slot);
@@ -178,8 +179,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
         }
     }
     let out: EeCombatLaunchOut = launch(&i, &chain);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBAP);
+    if let Some(mut r) = recording.record(TAG_CBAP) {
         write_launch_in(&mut r, &i);
         for step in &chain {
             step.iter().for_each(|&v| r.f32(v));

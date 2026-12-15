@@ -173,14 +173,16 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
             point = [x, y];
-            if h.naval_occupied(x, y) {
+            let (occupied, capture) = h.naval_occupied(x, y);
+            if occupied {
                 break 'test true;
             }
             let mut blocked = false;
             if !skipping && (x == start_x || y == start_y) {
                 break 'test false;
             }
-            let line = if skipping { h.tile_line(start_x, start_y, x, y, false, true) } else { Vec::new() };
+            let line =
+                if skipping { h.tile_line(&capture, [start_x, start_y], [x, y], false, true) } else { Vec::new() };
             let current = [start_x, start_y];
             for &step in line.iter().skip(1) {
                 if blocked {
@@ -233,6 +235,7 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
 /// to `to` (a line only when both ends moved on), sorted (`U2DPoint`'s order: lower y, then higher x) and unique.
 pub fn fan_tiles<H: UuHost + ?Sized>(
     h: &mut H,
+    capture: &crate::units::uu_line::CombatCapture,
     center: [f32; 2],
     radius: f32,
     mut from: f32,
@@ -250,7 +253,7 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
         let end_x = floor(um_cos(from) * radius + x as f32);
         let end_y = floor(um_cos(HALF_PI - from) * radius + y as f32);
         if end_x != last_x && end_y != last_y {
-            out.extend(h.tile_line(x, y, end_x, end_y, true, false));
+            out.extend(h.tile_line(capture, [x, y], [end_x, end_y], true, false));
             last_x = end_x;
             last_y = end_y;
         }
@@ -280,7 +283,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
     m: &mut GeTransformation,
 ) -> bool {
     let cls = UuClassView(h.class(class_obj).fields, class_obj);
-    let complex = UuView(h.unit(unit)).0.complex;
+    let (complex, capture) = h.read_placement(|r| (r.record(unit).0.complex, r.capture()));
     let me = UuView(h.unit(complex));
     let mut found = false;
     let mut count = 0;
@@ -348,11 +351,11 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
             let end_x = lrintf(reach * cos + x);
             let end_y = lrintf(reach * sin + y);
             let here = h.continent_of(floor(m.m[0][3]), floor(m.m[1][3]), kind);
-            let mut line = h.tile_line(floor(x), floor(y), end_x, end_y, true, true);
+            let mut line = h.tile_line(&capture, [floor(x), floor(y)], [end_x, end_y], true, true);
             crate::units::uu::footprint_tiles(h, complex, &mut own);
             line.retain(|t| !own.contains(t));
             if here == continent && continent != 0 && h.in_same_area(&line, kind) && !h.has_shore_tile(&line) {
-                let fan = fan_tiles(h, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
+                let fan = fan_tiles(h, &capture, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
                 let mut units = Vec::new();
                 units_on_tiles(h, &fan, &mut units);
                 let mut more = Vec::new();
@@ -371,7 +374,13 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 let width = Ge3DLine { start: Ge3DPoint { x: m.m[0][3], y: m.m[1][3], z: m.m[2][3] }, direction };
                 let front = width.point_at(0.5);
                 let back = width.point_at(-0.5);
-                let across = h.tile_line(floor(front.x), floor(front.y), floor(back.x), floor(back.y), true, false);
+                let across = h.tile_line(
+                    &capture,
+                    [floor(front.x), floor(front.y)],
+                    [floor(back.x), floor(back.y)],
+                    true,
+                    false,
+                );
                 let mut more = Vec::new();
                 units_on(h, &across, &mut more);
                 units.extend_from_slice(&more);

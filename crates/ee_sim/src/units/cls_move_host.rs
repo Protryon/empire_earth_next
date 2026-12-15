@@ -112,8 +112,15 @@ impl MoveHost for ClsGame {
         n.t(&tiles);
         tiles
     }
-    fn tile_line(&mut self, from: Tile, to: Tile, ends: bool, thin: bool) -> Vec<Tile> {
-        self.0.tile_line(from[0], from[1], to[0], to[1], ends, thin)
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile> {
+        self.0.tile_line(capture, from, to, ends, thin)
     }
     fn move_in_direction(
         &mut self,
@@ -158,9 +165,13 @@ impl MoveHost for ClsGame {
     fn active_goal(&mut self, unit: u64) -> u64 {
         rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
     }
-    fn blocking_unit(&mut self, unit: u64) -> u64 {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_link(|w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mBlockingUnit)))
+    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture) {
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+            (
+                w.units().handle_of_opt(u.and_then(|u| u.complex.mBlockingUnit)),
+                crate::units::uu_line::CombatCapture::new(&w.shared.recording),
+            )
+        })
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
         crate::units::unit_queries::UnitQueries { unit, class: 0 }

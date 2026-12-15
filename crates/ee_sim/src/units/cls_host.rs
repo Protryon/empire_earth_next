@@ -66,6 +66,12 @@ pub(crate) fn has_sunk(unit: u64) -> bool {
 }
 
 impl TrHost for ClsGame {
+    fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
+        crate::units::uu_cases::read_records(|v| {
+            let tile = crate::units::rec::unit_in(v.0, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+            (tile, crate::units::uu_line::CombatCapture::new(&v.0.shared.recording))
+        })
+    }
     fn unit(&mut self, obj: u64) -> tr::TrUnit {
         crate::units::host_fwd::with_unit_and_class(obj, |world, u, cls| tr::TrUnit {
             uu: crate::units::uu::unit_record(world, obj),
@@ -140,8 +146,8 @@ impl TrHost for ClsGame {
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
         self.0.line_blocked(x1, y1, x2, y2)
     }
-    fn tile_line(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
+    fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
+        self.0.tile_line(capture, from, to, true, false)
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
@@ -207,6 +213,10 @@ impl TrHost for ClsGame {
 }
 
 impl AirHost for ClsGame {
+    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
+        use crate::units::uu::PlacementRead;
+        self.0.read_placement(|r| (r.transform(unit), r.capture()))
+    }
     fn plain(&mut self, obj: u64) -> air::Plain {
         crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
             let mut p = air::Plain {
@@ -260,8 +270,8 @@ impl AirHost for ClsGame {
         let map = self.0.map();
         self.0.mesh_z(map, x, y)
     }
-    fn tile_line(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
+    fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
+        self.0.tile_line(capture, from, to, true, false)
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
         let mut tiles = Vec::new();

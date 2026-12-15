@@ -214,7 +214,14 @@ impl UuHost for World {
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
-    fn tile_line(&mut self, x1: i32, y1: i32, x2: i32, _y2: i32, _ends: bool, _thin: bool) -> Vec<Tile> {
+    fn tile_line(
+        &mut self,
+        _: &crate::units::uu_line::CombatCapture,
+        [x1, y1]: Tile,
+        [x2, _y2]: Tile,
+        _ends: bool,
+        _thin: bool,
+    ) -> Vec<Tile> {
         self.acts.push(format!("line {x1} {y1} {x2}"));
         // a horizontal line without its ends
         let step = if x2 >= x1 { 1 } else { -1 };
@@ -298,8 +305,8 @@ impl UuHost for World {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
-        false
+    fn naval_occupied(&mut self, _x: i32, _y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
+        (false, Default::default())
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.u(unit).goal

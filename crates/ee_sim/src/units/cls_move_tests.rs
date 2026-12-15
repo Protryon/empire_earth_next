@@ -221,7 +221,14 @@ impl MoveHost for Mock {
         let r = &self.u(unit).rts;
         vec![[r.mTileX as i32, r.mTileY as i32], [r.mTileX as i32 + 1, r.mTileY as i32]]
     }
-    fn tile_line(&mut self, from: Tile, to: Tile, _ends: bool, _thin: bool) -> Vec<Tile> {
+    fn tile_line(
+        &mut self,
+        _: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        _ends: bool,
+        _thin: bool,
+    ) -> Vec<Tile> {
         vec![from, to]
     }
     fn move_in_direction(
@@ -260,8 +267,8 @@ impl MoveHost for Mock {
     fn active_goal(&mut self, unit: u64) -> u64 {
         self.u(unit).active_goal
     }
-    fn blocking_unit(&mut self, unit: u64) -> u64 {
-        self.u(unit).blocking
+    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture) {
+        (self.u(unit).blocking, Default::default())
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
         self.u(unit).last_attacker
