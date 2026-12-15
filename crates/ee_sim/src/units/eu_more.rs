@@ -29,7 +29,6 @@ pub(super) trait Lifecycle: UnitRecords {
     fn retire(&mut self, id: crate::ids::UnitId);
     fn removed(&mut self, unit: u64);
     fn media(&mut self, unit: u64, load: bool, background: bool);
-    fn deactivate(&mut self, unit: u64);
     fn invalidate(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn reference(&mut self, unit: u64);
@@ -245,13 +244,13 @@ pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, background: bool) {
             w.shared.shutting_down() || crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing())
         });
     h.media(unit, false, deferred);
-    let complex = h.records(|w| {
+    h.records(|w| {
         UnitEdit::HitPoints(0).apply_in(w, unit);
-        rec::unit_in(w, unit).is_some_and(|u| u.unit.mComplexUnit.is_some())
+        if let Some(complex) = rec::unit_in(w, unit).and_then(|u| u.unit.mComplexUnit) {
+            let handle = w.units().handle_of_opt(Some(complex));
+            crate::app::active_ffi::queue_unit_in(w, handle, false);
+        }
     });
-    if complex {
-        h.deactivate(unit)
-    }
     h.invalidate(unit)
 }
 
@@ -433,9 +432,6 @@ pub mod game {
         }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
             host_fwd::unit_media(unit, load, background)
-        }
-        fn deactivate(&mut self, unit: u64) {
-            crate::app::active_ffi::queue_unit(rec::complex_handle(unit), false);
         }
         fn invalidate(&mut self, unit: u64) {
             crate::units::player_roster::invalidate(unit);

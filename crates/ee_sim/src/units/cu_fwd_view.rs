@@ -541,15 +541,18 @@ impl Relocation for LiveUnit {
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );
         }
-        if !origin.on_tile
-            && origin.complex
-            && rec::with_unit_and_class(unit, |w, u, c| {
-                u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_none_or(|cx| cx.complex.mPreviousPart.is_none())
-                    && (c.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0)
-            })
-            .unwrap_or(false)
-        {
-            crate::app::active_ffi::queue_unit(rec::complex_handle(unit), true);
+        if !origin.on_tile && origin.complex {
+            Simple.records(|w| {
+                let Some(u) = rec::unit_in(w, unit) else { return };
+                let class = u.unit.mUnitClass.and_then(|id| w.class(id));
+                let Some(cx) = u.unit.mComplexUnit.and_then(|id| w.units().get(id)) else { return };
+                if cx.complex.mPreviousPart.is_none()
+                    && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0)
+                {
+                    let handle = cx.as_handle();
+                    crate::app::active_ffi::queue_unit_in(w, handle, true);
+                }
+            });
         }
     }
     fn resort(&mut self) {
@@ -597,17 +600,16 @@ impl UnitLife for LiveUnit {
     fn refresh(&mut self) {
         use crate::units::rec;
         let unit = self.0;
-        let activate = rec::with_unit_and_class(unit, |w, u, c| {
-            if c.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
-                w.units().handle_of_opt(u.unit.mComplexUnit)
-            } else {
-                0
+        Simple.records(|w| {
+            let Some(u) = rec::unit_in(w, unit) else { return };
+            let class = u.unit.mUnitClass.and_then(|id| w.class(id));
+            if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
+                let handle = w.units().handle_of_opt(u.unit.mComplexUnit);
+                if handle != 0 {
+                    crate::app::active_ffi::queue_unit_in(w, handle, true);
+                }
             }
-        })
-        .unwrap_or_default();
-        if activate != 0 {
-            crate::app::active_ffi::queue_unit(activate, true)
-        }
+        });
         if let Some(owner) = self.selected_owner(true) {
             crate::units::host_fwd::post_424(&owner);
         }

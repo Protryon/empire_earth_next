@@ -68,11 +68,14 @@ impl Lifecycle for Fixture {
     fn media(&mut self, _: u64, load: bool, bg: bool) {
         self.log.push(Media(load, bg))
     }
-    fn deactivate(&mut self, u: u64) {
-        assert_eq!(self.unit(u).unit.mHitPoints, 0);
-        self.log.push(Deactivate)
-    }
-    fn invalidate(&mut self, _: u64) {
+    fn invalidate(&mut self, u: u64) {
+        // Observe the real queued deactivation before invalidating its unit.
+        let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
+        if !waiting.is_empty() {
+            assert_eq!(waiting, [u]);
+            assert_eq!(self.unit(u).unit.mHitPoints, 0);
+            self.log.push(Deactivate)
+        }
         self.log.push(Invalidate)
     }
     fn release(&mut self, u: u64) {
@@ -121,6 +124,11 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
     h.log.clear();
     h.world.shared.begin_shutdown();
+    let class = crate::ids::ClassId::new(1);
+    h.world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let unit = h.world.units_mut().get_by_handle_mut(u).unwrap();
+    unit.unit.mUnitClass = Some(class);
+    unit.rts.mUnitID = u32::MAX;
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
     remove(&mut h, u, true);

@@ -46,6 +46,11 @@ pub fn active_at_in(world: &crate::World, list: StepList, index: usize) -> u32 {
     list.ids(&world.active_lists, &world.update_order).get(index).copied().unwrap_or(u32::MAX)
 }
 
+/// Transfer an active-list reference while the caller owns the roster.
+pub(crate) fn queue_unit_in(world: &mut crate::World, unit: u64, activate: bool) {
+    Lists::InWorld(&RefCell::new(world)).queue_unit(unit, activate)
+}
+
 /// Queue an activation or deactivation, taking exactly one reference on insertion.
 /// Path points never step. Units without ids may wait for deactivation only.
 #[cfg(not(test))]

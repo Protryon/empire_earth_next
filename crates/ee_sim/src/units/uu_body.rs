@@ -487,7 +487,8 @@ pub trait UbHost {
     fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     fn create(&mut self, request: Creation) -> u64;
-    fn swap_queues(&mut self, old: u64, new: u64);
+    /// Resolve the source generation and previous part in the same edit that retains the swap.
+    fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool);
     fn reset_production(&mut self, unit: u64);
     fn remove(&mut self, unit: u64, reason: Removal);
     fn drop_unsuited_goals(&mut self, unit: u64);
@@ -652,9 +653,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             };
             h.start_action(new, action);
         }
-        old = h.placement(unit).complex;
-        h.swap_queues(old, new);
-        if h.placement(old).previous == 0 {
+        let (source, first_part) = h.swap_queues(unit, new);
+        old = source;
+        if first_part {
             h.replace_children(unit, new);
         }
         h.reset_production(new);
@@ -799,9 +800,8 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     let scaled = ee_base::math::um::lrintf(max as f32 * fraction);
     let hit_points = if scaled > 1 { scaled } else { 1 };
     h.set_hit_points(new, hit_points);
-    let old = h.placement(unit).complex;
-    h.swap_queues(old, new);
-    if replace_children && h.placement(old).previous == 0 {
+    let (old, first_part) = h.swap_queues(unit, new);
+    if replace_children && first_part {
         h.replace_children(unit, new);
     }
     let new_player = h.placement(new).player;
@@ -1398,8 +1398,14 @@ pub mod game {
             ) as u64
         }
 
-        fn swap_queues(&mut self, old: u64, new: u64) {
-            crate::app::active::Lists::world().queue_swap(old, new);
+        fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {
+            self.lifecycle.records(|world| {
+                let old = Placement::read(world, unit).complex;
+                let first_part = Placement::read(world, old).previous == 0;
+                let cell = std::cell::RefCell::new(world);
+                crate::app::active::Lists::InWorld(&cell).queue_swap(old, new);
+                (old, first_part)
+            })
         }
 
         fn reset_production(&mut self, unit: u64) {
