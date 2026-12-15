@@ -133,9 +133,6 @@ impl World {
 }
 
 impl PmHost for World {
-    fn tick(&mut self) -> EeUnitsPmTick {
-        self.tick
-    }
     fn random(&mut self) -> f32 {
         self.draws += 1;
         self.randoms.remove(0)
@@ -535,6 +532,29 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
     unit.complex.mAngularVelocity.yaw = 0.01;
     let moving = StepInputs::from_unit(&unit);
     assert!(moving.after_step_pending && !moving.stationary);
+}
+
+#[test]
+fn only_step_zero_captures_flight_contact_before_dispatch() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.collision_period = 7;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.physical_model.location.m[0][3] = 4.;
+    u.complex.mFlightTime = 123;
+    let (id, handle) = world.units_mut().insert(u, false);
+    let step = UnitStep::new(&mut world, handle, false);
+    let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Projectile, 2) else { panic!("unexpected launch") };
+    assert_eq!(tick.collision_period, 7);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
+    let StepStart::Projectile(arc) = start else { panic!("expected launch") };
+    assert_eq!(arc.flight_time_ms, 123);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 4.);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 5.;
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Missile, 0);
+    assert!(matches!(start, StepStart::Missile(123)));
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 5.);
 }
 
 #[test]

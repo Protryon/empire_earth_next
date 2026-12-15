@@ -322,7 +322,6 @@ impl StepInputs {
 /// The C++ the models call. Units are `EEComplexUnit*` (`obj`), plain units `EEUnit*`, tiles `RTSTile*`, nodes the
 /// lists' node pointers (walked live, as the C++ walked them).
 pub trait PmHost {
-    fn tick(&mut self) -> EeUnitsPmTick;
     /// `gPhysics->GetRandom()`
     fn random(&mut self) -> f32;
     /// the capture runs (the USST notes)
@@ -1072,9 +1071,13 @@ pub(crate) fn compute_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f
 
 /// `ComputeRoll` (the airplanes', the helicopter's, the sea animal's; the others have none: 0).
 pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
+    model_roll(c.h, k, u, v)
+}
+
+fn model_roll(h: &mut dyn PmHost, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
     match k {
-        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_air::bank_for_turn(c, u, v),
-        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(c, u, v),
+        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_air::bank_for_turn(h, u, v),
+        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h, u, v),
         _ => 0.0,
     }
 }
@@ -1881,33 +1884,77 @@ pub(crate) fn clip_step_base(c: &mut Ctx, mv: GeVector, io: &mut Ge3DPoint) -> b
 
 // ---- the C++ entry points
 
-/// The game's host (C++). Absent from a test binary.
-#[cfg(not(test))]
-fn with_game_host<R>(f: impl FnOnce(&mut dyn PmHost) -> R) -> R {
-    let mut host = crate::units::pm_host::Game;
-    f(&mut host)
+impl EeUnitsPmTick {
+    /// Read the game clock alongside the unit and collision period. The layout
+    /// and clock are shared records, independent of the unit arena.
+    pub(super) fn from_world(world: &crate::World) -> Self {
+        let mut out = EeUnitsPmTick::default();
+        if let Some(view) = crate::world::WorldView::from_world(world) {
+            if let Some(p) = view.physics() {
+                let p = p.get();
+                out.tick_seconds = p.mTickSeconds;
+                out.ticks_per_second = p.mTicksPerGameSecond;
+                out.tick_time = p.mTickTime;
+                out.game_time = p.mGameTime;
+            }
+            out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
+        }
+        out.collision_period = world.collision_period;
+        out.height_epsilon = 0.01; // kHeightEpsilon
+        out
+    }
+}
+
+/// Launches store the initial contact before any combat or tile callbacks.
+/// The other models use the simulation clock from this same unit step.
+pub(super) enum StepStart {
+    Projectile(crate::combat::EeCombatArcIn),
+    Missile(i32),
+    Movement(EeUnitsPmTick),
+}
+
+impl StepStart {
+    pub(super) fn prepare(mut step: super::step::UnitStep<'_>, kind: Kind, action: u32) -> Self {
+        match (kind, action) {
+            (Kind::Projectile, 0) => Self::Projectile(step.launch_arc()),
+            (Kind::Missile, 0) => Self::Missile(step.begin_flight()),
+            _ => Self::Movement(EeUnitsPmTick::from_world(step.world)),
+        }
+    }
+
+    #[cfg(not(test))]
+    fn run(self, obj: u64, kind: Kind, full_step: Option<StepInputs>) {
+        let mut host = super::pm_host::Game;
+        match self {
+            // Neither flight model has an AfterStep operation.
+            Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
+            Self::Missile(time) => super::pm_flight::launch_missile(&mut host, obj, time),
+            Self::Movement(mut t) => {
+                t.trample_min = super::pm_flight::trample_min();
+                let unit = host.view(obj);
+                let mut context = Ctx { h: &mut host, t };
+                match full_step {
+                    Some(input) => step_action(&mut context, kind, unit, input),
+                    None => step0(&mut context, kind, unit),
+                }
+            }
+        }
+    }
 }
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
-    with_game_host(|h| {
-        let unit = h.view(obj as u64);
-        let t = h.tick();
-        step0(&mut Ctx { h, t }, k, unit);
-    });
+    let start = super::step::UnitStep::live(obj as u64, |step| StepStart::prepare(step, k, 0));
+    start.run(obj as u64, k, None);
 }
 
 /// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
 #[cfg(not(test))]
 pub fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
     let Some(k) = Kind::from_index(kind) else { return 0.0 };
-    with_game_host(|h| {
-        let unit = h.view(obj as u64);
-        let t = h.tick();
-        compute_roll(&mut Ctx { h, t }, k, unit, value)
-    })
+    model_roll(&mut super::pm_host::Game, k, EeUnitsPmUnit { obj: obj as u64 }, value)
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
@@ -1947,15 +1994,21 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
 pub fn step_of_class(class: u64, unit: u64) {
-    let (t, step) = crate::units::pm_host::tick_snapshot(Some((class, unit)));
-    let Some((kind, input)) = step else { return };
-    with_game_host(|h| {
-        let u = h.view(unit);
-        step_action(&mut Ctx { h, t }, kind, u, input);
-    });
+    use super::step::UnitStep;
+    let Some((key, kind, input, start)) = UnitStep::live(unit, |step| {
+        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
+        Some((step.key, kind, input, StepStart::prepare(step, kind, input.action)))
+    }) else {
+        return;
+    };
+    start.run(unit, kind, Some(input));
     if crate::app::capture_record::active() {
-        if let Some(out) = crate::units::step::UnitStep::live(unit, |step| step.note_physics(kind as u32, input.action))
-        {
+        if let Some(out) = UnitStep::live(unit, |step| {
+            if step.key != key {
+                return None;
+            }
+            step.note_physics(kind as u32, input.action)
+        }) {
             crate::units::pm_note::publish(out);
         }
     }
