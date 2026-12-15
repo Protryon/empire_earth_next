@@ -3,7 +3,7 @@
 use super::{ActionNote, ActionReads};
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
-use crate::units::{uai_fwd_view::action_changed, uca_air, ucb_release};
+use crate::units::{uca_air, ucb_release};
 
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
@@ -180,7 +180,11 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             let player =
                 self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
-            crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, player, unit);
+            crate::units::selection::deselect_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+                player,
+                unit,
+            );
         }
     }
     pub(super) fn kill(&mut self, visible: bool) {
@@ -296,14 +300,7 @@ impl ActionReads<'_> {
     pub(super) fn class_action_changed(&mut self) {
         self.note(ActionNote::ClassActionChanged, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            let class = self.host.class;
-            match self.owner {
-                Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, unit),
-                None => action_changed(class, unit),
-            }
-        }
+        crate::units::uck_kinds::game::action_changed_in(self.owner, self.host.class, self.host.unit);
     }
     #[cfg(not(test))]
     fn prepare_goal(
@@ -320,7 +317,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
-            call.invoke_for_owner(self.owner, (unit, 0));
+            call.invoke_in(self.owner, (unit, 0));
         }
     }
     pub(super) fn face_yaw(&mut self) -> bool {
@@ -333,7 +330,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
-            call.invoke_for_owner(self.owner, (unit, 0)) != 0
+            call.invoke_in(self.owner, (unit, 0)) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self) {

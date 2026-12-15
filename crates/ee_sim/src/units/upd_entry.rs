@@ -17,10 +17,6 @@ impl UpdateTarget {
 
 #[cfg(not(test))]
 impl UpdateTarget {
-    fn record(self, queries: crate::units::unit_queries::UnitQueries) -> Option<crate::units::store::EeUnitRecord> {
-        queries.inspect_link(|world, _| world.update_record(self.id, self.unit))
-    }
-
     /// Record reads validate the original unit identity after each callback.
     pub(super) fn update(
         self,
@@ -38,13 +34,12 @@ impl UpdateTarget {
     }
 
     pub(crate) fn action_changed(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         class: u64,
         sequence: crate::units::actions::ActionSequence,
     ) {
-        let queries = crate::units::unit_queries::UnitQueries { unit, class };
-        let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
+        let host = crate::units::unit_queries::ActionQueries { unit, class, owner: Some(owner) };
         let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),
@@ -61,9 +56,8 @@ impl UpdateTarget {
                 }
             },
             |target| {
-                sequence.run(host, owner, &random, capture.as_deref(), &mut || match owner {
-                    Some(owner) => owner.inspect(|world| world.update_record(target.id, target.unit)),
-                    None => target.record(queries),
+                sequence.run(host, owner, &random, capture.as_deref(), &mut || {
+                    owner.inspect(|world| world.update_record(target.id, target.unit))
                 });
             },
             || {

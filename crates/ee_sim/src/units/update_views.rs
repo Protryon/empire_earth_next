@@ -164,19 +164,15 @@ pub(super) enum PendingStore {
 impl PendingStore {
     pub(super) fn commit(
         self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         class_handle: u64,
         note: (i32, i64, i64),
     ) {
-        let store = |world: &mut crate::World| {
+        owner.update(|world| {
             let note = world.shared.recording.active().then_some(note);
             self.commit_in(world, unit, class_handle, note);
-        };
-        match owner {
-            Some(owner) => owner.update(store),
-            None => crate::world::game_hooks::with_world_mut(store),
-        }
+        });
     }
 
     fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
@@ -369,7 +365,7 @@ mod tests {
         }
         UnitStore::LastHitPoints.commit_update(&owner, handle, 20, 0);
         PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
-            Some(&owner),
+            &owner,
             handle,
             0,
             (ActionNote::SetPhysicsOrder as i32, 17, 0),
@@ -446,27 +442,22 @@ mod tests {
         // Interleave commits across both owners, including cross-world commits while borrowing `first`.
         owner_a.inspect(|w_a| {
             assert_eq!(w_a.units().get(id_a).unwrap().unit.mHitPoints, 40);
-            PendingStore::Ammunition.commit(Some(owner_b), handle_b, class_b, (ActionNote::SetAmmunition as i32, 0, 0));
+            PendingStore::Ammunition.commit(owner_b, handle_b, class_b, (ActionNote::SetAmmunition as i32, 0, 0));
             UnitStore::LastHitPoints.commit_update(owner_b, handle_b, 20, 0);
         });
 
         // Re-entering the same owner while borrowed is rejected and releases cleanly afterwards.
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             owner_a.inspect(|_| {
-                PendingStore::HealDelay.commit(
-                    Some(owner_a),
-                    handle_a,
-                    class_a,
-                    (ActionNote::ResetHealSearch as i32, 0, 0),
-                );
+                PendingStore::HealDelay.commit(owner_a, handle_a, class_a, (ActionNote::ResetHealSearch as i32, 0, 0));
             });
         }));
         assert!(nested.is_err());
 
-        PendingStore::Ammunition.commit(Some(owner_a), handle_a, class_a, (ActionNote::SetAmmunition as i32, 0, 0));
-        PendingStore::HealDelay.commit(Some(owner_a), handle_a, class_a, (ActionNote::ResetHealSearch as i32, 0, 0));
+        PendingStore::Ammunition.commit(owner_a, handle_a, class_a, (ActionNote::SetAmmunition as i32, 0, 0));
+        PendingStore::HealDelay.commit(owner_a, handle_a, class_a, (ActionNote::ResetHealSearch as i32, 0, 0));
         PendingStore::Ready(UnitStore::WorkTimer(61)).commit(
-            Some(owner_a),
+            owner_a,
             handle_a,
             class_a,
             (ActionNote::SetWorkTimer as i32, 61, 0),
@@ -478,14 +469,14 @@ mod tests {
             w.units_mut().remove(id_a);
         });
         PendingStore::Ready(UnitStore::WorkTimer(19)).commit(
-            Some(owner_a),
+            owner_a,
             handle_a,
             class_a,
             (ActionNote::SetWorkTimer as i32, 19, 0),
         );
         // Cross-applying `first`'s stale handle to `second` never matches `second`'s arena entry.
         PendingStore::Ready(UnitStore::PhysicsOrder(55)).commit(
-            Some(owner_b),
+            owner_b,
             handle_a,
             class_b,
             (ActionNote::SetPhysicsOrder as i32, 55, 0),
@@ -532,6 +523,138 @@ mod tests {
         };
         assert_eq!(digest_a, expected_a.commit(5));
         assert_eq!(digest_b, expected_b.commit(5));
+        assert_ne!(digest_a, digest_b);
+    }
+
+    #[test]
+    fn two_owners_commit_stats_and_ready_stores_without_cross_world_bleed() {
+        use crate::ids::{ClassId, StatsHandle};
+        use crate::world::game_hooks::GameWorld;
+
+        struct StandaloneOwner(std::sync::Mutex<crate::World>);
+        impl GameWorld for StandaloneOwner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("non-reentrant World read"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("non-reentrant World write"));
+            }
+        }
+
+        let build = |(flight_time, halt_bc): (i32, f32), (ammo, velocity): (i32, f32)| {
+            let mut world = crate::World::new();
+            let class_slot = ClassId::new(3);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mAmmunition = ammo;
+            let class_handle = world.unit_classes_mut().insert(class_slot, class);
+
+            let mut stats = crate::world::UnitClassUpgrade::new(Some(class_slot));
+            stats.fields.mFlightTime = flight_time;
+            stats.fields.mBC = halt_bc;
+            let stats_handle = StatsHandle::from_u64(world.register_upgrade(stats));
+
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 101;
+            unit.unit.mUnitClass = Some(class_slot);
+            unit.unit.mStats = stats_handle;
+            unit.complex.mVelocity = velocity;
+            unit.complex.mAngularVelocity.yaw = 2.5;
+            unit.complex.mIsCommandable = true;
+            let (id, handle) = world.units_mut().insert(unit, true);
+            world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+            let rec = world.shared.recording.clone();
+            (StandaloneOwner(std::sync::Mutex::new(world)), rec, id, handle, class_handle)
+        };
+
+        let (first, rec_a, id_a, handle_a, class_a) = build((120, 4.5), (15, 7.0));
+        let (second, rec_b, id_b, handle_b, class_b) = build((340, 9.25), (42, 13.0));
+        assert_eq!(id_a, id_b);
+        let owner_a: &dyn GameWorld = &first;
+        let owner_b: &dyn GameWorld = &second;
+
+        rec_a.unit_notes().action_begin(101);
+        rec_b.unit_notes().action_begin(101);
+
+        // Mutate only owner_a via PendingStore::commit without any global world hook installed.
+        PendingStore::FlightTime.commit(owner_a, handle_a, class_a, (ActionNote::SetFlightTimeStats as i32, 0, 0));
+        PendingStore::Halt.commit(owner_a, handle_a, class_a, (ActionNote::Stop as i32, 0, 0));
+        PendingStore::ConversionStart.commit(
+            owner_a,
+            handle_a,
+            class_a,
+            (ActionNote::SetConversionStart as i32, 500, 0),
+        );
+        PendingStore::Ready(UnitStore::Commandable(false)).commit(
+            owner_a,
+            handle_a,
+            class_a,
+            (ActionNote::SetCommandable as i32, 0, 0),
+        );
+
+        owner_a.inspect(|w_a| {
+            let cx = &w_a.units().get(id_a).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 120);
+            assert_eq!(cx.mVelocity, 0.0);
+            assert_eq!(cx.mAngularVelocity.yaw, 0.0);
+            assert_eq!(cx.mF21C, 4.5);
+            assert!(!cx.mIsCommandable);
+        });
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 0);
+            assert_eq!(cx.mVelocity, 13.0);
+            assert_eq!(cx.mAngularVelocity.yaw, 2.5);
+            assert_eq!(cx.mF21C, 0.0);
+            assert!(cx.mIsCommandable);
+        });
+
+        // Now commit distinct stores to owner_b and verify owner_a stays untouched.
+        PendingStore::FlightTime.commit(owner_b, handle_b, class_b, (ActionNote::SetFlightTimeStats as i32, 0, 0));
+        PendingStore::Ammunition.commit(owner_b, handle_b, class_b, (ActionNote::SetAmmunition as i32, 0, 0));
+
+        owner_a.inspect(|w_a| {
+            let cx = &w_a.units().get(id_a).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 120);
+            assert_eq!(cx.mAmmunition, 0);
+        });
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 340);
+            assert_eq!(cx.mAmmunition, 42);
+            assert_eq!(cx.mVelocity, 13.0);
+        });
+
+        let mut expected_a = crate::units::notes::Notes::default();
+        expected_a.action_begin(101);
+        expected_a.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
+        expected_a.action(ActionNote::Stop as i32, 0, 0);
+        expected_a.action(ActionNote::SetConversionStart as i32, 500, 0);
+        expected_a.action(ActionNote::SetCommandable as i32, 0, 0);
+        expected_a.action_end();
+        expected_a.update_commit(101);
+
+        let mut expected_b = crate::units::notes::Notes::default();
+        expected_b.action_begin(101);
+        expected_b.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
+        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_b.action_end();
+        expected_b.update_commit(101);
+
+        let digest_a = {
+            let mut notes = rec_a.unit_notes();
+            notes.action_end();
+            notes.update_commit(101);
+            notes.commit(3)
+        };
+        let digest_b = {
+            let mut notes = rec_b.unit_notes();
+            notes.action_end();
+            notes.update_commit(101);
+            notes.commit(3)
+        };
+        assert_eq!(digest_a, expected_a.commit(3));
+        assert_eq!(digest_b, expected_b.commit(3));
         assert_ne!(digest_a, digest_b);
     }
 }
