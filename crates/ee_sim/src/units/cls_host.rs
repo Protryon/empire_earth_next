@@ -601,7 +601,7 @@ impl CondHost for ClsGame {
         [m.m[0][3], m.m[1][3], m.m[2][3]]
     }
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
-        crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
+        UnitQueries { unit, class: 0 }.inspect_link(|world, source| cond::TriggerState::read(world, source, focus))
     }
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
         self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
