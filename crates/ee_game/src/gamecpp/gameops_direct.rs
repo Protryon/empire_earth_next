@@ -462,10 +462,6 @@ mod stubs {
         unreachable!("MeshGetZ: no C++ in the tests")
     }
 
-    pub(crate) fn phys_random_range_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("PhysRandomRange: no C++ in the tests")
-    }
-
     pub(crate) fn ae_radius_f(_: &ee_sim::tech::area_records::AreaRecords, _: P) -> f32 {
         unreachable!("AeRadius: no C++ in the tests")
     }
@@ -599,10 +595,6 @@ mod imp {
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
         rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
-    }
-
-    fn physics() -> usize {
-        super::super::globals::get!(gPhysics) as usize
     }
 
     /// `EEPlayerRefs(player)` (the player's records and the registered host).
@@ -1813,13 +1805,6 @@ mod imp {
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
-    }
-
-    /// `PhysRandomRange`.
-    #[allow(unused_variables)]
-    pub(crate) fn phys_random_range_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(crate::rts::physics::random(physics()) * (f[1] - f[0]) + f[0])
     }
 
     /// `AeRadius`.

@@ -261,7 +261,7 @@ pub trait PhysicsPlat {
     fn sleep(&mut self, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
-    fn sim_after_tick(&mut self);
+    fn sim_after_tick(&mut self, physics: usize);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -600,7 +600,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
                 }
                 let more = c.ticks_to_process(ee) > 0 && running(c) && !stop(c);
                 if !more {
-                    p.sim_after_tick();
+                    p.sim_after_tick(ee);
                 }
                 drop(scope);
                 if !more {
@@ -779,9 +779,10 @@ impl PhysicsPlat for Plat {
     fn sim_run(&mut self) -> bool {
         ee_base::plat_core::sim::gPlatSimRun.get() != 0
     }
-    fn sim_after_tick(&mut self) {
+    fn sim_after_tick(&mut self, physics: usize) {
         if let Some(f) = ee_base::plat_core::sim::gPlatSimAfterTick.get() {
-            f();
+            let random = crate::gamecpp::records::physics_obj(physics).shared.random.clone();
+            f(&random);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -947,7 +948,7 @@ mod tests {
         fn sim_run(&mut self) -> bool {
             true
         }
-        fn sim_after_tick(&mut self) {
+        fn sim_after_tick(&mut self, _: usize) {
             self.note("sim_after_tick".into());
         }
         fn verify(&mut self, ok: bool, line: u32, _e: &'static [u8]) {
