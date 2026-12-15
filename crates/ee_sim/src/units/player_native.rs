@@ -312,7 +312,14 @@ impl Areas for EeUnitsPlayerRefs {
         refresh_town(town);
     }
     fn last_point(&self, group: u64) -> u64 {
-        patrol_group::game_last(group)
+        struct LastPoint(u64);
+        impl PlayerQuery for LastPoint {
+            type Output = u64;
+            fn read(self, w: &crate::World, _: u64) -> u64 {
+                patrol_group::last_in(w.patrol_groups(), self.0)
+            }
+        }
+        self.read(LastPoint(group))
     }
     fn remove_point(&mut self, group: u64, point: u64) {
         patrol_group::game_remove(group, point);

@@ -118,7 +118,19 @@ impl ActiveGroups for Game {
         goals::unload(true, unit, [x as f32 as i32, y as f32 as i32])
     }
     fn patrol(&mut self, patrol: u64) -> u64 {
-        let last = crate::units::patrol_group::game_last(patrol);
-        goals::patrol(true, patrol, last)
+        use super::goal_obj::{initialize, GoalMutation, GoalSeed};
+        use super::rust_goal::{EeUnitsGoalIo, GoalAction, GOAL_PATROL};
+        struct TownPatrol(u64);
+        impl GoalMutation for TownPatrol {
+            type Pending = (u64, u64);
+            fn prepare_in(self, world: &mut crate::World, registered: bool) -> Self::Pending {
+                let last = super::patrol_group::last_in(world.patrol_groups(), self.0);
+                let goal = GoalSeed::Bare(GOAL_PATROL).insert_in(world, true, registered).expect("a resolved patrol");
+                (goal, last)
+            }
+        }
+        let (service, (goal, last)) = TownPatrol(patrol).commit();
+        initialize(service, goal, GOAL_PATROL, GoalAction::NewPatrol, (patrol, last), &mut EeUnitsGoalIo::default());
+        goal
     }
 }

@@ -122,12 +122,6 @@ pub(crate) fn selected_group(pl: P) -> P {
     selected_group_and_viewed(pl).0
 }
 
-/// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
-fn patrol_group(u: P) -> u64 {
-    crate::gamecpp::records::try_with_unit(u, |v| v.complex.mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw))
-        .unwrap_or(0)
-}
-
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
@@ -1310,8 +1304,17 @@ pub fn msg_player_act(command: PlayerCommand, pl: P, recording: &ee_sim::app::ca
                 &[],
             ) as usize;
             if unit != 0 {
-                // SAFETY: the live unit's patrol group and the player (EEPPatrolGroup's select)
-                ee_sim::units::patrol_group::ee_units_pg_select(patrol_group(unit), pl as u64, true);
+                use super::records::{read_unit, UnitKey};
+                // Selection can change the group. Visit the original points in order.
+                let points = read_unit(UnitKey::Handle(unit), |world, unit| {
+                    Some(world.patrol_groups().get_raw(unit.complex.mPatrolGroup?.to_raw())?.points().to_vec())
+                })
+                .unwrap_or_default();
+                for point in points {
+                    if !selection::try_select_unit(&mut gh::GameGroups, pl as u64, point, true) {
+                        break;
+                    }
+                }
             }
         }
     }

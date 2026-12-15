@@ -628,7 +628,7 @@ impl EeUnitsPatrolGroup {
         }
     }
 
-    pub(crate) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
+    pub fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
         nearest_by(&self.points, |handle| {
             let location = units.get_by_handle(handle).map_or([0.0; 2], |unit| {
                 let m = &unit.physical_model.location.m;
@@ -771,12 +771,6 @@ const UNIT_TYPE_PATH_POINT: u16 = 0xdf;
 #[cfg(not(test))]
 fn with_unit_or<R: Default>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
     crate::units::rec::with_unit(unit, f).unwrap_or_default()
-}
-
-/// A route's points (`mPatrolPoints`, unit handles; the dry host's route words, dry.rs).
-#[cfg(not(test))]
-pub(crate) fn host_points(group: u64) -> Vec<u64> {
-    group_points(group)
 }
 
 /// The FFI adapter: the units' bodies, the world's views and the file the call was handed (an `FSFile*`, 0 when
@@ -959,8 +953,8 @@ pub fn game_previous(group: u64, unit: u64) -> u64 {
 
 /// `GetLast()` (0: none)
 #[cfg(not(test))]
-pub fn game_last(group: u64) -> u64 {
-    try_group(group, |route, _| route.points.last().copied().unwrap_or(0)).unwrap_or(0)
+pub(super) fn last_in(groups: &PatrolGroups, group: u64) -> u64 {
+    groups.get_raw(group).and_then(|g| g.points.last().copied()).unwrap_or(0)
 }
 
 /// `RemoveUnit(unit)` (the last point gone releases the group from its player)
@@ -995,12 +989,6 @@ pub fn game_repair(group: u64) -> i32 {
 pub fn ee_units_pg_nearest(group: u64, (x, y): (i32, i32)) -> u64 {
     try_group(group, |route, world| route.closest(world.units(), [x, y])).unwrap_or(0)
 }
-/// `Select(player, flag)` of the group `group` (stops at the first point the player cannot select)
-#[cfg(not(test))]
-pub fn ee_units_pg_select(group: u64, player: u64, flag: bool) {
-    select(group, player, flag, &mut Ffi { file: 0 });
-}
-
 #[cfg(test)]
 #[path = "patrol_group_tests.rs"]
 mod tests;
