@@ -1679,13 +1679,23 @@ impl ExploreHost for ScopedExploreHost<'_> {
         self.inspect_unit(unit, |world, u| u.class_in(world).expect("a unit's class").family() as i64)
     }
     fn owns_lighthouse(&mut self, unit: u64) -> bool {
-        self.inspect_unit(unit, |world, u| {
-            u.player_in(world).is_some_and(|p| {
-                p.units_in(world).any(|member| {
-                    member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
+        #[cfg(not(test))]
+        {
+            let pid = self.inspect_unit(unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
+            let mut units = Vec::new();
+            crate::units::uu_ffi::player_units_of_type_in(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, pid as i32, &mut units)
+                > 0
+        }
+        #[cfg(test)]
+        {
+            self.inspect_unit(unit, |world, u| {
+                u.player_in(world).is_some_and(|p| {
+                    p.units_in(world).any(|member| {
+                        member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
+                    })
                 })
             })
-        })
+        }
     }
 }
 

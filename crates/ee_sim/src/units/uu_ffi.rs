@@ -336,19 +336,25 @@ pub fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
 pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
     let before = units.len();
-    let (count, recording) = super::uu_cases::read_records_in(owner, |reader| {
+    let (count, ids, recording) = super::uu_cases::read_records_in(owner, |reader| {
         let world = reader.0;
-        let handles = crate::world::WorldView::from_world(world)
-            .and_then(|view| view.player(index as usize))
-            .into_iter()
-            .flat_map(|p| p.units_in(world))
-            .map(|unit| unit.handle())
-            .filter(|&handle| handle != 0);
+        let player = if let Some(view) = crate::world::WorldView::from_world(world) {
+            view.player(index as usize)
+        } else {
+            usize::try_from(index)
+                .ok()
+                .and_then(crate::ids::PlayerId::from_index)
+                .and_then(|id| crate::world::PlayerView::from_world(world, id))
+        };
+        let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.handle()).filter(|&h| h != 0);
         let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
-        (count, Session::from_world(world))
+        let ids: Vec<u32> = units.iter().map(|&u| super::uu_note::unit_id_in(world, u) as u32).collect();
+        (count, ids, Session::from_world(world))
     });
     let n = Note::for_session(40, Some(recording));
-    n.i(unit_type.into()).i(index.into()).appended(units, before, count);
+    if n.on() {
+        n.i(unit_type.into()).i(index.into()).ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
+    }
     count
 }
 
