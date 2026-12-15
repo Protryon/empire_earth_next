@@ -54,11 +54,19 @@ use crate::sim_world::WorldScope;
 pub(super) struct ScreenWorld<'t> {
     pub(super) token: &'t WorldRead,
     pub(super) live: Option<ee_sim::world::WorldView<'t>>,
+    /// Only queued actions run with a camera supplied by the UI thread.
+    #[cfg(not(test))]
+    pub(super) queued_camera: Option<&'t ee_sim::world::camera_targets::CameraTargets>,
 }
 
 impl<'t> ScreenWorld<'t> {
     pub(super) fn new(scope: &'t WorldScope) -> Self {
-        Self { token: scope.token(), live: scope.view() }
+        Self {
+            token: scope.token(),
+            live: scope.view(),
+            #[cfg(not(test))]
+            queued_camera: None,
+        }
     }
 
     pub(super) fn in_cinematic(&self) -> bool {
