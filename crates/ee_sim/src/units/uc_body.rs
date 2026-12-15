@@ -454,13 +454,24 @@ pub trait UcHost {
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn time_of_day(&mut self) -> f32 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map(|w| w.fields().get().mTimeOfDay))
-            .unwrap_or_default()
-    }
-    fn in_snow(&mut self, unit: u64) -> bool {
-        let Some(tile) = crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]) else { return false };
-        crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_anim::BreathWeather;
+            let weather = crate::units::step::UnitStep::live(unit, |step| {
+                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+                step.breath_weather(time)
+            });
+            match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => {
+                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+                }
+                BreathWeather::MissingUnit => false,
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected horse weather check {unit}")
     }
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]

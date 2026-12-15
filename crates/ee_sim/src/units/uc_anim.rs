@@ -24,6 +24,32 @@ const TERRAIN_SHALLOW_WATER: i32 = 10;
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
+/// Sample after the graphics tag callback, releasing the unit and its tile
+/// before asking the environment for the current storm coverage.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BreathWeather {
+    Cold,
+    CheckStorm([i32; 2]),
+    MissingUnit,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn breath_weather(self, time: f32) -> BreathWeather {
+        if !(time < 0.45 && time > 0.075) {
+            return BreathWeather::Cold;
+        }
+        let Some(unit) = self.key.and_then(|key| self.world.units().get(key)) else {
+            return BreathWeather::MissingUnit;
+        };
+        let tile = unit.rts.mTile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
+        if tile.is_some_and(|t| t.terrain_type() == TERRAIN_SNOW) {
+            BreathWeather::Cold
+        } else {
+            BreathWeather::CheckStorm([unit.rts.mTileX, unit.rts.mTileY])
+        }
+    }
+}
+
 /// A placed unit's tile and complex handle are captured before editing the active map.
 pub trait UcRegions {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
@@ -155,16 +181,12 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse && h.has_breath_tag(unit, i.state) {
-            let mut allowed = true;
-            let tile = h.unit_tile(unit);
-            let time_of_day = h.time_of_day();
-            if time_of_day < 0.45 && time_of_day > 0.075 && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW) {
-                allowed = h.in_snow(unit);
-            }
-            if allowed && h.seen_by_current(unit) {
-                h.horse_breath(unit);
-            }
+        if h.class_profile(class).horse
+            && h.has_breath_tag(unit, i.state)
+            && h.cold_enough_for_breath(unit)
+            && h.seen_by_current(unit)
+        {
+            h.horse_breath(unit);
         }
     }
     let sound = match o.sound {
