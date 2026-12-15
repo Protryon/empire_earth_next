@@ -555,10 +555,18 @@ fn set_first_contact(cx: &mut EeUnitsComplexUnitFields, location: &GeTransformat
     true
 }
 
+/// Only computer players run an avoidance callback. It can change the unit
+/// or recycle the goal, so defer both the tile read and attempt until it returns.
+#[derive(Debug, PartialEq)]
+pub(super) enum PathOrigin {
+    Ready((i32, i32)),
+    CheckAvoidance(u64),
+}
+
 impl crate::units::step::UnitStep<'_> {
     /// Use the originally requested goal even if destination callbacks have
     /// changed the current queue. Never follow a recycled slot.
-    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (u64, PathOptions) {
+    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
         let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
             set_first_contact(&mut unit.complex, location);
             unit.rts.mPlayer
@@ -576,7 +584,21 @@ impl crate::units::step::UnitStep<'_> {
             },
             None => PathOptions::prepare(false, b1d, false, &mut 0),
         };
-        (player, options)
+        let origin = if self
+            .world
+            .player_by_handle(player)
+            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
+        {
+            PathOrigin::CheckAvoidance(player)
+        } else {
+            PathOrigin::Ready(self.finish_path_request(goal))
+        };
+        (origin, options)
+    }
+
+    pub(super) fn finish_path_request(self, goal: u64) -> (i32, i32) {
+        crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
+        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.mTileX, unit.rts.mTileY))
     }
 }
 

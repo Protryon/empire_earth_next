@@ -611,6 +611,26 @@ fn path_toward_steps_at_cruise_altitude() {
 }
 
 #[test]
+fn human_path_request_charges_original_goal_and_returns_source_tile_immediately() {
+    use crate::units::{player_kind::EeUnitsPlayerKindTag, step::UnitStep};
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    world.set_player(owner, player);
+    let goal = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(owner);
+    unit.rts.mTileX = -10;
+    unit.rts.mTileY = 16;
+    let (_, unit) = world.units_mut().insert(unit, false);
+    let (origin, _) =
+        UnitStep::new(&mut world, unit, false).begin_path_request(goal.to_raw(), &GeTransformation::default());
+    assert_eq!(origin, PathOrigin::Ready((-10, 16)));
+    assert_eq!(world.goals().get(goal).unwrap().path_attempts, 1);
+}
+
+#[test]
 fn path_request_uses_original_goal_generation_before_avoidance() {
     use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
     use crate::world::GoalKind;
@@ -620,13 +640,19 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     let requested = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
     world.goals_mut().set_kind_state(requested.to_raw(), order);
     let mut unit = Box::new(crate::world::Unit::new(true));
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    world.set_player(owner, player);
+    unit.rts.mPlayer = Some(owner);
     unit.complex.mInitialContactHeading = MV_HEADING_UNSET;
     unit.complex.mGoalState = Some(world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, false, 0));
     let (id, unit) = world.units_mut().insert(unit, false);
     let mut location = GeTransformation::default();
     location.m[1][1] = 1.0;
     location.m[0][3] = 2.5;
-    let (_, options) = UnitStep::new(&mut world, unit, false).begin_path_request(requested.to_raw(), &location);
+    let (origin, options) = UnitStep::new(&mut world, unit, false).begin_path_request(requested.to_raw(), &location);
+    assert_eq!(origin, PathOrigin::CheckAvoidance(world.player_handle(owner)));
     assert_eq!(options, PathOptions { revs: 15, graph: false, arg8: false });
     let original = world.goals().get(requested).unwrap();
     assert_eq!(original.path_attempts, 0);
@@ -634,6 +660,10 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     world.goals_mut().remove(requested);
     let replacement = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
     world.goals_mut().get_mut(replacement).unwrap().b1d = true;
+    world.units_mut().get_mut(id).unwrap().rts.mTileY = -9;
+    let tile = UnitStep::new(&mut world, unit, false).finish_path_request(requested.to_raw());
+    assert_eq!(tile, (0, -9));
+    assert_eq!(world.goals().get(replacement).unwrap().path_attempts, 0);
     location.m[0][3] = 4.0;
     let (_, options) = UnitStep::new(&mut world, unit, false).begin_path_request(requested.to_raw(), &location);
     assert_eq!(options, PathOptions { revs: -1, graph: true, arg8: false });
