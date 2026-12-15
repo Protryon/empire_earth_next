@@ -372,14 +372,7 @@ pub fn is_deathmatch() -> bool {
 /// # Safety
 /// `unit` is a live complex unit.
 pub fn ee_cp_pl_detach_unit(unit: u64) {
-    with_complex_mut(UnitKey::Handle(unit), |c| {
-        if !c.mIsDetachedFromAI {
-            c.mIsDetachedFromAI = true;
-        }
-        if c.mAIState != 290008 {
-            c.mAIState = 290008;
-        }
-    });
+    with_complex_mut(UnitKey::Handle(unit), ops::detach_unit);
 }
 
 /// `AddResource`: the player's, the trace's income line, the next engine's view.
