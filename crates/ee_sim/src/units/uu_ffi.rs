@@ -147,9 +147,11 @@ pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> i32 {
 
 /// `EEIsCornerBlocked` (23).
 pub fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> u8 {
-    let n = Note::begin(23);
+    let (r, session) = super::uu_cases::read_records(|reader| {
+        (uu::corner_blocked_in(reader, [x1, y1], [x2, y2]), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(23, Some(session));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let r = uu::is_corner_blocked(&mut Game, x1, y1, x2, y2);
     n.b(r);
     u8::from(r)
 }
@@ -371,6 +373,22 @@ pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ig
     r
 }
 
+/// A tile handle can belong to the editor map even while an RTS map is active.
+/// Capture the chain before any host checks. Preserve null nodes in the list.
+fn standing_tile(world: &crate::World, handle: u64) -> (i32, Vec<u64>, Session) {
+    let tile = world
+        .map_for_tile(handle)
+        .and_then(|map| map.tile_by_array_index(map.array_index_of_handle(handle)? as usize))
+        .map(crate::world::TileView::from_tile);
+    let (terrain, units) = tile
+        .map(|tile| {
+            let units = tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            (tile.terrain_type() as i32, units)
+        })
+        .unwrap_or_default();
+    (terrain, units, Session::from_world(world))
+}
+
 /// `EEGetBlockingUnits` (`standing` 2, 2) and `EEGetMovableTileUnits` (1, 3): `out` replaced.
 ///
 /// # Safety
@@ -382,19 +400,21 @@ pub(crate) fn tile_units_standing(
     ignore_owner: bool,
     standing: i32,
 ) -> (bool, Vec<u64>) {
-    let n = Note::begin(if standing == 2 { 2 } else { 3 });
+    let (_, occupants, session) = super::uu_cases::read_records(|reader| standing_tile(reader.0, tile));
+    let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
     n.pl(player).i(unit_type.into()).b(ignore_owner);
     let mut units = Vec::new();
-    let any = uu::tile_units_standing(&mut Game, player, unit_type, tile, ignore_owner, standing, &mut units);
+    let any = uu::collect_standing(&mut Game, player, unit_type, occupants, ignore_owner, standing, &mut units);
     n.b(any).us(&units);
     (any, units)
 }
 
 /// `EEIsTileUnblocked` (50).
 pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) -> u8 {
-    let n = Note::begin(50);
+    let (terrain, occupants, session) = super::uu_cases::read_records(|reader| standing_tile(reader.0, tile));
+    let n = Note::for_session(50, Some(session));
     n.pl(player).i(unit_class.into());
-    let r = uu::is_tile_unblocked(&mut Game, player, unit_class, tile);
+    let r = uu::is_tile_unblocked(&mut Game, player, unit_class, terrain, occupants);
     n.b(r);
     u8::from(r)
 }

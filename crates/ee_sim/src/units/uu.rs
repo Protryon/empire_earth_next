@@ -623,12 +623,6 @@ pub trait UuHost {
     fn set_launch_yaw(&mut self, _unit: u64, _yaw: f32) {}
 }
 
-/// `RTSMap::GetTile` of the world's map.
-fn tile<H: UuHost + ?Sized>(h: &mut H, x: i32, y: i32) -> u64 {
-    let map = h.map();
-    h.map_tile(map, x, y)
-}
-
 fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
     let mut units = Vec::new();
     h.tile_units(tile, &mut units);
@@ -640,24 +634,24 @@ fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
 /// `EEIsCornerBlocked` (0x246edc): whether both tiles hold a wall piece (each list read until its first wall, or a
 /// node without a unit).
 pub fn is_corner_blocked<H: UuHost + ?Sized>(h: &mut H, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    let first_tile = tile(h, x1, y1);
-    let second_tile = tile(h, x2, y2);
-    if first_tile == 0 || second_tile == 0 {
+    h.read_placement(|reader| corner_blocked_in(reader, [x1, y1], [x2, y2]))
+}
+
+pub(super) fn corner_blocked_in(reader: &mut dyn PlacementReader, first: Tile, second: Tile) -> bool {
+    let map = reader.map_handle();
+    if reader.tile_handle(map, first) == 0 || reader.tile_handle(map, second) == 0 {
         return false;
     }
-    let scan = |h: &mut H, t: u64| {
-        let mut wall = false;
-        for u in units_of(h, t) {
-            if u == 0 || wall {
-                break;
-            }
-            wall = UuView(h.unit(u)).class().is_wall();
-        }
-        wall
+    let mut wall = |at| {
+        reader
+            .occupants(map, at)
+            .into_iter()
+            .take_while(|&unit| unit != 0)
+            .any(|unit| reader.record(unit).class().is_wall())
     };
-    let first = scan(h, first_tile);
-    let second = scan(h, second_tile);
-    first && second
+    let a = wall(first);
+    let b = wall(second);
+    a && b
 }
 
 /// The four corners of the `EEGetBlockRing` / `EEGetRingCorners` families: each unless closed by two wall pieces
@@ -1539,11 +1533,23 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     standing: i32,
     out: &mut Vec<u64>,
 ) -> bool {
+    let occupants = if tile == 0 { Vec::new() } else { units_of(h, tile) };
+    collect_standing(h, player, unit_type, occupants, ignore_owner, standing, out)
+}
+
+/// Keep the original traversal order, but inspect each unit only when its
+/// standing is needed. Foundation and diplomacy checks can call the host.
+pub(super) fn collect_standing<H: UuHost + ?Sized>(
+    h: &mut H,
+    player: u64,
+    unit_type: i32,
+    occupants: Vec<u64>,
+    ignore_owner: bool,
+    standing: i32,
+    out: &mut Vec<u64>,
+) -> bool {
     out.clear();
-    if tile == 0 {
-        return false;
-    }
-    for u in units_of(h, tile) {
+    for u in occupants {
         if u != 0 && tile_unit_standing(h, u, player, unit_type, ignore_owner) == standing {
             out.push(u);
         }
@@ -1552,12 +1558,18 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
 }
 
 /// `EEIsTileUnblocked` (0x24f86d): not space, and no unit but trees blocks the class there.
-pub fn is_tile_unblocked<H: UuHost + ?Sized>(h: &mut H, player: u64, unit_class: i32, tile: u64) -> bool {
-    if h.tile_terrain(tile) == UU_TERRAIN_SPACE {
+pub fn is_tile_unblocked<H: UuHost + ?Sized>(
+    h: &mut H,
+    player: u64,
+    unit_class: i32,
+    terrain: i32,
+    occupants: Vec<u64>,
+) -> bool {
+    if terrain == UU_TERRAIN_SPACE {
         return false;
     }
     let mut count = 0;
-    for u in units_of(h, tile) {
+    for u in occupants {
         if u != 0 && !UuView(h.unit(u)).class().is_tree() && tile_unit_standing(h, u, player, unit_class, true) == 2 {
             count += 1;
         }
