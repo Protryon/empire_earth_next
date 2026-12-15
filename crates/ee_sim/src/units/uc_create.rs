@@ -131,14 +131,18 @@ impl CreationEvent {
                 cu_fwd_view::unit_reference(unit);
             }
             Self::ClassMedia { player, buttons } => {
-                if buttons && crate::units::host_fwd::free_camera() {
+                let Some((unit_type, assets)) = super::rec::ClassUnit::inspect(class, 0, |ctx| {
+                    Some((ctx.class.fields.mUnitType as i32, ctx.world.shared.clone()))
+                }) else {
+                    return;
+                };
+                if buttons && assets.camera.free() {
                     return;
                 }
-                let Some(profile) = ClassProfile::read(class) else { return };
                 crate::units::player_rest::media_check(
                     &mut crate::units::player_rest::game::Game,
                     player,
-                    profile.unit_type as i32,
+                    unit_type,
                     buttons,
                 );
             }

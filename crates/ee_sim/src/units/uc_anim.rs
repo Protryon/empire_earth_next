@@ -233,12 +233,8 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse
-            && h.has_breath_tag(unit, i.state)
-            && h.cold_enough_for_breath(unit)
-            && h.seen_by_current(unit)
-        {
-            h.horse_breath(unit);
+        if h.class_profile(class).horse {
+            h.update_horse_breath(unit, i.state);
         }
     }
     let sound = match o.sound {
