@@ -1503,6 +1503,7 @@ pub fn ee_cp_pl_save(
 ) -> i32 {
     let cp = file_player(owner, player);
     let r = crate::units::player_save::player_save(
+        owner,
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
     );
@@ -1525,6 +1526,7 @@ pub fn ee_cp_pl_load(
 ) -> i32 {
     let cp = file_player(owner, player);
     let r = crate::units::player_save::player_load(
+        owner,
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
         game,

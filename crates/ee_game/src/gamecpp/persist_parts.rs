@@ -217,6 +217,7 @@ fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: 
         ) as i64
     } else {
         ee_sim::units::player_save::player_load(
+            owner,
             pl as u64,
             ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
             crate::tech_tree::host::Game,
@@ -329,6 +330,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 ee_sim::cp::player_game::ee_cp_pl_save(owner, pl as u64, major, minor, file.0 as u64) as i64
             } else {
                 ee_sim::units::player_save::player_save(
+                    owner,
                     pl as u64,
                     ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
                 ) as i64

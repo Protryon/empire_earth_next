@@ -269,11 +269,6 @@ pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBuck
     0
 }
 
-/// Reads the slot from the player itself, including when it is staged during a reload.
-pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
-    crate::units::player::with_player(player, |pl| pl.buckets[index & 0x7f]).unwrap_or_default()
-}
-
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
 pub(crate) enum UnitQuery {
@@ -385,10 +380,6 @@ pub fn player_unit(player: u64, id: u32) -> u64 {
 
 pub fn next(player: u64, previous: u64) -> u64 {
     UnitQuery::Next { player, previous }.read(|_, h| h).unwrap_or(0)
-}
-
-pub fn prev(unit: u64) -> u64 {
-    UnitQuery::Previous(unit).read(|_, h| h).unwrap_or(0)
 }
 
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {

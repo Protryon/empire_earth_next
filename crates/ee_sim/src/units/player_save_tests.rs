@@ -743,3 +743,26 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
     assert_eq!(records.iter().map(|route| route.fields.id).collect::<Vec<_>>(), [1, 0, 1]);
     assert!(records.iter().all(|route| route.next_id == 2 && route.ids.is_empty()));
 }
+
+#[test]
+fn staged_player_record_uses_the_supplied_archive_owner() {
+    struct Owner(std::sync::Mutex<crate::World>);
+    impl crate::world::game_hooks::GameWorld for Owner {
+        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            f(&self.0.try_lock().unwrap());
+        }
+        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            f(&mut self.0.try_lock().unwrap());
+        }
+    }
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let owner = Owner(std::sync::Mutex::new(world));
+    let mut rec = Rec::Player(&owner, player);
+    let mut row = rec.get();
+    row.mPopulationCount = 23;
+    rec.put(&row);
+    assert_eq!(owner.0.try_lock().unwrap().player_by_handle(player).unwrap().saved.mPopulationCount, 23);
+    owner.0.try_lock().unwrap().player_by_handle_mut(player).unwrap().saved.mPopulationCount = 51;
+    assert_eq!(rec.get().mPopulationCount, 51);
+}
