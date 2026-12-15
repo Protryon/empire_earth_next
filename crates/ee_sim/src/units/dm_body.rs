@@ -82,7 +82,7 @@ pub trait ImageManager: DmHost {
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64>;
     fn read_flag(&mut self) -> (i64, bool);
     fn allocate(&mut self, complex: bool) -> u64;
-    fn queue_repair(&mut self, image: u64);
+    fn queue_repair(&mut self, image: u64, tile: u64);
     fn map_tile(&mut self, x: i32, y: i32) -> u64;
     fn initialize(&mut self, image: u64, source: ImageSource);
     fn load_image(&mut self, image: u64, version: (i64, i64));
@@ -100,7 +100,7 @@ pub struct ImageSource {
 
 /// Legacy records are skipped. Modern ones are registered for repair even
 /// when the nested image load itself could not finish.
-pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64) -> u64 {
+pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64, tile: u64) -> u64 {
     if h.set_file(file) != 0 {
         return 0;
     }
@@ -125,7 +125,7 @@ pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i
     }
     let d = h.allocate(complex);
     h.load_image(d, (major, minor));
-    h.queue_repair(d);
+    h.queue_repair(d, tile);
     d
 }
 
@@ -436,16 +436,12 @@ pub mod game {
             (i64::from(s.read_flag()), s.flag != 0)
         }
         fn allocate(&mut self, complex: bool) -> u64 {
-            let handle = crate::units::obj_fields::new_doppelganger(complex);
-            crate::units::dm_dop::reset(self, handle);
-            if complex {
-                crate::units::dop_more::reset(handle);
-            }
-            handle
+            crate::units::obj_fields::new_doppelganger(complex)
         }
-        fn queue_repair(&mut self, image: u64) {
+        fn queue_repair(&mut self, image: u64, tile: u64) {
             if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
                 crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
+                self.update(image, Links { tile: Some(tile), ..Default::default() });
             }
         }
         fn land_building(&self, unit: u64) -> bool {
