@@ -102,7 +102,7 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSession {
+pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]

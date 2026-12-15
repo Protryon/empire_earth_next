@@ -1247,10 +1247,11 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
-    crate::game_log::ee_game_log_tick(ai_time, &view);
+    let game_log = object(p).shared.log.clone();
+    crate::game_log::ee_game_log_tick(&game_log, ai_time, &view);
     #[cfg(not(test))]
     let ai_tick = {
-        let log = crate::game_log::ee_game_log_on();
+        let log = game_log.is_open();
         let physics = object(p);
         ee_sim::ai::next_game::schedule::Tick::begin(ai_time, log, &physics.members.mInputMessagesProcessed)
     };
@@ -1337,8 +1338,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
 }
 
 /// `EEPhysicsLog`: the game log's human orders and selections (TEST ONLY; ee_sim units order_log.rs).
-fn physics_log(frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
-    if !crate::game_log::ee_game_log_on() {
+fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
+    if !log.is_open() {
         return;
     }
     let slot = crate::lle::nemsg::originating_slot(message);
@@ -1353,7 +1354,7 @@ fn physics_log(frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
     if let Some(line) =
         ee_sim::units::order_log::ee_units_order_log(frame.token, player, kind, bytes, time as u32, select)
     {
-        crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
+        log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }
 
@@ -1361,7 +1362,9 @@ fn physics_log(frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
 /// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
 /// dropped.
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
-    let _queue = object(p).rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
+    let physics = object(p);
+    let game_log = physics.shared.log.clone();
+    let _queue = physics.rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(p, mTicksToProcess) != 0 && crate::gamecpp::records::physics_rts(p).timer_running() {
             break;
@@ -1443,9 +1446,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
                 crate::gamecpp::mrecord::execute(input, 1);
-                physics_log(frame, input, game_time, 1);
+                physics_log(&game_log, frame, input, game_time, 1);
             } else {
-                physics_log(frame, input, game_time, 0);
+                physics_log(&game_log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
                     crate::gamecpp::mrecord::execute(input, 2); // ExecuteMessage
                 } else {
