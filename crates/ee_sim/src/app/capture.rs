@@ -302,14 +302,14 @@ mod tests {
 
     #[test]
     fn network_decisions_use_the_supplied_session_and_respect_its_filters() {
-        use crate::netmsg::decisions::{capture_decision, payload};
+        use crate::netmsg::decisions::{capture_decision, payload, DecisionKind};
         let tag = u32::from_le_bytes(*b"NMDC");
         let bytes = recorded(|owner| {
-            capture_decision(owner, 3, &[7, -2]);
+            capture_decision(owner, DecisionKind::CommandRuns, &[7, -2]);
             owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
-            capture_decision(owner, 1, &[19]);
+            capture_decision(owner, DecisionKind::SelectionMarksLocal, &[19]);
         });
-        assert_eq!(bytes, record_bytes(tag, &payload(3, &[7, -2])));
+        assert_eq!(bytes, record_bytes(tag, &payload(DecisionKind::CommandRuns, &[7, -2])));
     }
 
     #[test]
