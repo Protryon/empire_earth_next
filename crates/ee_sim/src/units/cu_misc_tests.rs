@@ -76,7 +76,7 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
-        .answer(Trace::Read(Query::HasGoalState), 0, 1);
+        .answer(Trace::Read(Query::IdleOffMap), 0, 1);
     take_off_map(&mut h, 1);
     assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts

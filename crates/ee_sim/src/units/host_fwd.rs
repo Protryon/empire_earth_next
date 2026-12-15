@@ -1110,13 +1110,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackGround)
     }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
-            as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity))
-    }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         goal_cast(state(unit), K::kGoalGather)
     }
