@@ -883,21 +883,42 @@ fn all_ids<H: TreeRecords + ?Sized>(h: &mut H) -> Vec<i32> {
     ids
 }
 
-/// `EETechTree::GetChecksum`'s value: every node's and epoch's state weighted by position (an unknown id keeps the
-/// state before it, after the assertion).
-pub fn tree_checksum<H: TechHost + ?Sized>(h: &mut H, t: Tree) -> u32 {
-    let mut entries = Vec::new();
-    let mut last = (false, false);
-    for id in all_ids(h) {
-        match id_state(h, t, id) {
-            Some((researched, obsolete, _)) => last = (researched, obsolete),
-            None => {
-                h.verify_failed(512);
-            }
+/// Keep verification out of the store borrow. Every unresolved id still
+/// contributes the previous state with its own position and weight.
+#[derive(Default)]
+pub struct TreeChecksum {
+    sum: u32,
+    missing: usize,
+}
+
+impl TreeChecksum {
+    pub fn verified(self) -> u32 {
+        for _ in 0..self.missing {
+            ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", 512, "false");
         }
-        entries.push(tree::EeTechChecksumEntry { id, researched: last.0, obsolete: last.1, pad: [0; 2] });
+        self.sum
     }
-    tree::checksum(&entries)
+}
+
+impl store::TechStore {
+    /// Visit node records in epoch/map order, then the epochs themselves.
+    /// Resolve each data ID through the catalog just as saved-state reads do.
+    pub fn tree_checksum(&self, tree: TechTreeId) -> TreeChecksum {
+        let epochs = self.tree_fields(tree).epochs();
+        let nodes = epochs.iter().filter_map(|&e| self.lists(e)).flat_map(|l| l.nodes.values());
+        let mut last = (false, false);
+        let mut missing = 0;
+        let entries = nodes.chain(epochs).map(|&record| {
+            let id = self.node_data(record).expect("loaded technology").fields.mID;
+            if let Some(n) = self.tree_get(tree, id) {
+                last = (self.fields(n).mIsResearched, obsolete_in(self, Tree(tree), n, self.epochs.count));
+            } else {
+                missing += 1;
+            }
+            tree::EeTechChecksumEntry { id, researched: last.0, obsolete: last.1, pad: [0; 2] }
+        });
+        TreeChecksum { sum: tree::checksum_entries(entries), missing }
+    }
 }
 
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
@@ -1856,13 +1877,11 @@ pub enum EeTechTreeOp {
     ObsoleteOutdated = 8,
     /// `SetPrerequisite(a, b)`
     SetPrerequisite = 9,
-    /// `GetChecksum`'s value
-    Checksum = 10,
     /// `ApplySavedState(a, b)`
     ApplySavedState = 13,
 }
 
-/// Returns the checksum for a checksum walk, otherwise zero.
+/// Apply a mutation to one technology tree.
 pub fn ee_tech_walk_tree(
     game: &dyn TechGame,
     op: EeTechTreeOp,
@@ -1870,7 +1889,7 @@ pub fn ee_tech_walk_tree(
     a: i32,
     b: i32,
     unit: Option<crate::ids::UnitId>,
-) -> i32 {
+) {
     let t = Tree(t);
     let h = &mut WalkHost::new(game, t);
     match op {
@@ -1884,10 +1903,8 @@ pub fn ee_tech_walk_tree(
         EeTechTreeOp::MakeObsolete => tree_make_obsolete(h, t, a),
         EeTechTreeOp::ObsoleteOutdated => tree_obsolete_outdated(h, t),
         EeTechTreeOp::SetPrerequisite => tree_set_prerequisite(h, a, b),
-        EeTechTreeOp::Checksum => return tree_checksum(h, t) as i32,
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
     }
-    0
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):

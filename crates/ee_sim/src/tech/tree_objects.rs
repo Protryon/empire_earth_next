@@ -258,15 +258,9 @@ pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, 
 }
 
 /// `tree->Walk(op, a, b, unit)`.
-pub fn walk_tree(
-    t: usize,
-    op: crate::tech::nodes::EeTechTreeOp,
-    a: i32,
-    b: i32,
-    unit: Option<crate::ids::UnitId>,
-) -> i32 {
-    let Some(tid) = TechTreeId::from_raw(t as u64) else { return 0 };
-    let Some(game) = store::with(|s, _| s.tree(tid)?.game.clone()) else { return 0 };
+pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: Option<crate::ids::UnitId>) {
+    let Some(tid) = TechTreeId::from_raw(t as u64) else { return };
+    let Some(game) = store::with(|s, _| s.tree(tid)?.game.clone()) else { return };
     crate::tech::nodes::ee_tech_walk_tree(game.as_ref(), op, tid, a, b, unit)
 }
 
