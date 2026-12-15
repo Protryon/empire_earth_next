@@ -124,11 +124,7 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
-        let ids = match members {
-            HerdMembers::Draft(ids) => ids,
-            HerdMembers::Prey(_) => &self.prey,
-        };
+    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
         ids.iter().map(|&id| self.lookup(id)).collect()
     }
     fn resolve(&mut self, id: u32) -> u64 {
@@ -189,8 +185,11 @@ impl HerdHost for World {
     fn closest_hull(&mut self, _: i32, _: i32) -> (i32, i32) {
         (0, 0)
     }
-    fn hull_distance(&mut self, _: u64, _: u64) -> f32 {
-        0.
+    fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
+        if nearest_herd(herds, |_| 0.) == 0 {
+            return Vec::new();
+        }
+        self.prey.iter().map(|&id| self.lookup(id)).collect()
     }
     fn tiles(&mut self) -> Vec<EeHerdPoint> {
         self.hull.iter().map(|&(x, y)| EeHerdPoint { mX: x as i32, mY: y as i32 }).collect()
@@ -199,11 +198,8 @@ impl HerdHost for World {
         vec![]
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units = if matches!(plan, Formation::MoveTo { place: false, .. }) {
-            Vec::new()
-        } else {
-            self.resolve_members(HerdMembers::Draft(ids))
-        };
+        let units =
+            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
         let center = match plan {
             Formation::MoveTo { center, .. } => center,
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
@@ -594,4 +590,20 @@ fn a_herd_bodys_changes_merge_over_a_nested_write() {
     stored.mIsActive = !before.mIsActive;
     stored.merge_changed(&before, after);
     assert_eq!((stored.mState, stored.mIsActive, stored.mLists.units.as_slice()), (7, !before.mIsActive, &[42][..]));
+}
+
+#[test]
+fn nearest_herd_uses_reverse_tie_order_and_resets_after_zero_distance() {
+    let mut order = Vec::new();
+    let chosen = nearest_herd(&[1, 2, 3], |id| {
+        order.push(id);
+        if id == 3 {
+            0.0
+        } else {
+            7.0
+        }
+    });
+    assert_eq!(order, [3, 2, 1]);
+    assert_eq!(chosen, 1);
+    assert_eq!(nearest_herd(&[], |_| unreachable!()), 0);
 }

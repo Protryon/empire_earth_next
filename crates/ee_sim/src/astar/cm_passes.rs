@@ -1103,18 +1103,20 @@ impl Cm {
 }
 
 struct Prune<'a> {
-    cm: &'a mut Cm,
+    cm: &'a mut EeAStarCmRecord,
+    world: &'a mut crate::World,
+    measurements: &'a mut super::area_continent::Measurements,
 }
 
 impl Prune<'_> {
-    fn rec(&self) -> &EeAStarCmRecord {
-        self.cm.rec()
-    }
     fn choke(&self, i: usize) -> u64 {
-        self.cm.at(EeAStarCmTable::ChokePoints, i)
+        self.cm.table_at(EeAStarCmTable::ChokePoints, i)
     }
-    fn serial(&self, choke: usize, k: usize) -> u32 {
-        objects::with_choke(self.choke(choke), |c| c.area_serials()[k]).unwrap_or(0)
+    fn serials(&self, choke: usize) -> &[u32] {
+        match self.world.areas().payload(self.choke(choke)) {
+            Some(AreaPayload::Choke(obj)) => obj.rec.area_serials(),
+            _ => &[],
+        }
     }
 }
 
@@ -1123,52 +1125,57 @@ impl PruneHost for Prune<'_> {
         self.choke(choke) != 0
     }
     fn area_count(&mut self, choke: usize) -> usize {
-        objects::with_choke(self.choke(choke), |c| c.area_serials().len()).unwrap_or(0)
+        self.serials(choke).len()
     }
     fn area(&mut self, choke: usize, k: usize) -> i32 {
-        let a = self.rec().tables().area(self.serial(choke, k));
+        let a = self.cm.tables().area(self.serials(choke)[k]);
         if a == 0 {
             return -2;
         }
-        let continents = &self.rec().tables().tables[EeAStarCmTable::Continents as usize];
+        let continents = &self.cm.tables().tables[EeAStarCmTable::Continents as usize];
         continents.iter().rposition(|&c| c == a).map_or(-1, |i| i as i32)
     }
     fn near(&mut self, edge: usize, choke: usize, k: Option<usize>) -> bool {
         let target = match k {
             None => self.choke(choke),
-            Some(k) => self.rec().tables().area(self.serial(choke, k)),
+            Some(k) => self.cm.tables().area(self.serials(choke)[k]),
         };
-        let c = self.cm.at(EeAStarCmTable::Continents, edge);
-        let (a, b) = crate::astar::area_continent::closest_points_of(c, target).1;
+        let c = self.cm.table_at(EeAStarCmTable::Continents, edge);
+        let (a, b) = self.measurements.closest_points(self.world, c, target).1;
         let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 1
     }
     fn remove(&mut self, choke: usize) {
         let h = self.choke(choke);
-        let serial = crate::astar::world_view::write_world(|world| {
-            let store = world.areas_mut();
-            let serial = store.serial(h);
-            store.free_by_handle(h);
-            serial
-        });
+        let store = self.world.areas_mut();
+        let serial = store.serial(h);
+        store.free_by_handle(h);
         if let Some(serial) = serial {
-            self.cm.rec_mut().tables_mut().remove_area(serial);
+            self.cm.tables_mut().remove_area(serial);
         }
-        self.cm.set(EeAStarCmTable::ChokePoints, choke, 0);
+        self.cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize][choke] = 0;
     }
 }
 
 impl Cm {
-    /// `PruneChokePoints()`.
+    /// Geometry and deletions are local to these two tables. No search
+    /// callbacks run until pruning finishes.
     fn prune_choke_points(&mut self) {
-        let categories: Vec<i32> = self
-            .rec()
-            .table(EeAStarCmTable::Continents)
-            .iter()
-            .map(|&c| objects::with_continent(c, |rec| rec.category as i32).unwrap_or(-1))
-            .collect();
-        let chokes = self.rec().table(EeAStarCmTable::ChokePoints).len();
-        manager::prune_choke_points(&categories, chokes, &mut Prune { cm: self });
+        let mut measurements = super::area_continent::Measurements::default();
+        crate::astar::world_view::write_world(|world| {
+            let cm = self.rec_mut();
+            let categories: Vec<i32> = cm
+                .table(EeAStarCmTable::Continents)
+                .iter()
+                .map(|&c| match world.areas().payload(c) {
+                    Some(AreaPayload::Continent(obj)) => obj.rec.category as i32,
+                    _ => -1,
+                })
+                .collect();
+            let chokes = cm.table(EeAStarCmTable::ChokePoints).len();
+            manager::prune_choke_points(&categories, chokes, &mut Prune { cm, world, measurements: &mut measurements });
+        });
+        measurements.commit();
     }
 }
 

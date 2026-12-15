@@ -315,11 +315,19 @@ const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
 const OFF_MAP: i32 = -10000;
 
-/// The editing herd owns its draft. A prey herd must be read from the
-/// live table after releasing the previous target (which can reenter).
-pub enum HerdMembers<'a> {
-    Draft(&'a [u32]),
-    Prey(u64),
+/// Visit in reverse order. A zero distance resets the best comparison,
+/// and ties replace the previous choice.
+pub(super) fn nearest_herd(herds: &[u64], mut distance: impl FnMut(u64) -> f32) -> u64 {
+    let mut best = 0.0;
+    let mut chosen = 0;
+    for &herd in herds.iter().rev() {
+        let d = distance(herd);
+        if best == 0.0 || d <= best {
+            chosen = herd;
+            best = d;
+        }
+    }
+    chosen
 }
 
 /// Non-owning hunting candidate. Only the winner needs its unit roster.
@@ -335,7 +343,7 @@ pub trait HerdHost: AreaHost {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64>;
+    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64>;
     fn resolve(&mut self, id: u32) -> u64;
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
@@ -359,7 +367,7 @@ pub trait HerdHost: AreaHost {
     fn area_create(&mut self, tiles: &[EeHerdPoint]);
     fn num_tiles(&mut self) -> i64;
     fn closest_hull(&mut self, x: i32, y: i32) -> (i32, i32);
-    fn hull_distance(&mut self, a: u64, b: u64) -> f32;
+    fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
@@ -441,7 +449,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
     /// `mUnits` as a list of units (`assign(mUnits.begin(), mUnits.end())`).
     fn units(&mut self) -> Vec<u64> {
-        self.h.resolve_members(HerdMembers::Draft(&self.f.mLists.units))
+        self.h.resolve_members(&self.f.mLists.units)
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min
@@ -1029,17 +1037,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         self.release_target();
-        let mut best = 0.0f32;
-        let mut best_herd = 0u64;
-        for &herd in herds.iter().rev() {
-            let d = self.h.hull_distance(herd, this);
-            if best == 0.0 || d <= best {
-                best_herd = herd;
-                best = d;
-            }
-        }
-        if best_herd != 0 {
-            let others = self.h.resolve_members(HerdMembers::Prey(best_herd));
+        if !herds.is_empty() {
+            // Releasing the previous target can mutate the live roster.
+            let others = self.h.nearest_prey(this, &herds);
             let mut target = 0u64;
             let mut nearest = 0.0f32;
             for &u in others.iter().rev() {
