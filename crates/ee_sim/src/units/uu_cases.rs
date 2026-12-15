@@ -619,6 +619,7 @@ mod tests {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = u32::from(id);
             p.saved.mEnemies[2] = 1;
+            p.saved.mEnemies[0] = 1;
             w.set_player(pid, p);
             let mut u = Box::new(Unit::new(true));
             u.rts.mPlayer = Some(pid);
@@ -626,10 +627,13 @@ mod tests {
         };
         let a = make(1);
         let b = make(2);
+        let n = make(0);
         use super::super::uu_search::candidate;
-        assert!(candidate(&w, unit_in(&w, a).unwrap(), b).enemy);
-        assert!(!candidate(&w, unit_in(&w, b).unwrap(), a).enemy);
-        assert!(!candidate(&w, unit_in(&w, a).unwrap(), 0).enemy);
-        assert!(!candidate(&w, unit_in(&w, b).unwrap(), b).enemy);
+        let nature = candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, n));
+        assert!(nature.enemy && nature.nature);
+        assert!(candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, b)).enemy);
+        assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, a)).enemy);
+        assert!(!candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, 0)).enemy);
+        assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, b)).enemy);
     }
 }
