@@ -493,26 +493,45 @@ pub(super) fn read_from(
         }
         _ => {}
     }
-    // the reads of the unit of 32-bit id a
-
-    let of_unit = |world: &crate::World, handle: u64| -> Option<i64> {
-        let u = UnitView::from_world_handle(world, handle)?;
-        Some(match op {
-            ScenarioRead::UnitClassType(_) => u.class_in(world)?.unit_type() as i64,
-            ScenarioRead::UnitPlayer(_) => u.player_in(world)?.id() as i64,
-            ScenarioRead::UnitCommand(_) => u.complex_unit_in(world)?.command_type() as i64,
-            _ => return None,
-        })
+    // A parent object's unit ID and its player bucket must belong to the same
+    // world. The parent pick distinguishes a missing unit (-1) from a unit
+    // whose class is absent (0).
+    let index = match op {
+        ScenarioRead::UnitClassType(a)
+        | ScenarioRead::UnitPlayer(a)
+        | ScenarioRead::UnitCommand(a)
+        | ScenarioRead::ObjectFirstUnitType(a) => a as u32,
+        _ => return None,
     };
-    match op {
-        ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) | ScenarioRead::UnitCommand(a) => {
-            Some(read_world(|world| {
-                let handle = crate::units::uu_cases::world_unit_in_view(world, w, a as u32);
-                of_unit(world, handle).unwrap_or(0)
-            }))
+    Some(read_world(|world| {
+        let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
+        let id = if parent {
+            let manager = ScenarioContext::from(w).manager().and_then(|id| world.scenario().manager(id));
+            let object = manager
+                .and_then(|m| m.lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize))
+                .and_then(|&id| world.scenario().element(id)?.as_object());
+            let Some(id) = super::read_compose::first_unit_id(object) else { return -1 };
+            id
+        } else {
+            index
+        };
+        let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
+        if parent && handle == 0 {
+            return -1;
         }
-        _ => None,
-    }
+        let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
+        match op {
+            ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
+            ScenarioRead::UnitCommand(_) => u.complex_unit_in(world).map_or(0, |c| c.command_type() as i64),
+            _ => u.class_in(world).map_or(0, |class| {
+                if parent {
+                    class.unit_type() as i32 as i64
+                } else {
+                    class.unit_type() as i64
+                }
+            }),
+        }
+    }))
 }
 
 /// A caller-scoped view of the scenario's published game records. Callbacks

@@ -440,3 +440,32 @@ fn scenario_capture_requires_the_callers_recording() {
     });
     assert!(bytes.is_empty());
 }
+
+#[test]
+fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
+    use crate::scenario::lists::ScenarioElementKind::Objects;
+    let mut fixture = fixture();
+    let (manager, id) = write_world(|world| {
+        let first = world.units().handle_of(fixture.soldier_id).unwrap() as usize;
+        world.player_by_handle_mut(fixture.player_addr as u64).unwrap().buckets[SOLDIER as usize & 0x7f] =
+            crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let id = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
+        (manager, id)
+    });
+    fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    let view = WorldView::fixture(&fixture.world);
+    let pick = |index| {
+        read_from(Some(view), ScenarioRead::ObjectFirstUnitType(index), &|_| panic!("unexpected object callback"))
+    };
+    assert_eq!(pick(0), Some(-1));
+    assert_eq!(pick(1), Some(-1));
+    write_world(|world| {
+        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(SOLDIER as u32)
+    });
+    assert_eq!(pick(0), Some(0x2e7));
+    write_world(|world| world.scenario_mut().remove_manager(manager));
+    assert_eq!(pick(0), Some(-1));
+}
