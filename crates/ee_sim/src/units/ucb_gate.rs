@@ -362,16 +362,19 @@ pub mod game {
             return;
         };
         use crate::units::player::PlayerQuery;
-        let research = tech_cases::GateResearch::BeforePlacement.query(player).unwrap_or_else(|| {
-            crate::units::placement::flush_in(crate::app::active::Lists::Session(owner));
+        let space_gates = |phase: tech_cases::GateResearch| {
+            owner.inspect(|w| phase.read(w, player).map(|node| tech_cases::space_gates(w, node, class)))
+        };
+        let space = space_gates(tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
+            crate::units::placement::flush_in(owner);
             crate::units::player_units::add_pending_units(player, false, true);
             crate::units::player_roster::remove_killed_units(player);
-            tech_cases::GateResearch::AfterPlacement.query(player).expect("gate research after placement")
+            space_gates(tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
         });
-        if tech_cases::space_gates(research, class) {
+        if space {
             crate::units::uu_body::space_energy_wall(
                 &mut crate::units::uu_body::game::host(),
-                rec::complex_handle(gate),
+                owner.inspect(|w| rec::UnitKey::ComplexOf(gate).resolve(w).map_or(0, |(_, unit)| unit.as_handle())),
                 true,
             );
         }

@@ -92,6 +92,8 @@ pub enum CreationEvent {
     Pending {
         player: u64,
         unit: u64,
+        /// Some(0) queues placement from the head. None only registers the pending unit.
+        place_after: Option<u64>,
     },
     ClassMedia {
         player: u64,
@@ -100,10 +102,6 @@ pub enum CreationEvent {
     UnitMedia {
         unit: u64,
         foundation: bool,
-    },
-    Entry {
-        unit: u64,
-        creator: u64,
     },
     Runways {
         unit: u64,
@@ -134,6 +132,19 @@ fn count_unit(records: &mut impl UnitRecords, class: u64, unlisted: Option<u64>)
     });
 }
 
+/// Each queue owns its own holder. Publish both before any class callback.
+fn add_pending(world: &mut crate::World, player: u64, unit: u64, place_after: Option<u64>) {
+    let lists =
+        world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
+    lists[crate::units::player_lists::PlayerList::Pending].push(unit);
+    if let Some(id) = world.units().id_of_handle(unit) {
+        world.units_mut().add_holder(id);
+    }
+    if let Some(creator) = place_after {
+        crate::units::placement::Change::Queue(creator).apply_in(world, unit);
+    }
+}
+
 #[cfg(not(test))]
 impl CreationEvent {
     pub(super) fn apply(self, records: &mut impl UnitRecords, class: u64) {
@@ -148,11 +159,8 @@ impl CreationEvent {
             Self::ComplexCreated(unit) => {
                 unit_created(class, unit);
             }
-            Self::Pending { player, unit } => {
-                crate::units::player_lists::with_lists_mut(player, |l| {
-                    l[crate::units::player_lists::PlayerList::Pending].push(unit)
-                });
-                cu_fwd_view::unit_reference(unit);
+            Self::Pending { player, unit, place_after } => {
+                records.records(|w| add_pending(w, player, unit, place_after))
             }
             Self::ClassMedia { player, buttons } => {
                 let Some((unit_type, assets)) = (crate::units::unit_queries::UnitQueries { class, unit: 0 })
@@ -174,7 +182,6 @@ impl CreationEvent {
                 );
             }
             Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::load_media(unit, foundation),
-            Self::Entry { unit, creator } => crate::units::placement::queue(unit, creator),
             Self::Runways { unit, player, foundation } => {
                 if let Some(id) = uc_host_fwd::player_id(player) {
                     crate::units::cls_level_host::ee_units_lv_create_runways(
@@ -347,7 +354,7 @@ pub(crate) fn place_pending_unit<H: UcHost + ?Sized>(
             h.created(class, CreationEvent::ComplexCreated(complex));
         }
     }
-    h.created(class, CreationEvent::Pending { player, unit });
+    h.created(class, CreationEvent::Pending { player, unit, place_after: None });
     h.created(class, CreationEvent::Count { unlisted: None });
     unit
 }
@@ -385,8 +392,7 @@ fn add_created<H: UcHost + ?Sized>(
         h.created(class, CreationEvent::ClassMedia { player, buttons: false });
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation });
-    h.created(class, CreationEvent::Pending { player, unit });
-    h.created(class, CreationEvent::Entry { unit, creator });
+    h.created(class, CreationEvent::Pending { player, unit, place_after: Some(creator) });
     if h.class_profile(class).unit_type == UNIT_TYPE_AIRPORT {
         h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
     }

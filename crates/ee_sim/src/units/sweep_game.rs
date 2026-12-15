@@ -33,7 +33,7 @@ impl PlacementHost for UnitSweepHost<'_> {
         crate::units::player_units::add_pending_units(player, false, true);
     }
     fn flush_placements(&mut self) {
-        crate::units::placement::flush_in(crate::app::active::Lists::Session(self.0));
+        crate::units::placement::flush_in(self.0);
     }
     fn place_on_ground(&mut self, unit: u64) {
         crate::units::cu_more::game::place_unit_on_ground(unit);

@@ -47,11 +47,6 @@ fn fields(n: Option<TechNodeId>) -> crate::tech::nodes::EeTechNodeFields {
     to::with_node(n.expect("a live tech node"), |f| *f)
 }
 
-/// A class's `GetUnitType()`.
-fn class_unit_type(c: usize) -> Option<i64> {
-    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mUnitType as i64)
-}
-
 /// `player->mTechnologies->Get(id)`.
 fn node_of(player: usize, id: i64) -> Option<TechNodeId> {
     crate::tech::nodes::PlayerTechnology(id as i32).query(player as u64)
@@ -381,10 +376,12 @@ impl super::player::PlayerQuery for GateResearch {
 }
 
 #[cfg(not(test))]
-pub(crate) fn space_gates(node: TechNodeId, class: u64) -> bool {
-    available(Some(node))
-        && class_unit_type(class as usize)
-            .is_some_and(|kind| kind != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64)
+pub(crate) fn space_gates(world: &crate::World, node: TechNodeId, class: u64) -> bool {
+    world.tech().is_available(node)
+        && world
+            .unit_classes()
+            .by_handle(class)
+            .is_some_and(|c| c.fields.mUnitType != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as u32)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).

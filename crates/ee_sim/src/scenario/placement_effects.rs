@@ -504,7 +504,7 @@ mod live {
         }
         set_initial_power(scene, unit);
         units::player_units::add_pending_units(host.scene.player(player as usize).unwrap_or_default(), false, true);
-        units::placement::flush_in(crate::app::active::Lists::Session(scene.owner()));
+        units::placement::flush_in(scene.owner());
         units::cu_more::game::place_unit_on_ground(unit);
         if let Some(o) = scene
             .owner()

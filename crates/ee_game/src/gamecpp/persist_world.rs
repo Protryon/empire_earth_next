@@ -517,40 +517,44 @@ impl WorldHost for PwCtx<'_> {
         unit_id(unit as P)
     }
     fn chain(&self) -> Vec<u64> {
-        super::records::read_unit(super::records::UnitKey::FirstPlaced, |world, first| {
-            let mut chain = vec![first.as_handle()];
-            let mut next = first.tile_node.map_or(0, |link| link.next);
-            while next != 0 {
-                chain.push(next as u64);
-                next = world
-                    .units()
-                    .get_by_handle(next as u64)
-                    .and_then(|unit| unit.tile_node)
-                    .map_or(0, |link| link.next);
-            }
-            Some(chain)
-        })
-        .unwrap_or_default()
+        self.owner()
+            .inspect(std::panic::Location::caller(), |world| {
+                let first = world.units().first_placed()?;
+                let mut chain = vec![first.as_handle()];
+                let mut next = first.tile_node.map_or(0, |link| link.next);
+                while next != 0 {
+                    chain.push(next as u64);
+                    next = world
+                        .units()
+                        .get_by_handle(next as u64)
+                        .and_then(|unit| unit.tile_node)
+                        .map_or(0, |link| link.next);
+                }
+                Some(chain)
+            })
+            .unwrap_or_default()
     }
     fn unit(&self, id: u32) -> u64 {
         world_unit(id) as u64
     }
     fn in_chain(&self, unit: u64) -> bool {
         let u = unit as P;
-        super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
-            Some(
-                unit.tile_node?.prev != 0
-                    || world.units().first_placed().is_some_and(|head| head.as_handle() == u as u64),
-            )
-        })
-        .unwrap_or(false)
+        self.owner()
+            .inspect(std::panic::Location::caller(), |world| {
+                let unit = world.units().get_by_handle(u as u64)?;
+                Some(
+                    unit.tile_node?.prev != 0
+                        || world.units().first_placed().is_some_and(|head| head.as_handle() == u as u64),
+                )
+            })
+            .unwrap_or(false)
     }
     fn tile_x(&self, unit: u64) -> i32 {
         rts(unit as P).mTileX as i32
     }
     fn link(&mut self, unit: u64, previous: u64) {
         let to = if previous != 0 { previous as P } else { ee_sim::units::placement::HEAD };
-        ee_sim::units::placement::link(unit, to);
+        self.owner().update(std::panic::Location::caller(), |w| ee_sim::units::placement::link_in(w, unit, to));
     }
     fn complex(&self, id: u32) -> u64 {
         let u = world_unit(id);

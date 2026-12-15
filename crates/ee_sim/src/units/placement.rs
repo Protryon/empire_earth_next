@@ -259,25 +259,6 @@ pub(super) enum Change {
 }
 
 impl Change {
-    /// Resolve contact eligibility after publishing the chain and store
-    /// membership, before either contact callback can re-enter placement.
-    fn commit(self, handle: u64) {
-        let contacts = crate::world::game_hooks::with_world_mut(|world| {
-            self.apply_in(world, handle);
-            matches!(self, Self::Place { .. })
-                && world
-                    .units()
-                    .get_by_handle(handle)
-                    .is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
-        });
-        #[cfg(test)]
-        let _ = contacts;
-        #[cfg(not(test))]
-        if contacts {
-            crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), handle);
-            crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), handle);
-        }
-    }
     pub(super) fn apply_in(self, w: &mut crate::World, handle: u64) {
         let units = w.units_mut();
         let mut unit = handle as usize;
@@ -322,15 +303,16 @@ impl Change {
     }
 }
 
-pub fn link(unit: u64, after: usize) {
-    Change::Link(after).commit(unit);
+pub fn link_in(world: &mut crate::World, unit: u64, after: usize) {
+    Change::Link(after).apply_in(world, unit);
 }
 /// Capture the tile x before callbacks, and ignore an invalidated creator.
 #[cfg(not(test))]
-fn place_entry(unit: u64, creator: u64) {
-    use super::host_fwd::with_unit_and_class;
+fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creator: u64) {
     use super::uck_dispatch::game;
-    let Some((class, x, anchor)) = with_unit_and_class(unit, |w, u, cls| {
+    let Some((class, x, anchor)) = owner.inspect(|w| {
+        let u = w.units().get_by_handle(unit)?;
+        let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
         if !u.rts.mIsValid {
             let (id, x, y) = (u.rts.mUnitID, u.rts.mTileX, u.rts.mTileY);
             let name = cls.map_or("", |cls| cls.name_str());
@@ -347,61 +329,66 @@ fn place_entry(unit: u64, creator: u64) {
             }
         });
         Some((cls.map_or(0, |c| c.as_handle()), u.rts.mTileX, anchor))
-    })
-    .flatten() else {
+    }) else {
         return;
     };
     game::tile_membership(class, unit, true);
-    let Some((tx, ty)) = super::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
+    let Some((tx, ty)) = owner.inspect(|w| w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY))) else {
         return;
     };
     crate::app::minimap::live::move_unit(unit, crate::app::minimap::live::Movement::Place([tx, ty]));
-    let Some(region) = with_unit_and_class(unit, |w, u, cls| {
+    let Some(region) = owner.inspect(|w| {
+        let u = w.units().get_by_handle(unit)?;
+        let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
         u.rts.mTileNode?;
         Some(u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| cls.map_or(0, |c| c.as_handle())))
-    })
-    .flatten() else {
+    }) else {
         return;
     };
     if let Some(class) = region {
         game::region_membership(class, unit, true);
         super::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Place);
     }
-    Change::Place { anchor, x }.commit(unit);
-}
-
-pub fn queue(unit: u64, creator: u64) {
-    Change::Queue(creator).commit(unit);
+    // Publish chain and store membership before either contact callback.
+    let contacts = owner.update(|world| {
+        Change::Place { anchor, x }.apply_in(world, unit);
+        world.units().get_by_handle(unit).is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
+    });
+    if contacts {
+        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
+    }
 }
 
 #[cfg(not(test))]
-pub fn flush_in(lists: crate::app::active::Lists<'_>) {
-    flush_with(lists, |_| {});
+pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
+    flush_with(owner, |_| {});
 }
 
 /// Run the optional chain check at the start of the physics flush, before
 /// any queued placement can modify that chain.
 #[cfg(not(test))]
 pub fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) {
-    flush_with(crate::app::active::Lists::Session(owner), |units| check_list(units, c"EEPhysics::FlushWorld (start)"));
+    flush_with(owner, |units| check_list(units, c"EEPhysics::FlushWorld (start)"));
 }
 
 #[cfg(not(test))]
-fn flush_with(lists: crate::app::active::Lists<'_>, check: impl FnOnce(&Units)) {
+fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, check: impl FnOnce(&Units)) {
+    let lists = crate::app::active::Lists::Session(owner);
     for (unit, creator) in lists.placements(check) {
-        place_entry(unit, creator);
+        place_entry(owner, unit, creator);
     }
     for (unit, _) in lists.take_placements() {
         super::cu_fwd_view::release_unit_ref(unit);
     }
 }
 
-pub fn reset() {
-    Change::Reset.commit(0);
+pub fn reset_in(world: &mut crate::World) {
+    Change::Reset.apply_in(world, 0);
 }
 #[cfg(not(test))]
 pub(super) fn resort(unit: u64) {
-    Change::Resort.commit(unit);
+    crate::world::game_hooks::with_world_mut(|w| Change::Resort.apply_in(w, unit));
 }
 
 #[cfg(test)]

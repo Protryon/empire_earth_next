@@ -1182,7 +1182,7 @@ pub mod game {
     ) -> u64 {
         make_building(&mut Game::new(&mut commands), player, unit_type.into(), x.into(), y.into(), |_, player| {
             crate::units::player_units::add_pending_units(player, false, true);
-            crate::units::placement::flush_in(crate::app::active::Lists::Session(owner));
+            crate::units::placement::flush_in(owner);
         })
     }
 

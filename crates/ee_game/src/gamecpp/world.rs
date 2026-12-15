@@ -365,7 +365,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     if effects != 0 {
         super::app_direct::clear_effects(effects);
     }
-    world_remove_all_units(w, Lists::Session(owner));
+    world_remove_all_units(w, owner);
     crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
@@ -459,7 +459,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.0;
     let old = player(w, index);
-    ee_sim::units::placement::flush_in(Lists::Session(owner));
+    ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(
         owner,
@@ -517,7 +517,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
 /// dropped, the unit list emptied.
-fn world_remove_all_units(w: P, lists: Lists<'_>) {
+fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
     let mut was_clear = false;
     if !wf(w).mClearing {
         wf(w).mClearing = true;
@@ -532,8 +532,8 @@ fn world_remove_all_units(w: P, lists: Lists<'_>) {
         super::app_direct_ops::pl_add_pending_units(pl, false, true);
         ee_sim::units::player_roster::kill_all(pl as u64);
     }
-    drop_queued(lists);
-    ee_sim::units::placement::reset();
+    drop_queued(Lists::Session(owner));
+    owner.update(std::panic::Location::caller(), ee_sim::units::placement::reset_in);
     if was_clear {
         wf(w).mClearing = false;
     }
@@ -1102,7 +1102,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             managers.restore((major as u32, minor as u32));
         }
     }
-    ee_sim::units::placement::flush_in(Lists::Session(owner));
+    ee_sim::units::placement::flush_in(owner);
     if sf(st).mInScenarioEditor == true {
         world_add_computers(w, st);
     }
@@ -1201,7 +1201,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     let helper = super::persist_parts::new_calamities();
     super::persist_parts::pch(helper).owner = owner;
     set_calamity_helper(w, helper);
-    world_remove_all_units(w, Lists::Session(world));
+    world_remove_all_units(w, world);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);

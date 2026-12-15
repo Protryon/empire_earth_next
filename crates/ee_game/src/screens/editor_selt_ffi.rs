@@ -292,7 +292,7 @@ pub(crate) fn run_worker(
         &mut |op, p, a, transfer| {
             if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::placement::flush_in(ee_sim::app::active::Lists::Session(owner));
+                ee_sim::units::placement::flush_in(owner);
                 0
             } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();

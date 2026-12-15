@@ -12,7 +12,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         h.notices,
         [
             CreationEvent::SimpleCreated(70),
-            CreationEvent::Pending { player: 50, unit: 70 },
+            CreationEvent::Pending { player: 50, unit: 70, place_after: None },
             CreationEvent::Count { unlisted: None },
             CreationEvent::Release(70)
         ]
@@ -414,4 +414,25 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     world.units_mut().remove(carrier);
     world.units_mut().insert(Box::new(Unit::new(true)), true);
     assert_eq!(query.resolve(&world).dispatch().unwrap().spawn().unwrap().tile[0], -4);
+}
+
+#[test]
+fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
+    let mut w = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut p = Box::new(crate::world::Player::new());
+    p.lists = Some(Box::default());
+    w.set_player(id, p);
+    let player = w.player_handle(id);
+    let (key, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (other, second) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let start = w.units().holders(key).unwrap();
+    let before = w.units().holders(other).unwrap();
+    add_pending(&mut w, player, unit, None);
+    add_pending(&mut w, player, second, Some(0));
+    assert_eq!(w.units().holders(key), Some(start + 1));
+    assert_eq!(w.units().holders(other), Some(before + 2));
+    assert_eq!(w.active_lists.placements, [(second, 0)]);
+    let lists = w.player(id).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
 }
