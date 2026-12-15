@@ -142,7 +142,7 @@ fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
     let allocated = crate::units::goal_obj::allocate(|world| {
         let plan = plan_in(world, spec)?;
-        Some((plan.kind, plan.arg, plan))
+        Some((crate::units::goal_obj::GoalSeed::Bare(plan.kind), plan.arg, plan))
     });
     let Some((goal, plan)) = allocated else { return std::ptr::null_mut() };
     initialize(goal, &plan);

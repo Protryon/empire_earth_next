@@ -44,7 +44,8 @@ pub struct Unload {
     range: f32,
 }
 
-const EMPTY: Unload = Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
+pub(super) const EMPTY: Unload =
+    Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
 
 trait UnloadState {
     fn get(&mut self, goal: u64) -> Unload;

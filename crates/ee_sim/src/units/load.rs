@@ -89,7 +89,7 @@ pub struct Load {
 }
 
 impl Load {
-    fn empty(kind: u8) -> Load {
+    pub(super) fn empty(kind: u8) -> Load {
         Load {
             kind,
             container: Held::None,

@@ -1,5 +1,5 @@
 //! Operations on generational goal keys. Zero represents an absent goal.
-use crate::units::goal_obj::construct_goal;
+use crate::units::goal_obj::{allocate, construct_goal, GoalSeed};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::rust_goal::GoalAction;
@@ -23,9 +23,7 @@ pub fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> u64 {
     )
 }
 pub fn attack_ground(arg: bool, point: [f32; 3]) -> u64 {
-    let mut io = EeUnitsGoalIo::default();
-    io.f[..3].copy_from_slice(&point);
-    construct_goal((crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, arg), GoalAction::NewGround, (0, 0), &mut io)
+    allocate(|_| Some((GoalSeed::Ground(point), arg, ()))).expect("a ground point needs no targets").0
 }
 pub fn calamity(arg: bool, caster: u64, target: u64, tile: [i32; 2], technology: i32) -> u64 {
     construct_goal(
@@ -76,20 +74,10 @@ pub fn patrol(arg: bool, group: u64, target: u64) -> u64 {
     )
 }
 pub fn empty_patrol(arg: bool) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_PATROL, arg),
-        GoalAction::PatrolNewEmpty,
-        (0, 0),
-        &mut EeUnitsGoalIo::default(),
-    )
+    allocate(|_| Some((GoalSeed::Patrol, arg, ()))).expect("an empty patrol needs no targets").0
 }
 pub fn explore(arg: bool) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_EXPLORE, arg),
-        GoalAction::NewExplore,
-        (0, 0),
-        &mut EeUnitsGoalIo::default(),
-    )
+    allocate(|_| Some((GoalSeed::Explore, arg, ()))).expect("exploration needs no targets").0
 }
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
@@ -105,7 +93,7 @@ pub fn new_load(kind: u8, arg: bool, container: u64, handles: &mut Vec<u64>) -> 
         if handles.len() > 1 {
             sort_load_units_in(world.units(), handles);
         }
-        Some((kind, arg, ()))
+        Some((GoalSeed::Bare(kind), arg, ()))
     })
     .expect("load goals allow an empty unit list");
     let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
@@ -171,15 +159,16 @@ pub fn ee_units_goal_new_location(
     auto_waypoint: bool,
     group_path_state: u8,
 ) -> u64 {
-    let mut io = EeUnitsGoalIo::default();
-    io.i[..4].copy_from_slice(&[
-        i64::from(forced_move),
-        i64::from(should_face),
-        i64::from(auto_waypoint),
-        i64::from(group_path_state),
-    ]);
-    io.f[..4].copy_from_slice(&[x, y, z, yaw]);
-    construct_goal((crate::units::location::GOAL_LOCATION, arg), GoalAction::NewLocation, (0, 0), &mut io)
+    let record = EeUnitsLocationGoal {
+        location: [x, y, z],
+        yaw,
+        forced_move,
+        should_face,
+        auto_waypoint,
+        group_path_state,
+        group_movement: false,
+    };
+    allocate(|_| Some((GoalSeed::Location(record), arg, ()))).expect("a location needs no targets").0
 }
 
 /// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
@@ -238,46 +227,33 @@ pub fn ee_units_goal_location_yaw_any(goal: u64) -> f32 {
     0.0
 }
 
-/// How `EEUnitGoal::CreateGoal` makes the load's empty goal of a kind (the New function each case called).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum EmptyGoal {
-    /// `New(kind, false, op)`
-    Io(GoalAction),
-    /// `NewAttackGround(GE3DPoint(), false)`
-    Ground,
-    /// `NewLocation(false, false, false, false)`
-    Location,
-}
-
-/// The load's empty goal of `kind` (none for an unknown kind), in CreateGoal's switch order.
-fn empty_goal(kind: u8) -> Option<EmptyGoal> {
+/// The saved kind is a wire value. All of its default fields belong to the
+/// same world as the base. Only a patrol needs a second arena entry.
+pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -> Option<crate::world::GoalKind> {
+    use crate::units::{build, calamity, gather, load, patrol, patrol_group, unload};
+    use crate::world::GoalKind;
     Some(match kind {
-        3 => EmptyGoal::Ground,
-        2 => EmptyGoal::Io(GoalAction::AttackNewEmpty),
-        4 => EmptyGoal::Io(GoalAction::BuildNewEmpty),
-        11 => EmptyGoal::Io(GoalAction::CalamityNewEmpty),
-        10 => EmptyGoal::Io(GoalAction::NewExplore),
-        6 => EmptyGoal::Io(GoalAction::GatherNewEmpty),
-        7 | 12 => EmptyGoal::Io(GoalAction::LoadNewEmpty),
-        1 => EmptyGoal::Location,
-        9 => EmptyGoal::Io(GoalAction::PatrolNewEmpty),
-        8 => EmptyGoal::Io(GoalAction::UnloadNewEmpty),
-        15 => EmptyGoal::Io(GoalAction::HealNewEmpty),
+        3 => GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target: [0; 3] }),
+        2 => GoalKind::AttackUnit(Default::default()),
+        4 => GoalKind::Build(build::Build::empty()),
+        11 => GoalKind::Calamity(calamity::EMPTY),
+        10 => GoalKind::Explore(Default::default()),
+        6 => GoalKind::Gather(gather::Gather::empty()),
+        7 | 12 => GoalKind::Load(load::Load::empty(kind)),
+        1 => GoalKind::Location(Default::default()),
+        9 if registered => {
+            GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut())))
+        }
+        9 => GoalKind::Empty,
+        8 => GoalKind::Unload(unload::EMPTY),
+        15 => GoalKind::Heal(Default::default()),
         _ => return None,
     })
 }
 
-/// `EEUnitGoal::CreateGoal(kind)` (0x23c3e6): the load's empty goal of `kind` given the id it drew back (the loaded
-/// record sets its own), or null for an unknown kind.
+/// A load record gives its provisional number back. The saved ID is read later.
 pub fn ee_units_goal_create(kind: u8) -> u64 {
-    let goal = match empty_goal(kind) {
-        None => return 0,
-        Some(EmptyGoal::Io(op)) => construct_goal((kind, false), op, (0, 0), &mut EeUnitsGoalIo::default()),
-        Some(EmptyGoal::Ground) => attack_ground(false, [0.; 3]),
-        Some(EmptyGoal::Location) => ee_units_goal_new_location(false, 0.0, 0.0, 0.0, false, false, 0.0, false, 0),
-    };
-    crate::units::goal_obj::with_goals_mut(|goals| goals.return_load_id(goal));
-    goal
+    allocate(|_| Some((GoalSeed::Saved(kind), false, ()))).map_or(0, |(goal, ())| goal)
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
@@ -339,17 +315,36 @@ mod tests {
     }
 
     #[test]
-    fn create_goal_makes_each_kind_s_empty_goal_by_its_new_function() {
-        assert_eq!(empty_goal(3), Some(EmptyGoal::Ground));
-        assert_eq!(empty_goal(2), Some(EmptyGoal::Io(GoalAction::AttackNewEmpty)));
-        assert_eq!(empty_goal(15), Some(EmptyGoal::Io(GoalAction::HealNewEmpty)));
-        assert_eq!(empty_goal(10), Some(EmptyGoal::Io(GoalAction::NewExplore)));
-        assert_eq!(empty_goal(7), empty_goal(12));
-        assert_eq!(empty_goal(12), Some(EmptyGoal::Io(GoalAction::LoadNewEmpty)));
-        assert_eq!(empty_goal(1), Some(EmptyGoal::Location));
-        for unknown in [0u8, 5, 13, 14, 16, 255] {
-            assert_eq!(empty_goal(unknown), None);
+    fn saved_goal_initializes_each_kind_without_consuming_an_id() {
+        use crate::world::GoalKind;
+        let mut world = crate::World::new();
+        world.goals_mut().set_counter(29);
+        for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
+            let handle = GoalSeed::Saved(kind).insert_in(&mut world, false, true).unwrap();
+            let record = world.goals().get_raw(handle).unwrap();
+            assert_eq!(record.kind, kind);
+            assert_eq!(record.id, 29);
+            assert_eq!(world.goals().counter(), 29);
+            assert!(matches!(
+                (kind, &record.state),
+                (1, GoalKind::Location(_))
+                    | (2, GoalKind::AttackUnit(_))
+                    | (3, GoalKind::AttackGround(_))
+                    | (4, GoalKind::Build(_))
+                    | (6, GoalKind::Gather(_))
+                    | (7 | 12, GoalKind::Load(_))
+                    | (8, GoalKind::Unload(_))
+                    | (9, GoalKind::Patrol(_))
+                    | (10, GoalKind::Explore(_))
+                    | (11, GoalKind::Calamity(_))
+                    | (15, GoalKind::Heal(_))
+            ));
         }
+        for unknown in [0u8, 5, 13, 14, 16, 255] {
+            assert_eq!(GoalSeed::Saved(unknown).insert_in(&mut world, false, true), None);
+        }
+        assert_eq!(world.goals().len(), 12);
+        assert_eq!(world.goals().counter(), 29);
         assert_eq!(ee_units_goal_create(5), 0);
     }
 
