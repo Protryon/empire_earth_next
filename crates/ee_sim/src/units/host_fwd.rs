@@ -312,11 +312,6 @@ pub(crate) fn world_float(row: u32) -> f32 {
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
-/// `gPhysics`.
-pub(super) fn physics() -> u64 {
-    crate::world::game_hooks::physics_ptr()
-}
-
 /// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
 pub(crate) fn destroy_effect(handle: u32) {
     use crate::world::effects::{effects, EffectHandle};
