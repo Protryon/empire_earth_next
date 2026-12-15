@@ -189,10 +189,6 @@ pub const EE_SCREENS_SEAX_CREATE_AT_WORLD: u32 = 3135;
 /// tile updated.
 pub const EE_SCREENS_SEAX_UNIT_CLOAKABLE: u32 = 3136;
 pub const EE_SCREENS_SEAX_UNIT_CLOAKED: u32 = 3137;
-pub const EE_SCREENS_SEAX_CLOSEST_TILE: u32 = 3138;
-pub const EE_SCREENS_SEAX_UNIT_SET_TILE_X: u32 = 3139;
-pub const EE_SCREENS_SEAX_UNIT_SET_TILE_Y: u32 = 3140;
-pub const EE_SCREENS_SEAX_UNIT_UPDATE_TILE: u32 = 3141;
 /// The player p releases the media of the unit type i0.
 pub const EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: u32 = 3142;
 /// -> the class p is a land building.
@@ -262,13 +258,8 @@ pub(crate) fn unit_member(op: u32, unit: &ee_sim::world::unit::Unit) -> Option<i
     })
 }
 
-pub(crate) fn set_unit_member(op: u32, unit: &mut ee_sim::world::unit::Unit, value: i32) {
-    match op {
-        EE_SCREENS_SEAX_SET_FACING => unit.complex.mFacing = value as u32,
-        EE_SCREENS_SEAX_UNIT_SET_TILE_X => unit.rts.mTileX = value,
-        EE_SCREENS_SEAX_UNIT_SET_TILE_Y => unit.rts.mTileY = value,
-        _ => unreachable!("unexpected unit member {op}"),
-    }
+pub(crate) fn set_facing(unit: &mut ee_sim::world::unit::Unit, value: i32) {
+    unit.complex.mFacing = value as u32;
 }
 
 /// Configure the save once, before the editor or the action queue can reference it.
@@ -313,6 +304,7 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation);
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// Assign the complete file name to one live elevation file spec.
@@ -846,10 +838,7 @@ fn create<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i3
         unit = c(h, EE_SCREENS_SEAX_CREATE_AT_WORLD, class, 0, &[i[0]]) as usize;
         c(h, EE_SCREENS_SEAX_UNIT_CLOAKABLE, unit, 0, &[]);
         c(h, EE_SCREENS_SEAX_UNIT_CLOAKED, unit, 0, &[]);
-        ct(h, EE_SCREENS_SEAX_CLOSEST_TILE, 0, t, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_SET_TILE_X, unit, 0, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_SET_TILE_Y, unit, 0, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_UPDATE_TILE, unit, 0, &[]);
+        h.place_camera(unit, t);
     }
     c(h, EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA, player, 0, &[unit_type]);
     if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {

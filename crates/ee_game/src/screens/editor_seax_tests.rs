@@ -10,6 +10,7 @@ type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 /// Records every statement (op, p, q, the first integers) and answers it from the closure.
 struct Rec {
     units: Vec<u64>,
+    camera: Option<(usize, usize, GeTransformation)>,
     tool: ElevationTool,
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
@@ -21,6 +22,7 @@ impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
         Rec {
             units: Vec::new(),
+            camera: None,
             tool: ElevationTool::Hills,
             calls: Vec::new(),
             answer: Box::new(answer),
@@ -34,6 +36,9 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
+        assert!(self.camera.replace((self.calls.len(), unit, *t)).is_none());
+    }
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         assert_eq!((x, y), (3, 4));
         self.units.clone()
@@ -465,16 +470,13 @@ fn sep_create_into_a_transport_and_a_camera_object() {
     let ops = h.ops();
     assert!(!ops.contains(&EE_SCREENS_SEAX_SEP_COMPLEX));
     let at = ops.iter().position(|&o| o == EE_SCREENS_SEAX_CREATE_AT_WORLD).unwrap();
+    assert_eq!(h.camera, Some((at + 3, 4, identity())));
     assert_eq!(
         &ops[at..],
         &[
             EE_SCREENS_SEAX_CREATE_AT_WORLD,
             EE_SCREENS_SEAX_UNIT_CLOAKABLE,
             EE_SCREENS_SEAX_UNIT_CLOAKED,
-            EE_SCREENS_SEAX_CLOSEST_TILE,
-            EE_SCREENS_SEAX_UNIT_SET_TILE_X,
-            EE_SCREENS_SEAX_UNIT_SET_TILE_Y,
-            EE_SCREENS_SEAX_UNIT_UPDATE_TILE,
             EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA,
             EE_SCREENS_SEAX_UNIT_ON_TILE,
             EE_SCREENS_SEAX_CLASS_LAND_BUILDING,
@@ -666,10 +668,7 @@ fn record_statements_read_and_store_the_objects_records() {
     assert_eq!(class_member(EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE, &class), Some(3));
     assert_eq!(class_member(EE_SCREENS_SEAX_CLASS_PITCHES, &class), Some(1));
     assert_eq!(unit_member(EE_SCREENS_SEAX_UNIT_ID, &unit), Some(-2));
-    set_unit_member(EE_SCREENS_SEAX_SET_FACING, &mut unit, 5);
-    set_unit_member(EE_SCREENS_SEAX_UNIT_SET_TILE_X, &mut unit, -3);
-    set_unit_member(EE_SCREENS_SEAX_UNIT_SET_TILE_Y, &mut unit, 8);
-    assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (-3, 8));
+    set_facing(&mut unit, 5);
     assert_eq!(unit_member(EE_SCREENS_SEAX_FACING, &unit), Some(5));
     assert_eq!(unit_member(EE_SCREENS_SEAX_POST_ACTION, &unit), None);
 }

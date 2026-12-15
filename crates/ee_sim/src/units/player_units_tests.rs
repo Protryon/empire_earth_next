@@ -967,3 +967,23 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     w.units_mut().get_mut(second).unwrap().unit.mHitPoints = 0;
     assert_eq!(CountPopulation.read(&w, player).units, 0);
 }
+
+#[test]
+fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
+    use ee_base::math::types::Ge3DPoint;
+    let mut w = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(4, 5, Some(slot));
+    let map = w.install_map(map);
+    let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    CameraPlacement { unit, map, point: Ge3DPoint { x: 4.5, y: 5.5, z: 0.0 } }.place(&mut w);
+    let f = &w.units().get(id).unwrap().rts;
+    assert_eq!((f.mTileX, f.mTileY, f.mTile), (4, 5, Some(crate::ids::TilePos::new(4, 5))));
+    CameraPlacement { unit, map, point: Ge3DPoint { x: -2.5, y: 8.5, z: 0.0 } }.place(&mut w);
+    let f = &w.units().get(id).unwrap().rts;
+    assert_eq!((f.mTileX, f.mTileY, f.mTile), (-10000, -10000, None));
+}
