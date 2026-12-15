@@ -71,26 +71,26 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
         self.record(Trace::StatsAreaTemplate, unit, 0, index, 0, &mut [0.0; 4]) as i32
     }
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        self.record(Trace::ModelStartFrame, 0, graphic, part, 0, &mut [0.0; 4]) as i32
+    fn model_start_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> i32 {
+        self.record(Trace::ModelStartFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as i32
     }
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        self.record(Trace::ModelLastFrame, 0, graphic, part, 0, &mut [0.0; 4]) as i32
+    fn model_last_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> i32 {
+        self.record(Trace::ModelLastFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as i32
     }
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::ModelSound1Frame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn model_sound1_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::ModelSound1Frame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::ModelSound2Frame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn model_sound2_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::ModelSound2Frame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicStartFrame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_start_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicStartFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicFrameCount, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_frame_count(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicFrameCount, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicLastFrame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_last_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicLastFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
         self.record(Trace::RefundTotal, 0, player, index, 0, &mut [0.0; 4]) as i32
@@ -786,11 +786,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.write_record(unit, Change::Field(Field::ClearAnimationTime));
         self.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
     }
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
-        self.record(Trace::ModelSound1, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    fn model_sound1(&mut self, graphic: &super::AnimationModel, part: i64) -> u64 {
+        self.record(Trace::ModelSound1, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u64
     }
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
-        self.record(Trace::ModelSound2, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    fn model_sound2(&mut self, graphic: &super::AnimationModel, part: i64) -> u64 {
+        self.record(Trace::ModelSound2, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -840,8 +840,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn play_at_volume(&mut self, unit: u64, sound: u64) {
         self.record(Trace::PlayAtVolume, unit, sound, 0, 0, &mut [0.0; 4]);
     }
-    fn model(&mut self, unit: u64) -> u64 {
-        self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    fn model(&mut self, unit: u64) -> super::AnimationModel {
+        super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
     }
     fn effect_dereference(&mut self, unit: u64, effect: u64) {
         self.record(Trace::EffectDereference, unit, effect, 0, 0, &mut [0.0; 4]);
@@ -978,7 +978,7 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize {
         self.record(Trace::UnitModelParts, unit, other, 0, 0, &mut [0.0; 4]) as usize
     }
-    fn graphic_num_parts(&mut self, unit: u64, other: u64) -> usize {
-        self.record(Trace::GraphicNumParts, unit, other, 0, 0, &mut [0.0; 4]) as usize
+    fn graphic_num_parts(&mut self, unit: u64, other: &super::AnimationModel) -> usize {
+        self.record(Trace::GraphicNumParts, unit, other.handle, 0, 0, &mut [0.0; 4]) as usize
     }
 }

@@ -76,8 +76,8 @@ impl CuHost for Mock {
         change.apply(&mut self.record);
     }
 
-    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
-        assert_eq!(graphic, 30);
+    fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
+        assert_eq!(graphic.handle, 30);
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],

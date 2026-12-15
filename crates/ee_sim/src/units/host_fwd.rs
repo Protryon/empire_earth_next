@@ -815,17 +815,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let (graphic, part) = graphic_part;
         ModelSource::Part(graphic, part as usize).place(unit, ModelChange::Animation { frame, paused });
     }
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[0] as u64
+    fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[1] as u64
+    fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
         ModelSource::Foundation.place(unit, ModelChange::Placement);
@@ -913,8 +907,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let vol = audio::volume(sound);
         audio::one_shot(sound as usize, [vol, 0.0, 1.0]);
     }
-    fn model(&mut self, unit: u64) -> u64 {
-        unit_model(unit)
+    fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
+        let model = unit_model_state(unit);
+        super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
     fn effect_dereference(&mut self, _unit: u64, effect: u64) {
         if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(effect as usize) {
@@ -1062,7 +1057,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let model = unit_model_state(other);
         model.assets.graphics.turret_count(model.handle)
     }
-    fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> usize {
-        crate::world::game_hooks::shared().graphics.turret_count(other)
+    fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
+        other.assets.graphics.turret_count(other.handle)
     }
 }
