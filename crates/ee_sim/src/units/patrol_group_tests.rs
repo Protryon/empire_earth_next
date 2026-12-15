@@ -403,14 +403,23 @@ impl PatrolGroupHost for ObjectHost {
     fn set_points(&mut self, group: u64, points: &[u64]) {
         set_group_points(group, points)
     }
+    fn take_points(&mut self, group: u64) -> Vec<u64> {
+        TakePoints(group).apply()
+    }
+    fn remove_point(&mut self, group: u64, unit: u64) -> bool {
+        RemovePoint { group, unit }.apply()
+    }
+    fn close_route(&mut self, group: u64, points: &[u64]) {
+        SetPoints { group, points: Some(points), close: true }.apply();
+    }
     fn fields(&mut self, group: u64) -> GroupFields {
         group_fields(group)
     }
     fn make_loop(&mut self, group: u64) {
-        with_group(group, |entry| entry.route.fields.is_loop = true);
+        SetPoints { group, points: None, close: true }.apply();
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
-        load_group_fields(group, fields, next_id_floor);
+        LoadFields { group, fields, floor: next_id_floor }.apply();
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
         self.0.unit_tile(unit)
@@ -585,4 +594,27 @@ fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
     let incoming = new_group();
     assert_eq!(group_id(incoming), 0);
     assert!(dereference(incoming, &mut host));
+}
+
+#[test]
+fn route_edits_stay_with_their_own_arena_even_when_handles_match() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let group = new_group_in(first.patrol_groups_mut());
+    assert_eq!(group, new_group_in(second.patrol_groups_mut()));
+    let id = PatrolGroupId::from_raw(group).unwrap();
+    SetPoints { group, points: Some(&[8, 11, 8]), close: true }.apply_in(&mut first);
+    assert!(!RemovePoint { group, unit: 8 }.apply_in(&mut first));
+    let route = first.patrol_groups().get(id).unwrap();
+    assert!(route.is_loop());
+    assert_eq!(route.points(), &[11, 8]);
+    let route = second.patrol_groups().get(id).unwrap();
+    assert!(!route.is_loop());
+    assert!(route.points().is_empty());
+    assert_eq!(ReleaseRoute(id).apply_in(&mut first), Some(vec![11, 8]));
+    assert_eq!(first.patrol_groups().get(id).unwrap().points(), &[11, 8]);
+    RetireRoute(id).apply_in(&mut first);
+    assert!(first.patrol_groups().get(id).is_none());
+    assert_eq!(ReleaseRoute(id).apply_in(&mut second), Some(Vec::new()));
+    assert!(second.patrol_groups().get(id).is_none());
 }
