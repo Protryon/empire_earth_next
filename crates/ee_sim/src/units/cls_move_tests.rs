@@ -290,17 +290,6 @@ impl MoveHost for Mock {
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
     }
-    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
-        let g = self.g(goal);
-        crate::units::location::EeUnitsLocationGoal {
-            auto_waypoint: g.auto_waypoint,
-            group_path_state: g.group_path_state,
-            ..Default::default()
-        }
-    }
-    fn set_group_path_state(&mut self, goal: u64, state: u8) {
-        self.g(goal).group_path_state = state;
-    }
     fn gathers_wood(&mut self, _goal: u64) -> bool {
         false
     }
@@ -363,10 +352,13 @@ impl MoveHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.say("cancel".into());
     }
-    fn set_initial_contact_location(&mut self, _unit: u64, p: Ge3DPoint) {
-        self.say(format!("contact {} {}", p.x, p.y));
-    }
-    fn request_path(&mut self, _unit: u64, goal: u64, to: Tile, revs: i32, graph: bool, arg8: bool) {
+    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
+        if set_first_contact(&mut self.u(unit).cx, location) {
+            self.say(format!("contact {} {}", location.x(), location.y()));
+        }
+        let g = self.g(goal);
+        let PathOptions { revs, graph, arg8 } =
+            PathOptions::prepare(g.kind == MV_GOAL_LOCATION, g.b1d, g.auto_waypoint, &mut g.group_path_state);
         self.g(goal).path_attempts += 1;
         self.say(format!("request {} {} {revs} {graph} {arg8}", to[0], to[1]));
     }
@@ -616,6 +608,36 @@ fn path_toward_steps_at_cruise_altitude() {
     m.log.clear();
     path_toward(&mut m, u, from, Ge3DPoint { x: 1.001, y: 1.0, z: 0.25 }, true);
     assert_eq!(m.log, ["waypoint 1.001 1 0.75 true"]);
+}
+
+#[test]
+fn path_request_uses_original_goal_generation_before_avoidance() {
+    use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let order =
+        GoalKind::Location(EeUnitsLocationGoal { group_path_state: 1, auto_waypoint: true, ..Default::default() });
+    let requested = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    world.goals_mut().set_kind_state(requested.to_raw(), order);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mInitialContactHeading = MV_HEADING_UNSET;
+    unit.complex.mGoalState = Some(world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, false, 0));
+    let (id, unit) = world.units_mut().insert(unit, false);
+    let mut location = GeTransformation::default();
+    location.m[1][1] = 1.0;
+    location.m[0][3] = 2.5;
+    let (_, options) = UnitStep::new(&mut world, unit, false).begin_path_request(requested.to_raw(), &location);
+    assert_eq!(options, PathOptions { revs: 15, graph: false, arg8: false });
+    let original = world.goals().get(requested).unwrap();
+    assert_eq!(original.path_attempts, 0);
+    assert!(matches!(&original.state, GoalKind::Location(l) if l.group_path_state==2));
+    world.goals_mut().remove(requested);
+    let replacement = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    world.goals_mut().get_mut(replacement).unwrap().b1d = true;
+    location.m[0][3] = 4.0;
+    let (_, options) = UnitStep::new(&mut world, unit, false).begin_path_request(requested.to_raw(), &location);
+    assert_eq!(options, PathOptions { revs: -1, graph: true, arg8: false });
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 2.5);
 }
 
 #[test]

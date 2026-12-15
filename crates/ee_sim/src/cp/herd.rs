@@ -318,21 +318,8 @@ const OFF_MAP: i32 = -10000;
 /// The editing herd owns its draft. A prey herd must be read from the
 /// live table after releasing the previous target (which can reenter).
 pub enum HerdMembers<'a> {
-    Draft(&'a [u32], &'a mut [u64]),
-    Prey(u64, &'a mut Vec<u64>),
-}
-
-impl HerdMembers<'_> {
-    pub(super) fn fill<'w>(self, members: impl FnOnce(u64) -> &'w [u32], resolve: impl Fn(u32) -> u64) {
-        match self {
-            Self::Draft(ids, out) => {
-                for (&id, handle) in ids.iter().zip(out) {
-                    *handle = resolve(id);
-                }
-            }
-            Self::Prey(herd, out) => out.extend(members(herd).iter().copied().map(resolve)),
-        }
-    }
+    Draft(&'a [u32]),
+    Prey(u64),
 }
 
 /// Non-owning hunting candidate. Only the winner needs its unit roster.
@@ -348,12 +335,8 @@ pub trait HerdHost: AreaHost {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve_members(&mut self, members: HerdMembers<'_>);
-    fn resolve(&mut self, id: u32) -> u64 {
-        let mut handle = [0];
-        self.resolve_members(HerdMembers::Draft(&[id], &mut handle));
-        handle[0]
-    }
+    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64>;
+    fn resolve(&mut self, id: u32) -> u64;
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
@@ -375,7 +358,7 @@ pub trait HerdHost: AreaHost {
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
     fn formation(&mut self, plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot>;
-    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u64]) -> bool;
+    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
     fn animal_media(&mut self, animal: u64) -> u64;
@@ -453,17 +436,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
     /// `mUnits` as a list of units (`assign(mUnits.begin(), mUnits.end())`).
     fn units(&mut self) -> Vec<u64> {
-        let ids = &self.f.mLists.units;
-        let mut handles = vec![0; ids.len()];
-        self.h.resolve_members(HerdMembers::Draft(ids, &mut handles));
-        handles
+        self.h.resolve_members(HerdMembers::Draft(&self.f.mLists.units))
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min
     }
     fn stand(&mut self, u: u64, x: i32, y: i32) -> bool {
-        let members = self.units();
-        self.h.stand(u, x, y, &members)
+        self.h.stand(u, x, y, &self.f.mLists.units)
     }
 
     // ---- the record's own steps
@@ -1060,8 +1039,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         if best_herd != 0 {
-            let mut others = Vec::new();
-            self.h.resolve_members(HerdMembers::Prey(best_herd, &mut others));
+            let others = self.h.resolve_members(HerdMembers::Prey(best_herd));
             let mut target = 0u64;
             let mut nearest = 0.0f32;
             for &u in others.iter().rev() {

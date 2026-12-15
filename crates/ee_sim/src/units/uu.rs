@@ -183,6 +183,29 @@ pub(crate) fn unit_record(world: &crate::World, obj: u64) -> EeUnitsUuUnit {
     out
 }
 
+/// Editor spacing already has the placed class. Tile checks start with its slot.
+#[derive(Clone, Copy)]
+pub enum Overlap {
+    Class(i32),
+    Set(i32),
+}
+
+/// Read the placed class, occupant and set membership from the same world.
+/// No set lookup is needed outside placement.
+pub(super) fn inspect_unit(world: &crate::World, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+    let unit = unit_record(world, obj);
+    let allowed = overlap.is_some_and(|source| {
+        let set = match source {
+            Overlap::Class(slot) => crate::units::rec::ClassRef::at(slot as usize)
+                .and_then(|id| id.resolve(world))
+                .map_or_else(|| EeUnitsUuClass::default().fields.mOverlapUnitSet, |class| class.fields.mOverlapUnitSet),
+            Overlap::Set(set) => set,
+        };
+        crate::app::unit_sets::contains_in(world, set as u32 as usize, UuView(unit).class().unit_type())
+    });
+    (unit, allowed)
+}
+
 /// A unit class as the utilities read it: its owned record snapshot and its two virtuals' answers.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeUnitsUuClass {
@@ -356,7 +379,10 @@ pub trait UuHost {
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32;
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
+    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
+        self.inspect_unit(obj, None).0
+    }
+    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
     /// `gUnitClassTable[unit_type]`'s record
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass;
     /// a class object's record
@@ -397,8 +423,6 @@ pub trait UuHost {
     /// the player's `mEnemies[id] != 0`, `IsHuman()`
     fn enemy(&mut self, player: u64, other_id: i32) -> bool;
     fn is_human(&mut self, player: u64) -> bool;
-    /// `gUnitSetManager.Contains(unit_type, set)`
-    fn unit_set_contains(&mut self, unit_type: u32, set: i32) -> bool;
     /// `gWorld.mPlayers[index]`'s unit list (`mFirstUnit`, `mNext`)
     fn player_units(&mut self, index: i32) -> Vec<u64>;
     /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
@@ -1271,8 +1295,8 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     unit_type: i32,
     ignore_owner: bool,
 ) -> i32 {
-    let placed = UuClassView(h.class_of_type(unit_type).fields, 0);
-    let unit = UuView(h.unit(obj));
+    let (record, overlap) = h.inspect_unit(obj, Some(Overlap::Class(unit_type)));
+    let unit = UuView(record);
     let owner = unit.0.player;
     let cls = unit.class();
     let t = cls.unit_type();
@@ -1295,7 +1319,7 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     {
         return 0;
     }
-    if h.unit_set_contains(t, placed.overlap_unit_set()) {
+    if overlap {
         return 0;
     }
     if player == 0 {

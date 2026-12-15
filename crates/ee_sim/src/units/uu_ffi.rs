@@ -875,19 +875,6 @@ pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
 }
 
-/// `EEIsCloakedEnemyOf`.
-pub fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
-    crate::units::uu_host::player_read(player, |p| {
-        u8::from(with_unit(unit, |u| {
-            let on_map = u.has_tile_node();
-            let (cloakable, cloaked) = u.complex_unit().map_or((false, false), |c| (c.cloakable(), c.cloaked()));
-            let Some(owner) = u.player() else { return false };
-            let same = owner.handle() == p.handle();
-            uu_reads::is_cloaked_enemy(on_map, cloakable, cloaked, same, !same && owner.enemy(p.id() as usize) != 0)
-        }))
-    })
-}
-
 /// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
 pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
     if player == 0 {

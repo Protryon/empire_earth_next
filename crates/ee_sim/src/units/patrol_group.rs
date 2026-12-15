@@ -301,45 +301,85 @@ fn find_on_tile(points: &[u64], tile: (i64, i64), host: &mut dyn PatrolGroupHost
     points.iter().copied().find(|&unit| host.unit_tile(unit) == tile)
 }
 
-/// `Load` (0x160ade): the id, the point ids (kept in the points' places for `RepairPointers`) and the loop flag;
-/// from save 0.254 the town flag and the id counter (raised to it). The first read error.
-pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
-    let mut f = host.fields(group);
-    let mut next_id_floor = 0;
-    let mut count = 0u32;
-    let mut result = host.read_u32(&mut f.id);
-    if result == OK {
-        result = host.read_u32(&mut count);
+/// File reads can fail after any word. A missing count retains the old
+/// points and a missing counter must not advance the saved ID floor.
+struct RestoredRoute {
+    fields: GroupFields,
+    points: Option<Vec<u64>>,
+    floor: u32,
+    id_read: bool,
+    result: i32,
+}
+
+impl RestoredRoute {
+    fn read(mut fields: GroupFields, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> Self {
+        let mut points = None;
+        let mut floor = 0;
+        let mut count = 0u32;
+        let mut result = host.read_u32(&mut fields.id);
+        let id_read = result == OK;
         if result == OK {
-            let mut points = Vec::new();
-            host.set_points(group, &points);
-            let mut i = 0;
-            while i < count && result == OK {
+            result = host.read_u32(&mut count);
+        }
+        if result == OK {
+            let mut ids = Vec::new();
+            for _ in 0..count {
                 let mut id = u32::MAX;
                 result = host.read_u32(&mut id);
-                if result == OK {
-                    points.push(u64::from(id));
+                if result != OK {
+                    break;
                 }
-                i += 1;
+                ids.push(u64::from(id));
             }
-            host.set_points(group, &points);
+            points = Some(ids);
             if result == OK {
-                result = host.read_bool(&mut f.is_loop);
+                result = host.read_bool(&mut fields.is_loop);
             }
             if result == OK && host.live_state(major, minor) {
-                result = host.read_bool(&mut f.is_town_patrol);
-                let mut next = 0u32;
+                result = host.read_bool(&mut fields.is_town_patrol);
                 if result == OK {
+                    let mut next = 0;
                     result = host.read_u32(&mut next);
-                }
-                if result == OK {
-                    next_id_floor = next;
+                    if result == OK {
+                        floor = next;
+                    }
                 }
             }
         }
+        Self { fields, points, floor, id_read, result }
     }
-    host.load_fields(group, f, next_id_floor);
-    result
+
+    /// A newly loaded route consumes a provisional number even on a failed
+    /// read. The archive still holds the only reference until it publishes
+    /// the route or releases the partially restored points.
+    fn install(self, groups: &mut PatrolGroups) -> (u64, i32) {
+        let provisional = groups.take_id();
+        let mut fields = self.fields;
+        if !self.id_read {
+            fields.id = provisional;
+        }
+        groups.next_id = groups.next_id.max(self.floor);
+        let route = EeUnitsPatrolGroup { refs: 1, points: self.points.unwrap_or_default(), fields };
+        (groups.alloc(route).to_raw(), self.result)
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for RestoredRoute {
+    type Output = (u64, i32);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.install(world.patrol_groups_mut())
+    }
+}
+
+/// `Load` (0x160ade) into an existing group. The first failed read stops the stream.
+pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
+    let restored = RestoredRoute::read(host.fields(group), major, minor, host);
+    if let Some(points) = restored.points {
+        host.set_points(group, &points);
+    }
+    host.load_fields(group, restored.fields, restored.floor);
+    restored.result
 }
 
 /// `RepairPointers` (0x160bf2): the loaded ids back to point units, claiming those of no group or another; 3 at the
@@ -492,8 +532,29 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 }
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
+#[cfg(test)]
 pub fn new_group() -> u64 {
     with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
+}
+
+/// New lone patrols create their first path point using the player ID
+/// from the same roster that owns the new route.
+pub(super) struct NewLone(pub u64);
+
+impl NewLone {
+    fn allocate(self, world: &mut crate::World) -> (u64, u32) {
+        let route = new_group_in(world.patrol_groups_mut());
+        let owner = world.player_by_handle(self.0).map_or(0, crate::world::Player::raw_id);
+        (route, owner)
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for NewLone {
+    type Output = (u64, u32);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.allocate(world)
+    }
 }
 
 pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
@@ -513,7 +574,7 @@ pub fn reference(group: u64) {
 /// Retain the first matching patrol before releasing its world.
 pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
     with_group(select, |id, g, _| {
-        g.refs = g.refs.wrapping_add(1);
+        g.retain();
         id
     })
 }
@@ -536,6 +597,10 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
 }
 
 impl EeUnitsPatrolGroup {
+    pub(super) fn retain(&mut self) {
+        self.refs = self.refs.wrapping_add(1);
+    }
+
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     fn snapshot(&self, world: &crate::World) -> PatrolSave {
         let units = world.units();
@@ -762,10 +827,29 @@ pub fn game_dereference(group: u64) {
     dereference(group, &mut Ffi { file: 0 });
 }
 
-/// `mIsTownPatrol = value` (EETown's patrols)
+/// A town owns the initial reference, and the owner's patrol list retains
+/// the second one. Neither reference is observable before both are installed.
+pub(crate) struct TownPatrol(pub u64);
+
+impl TownPatrol {
+    fn attach(self, world: &mut crate::World) -> PatrolGroupId {
+        use super::player_lists::PlayerList;
+        let groups = world.patrol_groups_mut();
+        let fields = GroupFields { id: groups.take_id(), is_town_patrol: true, is_loop: false };
+        let route = groups.alloc(EeUnitsPatrolGroup { refs: 2, points: Vec::new(), fields });
+        let owner = world.player_by_handle_mut(self.0).expect("live town owner");
+        let lists = owner.lists.as_deref_mut().expect("live player lists");
+        lists[PlayerList::Patrols].push(route.to_raw());
+        route
+    }
+}
+
 #[cfg(not(test))]
-pub fn set_town_patrol(group: u64, value: bool) {
-    with_group(by_handle(group), |_, g, _| g.fields.is_town_patrol = value);
+impl super::player_native::PlayerMutation for TownPatrol {
+    type Output = PatrolGroupId;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.attach(world)
+    }
 }
 
 /// `AddPoint(point, player)`
@@ -806,8 +890,9 @@ pub fn game_remove(group: u64, unit: u64) {
 
 /// `Load(major, minor, file)`: the first read error
 #[cfg(not(test))]
-pub fn game_load(group: u64, major: u32, minor: u32, file: u64) -> i32 {
-    load(group, major, minor, &mut Ffi { file })
+pub fn game_load(major: u32, minor: u32, file: u64) -> (u64, i32) {
+    use super::player_native::PlayerMutation;
+    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { file }).apply()
 }
 
 /// `Save(major, minor, file)`: the first write error
@@ -825,12 +910,6 @@ pub fn game_repair(group: u64) -> i32 {
 // ---- the class's members as entry points (for external callers). For each: `group` is a
 // live group's handle (`EEPPatrolGroup*`), the units live complex units.
 
-#[cfg(not(test))]
-/// `new EEPPatrolGroup` (one reference): its integer handle (the id's `to_raw`)
-#[cfg(not(test))]
-pub fn ee_units_pg_new() -> u64 {
-    new_group()
-}
 /// `GetNearest(x, y)` of the group `group` (an integer handle) to the tile `(x, y)`: the point's unit (0: no point)
 #[cfg(not(test))]
 pub fn ee_units_pg_nearest(group: u64, (x, y): (i32, i32)) -> u64 {

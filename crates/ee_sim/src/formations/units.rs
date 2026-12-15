@@ -188,7 +188,7 @@ pub fn formation_new(kind: i32) -> u64 {
     if !(0..8).contains(&kind) {
         return 0;
     }
-    replace_formation(FormationChange::Create(kind))
+    crate::world::game_hooks::with_world_mut(|world| formation_new_in(world, kind))
 }
 
 /// Retain a live formation in its owning world.
@@ -222,6 +222,12 @@ pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
 /// A shared zero handle releases the old reference without acquiring another.
 pub enum FormationSource {
     New(i32),
+    /// A saved active group must restore a missing formation as zero, even
+    /// though an invalid ordinary order would keep the existing formation.
+    Saved {
+        kind: i32,
+        fields: crate::units::group_obj::FormationState,
+    },
     /// A network formation order also applies to the selection's saved group.
     Selection {
         kind: i32,
@@ -242,6 +248,19 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
                 return old;
             }
             f
+        }
+        FormationSource::Saved { kind, fields } => {
+            let next = formation_new_in(w, kind);
+            if next != 0 {
+                let f = formation_fields_mut_in(w, next);
+                for (dst, src) in f.mOrientation.iter_mut().flatten().zip(fields.orientation) {
+                    *dst = src;
+                }
+                f.mCenter = fields.center;
+                f.mHeading = fields.heading;
+                f.mB5C = fields.b5c;
+            }
+            next
         }
         FormationSource::Selection { kind, b5c } => {
             let next = formation_new_in(w, kind);
@@ -268,14 +287,7 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
     next
 }
 
-/// Menu commands create a pending reference before posting. Direct group
-/// orders create or adopt a reference while assigning the group.
-pub(crate) enum FormationChange {
-    Create(i32),
-    Group { group: u64, source: FormationSource },
-}
-
-fn replace_group_in(w: &mut crate::World, group: u64, source: FormationSource) -> u64 {
+pub(crate) fn replace_group_in(w: &mut crate::World, group: u64, source: FormationSource) -> u64 {
     let active = w.groups().get_raw(group).expect("live group");
     let saved = active.saved_group;
     let selection = matches!(source, FormationSource::Selection { .. });
@@ -286,18 +298,6 @@ fn replace_group_in(w: &mut crate::World, group: u64, source: FormationSource) -
         replace_group_in(w, saved, FormationSource::Shared(next));
     }
     next
-}
-
-fn change_in(w: &mut crate::World, change: FormationChange) -> u64 {
-    match change {
-        FormationChange::Create(kind) => formation_new_in(w, kind),
-        FormationChange::Group { group, source } => replace_group_in(w, group, source),
-    }
-}
-
-/// Balance all references while holding one borrow of the formation store.
-pub(crate) fn replace_formation(change: FormationChange) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| change_in(w, change))
 }
 
 /// Shared reference to the fields of live formation `formation` in `world`.
@@ -468,11 +468,11 @@ mod tests {
     fn direct_group_assignment_transfers_the_initial_reference() {
         let mut w = crate::World::new();
         let group = w.groups_mut().alloc(crate::world::Group::default()).to_raw();
-        let change = |kind| FormationChange::Group { group, source: FormationSource::New(kind) };
-        let f = change_in(&mut w, change(2));
+        let change = |w: &mut crate::World, kind| replace_group_in(w, group, FormationSource::New(kind));
+        let f = change(&mut w, 2);
         assert_eq!(w.formations.entries[&f].references, 1);
-        assert_eq!(change_in(&mut w, change(-1)), f);
-        let next = change_in(&mut w, change(3));
+        assert_eq!(change(&mut w, -1), f);
+        let next = change(&mut w, 3);
         assert!(!w.formations.entries.contains_key(&f));
         assert_eq!(w.groups().get_raw(group).unwrap().formation, next);
         assert_eq!(w.formations.entries[&next].references, 1);
@@ -503,24 +503,18 @@ mod tests {
         let mut w = crate::World::new();
         let saved = w.groups_mut().alloc(Group::default()).to_raw();
         let group = w.groups_mut().alloc(Group { saved_group: saved, ..Default::default() }).to_raw();
-        let f = change_in(&mut w, FormationChange::Group { group: saved, source: FormationSource::New(0) });
-        let shared = FormationChange::Group { group, source: FormationSource::Shared(f) };
-        assert_eq!(change_in(&mut w, shared), f);
+        let f = replace_group_in(&mut w, saved, FormationSource::New(0));
+        let shared = FormationSource::Shared(f);
+        assert_eq!(replace_group_in(&mut w, group, shared), f);
         assert_eq!(w.formations.entries[&f].references, 2);
-        let next = change_in(
-            &mut w,
-            FormationChange::Group { group, source: FormationSource::Selection { kind: 6, b5c: false } },
-        );
+        let next = replace_group_in(&mut w, group, FormationSource::Selection { kind: 6, b5c: false });
         assert_eq!(w.formations.entries.len(), 1);
         assert_eq!(w.formations.entries[&next].references, 2);
         assert!(!formation_fields_in(&w, next).mB5C);
         assert_eq!(w.groups().get_raw(saved).unwrap().formation, next);
         assert_eq!(w.groups().get_raw(group).unwrap().formation, next);
         w.groups_mut().get_raw_mut(group).unwrap().saved_group = 0;
-        let other = change_in(
-            &mut w,
-            FormationChange::Group { group, source: FormationSource::Selection { kind: 2, b5c: true } },
-        );
+        let other = replace_group_in(&mut w, group, FormationSource::Selection { kind: 2, b5c: true });
         assert_eq!(w.formations.entries[&next].references, 1);
         assert_eq!(w.formations.entries[&other].references, 1);
         assert_eq!(w.groups().get_raw(saved).unwrap().formation, next);

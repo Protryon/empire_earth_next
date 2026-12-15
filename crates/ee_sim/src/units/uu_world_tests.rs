@@ -236,8 +236,8 @@ impl UuHost for World {
     fn is_human(&mut self, _player: u64) -> bool {
         false
     }
-    fn unit_set_contains(&mut self, _unit_type: u32, _set: i32) -> bool {
-        false
+    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        (self.unit(obj), false)
     }
     fn player_units(&mut self, _index: i32) -> Vec<u64> {
         Vec::new()
