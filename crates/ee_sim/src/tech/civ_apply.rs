@@ -113,7 +113,23 @@ impl PlayerQuery for ClassStats {
     }
 }
 
+/// A missing upgrade must skip the whole level, including powers.
+struct HitPointFactor(crate::ids::ClassId);
+impl PlayerQuery for HitPointFactor {
+    type Output = Option<f32>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let id = self.0;
+        ClassStats(id).read(world, player)?;
+        Some(crate::units::player_civ::variant_factor(world, u32::from(id.raw())))
+    }
+}
+
 impl EeTechCivStats {
+    pub fn hit_point_factor(player: Roster, unit: i64) -> Option<f32> {
+        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
+    }
+
     pub fn for_player(player: Roster, unit: i64) -> Option<Self> {
         ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
     }
@@ -179,7 +195,7 @@ impl UpgradeChange {
 pub trait CivHost {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange);
-    fn variant_factor(&mut self, unit: i64) -> f32;
+    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
     fn hit_points(&mut self, player: i32, unit: i64, value: f32);
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
     fn conversion(&mut self, player: i32) -> f32;
@@ -271,10 +287,15 @@ pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i
 /// `EECBProcessUpgrade::Execute`: the level on the player's upgrade of one unit class (hit points scaled by the game
 /// variant).
 fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, unit_type: i64, effect: &LevelEffect) {
-    if h.class_stats(player, unit_type).is_none() {
-        return;
-    }
-    let value = if index == 2 { (h.variant_factor(unit_type) + 1.0f32) * value } else { value };
+    let value = if index == 2 {
+        let Some(factor) = h.hit_point_factor(player, unit_type) else { return };
+        (factor + 1.0f32) * value
+    } else {
+        if h.class_stats(player, unit_type).is_none() {
+            return;
+        }
+        value
+    };
     apply_level(h, effect, unit_type, value, player);
 }
 

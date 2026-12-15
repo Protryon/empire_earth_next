@@ -19,8 +19,6 @@ use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::{h, O, P};
-#[cfg(not(test))]
-use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::tech::store;
 
@@ -117,13 +115,6 @@ fn refresh_group() {
 /// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).
 fn verify_failed(line: i64) {
     ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
-}
-
-/// The active variant's record.
-#[cfg(not(test))]
-pub(crate) fn world_variant() -> EeDataGameVariantFields {
-    ee_data::tables::game_variant(ee_sim::world::view::world_options(false).mVariant as usize)
-        .expect("active world game variant")
 }
 
 #[derive(Debug)]

@@ -162,11 +162,6 @@ pub(crate) fn transport_class(unit: u64) -> u64 {
     crate::units::rec::with_unit_class(unit, |_, cls| crate::units::cu_cargo::transport_handle(cls)).unwrap_or(0)
 }
 
-/// `gWorld.mGameOptions.mIsScenarioGame`
-fn scenario_game() -> i64 {
-    i64::from(crate::world::view::world_options(false).mIsScenarioGame)
-}
-
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn set_land_planet(&mut self, unit: u64) {
         crate::units::uu_cloak::game::set_land_planet(unit);
@@ -418,9 +413,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn affecting_count(&mut self, unit: u64) -> usize {
         with_unit(unit, |u| u.complex.mAffectingAreaEffects.len()).unwrap_or(0)
     }
-    fn scenario_game(&mut self, _unit: u64) -> bool {
-        scenario_game() != 0
-    }
+
     fn transport_class(&mut self, unit: u64) -> u64 {
         transport_class(unit)
     }

@@ -49,6 +49,36 @@ fn long(value: i64) -> i32 {
     value as i32
 }
 
+/// A scenario ignores the hero limit. Read both rules from the same world
+/// as the producing unit, before counting the player's other heroes.
+#[derive(Clone, Copy)]
+struct HeroLimit;
+
+impl crate::units::cu_records::RecordQuery for HeroLimit {
+    type Value = Option<i32>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if crate::world::WorldView::from_world(world).is_some_and(|v| v.game_options().get().mIsScenarioGame) {
+            return None;
+        }
+        Some(
+            crate::units::rec::unit_in(world, unit)
+                .and_then(|u| world.player(u.rts.mPlayer?))
+                .map_or(0, |p| p.fields.mHeroLimit),
+        )
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        (read(crate::units::cu_records::Trace::ScenarioGame, 0, 0) == 0)
+            .then(|| long(Query::HeroLimit.recorded(peer, read)))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct HeroClass(i32);
 impl crate::units::cu_records::RecordQuery for HeroClass {
@@ -414,9 +444,8 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         return;
     }
     let mut allowed = h.node_allowed(unit, node);
-    if allowed && makes_hero(h, unit, node) && !h.scenario_game(unit) {
-        let limit = long(h.read_record(unit, Query::HeroLimit));
-        allowed = h.hero_count(unit) < limit;
+    if allowed && makes_hero(h, unit, node) {
+        allowed = h.read_record(unit, HeroLimit).is_none_or(|limit| h.hero_count(unit) < limit);
     }
     if !allowed {
         return;

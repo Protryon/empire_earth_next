@@ -192,11 +192,3 @@ pub(crate) fn server_migration_action() -> P {
 pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
 }
-
-/// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
-pub(crate) fn variant_factor(unit_type: i64) -> f32 {
-    #[cfg(not(test))]
-    return crate::screens::civ_direct2::civh_variant_factor(unit_type);
-    #[cfg(test)]
-    unreachable!("the variant factor of {unit_type}: no game in the tests")
-}
