@@ -5,7 +5,7 @@ use std::collections::HashMap;
 enum Event {
     Class(u64),
     Id,
-    Neighbor(u64, bool),
+    Neighbors(u64),
     Complex(u64),
     CheckIgnored,
     Ignored(u64, u64, bool),
@@ -18,6 +18,7 @@ struct Mock {
     log: Vec<Event>,
     stats: EeCombatSearchIn,
     candidate: Candidate,
+    candidate_reads: usize,
     tick: i32,
     complex: HashMap<u64, u64>,
     has_ignored: bool,
@@ -30,21 +31,19 @@ struct Mock {
 }
 
 impl SrHost for Mock {
-    fn stats(&mut self, _unit: u64) -> EeCombatSearchIn {
+    fn stats(&mut self, _unit: u64, _include_position: bool) -> EeCombatSearchIn {
         self.stats
     }
     fn candidate(&mut self, _uni_t: u64, _t: u64) -> Candidate {
+        self.candidate_reads += 1;
         self.candidate
     }
     fn tick_random(&mut self) -> i32 {
         self.tick
     }
-    fn location(&mut self, _unit: u64) -> [f32; 3] {
-        [0.; 3]
-    }
-    fn neighbor(&mut self, unit: u64, prev: bool) -> u64 {
-        self.log.push(Event::Neighbor(unit, prev));
-        0
+    fn neighbors(&mut self, unit: u64) -> [u64; 2] {
+        self.log.push(Event::Neighbors(unit));
+        [7, 8]
     }
     fn dummy_head(&mut self, _unit: u64) -> bool {
         false
@@ -240,8 +239,8 @@ fn callbacks_marshal_their_outputs() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, UNIT);
     s.ignore(5);
-    s.list_next(5, true);
-    assert_eq!(m.log, [Event::Ignore(UNIT, 5), Event::Neighbor(5, true)]);
+    assert_eq!(s.list_links(5), [7, 8]);
+    assert_eq!(m.log, [Event::Ignore(UNIT, 5), Event::Neighbors(5)]);
 }
 
 #[test]
@@ -308,10 +307,11 @@ fn pursuer_returns_its_complex_unit() {
 #[test]
 fn find_new_target_retargets_the_choice() {
     let mut m = Mock { capture: true, ..Default::default() };
+    m.candidate.enemy = true;
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(calls.disabled(2));
+        assert!(!calls.enabled_enemy(2));
         assert!(!calls.screen(5));
         (vec![1, 2], Some(1))
     });
@@ -331,4 +331,15 @@ fn new_target_ignored_passes_the_argument() {
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 5 };
     t.ignored(9);
     assert_eq!(m.log[1], Event::Ignored(UNIT, 9, true));
+}
+
+#[test]
+fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
+    for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
+        let mut m = Mock::default();
+        m.candidate = Candidate { enemy, disabled, hp: 0 };
+        let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
+        assert_eq!(t.enabled_enemy(5), expected);
+        assert_eq!(m.candidate_reads, 1);
+    }
 }

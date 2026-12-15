@@ -9,7 +9,7 @@ use crate::combat::walks::EeCombatHandle;
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
-    fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle;
+    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     fn candidate(&mut self, unit: EeCombatHandle) -> bool;
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
@@ -76,8 +76,8 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
             (p[0], p[1])
         })
     }
-    fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle {
-        self.calls.list_next(unit, prev)
+    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
+        self.calls.list_links(unit)
     }
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         self.calls.dummy_head(unit)

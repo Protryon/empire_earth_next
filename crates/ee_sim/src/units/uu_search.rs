@@ -62,12 +62,12 @@ pub(super) fn candidate(w: &crate::World, observer: &crate::world::Unit, t: u64)
     }
 }
 
-pub(super) fn neighbor(units: &crate::world::unit::Units, unit: u64, prev: bool) -> u64 {
+pub(super) fn neighbors(units: &crate::world::unit::Units, unit: u64) -> [u64; 2] {
     let links = units
         .get_by_handle(unit)
         .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
         .and_then(|id| units.get(id)?.tile_node);
-    links.map_or(0, |links| if prev { links.prev as u64 } else { links.next as u64 })
+    links.map_or([0, 0], |links| [links.prev as u64, links.next as u64])
 }
 
 pub(super) fn search_stats(
@@ -92,11 +92,10 @@ pub(super) fn search_stats(
 }
 
 pub trait SrHost {
-    fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
+    fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64) -> Candidate;
     fn tick_random(&mut self) -> i32;
-    fn location(&mut self, unit: u64) -> [f32; 3];
-    fn neighbor(&mut self, unit: u64, prev: bool) -> u64;
+    fn neighbors(&mut self, unit: u64) -> [u64; 2];
     fn dummy_head(&mut self, unit: u64) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
     fn id(&mut self, unit: u64) -> i32;
@@ -161,8 +160,8 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
 }
 
 impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
-    fn list_next(&mut self, unit: u64, prev: bool) -> u64 {
-        self.h.neighbor(unit, prev)
+    fn list_links(&mut self, unit: u64) -> [u64; 2] {
+        self.h.neighbors(unit)
     }
     fn dummy_head(&mut self, unit: u64) -> bool {
         self.h.dummy_head(unit)
@@ -279,8 +278,8 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
 }
 
 /// The search's inputs from the unit (`EEUUTargetSearch`'s constructor's reads; `EESearchTargetAlongList`'s locals).
-fn input<H: SrHost + ?Sized>(h: &mut H, unit: u64, x: i32, y: i32, scale: f32) -> EeCombatSearchIn {
-    let stats = h.stats(unit);
+fn input<H: SrHost + ?Sized>(h: &mut H, unit: u64, [x, y]: [i32; 2], scale: f32, kind: Kind) -> EeCombatSearchIn {
+    let stats = h.stats(unit, kind == Kind::Regions);
     EeCombatSearchIn { scale, x, y, table: h.targeting_table(), ..stats }
 }
 
@@ -318,14 +317,13 @@ pub fn search_target<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let mut i = input(h, unit, x, y, scale);
+    let mut i = input(h, unit, [x, y], scale, Kind::Regions);
     i.left = area[0];
     i.top = area[1];
     i.right = area[2];
     i.bottom = area[3];
     i.region_size = regions.map_or(0, |r| r.size());
     i.tick_random = h.tick_random();
-    [i.position_x, i.position_y, _] = h.location(unit);
     let mut s = search(h, Kind::Regions, unit);
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -360,7 +358,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let i = input(h, unit, x, y, scale);
+    let i = input(h, unit, [x, y], scale, Kind::AlongList);
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -385,7 +383,7 @@ pub type PursuerWalk<'w> = dyn FnMut(u64, i32, i32, &mut dyn SearchCallbacks) ->
 
 /// `EEGetPursuerOf(unit)`: the nearest unit that attacks or gathers from the unit (its complex unit); CBPU records it.
 pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWalk<'_>) -> u64 {
-    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit);
+    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit, false);
     let mut s = search(h, Kind::Pursuer, unit);
     let pursuer = walk(unit, x, y, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -419,11 +417,9 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn tech_kind_6(&mut self, t: u64) -> bool {
         self.h.kind_six(self.unit, t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        !self.h.candidate(self.unit, t).enemy
-    }
-    fn disabled(&mut self, t: u64) -> bool {
-        self.h.candidate(self.unit, t).disabled
+    fn enabled_enemy(&mut self, t: u64) -> bool {
+        let c = self.h.candidate(self.unit, t);
+        c.enemy && !c.disabled
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.h.attacked_by(self.unit, t)
@@ -519,8 +515,17 @@ pub mod game {
         cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, tech_cases, uc_is, uck_dispatch, uu_body,
     };
     impl SrHost for Game {
-        fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
-            rec::with_unit_and_class(unit, search_stats).unwrap_or_default()
+        fn stats(&mut self, unit: u64, include_position: bool) -> EeCombatSearchIn {
+            rec::with_unit_and_class(unit, |world, unit, class| {
+                let mut input = search_stats(world, unit, class);
+                if include_position {
+                    let m = &unit.physical_model.location.m;
+                    input.position_x = m[0][3];
+                    input.position_y = m[1][3];
+                }
+                input
+            })
+            .unwrap_or_default()
         }
         fn candidate(&mut self, unit: u64, t: u64) -> Candidate {
             rec::with_world_unit(unit, |w, _, observer| candidate(w, observer, t)).unwrap_or_default()
@@ -528,13 +533,10 @@ pub mod game {
         fn tick_random(&mut self) -> i32 {
             rec::current_tick().random
         }
-        fn location(&mut self, unit: u64) -> [f32; 3] {
-            host_fwd::unit_location(unit)
-        }
-        fn neighbor(&mut self, unit: u64, prev: bool) -> u64 {
+        fn neighbors(&mut self, unit: u64) -> [u64; 2] {
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|w, handle| neighbor(w.units(), handle, prev))
-                .unwrap_or(0)
+                .read(|w, handle| neighbors(w.units(), handle))
+                .unwrap_or_default()
         }
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)

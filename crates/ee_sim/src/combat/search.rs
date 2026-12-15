@@ -89,8 +89,8 @@ pub trait SearchHost {
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
     /// The unit's location's x and y.
     fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32);
-    /// The unit before (`prev`) or after it in the x-sorted unit list (its tile node's `mPrev` / `mNext`), 0 for none.
-    fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle;
+    /// Both tile-node links in x order, [previous, next]. A missing link is zero.
+    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     /// `IsCandidate`: an enemy's live unit (not disabled unless protected).
@@ -455,8 +455,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
 /// the backward neighbour is missing only for that side; a missing forward neighbour ends both.
 pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut dyn SearchHost) -> EeCombatSearchOut {
     let mut s = Search::new(i);
-    let mut forward = host.list_next(unit, true);
-    let mut backward = host.list_next(unit, false);
+    let [mut forward, mut backward] = host.list_links(unit);
     let (mut forward_done, mut backward_done) = (false, false);
     if i.attack == 0.0 {
         forward_done = true;
@@ -480,7 +479,7 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
                     // `continue`: no step forward
                     continue;
                 }
-                forward = host.list_next(forward, true);
+                forward = host.list_links(forward)[0];
             }
         }
         if backward_done {
@@ -500,7 +499,7 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
             if preferred {
                 continue;
             }
-            backward = host.list_next(backward, false);
+            backward = host.list_links(backward)[1];
         }
     }
     s.out()
