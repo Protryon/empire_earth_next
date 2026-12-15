@@ -385,20 +385,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.i[3] = out_unit[1] as i64;
                 0
             }
-            // `gWorld.mMap`'s `GetTile(i[0], i[1])`, `IsEdgeTile(i[0], i[1])`, `mL195614`, `mL195610`
-            GoalOp::MapTile => {
-                let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                crate::units::rec::with_published_map(|m| m.tile(x, y).map_or(0, |t| t.handle())).unwrap_or(0) as i64
-            }
-            GoalOp::EdgeTile => {
-                let (x, y) = (io.i[0] as i32, io.i[1] as i32);
-                map_rts().map_or(0, |m| {
-                    let h = m.mL195610;
-                    i64::from(x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h)
-                })
-            }
-            GoalOp::MapL195614 => map_rts().map_or(0, |m| m.mL195614 as i64),
-            GoalOp::MapL195610 => map_rts().map_or(0, |m| m.mL195610 as i64),
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part(a)?),
             GoalOp::Generate => {
                 io.f[0] = crate::units::uc_view::physics_generate();
@@ -437,8 +423,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.i[5] = i64::from(class.unit_class);
                 class.handle as i64
             }
-            GoalOp::MapWidth => i64::from(crate::units::host_fwd::map_size(0)),
-            GoalOp::MapHeight => i64::from(crate::units::host_fwd::map_size(1)),
             GoalOp::FindLoadedGhost => crate::units::host_fwd::find_loaded_ghost(a as u32) as i64,
             GoalOp::FindLoadedGhostUnit => crate::units::world_save::loaded_ghost(a as u32) as i64,
             _ => return None,
@@ -450,9 +434,4 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
 /// sees everything.
 pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
     crate::units::cu_view::tile_seen(tile, player, 0)
-}
-
-/// `gWorld.mMap`'s engine record, copied (None: no map)
-fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
-    crate::units::rec::MapSource::Active(0).read(|m| m.rts)
 }

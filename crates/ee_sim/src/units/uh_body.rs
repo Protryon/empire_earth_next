@@ -587,7 +587,6 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::sort_load_units(units);
             crate::units::goal_calls::new_load(kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
