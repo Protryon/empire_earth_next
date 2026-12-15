@@ -29,22 +29,44 @@ impl PlayerMutation for ArchiveTree {
     }
 }
 
+/// Select the slot and apply its record together. A hole in the save
+/// consumes one stand-in record to keep the following fields aligned.
+struct UpgradeRecord {
+    player: u64,
+    index: usize,
+    file: SaveFile,
+    stand_in: Option<u64>,
+}
+
+impl PlayerMutation for UpgradeRecord {
+    type Output = i32;
+    fn apply_in(self, world: &mut crate::World) -> i32 {
+        use crate::units::improvement;
+        let slot = if self.stand_in.is_some() {
+            upgrades::SlotAt(self.index).read(world, self.player).upgrade
+        } else {
+            world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(self.index)).copied().unwrap_or(0)
+        };
+        let mut transfer = |id| {
+            let Some((upgrade, table)) = world.upgrade_and_class_table_mut(id) else { return OK };
+            let classes = upgrade.linked_classes(table);
+            let mut record = improvement::Record { upgrade, file: SaveCtx(self.file.file), classes };
+            if self.stand_in.is_some() {
+                improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
+            } else {
+                improvement::upgrade_save(&mut record)
+            }
+        };
+        match self.stand_in {
+            Some(dummy) => read_upgrade(slot, dummy, transfer),
+            None => transfer(slot),
+        }
+    }
+}
+
 impl PlayerFile<'_> {
     fn queue(&mut self) -> &mut EeUnitsQueued {
         self.queued.as_deref_mut().expect("player save queue")
-    }
-    fn upgrade(&self, id: u64, save: bool) -> i32 {
-        let file = SaveCtx(self.file.file);
-        crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(id, |upgrade, classes| {
-            use crate::units::improvement;
-            let mut record = improvement::Record { upgrade, file, classes };
-            if save {
-                improvement::upgrade_save(&mut record)
-            } else {
-                improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
-            }
-        })
-        .unwrap_or(OK)
     }
     fn herd(&self, index: u32, save: bool) -> i32 {
         use crate::cp::herd_game;
@@ -156,8 +178,8 @@ impl PlayerArchive for PlayerFile<'_> {
         self.dummy = 0;
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
-        let slot = upgrades::SlotAt(index as usize).query(self.player);
-        read_upgrade(slot.upgrade, self.dummy, |upgrade| self.upgrade(upgrade, false))
+        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: Some(self.dummy) }
+            .apply()
     }
     fn upgrade_slots(&mut self) -> usize {
         upgrades::slots(self.player)
@@ -166,7 +188,7 @@ impl PlayerArchive for PlayerFile<'_> {
         upgrades::at(self.player, index as usize) != 0
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
-        self.upgrade(upgrades::at(self.player, index as usize), true)
+        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: None }.apply()
     }
     fn goal_counter(&mut self) -> u32 {
         goal_obj::ee_units_goal_counter()

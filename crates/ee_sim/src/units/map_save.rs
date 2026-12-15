@@ -8,6 +8,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::units::rec::MapSource;
 use crate::units::save_prim::SaveIo;
 
 /// A map transfer holds its own terrain selection. A mesh load or save
@@ -45,21 +46,13 @@ pub trait MapRecords {
     fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R;
 }
 
-struct WorldMap(u64);
-
-impl MapRecords for WorldMap {
+impl MapRecords for MapSource {
     fn read<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields, &EeUnitsMapFields) -> R) -> R {
-        crate::world::game_hooks::with_world(|w| {
-            let m = w.map_by_handle(self.0).expect("map_save: map handle not registered in World");
-            f(&m.rts, &m.fields)
-        })
+        MapSource::read(*self, |_, map| f(&map.rts, &map.fields)).expect("map_save: map handle not registered in World")
     }
 
     fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let m = w.map_by_handle_mut(self.0).expect("map_save: map handle not registered in World");
-            f(&mut m.rts, &mut m.fields)
-        })
+        self.edit(|map| f(&mut map.rts, &mut map.fields)).expect("map_save: map handle not registered in World")
     }
 }
 
@@ -77,7 +70,7 @@ macro_rules! read_map {
         let mut v = $r.read(|_, rec| rec.$f);
         let result = $h.$read(&mut v);
         $r.update(|_, rec| rec.$f = v);
-        result
+        (result, v)
     }};
 }
 
@@ -174,7 +167,7 @@ fn rts_save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
 /// the cliff terrain's.
 fn load(h: &mut impl MapIo, r: &impl MapRecords, major: u32, minor: u32) -> i32 {
     let old = major == 0 && minor <= 0xcb;
-    let loaded = rts_load(h, r) == OK && read_map!(h, r, mU195650, read_ulong) == OK;
+    let loaded = rts_load(h, r) == OK && read_map!(h, r, mU195650, read_ulong).0 == OK;
     h.choose_default(loaded);
     let size = r.read(|rec, _| rec.mSize);
     for x in 0..size {
@@ -193,9 +186,14 @@ fn load(h: &mut impl MapIo, r: &impl MapRecords, major: u32, minor: u32) -> i32 
             }
         }
     }
-    let characteristics = read_map!(h, r, mMapCharacteristics, read_ulong);
-    let result = if old { characteristics } else { read_map!(h, r, mU19565C, read_ulong) };
-    if old || !h.valid_cliff(r.read(|_, rec| rec.mU19565C)) {
+    let (characteristics, _) = read_map!(h, r, mMapCharacteristics, read_ulong);
+    let (result, use_default) = if old {
+        (characteristics, true)
+    } else {
+        let (status, cliff) = read_map!(h, r, mU19565C, read_ulong);
+        (status, !h.valid_cliff(cliff))
+    };
+    if use_default {
         let cliff = h.first_cliff();
         r.update(|_, rec| rec.mU19565C = cliff);
     }
@@ -222,10 +220,10 @@ fn save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
 }
 
 pub fn ee_units_map_load(host: &mut impl MapIo, map_handle: u64, major: u32, minor: u32) -> i32 {
-    load(host, &WorldMap(map_handle), major, minor)
+    load(host, &MapSource::Installed(map_handle), major, minor)
 }
 pub fn ee_units_map_save(host: &mut impl MapIo, map_handle: u64) -> i32 {
-    save(host, &WorldMap(map_handle))
+    save(host, &MapSource::Installed(map_handle))
 }
 #[cfg(test)]
 mod tests {
@@ -370,6 +368,24 @@ mod tests {
         assert_eq!(save(&mut h, &recs), 3);
         assert_eq!(h.words.len(), 4);
         assert!(h.log.is_empty());
+    }
+
+    #[test]
+    fn failed_cliff_read_validates_the_existing_value_and_finishes() {
+        for (cliff_valid, expected) in [(true, 42), (false, 77)] {
+            let recs =
+                TestRecs::new(EeUnitsRtsMapFields::default(), EeUnitsMapFields { mU19565C: 42, ..Default::default() });
+            let mut h = Map {
+                words: vec![0, 0, 0, 5, 6],
+                fail_read: Some(6),
+                cliff_valid,
+                rts: Some(Rc::clone(&recs.rts)),
+                ..Default::default()
+            };
+            assert_eq!(load(&mut h, &recs, 0, 0xcc), 3);
+            assert_eq!(recs.map.borrow().mU19565C, expected);
+            assert_eq!(h.log.last(), Some(&Event::Finished));
+        }
     }
 
     #[test]

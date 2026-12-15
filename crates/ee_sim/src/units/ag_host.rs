@@ -206,7 +206,8 @@ impl AgHost for AgGame {
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
-        crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
+        use crate::units::rec::{self, UnitKey};
+        rec::with_unit(UnitKey::ComplexOf(u), |c| c.complex.mCargo.len() as u32).unwrap_or(0)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)

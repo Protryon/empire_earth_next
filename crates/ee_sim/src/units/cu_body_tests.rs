@@ -366,3 +366,22 @@ fn floor_is_the_originals() {
     assert_eq!(floor(-0.5), -1);
     assert_eq!(floor(-1.5), -2);
 }
+
+#[test]
+fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mIsFoundation = true;
+    unit.complex.mCommand = crate::ids::ActionHandle::from_u64(7);
+    unit.complex.mSound = crate::ids::SoundInstanceHandle::from_raw(2);
+    let (id, handle) = world.units_mut().insert(unit, true);
+    UnitStep::new(&mut world, handle, false).install_command(5);
+    assert!(world.units().get(id).unwrap().complex.mCommand.is_none());
+    assert_eq!(UnitStep::new(&mut world, handle, false).switch_part(0xd, true), Some(true));
+    assert_eq!(UnitStep::new(&mut world, handle, false).switch_part(0xd, false), None);
+    assert!(world.units().get(id).unwrap().complex.mIsAnimationPaused);
+    assert!(UnitStep::new(&mut world, handle, false).advance_animation(-1));
+    assert_eq!(world.units().get(id).unwrap().complex.mNextFrame, -1);
+    assert_eq!(UnitStep::new(&mut world, 0, false).switch_part(2, false), Some(false));
+}

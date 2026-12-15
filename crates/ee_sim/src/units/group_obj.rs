@@ -253,14 +253,11 @@ pub trait GroupRecords {
     }
     fn snapshot(&self, unit: u64) -> GroupUnit;
     fn keeps(&self, test: u32, unit: u64) -> bool;
-    fn class_count(&self) -> u64;
-    fn player_upgrades(&self, player: u64) -> &[u64];
     /// Published player handles in save order, including zero for an empty slot.
     fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
     fn current_selection(&self) -> Option<(u64, u64)>;
-    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64);
     fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
             let group = groups.get_raw(handle).expect("live group handle");
@@ -886,7 +883,7 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
             FormationMember {
                 unit,
                 location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
-                position: super::unit_geom::position_in(world, &view),
+                position: super::unit_geom::position(&view),
                 max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
                 inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
             }

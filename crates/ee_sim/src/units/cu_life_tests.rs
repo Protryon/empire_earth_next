@@ -732,7 +732,8 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(a);
     let pair = [dst, src];
     {
-        let mut records = CopyPair { world: &mut world, pair };
+        let mut records =
+            CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
         assert_eq!(records.upgrades(), [43, 89]);
         assert_ne!(records.read(Query::SameTileSize(src)), 0);
         records.transform();
@@ -743,10 +744,11 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     }
     assert_eq!(world.units().get(a).unwrap().physical_model.location.m[0][3], 2.);
     world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(b);
-    let mut records = CopyPair { world: &mut world, pair };
+    let mut records =
+        CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
     records.copy(CopyStep::Container);
     assert_eq!(records.read(Query::Container) as u64, src);
-    records.world.units_mut().remove(b);
+    records.destination.world.units_mut().remove(b);
     assert_eq!(records.read(Query::Container), 0);
     assert_eq!(records.upgrades(), [43, 0]);
 }
@@ -781,4 +783,37 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     let u = world.units().get(other).unwrap();
     assert_eq!(u.physical_model.model, old);
     assert!(!u.rts.mIsNodeFreed);
+}
+
+#[test]
+fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link() {
+    use crate::units::{goals, step::UnitStep};
+    let mut w = crate::World::new();
+    let goal = w.goals_mut().alloc(GOAL_UNLOAD_TRANSPORT, false, 0).to_raw();
+    let (owner, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (other, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for id in [owner, other] {
+        goals::resize_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+    }
+    let source = w.units_mut().get_mut(other).unwrap();
+    source.owned_goal_queue_mut(0).unwrap().goals = vec![goal, 0];
+    source.complex.mHomeBase = Some(other);
+    source.complex.mContainer = Some(other);
+    let holders = w.units().holders(other).unwrap();
+    {
+        let mut records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
+        assert!(records.shared_queue(0));
+        assert_eq!(records.goal(0, 0), Some((goal, true)));
+        assert_eq!(records.goal(0, 1), Some((0, false)));
+        assert_eq!(records.goal(0, 2), None);
+        records.copy(CopyStep::Production);
+        assert_eq!(records.retain(Query::HomeBase), src);
+        records.copy(CopyStep::Container);
+        assert_eq!(records.retain(Query::Container), src);
+    }
+    assert_eq!(w.units().holders(other), Some(holders + 2));
+    let _ = w.units_mut().get_mut(other).unwrap().pop_owned_goal_queue();
+    let records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
+    assert!(!records.shared_queue(0));
+    assert_eq!(records.goal(0, 0), None);
 }

@@ -523,8 +523,12 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
 
 /// Copy only the fixed-size goal bodies needed after a World borrow.
 /// Manifest lists and exploration sets stay with the arena.
+#[derive(Default)]
 pub(super) enum BodySnapshot {
+    #[default]
     Other,
+    Heal([u32; 3]),
+    Explore(crate::units::explore::Search),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Gather(crate::units::gather::Gather),
@@ -533,7 +537,8 @@ pub(super) enum BodySnapshot {
 }
 
 impl BodySnapshot {
-    fn from_state(state: &crate::world::GoalKind) -> Self {
+    #[inline]
+    pub(super) fn from_state(state: &crate::world::GoalKind) -> Self {
         use crate::world::GoalKind;
         match state {
             GoalKind::Build(b) => Self::Build(*b),
@@ -541,13 +546,10 @@ impl BodySnapshot {
             GoalKind::Gather(g) => Self::Gather(*g),
             GoalKind::Patrol(p) => Self::Patrol(*p),
             GoalKind::Location(l) => Self::Location(*l),
+            GoalKind::Heal(h) => Self::Heal(h.location),
+            GoalKind::Explore(e) => Self::Explore(e.into()),
             _ => Self::Other,
         }
-    }
-
-    /// Operations crossing a callback must obtain the current generation again.
-    pub(super) fn read(goal: u64) -> Self {
-        goal_obj::with_goals(|goals| goals.kind_state(goal).map_or(Self::Other, Self::from_state))
     }
 }
 

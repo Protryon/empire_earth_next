@@ -26,6 +26,8 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 #[derive(Clone, Copy)]
 pub enum UnitKey {
     Handle(u64),
+    /// Resolve the parent and follow its generational link in the same arena.
+    ComplexOf(u64),
     Id(UnitId),
     SavedOrLegacy(SavedUnitId),
 }
@@ -53,6 +55,7 @@ impl UnitKey {
         let units = world.units();
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
                 if let Some(id) = units.id_by_saved(saved) {

@@ -57,7 +57,7 @@ pub(super) const EMPTY: Cast =
 
 fn get(goal: u64) -> Cast {
     use crate::units::rust_goal::BodySnapshot;
-    match BodySnapshot::read(goal) {
+    match crate::units::goal_obj::GoalOrder::read(goal).body {
         BodySnapshot::Calamity(state) => state,
         _ => EMPTY,
     }

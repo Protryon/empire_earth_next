@@ -33,9 +33,10 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
-use super::records::dop;
+use super::records::{dop, read_unit, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
+use ee_sim::ids::UnitId;
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -1012,8 +1013,8 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
     }
     super::media_load(source, true);
     let frame = fill_frame(info);
-    let filled = ee_sim::world::game_hooks::with_world(|sim_world| {
-        let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
+    let filled = read_unit(UnitKey::Id(candidate.id), |sim_world, record| {
+        let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
         if candidate.tree {
             let mut transformation = GeTransformation::default();
             let selected = fill_object_fields(
@@ -1024,7 +1025,7 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
                 &mut transformation,
                 &mut GameFill(sim_world),
             );
-            return Filled::Tree { selected, transformation };
+            return Some(Filled::Tree { selected, transformation });
         }
         let cls = view.class_in(sim_world).expect("a unit's class");
         let list_u = list_unit_at(out);
@@ -1034,16 +1035,28 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
         let head = core::ptr::from_mut(&mut list_u.head);
         let mut r = ee_render::gfx::fill::EeGfxFillUnitResult::default();
         exec_ro(RoCmd::FillUnitFields(sim_world, view, head, &frame, &mut r));
+        // A normal complex unit is its own physical model. Keep the
+        // original draw target for circles even if a callback changed links.
         let circle_draw = r.circle.then(|| {
-            let loc = sim_world.units().get_by_handle(complex as u64).expect("complex unit").physical_model.location;
-            let stats = ee_sim::ids::StatsHandle::opt_raw(view.unit_fields().mStats);
-            (loc, stats)
+            let owner = if complex == unit {
+                record
+            } else {
+                sim_world.units().get_by_handle(complex as u64).expect("complex unit")
+            };
+            (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
         });
-        let is_foundation =
-            complex != 0 && view.complex_unit_in(sim_world).is_some_and(|c| c.complex_fields().mIsFoundation);
+        let is_foundation = complex != 0
+            && record.unit.mComplexUnit.is_some_and(|id| {
+                if id == candidate.id {
+                    record.complex.mIsFoundation
+                } else {
+                    sim_world.units().get(id).is_some_and(|u| u.complex.mIsFoundation)
+                }
+            });
 
-        Filled::Unit { fighting: r.fighting, circle_draw, is_foundation }
-    });
+        Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
+    })
+    .expect("a live render candidate");
     match filled {
         Filled::Tree { selected, transformation } => {
             if selected {
@@ -1084,23 +1097,29 @@ fn tile_has_tree(tile: P) -> bool {
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
 /// cannot see, when the pool has room and the model is in the view.
-fn fill_doppelganger_object(d: ee_sim::ids::DoppelgangerId, out: P, x: i32, y: i32, info: &FrameInfo) {
-    let unit = crate::gamecpp::records::dop::unit(d);
-    let class = crate::gamecpp::records::unit_class(unit);
-    let scale = crate::gamecpp::records::uc(class).mScale;
+fn fill_doppelganger_object(
+    d: ee_sim::ids::DoppelgangerId,
+    image: &dop::Image,
+    out: P,
+    x: i32,
+    y: i32,
+    info: &FrameInfo,
+) {
+    let unit = image.object.base.mUnit.raw();
+    let class = image.class.expect("live image class");
+    let scale = class.scale;
     let id = super::unit_id(unit) as i32;
-    let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
+    let size = class.tile_size;
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
-    let model =
-        ee_render::gfx::effect_reads::Gobj(dop::model(d)).model(crate::gamecpp::records::dop::animation(d) as usize);
+    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
-    let maximum = super::records::stats(dop::upgrade(d)).mMaxHitPoints;
-    let hit_points = crate::gamecpp::records::dop::hit_points(d);
-    let object = dop::model(d);
+    let maximum = image.maximum.expect("live image upgrade");
+    let hit_points = image.object.hit_points();
+    let object = image.model;
     {
         let head = fill_object_at(out);
         head.location = [place.0, place.1, z];
@@ -1115,10 +1134,10 @@ fn fill_doppelganger_object(d: ee_sim::ids::DoppelgangerId, out: P, x: i32, y: i
     let shadowed =
         !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 - 1, y as i64 - 1], &[]) as usize)
             || !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 + 1, y as i64 + 1], &[]) as usize);
-    let (shadow_scale, f1c) =
-        if shadowed { (super::records::uc(class).mShadowScale, super::records::uc(class).mL170) } else { (0.0, 0.0) };
-    let index = i64::from(crate::gamecpp::records::dop::animation(d)) as u32;
-    let frame = crate::gamecpp::records::dop::frame(d) as u32;
+    let (shadow_scale, f1c) = if shadowed { (class.shadow, class.ff4) } else { (0.0, 0.0) };
+    let image = dop::image(d);
+    let index = image.animation() as u32;
+    let frame = image.frame();
     let frames = super::gfxops_direct::gobj_frame_count(object, index as usize);
     {
         let head = fill_object_at(out);
@@ -1147,51 +1166,57 @@ fn fill_doppelganger_object(d: ee_sim::ids::DoppelgangerId, out: P, x: i32, y: i
 /// see, when the pool has room and the model is in the view: the remembered location (or the tile's centre on the
 /// ground), the class's orientation flag and the model; the render unit's fields, the ground height (0 over water) and
 /// the build progress scale.
-fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i32, y: i32, info: &FrameInfo) {
-    let unit = crate::gamecpp::records::dop::unit(d);
-    let class = crate::gamecpp::records::unit_class(unit);
-    let scale = dop::scale(d);
+fn fill_doppelganger_unit(
+    d: ee_sim::ids::DoppelgangerId,
+    image: &dop::Image,
+    out: P,
+    map: i64,
+    x: i32,
+    y: i32,
+    info: &FrameInfo,
+) {
+    let unit = image.object.base.mUnit.raw();
+    let class = image.class.expect("live image class");
+    let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
     let mut t = GeTransformation::default();
-    if crate::gamecpp::records::dop::is_complex(d) {
-        crate::gamecpp::records::dop::transformation(d, &mut t);
+    if let Some(c) = image.object.complex_fields() {
+        t = c.mTransformation;
     } else {
         t = GeTransformation::IDENTITY;
-        let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32 as f32;
+        let size = class.tile_size as f32;
         let px = size * 0.5 + x as f32;
         let py = size * 0.5 + y as f32;
         let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
         set_position(&mut t, px, py, pz);
     }
-    if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
+    if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
+    if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model =
-        ee_render::gfx::effect_reads::Gobj(dop::model(d)).model(crate::gamecpp::records::dop::animation(d) as usize);
+    let model = ee_render::gfx::effect_reads::Gobj(image.model).model(image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
-    let foundation = crate::gamecpp::records::dop::is_foundation(d);
-    let shadow_scale = if !foundation { super::records::uc(class).mShadowScale } else { 0.0 };
-    let ff4 = super::records::uc(class).mL170;
+    let foundation = image.object.complex_fields().is_some_and(|c| c.mIsFoundation);
+    let shadow_scale = if !foundation { class.shadow } else { 0.0 };
+    let ff4 = class.ff4;
     {
-        let uc = crate::gamecpp::records::uc(class);
         let u = list_unit_at(out);
-        u.head.info = class as u64;
-        u.head.category = (uc.mCategory as i64) as i32;
-        u.head.unit_class_index = uc.mUnitType as i32 as u32;
-        u.head.l118 = (uc.mFamily as i64) as i32;
+        u.head.info = class.handle as u64;
+        u.head.category = class.category as i32;
+        u.head.unit_class_index = class.kind;
+        u.head.l118 = class.family as i32;
         u.head.shadow_scale = shadow_scale;
         u.head.ff4 = ff4;
-        u.inner_collision_sphere = uc.mInnerCollisionSphere;
-        u.class_scale = uc.mScale;
-        u.air = (uc.mDomains & 1) != 0;
+        u.inner_collision_sphere = class.collision;
+        u.class_scale = class.scale;
+        u.air = class.air;
         u.set_name(&[]);
     }
-    let player_color = player_color(dop::player(d));
-    let source = dop::model(d);
+    let player_color = player_color(image.owner);
+    let source = image.model;
     {
         let head = &mut list_unit_at(out).head;
         head.source2 = 0;
@@ -1201,13 +1226,13 @@ fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i
         head.opacity = 1.0;
         head.is_tinted = false;
         head.has_sub_model_offset = false;
-        head.grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
+        head.grid_size = class.tile_size;
         head.is_fogged = true;
         head.source = source as u64;
     }
-    if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) > 1 {
+    if !image.object.is_built() && image.object.hit_points() > 1 {
         let player_id = list_unit_at(out).head.player_id;
-        let source2 = scaffolding_model(class, player_id as usize);
+        let source2 = scaffolding_model(class.handle, player_id as usize);
         list_unit_at(out).head.source2 = source2 as u64;
         if source2 != 0 {
             super::media_load(source2, true);
@@ -1216,13 +1241,14 @@ fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i
     super::media_load(source, true);
     let water = super::rast::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
-    if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) != 1 {
-        let maximum = super::records::stats(dop::upgrade(d)).mMaxHitPoints;
-        let hit_points = crate::gamecpp::records::dop::hit_points(d);
+    let image = dop::image(d);
+    if !image.object.is_built() && image.object.hit_points() != 1 {
+        let maximum = image.maximum.expect("live image upgrade");
+        let hit_points = image.object.hit_points();
         t.scale(1.0, 1.0, hit_points as f32 / maximum as f32);
     }
-    let frame = crate::gamecpp::records::dop::frame(d) as u32;
-    let animation = i64::from(crate::gamecpp::records::dop::animation(d)) as i32;
+    let frame = image.frame();
+    let animation = image.animation();
     {
         let head = &mut list_unit_at(out).head;
         head.transformation = t;
@@ -1333,25 +1359,40 @@ impl DrawnHost for DrawnAsk<'_> {
 }
 
 /// Follow each link only after the previous part's visibility and fill calls.
+#[derive(Clone, Copy)]
 enum Part {
     Outer(P),
-    After(P),
+    After(UnitId),
 }
 
 impl Part {
-    fn resolve(self, units: &ee_sim::world::unit::Units) -> Option<P> {
+    fn anchor(self) -> UnitKey {
         match self {
-            Self::Outer(unit) => Some(super::records::outer_part_in(units, unit)),
-            Self::After(unit) => {
-                let cx = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-                let next = units.get(cx)?.complex.mNextPart?;
-                units.handle_of(next).map(|handle| handle as P)
-            }
+            Self::Outer(unit) => UnitKey::Handle(unit),
+            Self::After(id) => UnitKey::Id(id),
         }
+    }
+
+    fn resolve<'a>(
+        self,
+        world: &'a ee_sim::World,
+        anchor: &ee_sim::world::unit::Unit,
+    ) -> Option<ee_sim::world::UnitView<'a>> {
+        let units = world.units();
+        let cx = anchor.unit.mComplexUnit;
+        let id = match self {
+            Self::Outer(_) => match cx {
+                Some(complex) => super::records::outer_carrier(units, complex),
+                None => units.id_of_handle(anchor.as_handle())?,
+            },
+            Self::After(_) => units.get(cx?)?.complex.mNextPart?,
+        };
+        ee_sim::world::UnitView::from_world_id(world, id)
     }
 }
 
 struct DrawnUnit {
+    id: UnitId,
     unit: P,
     scale: f32,
     tree: bool,
@@ -1363,9 +1404,8 @@ struct DrawnUnit {
 /// A unit whose footprint spans several tiles counts once (`drawn`).
 fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
-    let (unit, facts, complex, physical) = crate::sim_world::with_world(|w| {
-        let unit = part.resolve(w.units())?;
-        let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
+    let (id, unit, facts, complex, physical) = read_unit(part.anchor(), |w, anchor| {
+        let u = part.resolve(w, anchor)?;
         let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
         let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
         let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
@@ -1380,11 +1420,11 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
             };
             (placed, pm.built_volumes)
         });
-        Some((unit, facts, complex, physical))
+        Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
     })?;
     let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
     let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask) && !super::picker::contains(facts.id as u32);
-    Some(DrawnUnit { unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
+    Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
@@ -1474,8 +1514,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             for first in super::map::tile_units(tile) {
                 let mut part = Part::Outer(first);
                 while let Some(candidate) = drawn_unit(part, tile, &mut drawn, player, free_camera) {
-                    let unit = candidate.unit;
-                    part = Part::After(unit);
+                    part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex != 0 {
                             count += 1.0;
@@ -1486,34 +1525,22 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             }
             if !super::map::tile_seen_by(tile, player) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
-                    if crate::gamecpp::records::dop::viewer(d) != player {
+                    let image = dop::image(d);
+                    if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
-                    let unit = crate::gamecpp::records::dop::unit(d);
-                    let (foundation, large, tree, obstacle) =
-                        super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
-                            let class = &world.class(u.unit.mUnitClass?)?.fields;
-                            let foundation = u.rts.mTileNode.is_some()
-                                && u.unit
-                                    .mComplexUnit
-                                    .and_then(|id| world.units().get(id))
-                                    .is_some_and(|cx| cx.complex.mIsFoundation);
-                            Some((foundation, class.mTileSize > 1, class.mIsTree, class.mIsObstacle))
-                        })
-                        .expect("live remembered unit");
-                    if foundation && dop::player(d) != player {
-                        continue;
-                    }
+                    let class = image.class.expect("live remembered unit");
+                    let (large, tree, obstacle) = (class.tile_size > 1, class.tree, class.obstacle);
                     if large && !doppelgangers.insert(d) {
                         continue;
                     }
                     if !tree {
                         let out = unit_at(unit_count() as usize) as P;
                         let map = i64::from(obstacle);
-                        fill_doppelganger_unit(d, out, map, x, y, &info);
+                        fill_doppelganger_unit(d, &image, out, map, x, y, &info);
                     } else {
                         let out = object_at(object_count() as usize) as P;
-                        fill_doppelganger_object(d, out, x, y, &info);
+                        fill_doppelganger_object(d, &image, out, x, y, &info);
                     }
                 }
             }
@@ -1671,9 +1698,10 @@ mod tests {
 
     #[test]
     fn multipart_walk_starts_at_the_carrier_and_checks_each_link_generation() {
-        use ee_sim::world::unit::{Unit, Units};
-        let mut units = Units::new();
-        let (carrier, h) = units.insert(Box::new(Unit::new(true)), false);
+        use ee_sim::world::unit::Unit;
+        let mut world = ee_sim::World::new();
+        let units = world.units_mut();
+        let (carrier, _) = units.insert(Box::new(Unit::new(true)), false);
         let (part, p) = units.insert(Box::new(Unit::new(true)), false);
         let cx = units.get_mut(carrier).unwrap();
         cx.unit.mComplexUnit = Some(carrier);
@@ -1681,13 +1709,18 @@ mod tests {
         let tail = units.get_mut(part).unwrap();
         tail.unit.mComplexUnit = Some(part);
         tail.complex.mPreviousPart = Some(carrier);
-        assert_eq!(Part::Outer(p as P).resolve(&units), Some(h as P));
-        assert_eq!(Part::After(h as P).resolve(&units), Some(p as P));
-        assert_eq!(Part::After(p as P).resolve(&units), None);
-        units.remove(part).unwrap();
-        let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
+        let resolve = |world: &ee_sim::World, step: Part| step.resolve(world, step.anchor().resolve(world)?)?.unit_id();
+        assert_eq!(resolve(&world, Part::Outer(p as P)), Some(carrier));
+        assert_eq!(resolve(&world, Part::After(carrier)), Some(part));
+        assert_eq!(resolve(&world, Part::After(part)), None);
+        world.units_mut().remove(part).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_ne!(replacement, part);
-        assert_eq!(Part::After(h as P).resolve(&units), None);
+        assert_eq!(resolve(&world, Part::After(carrier)), None);
+        assert_eq!(resolve(&world, Part::After(part)), None);
+        let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        assert_eq!(resolve(&world, Part::Outer(handle as P)), Some(simple));
+        assert_eq!(resolve(&world, Part::After(simple)), None);
     }
 
     #[test]
