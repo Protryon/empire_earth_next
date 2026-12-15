@@ -202,7 +202,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
-    crate::world::game_hooks::is_world_units_head(link)
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.

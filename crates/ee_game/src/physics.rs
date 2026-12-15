@@ -941,7 +941,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     }
     use crate::gamecpp::records::{read_unit, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
-    let mut next = read_unit(UnitKey::Handle(crate::gamecpp::records::world_units_first()), UnitDump::first);
+    let mut next = read_unit(UnitKey::FirstPlaced, UnitDump::first);
     while let Some(report) = next {
         let id = report.id();
         let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);

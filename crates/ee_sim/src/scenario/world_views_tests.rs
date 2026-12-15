@@ -307,6 +307,7 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
         civ.mAvailablePoints = 13;
         civ.mMaxPoints = 27;
+        world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
         unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
         unit.push_owned_goal_queue(Box::default());
@@ -319,7 +320,8 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     let state = capture_player(player, 0);
     assert_eq!((state.available, state.maximum), (13, 27));
     assert_eq!(capture_player(0, 0).maximum, 0);
-    assert_eq!(capture_next_unit(soldier), f.tree_addr as u64);
+    assert_eq!(capture_placed_after(None), soldier);
+    assert_eq!(capture_placed_after(Some(soldier)), f.tree_addr as u64);
     let queues = read_unit(soldier, capture_queues).unwrap();
     assert_eq!(queues, [vec![], vec![0, 99]]);
     assert_eq!(queues[1].get(2), None);

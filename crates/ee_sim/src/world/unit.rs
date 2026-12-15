@@ -755,6 +755,11 @@ impl Units {
         id.and_then(|id| self.handle_of(id)).unwrap_or(0)
     }
 
+    /// The first live unit of the x-sorted placement chain.
+    pub fn first_placed(&self) -> Option<&Unit> {
+        self.get(self.chain_first?)
+    }
+
     /// Looks up a unit by transitional `u64` handle.
     #[inline]
     pub fn get_by_handle(&self, handle: u64) -> Option<&Unit> {
