@@ -46,9 +46,9 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
 
 /// Keep raw name bytes for the selector models.
 pub(crate) fn scenario_names(kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
-    use ee_sim::scenario::lists::{names, LiveLists};
+    use ee_sim::scenario::lists::names;
     let manager = current_manager().expect("live manager");
-    names(&mut LiveLists::new(manager), kind)
+    names(manager, kind)
 }
 
 pub(crate) fn display_names(kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
