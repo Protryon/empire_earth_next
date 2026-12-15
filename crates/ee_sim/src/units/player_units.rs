@@ -25,6 +25,8 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
 use crate::units::player::{trunc_long, EeUnitsPlayerFields, Player, PlayerHost};

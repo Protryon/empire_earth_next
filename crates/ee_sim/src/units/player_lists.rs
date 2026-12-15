@@ -15,6 +15,8 @@
 
 #![allow(non_snake_case)]
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
 use crate::units::save_prim::SaveIo;
