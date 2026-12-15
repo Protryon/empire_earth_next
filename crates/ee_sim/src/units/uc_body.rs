@@ -439,14 +439,11 @@ pub struct PlacementWorld {
 pub trait UcHost {
     fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
         // Graphics lookups can re-enter the simulation. Copy the clock inputs first.
-        let snapshot = crate::units::rec::with_world_unit(unit, |w, u| {
-            let tick = crate::world::WorldView::from_world(w)?.tick_ms() as u32;
-            crate::units::uc_anim::AnimationSnapshot::read(w, u, class, tick)
-        })??;
-        crate::units::rec::with_graphic_fields(snapshot.model, |g| snapshot.input(g))
+        let snapshot = crate::units::uc_anim::AnimationSnapshot::sample(class, unit);
+        crate::units::rec::with_graphic_fields(snapshot.model?, |g| snapshot.input(g))
     }
-    fn animation_time(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAnimationTime).unwrap_or_default()
+    fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         crate::units::rec::with_read(|t| {
@@ -454,23 +451,27 @@ pub trait UcHost {
         })
         .unwrap_or_default()
     }
-    fn animation_speeds(&mut self, class: u64, unit: u64) -> (f32, f32, f32) {
-        crate::world::game_hooks::with_world(|w| {
-            let yaw = crate::units::rec::unit_in(w, unit).map_or(0.0, |u| u.complex.mAngularVelocity.yaw);
-            let Some(k) = w.unit_classes().by_handle(class) else { return (0.0, yaw, 0.0) };
-            (k.fields.mMaxVelocity, yaw, k.fields.mMaxAngularVelocity)
-        })
-    }
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn time_of_day(&mut self) -> f32 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map(|w| w.fields().get().mTimeOfDay))
-            .unwrap_or_default()
-    }
-    fn in_snow(&mut self, unit: u64) -> bool {
-        let Some(tile) = crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]) else { return false };
-        crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_anim::BreathWeather;
+            let weather = crate::units::step::UnitStep::live(unit, |step| {
+                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+                step.breath_weather(time)
+            });
+            match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => {
+                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+                }
+                BreathWeather::MissingUnit => false,
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected horse weather check {unit}")
     }
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]
@@ -609,8 +610,11 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
     }
-    fn special_attack(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
+    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
+        #[cfg(not(test))]
+        return super::step::UnitStep::live(unit, |step| step.shot(class));
+        #[cfg(test)]
+        panic!("unexpected shot {class} {unit}")
     }
     fn weapon_tag(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
@@ -735,17 +739,11 @@ pub trait UcHost {
             panic!("unexpected closest_launch_tile {point:?}")
         }
     }
-    fn flaming_class(&mut self) -> u64 {
+    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
         #[cfg(not(test))]
-        {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let ty = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
-            crate::units::uc_host_fwd::class_at(ty as i32 as usize)
-        }
+        return super::step::UnitStep::live(unit, |step| step.special_shot(flaming));
         #[cfg(test)]
-        {
-            panic!("unexpected flaming_class ")
-        }
+        panic!("unexpected special shot check {unit} {flaming}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -1428,26 +1426,22 @@ pub trait UcHost {
         panic!("unexpected panel check on {unit}");
     }
 
-    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
-        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            Some(crate::combat::EeCombatRegenerateIn {
-                timer: u.complex.mRegenerationTimer,
-                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
-                hit_points: u.unit.mHitPoints,
-                regeneration: stats.fields.mRegeneration,
-                max_hit_points: stats.fields.mMaxHitPoints,
-                interval: 0,
-            })
-        })
-        .flatten()
-        .unwrap_or_default();
-        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-        input
-    }
-
-    fn healing_points(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_stats(unit, |stats| stats.mHealingPoints).unwrap_or_default()
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        #[cfg(not(test))]
+        {
+            let mut input = crate::units::step::UnitStep::live(unit, |step| {
+                let world = crate::world::WorldView::from_world(step.world);
+                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                    return None;
+                }
+                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                step.regeneration(garrison, tick_ms)
+            })?;
+            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+            Some(input)
+        }
+        #[cfg(test)]
+        panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
     /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.

@@ -42,7 +42,7 @@ pub(crate) fn notice_foreign(player: u64, unit: u64) {
     let owner = crate::units::cu_fwd_view::owner(unit);
     let non_gaia = crate::units::rec::with_player(owner, |p| p.id() != 0).unwrap_or(false);
     if non_gaia {
-        crate::units::rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if p.saved.mCombatState == 0 {
                 p.saved.mCombatState = 1;
             }
@@ -53,15 +53,6 @@ pub(crate) fn notice_foreign(player: u64, unit: u64) {
 /// `EEDamageFactor(row, column)`
 pub(super) fn damage_factor(row: i32, column: i32) -> f32 {
     crate::combat::damage_table::ee_combat_damage_factor(row, column)
-}
-
-/// `goal` when it is a goal of `kind` (the C++ `EERustGoalCast`), else 0
-pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
-    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
-        goal
-    } else {
-        0
-    }
 }
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`

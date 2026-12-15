@@ -82,7 +82,19 @@ impl World {
     }
 }
 
+struct TestLayout(usize);
+impl PathLayout for TestLayout {
+    fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]> {
+        (0..self.0).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
+    }
+}
+
 impl GroupRecords for World {
+    type Layout<'a> = TestLayout;
+    fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
+        TestLayout(units.len())
+    }
+
     fn class_count(&self) -> u64 {
         2
     }
@@ -136,13 +148,6 @@ impl GroupHost for World {
         if let Some(u) = self.units.get_mut(&unit) {
             u.active_group = group;
         }
-    }
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
-    }
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
-        self.set_formation_center(formation, center);
-        (0..units.len()).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -875,8 +880,20 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.hot_keys[slot] = group;
     }
-    fn set_executing_local(&mut self, local: bool) {
-        self.log.push(format!("body executing_local 0x0 {} 0", i64::from(local)));
+    fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
+        let (unit, group) = (self.viewed, self.selections[0]);
+        if unit != 0 {
+            self.retain_view(unit);
+        }
+        self.set_active(player, self.selections[1]);
+        self.log.push("body executing_local 0x0 1 0".to_owned());
+        (unit, group)
+    }
+    fn end_selection_message(&mut self, player: u64, group: u64) -> u64 {
+        self.log.push("body executing_local 0x0 0 0".to_owned());
+        self.set_selected(player, self.selections[0]);
+        self.set_active(player, group);
+        self.viewed
     }
     fn selected_viewed(&mut self, _player: u64) -> u64 {
         self.log.push("body selected_viewed 0x0 0 0".to_owned());

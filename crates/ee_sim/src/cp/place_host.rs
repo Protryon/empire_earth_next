@@ -260,13 +260,15 @@ pub trait PlaceHost {
     /// `gWorld.GetUnit(id)`
     fn world_unit(&mut self, id: u32) -> u64;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
-    /// `a->DistanceSquaredToUnit(b)` (complex unit `a`)
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32;
+    /// Compare the drop site against the centre's stored unit ids.
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
     /// `EEUnitClassCount()`, `gUnitClassTable[class] != NULL`, its `GetTileSize()`, `mTerrainTypes[terrain]`
     fn class_count(&mut self) -> u32;
     fn class_exists(&mut self, class: i32) -> bool;
     fn class_tile_size(&mut self, class: i32) -> i32;
-    fn class_terrain(&mut self, class: i32, terrain: i32) -> bool;
+    fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
+    /// No placement callbacks can intervene during this footprint scan.
+    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
     /// `gUnitClassTable[class]->GetTechnology()`
     fn class_technology(&mut self, class: i32) -> i32;
 
@@ -278,8 +280,6 @@ pub trait PlaceHost {
     fn map_flags(&mut self) -> Option<u32>;
     /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
     fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
-    /// `GetTile(x, y)`'s `mTerrainType` (None: no tile)
-    fn map_tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
     fn tile_free(&mut self, t: Tile) -> Option<bool>;
     fn is_edge(&mut self, t: Tile) -> bool;

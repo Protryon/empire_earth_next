@@ -3,7 +3,7 @@
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
 use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
-use crate::units::obj_fields::doppelganger_id;
+use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoint;
 use crate::world::unit_class_fields::GraphicObjectHandle;
@@ -154,40 +154,45 @@ pub(super) enum Appearance {
 
 /// Resolve the observed unit and the destination generation again after the model
 /// lookup. Only a surviving image acquires a reference to the returned graphic.
-pub(super) fn observe(
-    world: &mut World,
-    target: u64,
-    unit: u64,
-    model: GraphicObjectHandle,
-    appearance: Appearance,
-) -> Option<GraphicObjectHandle> {
-    let id = doppelganger_id(target)?;
-    let mut view = world.doppelganger(id)?.complex;
-    view.mModel = model;
-    match appearance {
-        Appearance::Complex(source) => {
-            let u = rec::unit_in(world, source);
-            view.mFrame = u.map_or(0, |u| u.physical_model.frame);
-            view.mAnimation = u.map_or(0, |u| u.complex.mAnimation);
-            if u.is_some_and(|u| u.complex.mIsBuilt) {
-                view.mPackedHitPoints |= i32::MIN;
+pub(super) struct Observation {
+    pub unit: u64,
+    pub model: GraphicObjectHandle,
+    pub appearance: Appearance,
+}
+
+impl RecordUpdate for Observation {
+    type Output = Option<GraphicObjectHandle>;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+        let Self { unit, model, appearance } = self;
+        let id = doppelganger_id(target)?;
+        let mut view = world.doppelganger(id)?.complex;
+        view.mModel = model;
+        match appearance {
+            Appearance::Complex(source) => {
+                let u = rec::unit_in(world, source);
+                view.mFrame = u.map_or(0, |u| u.physical_model.frame);
+                view.mAnimation = u.map_or(0, |u| u.complex.mAnimation);
+                if u.is_some_and(|u| u.complex.mIsBuilt) {
+                    view.mPackedHitPoints |= i32::MIN;
+                }
+                view.mTransformation = u.map(|u| u.physical_model.location).unwrap_or_default();
+                view.mScale = u.map_or(0., |u| u.physical_model.scale);
+                view.mIsFoundation = u.is_some_and(|u| {
+                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+                });
             }
-            view.mTransformation = u.map(|u| u.physical_model.location).unwrap_or_default();
-            view.mScale = u.map_or(0., |u| u.physical_model.scale);
-            view.mIsFoundation = u.is_some_and(|u| {
-                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
-            });
-        }
-        Appearance::Simple { scale, position } => {
-            crate::units::dop_file::place_simple(&mut view, scale);
-            for (row, v) in view.mTransformation.m.iter_mut().zip(position) {
-                row[3] = v;
+            Appearance::Simple { scale, position } => {
+                crate::units::dop_file::place_simple(&mut view, scale);
+                for (row, v) in view.mTransformation.m.iter_mut().zip(position) {
+                    row[3] = v;
+                }
             }
         }
+        (view.mTileX, view.mTileY) =
+            rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+        world.doppelganger_mut(id)?.complex = view;
+        Some(view.mModel)
     }
-    (view.mTileX, view.mTileY) = rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-    world.doppelganger_mut(id)?.complex = view;
-    Some(view.mModel)
 }
 
 /// A legacy foundation's media must be unloaded after releasing the arena.
@@ -219,49 +224,73 @@ fn finish_fractions(world: &mut World, unit: u64, legacy: bool) -> Option<Founda
     Some(FoundationMedia { player: rec::player_handle_in(world, owner), kind })
 }
 
+/// The replacement for a complex image's model record. A copy may name
+/// the destination itself, so snapshot the source before mutating the target.
+pub(super) enum ModelView {
+    Copy(u64),
+    Decoded(EeUnitsComplexDopFields),
+    Unloaded,
+}
+
 pub(super) enum RecordEdit {
     Unit(UnitEdit),
-    PackAmount { source: u64, resource: bool },
-    CopyView(u64),
+    PackAmount(u64),
+    Model(ModelView),
     FinishFractions { legacy: bool },
     LauncherClass(u32),
     Scale { saved: f32, scenario: bool },
     ClassDeletability,
 }
 
-impl RecordEdit {
-    /// Shared commit point for live loads and repairs. Resolve links and change
-    /// the target under one borrow, after all technology and goal callbacks.
-    #[cfg(not(test))]
-    pub(super) fn commit(self, target: u64) -> Option<FoundationMedia> {
+/// A repair phase owns its inputs and returns only data independent of the
+/// borrowed arena. Media and goal calls belong between phases.
+pub(super) trait RecordUpdate: Sized {
+    type Output;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output;
+    fn commit(self, target: u64) -> Self::Output {
         crate::world::game_hooks::with_world_mut(|world| self.apply(world, target))
     }
+}
 
-    pub(super) fn apply(self, world: &mut World, target: u64) -> Option<FoundationMedia> {
+impl RecordUpdate for RecordEdit {
+    type Output = Option<FoundationMedia>;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output {
         match self {
             Self::Unit(edit) => {
                 if let Some(u) = rec::unit_mut_in(world, target) {
                     edit.apply(u);
                 }
             }
-            Self::PackAmount { source, resource } => {
-                let u = rec::unit_in(world, source);
-                let amount = if resource {
-                    u.map_or(0, |v| v.unit.mResourceAmount) | i32::MIN
-                } else {
-                    u.map_or(0, |v| v.unit.mHitPoints)
-                };
+            Self::PackAmount(source) => {
+                let amount = rec::unit_in(world, source).map_or(0, |u| {
+                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                    if class.is_some_and(|c| {
+                        c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32
+                    }) {
+                        u.unit.mResourceAmount | i32::MIN
+                    } else {
+                        u.unit.mHitPoints
+                    }
+                });
                 if let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) {
                     d.complex.mPackedHitPoints = amount;
                 }
             }
-            Self::CopyView(source) => {
-                let view = doppelganger_id(source).and_then(|id| world.doppelganger(id)).map(|d| d.complex);
-                if let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) {
-                    d.complex = view.unwrap_or_else(|| crate::units::obj_fields::EeUnitsComplexDopFields {
-                        mTransformation: d.complex.mTransformation,
-                        ..Default::default()
-                    });
+            Self::Model(source) => {
+                let view = match source {
+                    ModelView::Copy(other) => {
+                        doppelganger_id(other).and_then(|id| world.doppelganger(id)).map(|d| d.complex)
+                    }
+                    ModelView::Decoded(fields) => Some(fields),
+                    ModelView::Unloaded => None,
+                };
+                let target = &mut world.doppelganger_mut(doppelganger_id(target)?)?.complex;
+                if let Some(view) = view {
+                    *target = view;
+                } else if matches!(source, ModelView::Unloaded) {
+                    target.reset();
+                } else {
+                    *target = EeUnitsComplexDopFields { mTransformation: target.mTransformation, ..Default::default() };
                 }
             }
             Self::FinishFractions { legacy } => return finish_fractions(world, target, legacy),
@@ -429,6 +458,27 @@ mod tests {
     }
 
     #[test]
+    fn loaded_model_tail_and_late_unload_respect_the_image_generation() {
+        let mut world = World::new();
+        let image = world.register_doppelganger(Default::default());
+        let mut tail = EeUnitsComplexDopFields { mFrame: 9, mTileX: 42, ..Default::default() };
+        tail.mTransformation.m[0][3] = 4.5;
+        RecordEdit::Model(ModelView::Decoded(tail)).apply(&mut world, image.to_raw());
+        assert_eq!(world.doppelganger(image).unwrap().complex, tail);
+        RecordEdit::Model(ModelView::Unloaded).apply(&mut world, image.to_raw());
+        let reset = &world.doppelganger(image).unwrap().complex;
+        assert_eq!((reset.mTileX, reset.mFrame), (-10000, 0));
+        assert_eq!(reset.mTransformation, tail.mTransformation);
+        world.remove_doppelganger(image).unwrap();
+        let replacement = world.register_doppelganger(Default::default());
+        let original = world.doppelganger(replacement).unwrap().complex;
+        for source in [ModelView::Decoded(tail), ModelView::Unloaded] {
+            RecordEdit::Model(source).apply(&mut world, image.to_raw());
+            assert_eq!(world.doppelganger(replacement).unwrap().complex, original);
+        }
+    }
+
+    #[test]
     fn doppelganger_copies_the_seen_unit_and_can_copy_its_own_transform() {
         let mut w = World::new();
         let mut u = Box::new(Unit::new(true));
@@ -442,23 +492,32 @@ mod tests {
         let (_, source) = w.units_mut().insert(u, false);
         let id = w.register_doppelganger(Default::default());
         let h = id.to_raw();
-        RecordEdit::PackAmount { source, resource: true }.apply(&mut w, h);
+        let cid = crate::ids::ClassId::new(3);
+        let mut cls = crate::world::unit_class::UnitClass::new();
+        cls.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
+        w.unit_classes_mut().insert(cid, cls);
+        rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = Some(cid);
+        RecordEdit::PackAmount(source).apply(&mut w, h);
         let model = GraphicObjectHandle::from_raw(37);
-        assert_eq!(observe(&mut w, h, source, model, Appearance::Complex(source)), Some(model));
+        assert_eq!(
+            Observation { unit: source, model, appearance: Appearance::Complex(source) }.apply(&mut w, h),
+            Some(model)
+        );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
         assert_eq!(d.mModel.raw(), 37);
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
-        RecordEdit::PackAmount { source, resource: false }.apply(&mut w, h);
+        rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = None;
+        RecordEdit::PackAmount(source).apply(&mut w, h);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
         (rts.mTileX, rts.mTileY) = (-10000, 8);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
-        assert_eq!(observe(&mut w, h, source, model, simple), Some(model));
-        RecordEdit::CopyView(h).apply(&mut w, h);
+        assert_eq!(Observation { unit: source, model, appearance: simple }.apply(&mut w, h), Some(model));
+        RecordEdit::Model(ModelView::Copy(h)).apply(&mut w, h);
         let other = w.register_doppelganger(Default::default());
-        RecordEdit::CopyView(h).apply(&mut w, other.to_raw());
+        RecordEdit::Model(ModelView::Copy(h)).apply(&mut w, other.to_raw());
         assert_eq!(w.doppelganger(other).unwrap().complex, w.doppelganger(id).unwrap().complex);
-        RecordEdit::CopyView(0).apply(&mut w, other.to_raw());
+        RecordEdit::Model(ModelView::Copy(0)).apply(&mut w, other.to_raw());
         assert_eq!(
             w.doppelganger(other).unwrap().complex.mTransformation,
             w.doppelganger(id).unwrap().complex.mTransformation
@@ -469,7 +528,7 @@ mod tests {
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1.0, 2.0, 3.0]);
         w.remove_doppelganger(id).unwrap();
         let replacement = w.register_doppelganger(Default::default());
-        assert_eq!(observe(&mut w, h, source, model, Appearance::Complex(source)), None);
+        assert_eq!(Observation { unit: source, model, appearance: Appearance::Complex(source) }.apply(&mut w, h), None);
         assert!(w.doppelganger(replacement).unwrap().complex.mModel.is_null());
     }
 

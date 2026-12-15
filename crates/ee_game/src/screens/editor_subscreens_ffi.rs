@@ -10,8 +10,12 @@ macro_rules! host {
         struct $name;
 
         impl SeplHost for $name {
+            fn technologies(&mut self, kept: &[i32]) -> Vec<(i32, Vec<u8>)> {
+                super::editor_sorted::technologies(kept, $cond)
+            }
+
             fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
-                ee_sim::units::uc_rest::scenario_unit_types()
+                ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().favorites()
             }
 
             fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
@@ -35,7 +39,7 @@ macro_rules! host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, call, i, f) {
                     return r;
                 }
-                crate::screens::editor_hosts::seet(op, call, i)
+                crate::screens::editor_hosts::seet(op, call)
             }
         }
     };

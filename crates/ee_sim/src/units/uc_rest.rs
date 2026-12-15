@@ -2,6 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
+use crate::ids::ClassId;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
@@ -14,22 +15,62 @@ pub struct ScenarioUnitType {
     pub domains: u8,
 }
 
-fn selectable_types(table: &crate::world::UnitClassTable) -> Vec<ScenarioUnitType> {
-    table
-        .sorted_types()
-        .iter()
-        .filter_map(|&id| {
-            let class = &table.get(id)?.fields;
-            class
-                .mIsScenarioSelectable
-                .then_some(ScenarioUnitType { unit_type: class.mUnitType as i32, domains: class.mDomains })
-        })
-        .collect()
+#[derive(Clone, Copy)]
+struct ScenarioClass {
+    name: i32,
+    category: u32,
+    selectable: Option<ScenarioUnitType>,
 }
 
-/// Snapshot the list before any UI callback or lookup of localized labels.
-pub fn scenario_unit_types() -> Vec<ScenarioUnitType> {
-    crate::world::game_hooks::with_world(|world| selectable_types(world.unit_classes()))
+/// The editor needs slot order for object filters, registered type order for favorites,
+/// and all names (including unselectable classes) for technology labels.
+pub struct ScenarioUnitCatalog {
+    slots: Vec<Option<ScenarioClass>>,
+    registered: Vec<ClassId>,
+}
+
+impl ScenarioUnitCatalog {
+    fn collect(table: &crate::world::UnitClassTable) -> Self {
+        let mut slots = vec![None; table.len()];
+        for (id, class) in table.iter() {
+            let f = &class.fields;
+            slots[id.index()] = Some(ScenarioClass {
+                name: f.mNameStringID,
+                category: f.mCategory,
+                selectable: f
+                    .mIsScenarioSelectable
+                    .then_some(ScenarioUnitType { unit_type: f.mUnitType as i32, domains: f.mDomains }),
+            });
+        }
+        Self { slots, registered: table.sorted_types().to_vec() }
+    }
+
+    pub fn class_name(&self, slot: i32) -> Option<i32> {
+        self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
+    }
+
+    pub fn favorites(&self) -> Vec<ScenarioUnitType> {
+        self.registered.iter().filter_map(|id| self.slots.get(id.index())?.as_ref()?.selectable).collect()
+    }
+
+    /// Class zero means "any class" even when the table has no slot zero.
+    pub fn objects(&self) -> Vec<(ClassId, Option<i32>)> {
+        const PROJECTILE: u32 = 9;
+        const MISSILE: u32 = 0xc;
+        let mut entries = vec![(ClassId::new(0), self.class_name(0))];
+        for (index, slot) in self.slots.iter().enumerate().skip(1) {
+            let Some(class) = slot else { continue };
+            if class.selectable.is_some() && !matches!(class.category, PROJECTILE | MISSILE) {
+                entries.push((ClassId::new(index as u16), Some(class.name)));
+            }
+        }
+        entries
+    }
+
+    /// No World borrow remains when the editor asks for localized resources.
+    pub fn snapshot() -> Self {
+        crate::world::game_hooks::with_world(|world| Self::collect(world.unit_classes()))
+    }
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;

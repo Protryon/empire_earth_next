@@ -6,11 +6,7 @@
 use ee_audio::sound::conductorobj;
 use ee_audio::sound::managerobj;
 
-use ee_sim::world::{PlayerView, WorldView};
-
-use crate::screens::game_view::{
-    EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_WORLD,
-};
+use crate::screens::game_view::{EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_WORLD};
 use crate::screens::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
 use crate::screens::menus_ffi::Form;
 
@@ -20,12 +16,7 @@ impl ViewHost for Form {
         let mut v = crate::screens::game_view_calls::view(&mut crate::screens::game_cpp::Ffi, group, arg);
         // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {
-            // The UI can already hold the frame lock. Reuse its access
-            // rather than acquiring a fresh world lock on this path.
-            let token = crate::gamecpp::records::world_read();
-            if let Some(world) = WorldView::global(&token) {
-                world_view(&token, &world, group, arg, &mut v);
-            }
+            super::hud_views::dispatch(|screen| screen.fill_game_view(group, arg, &mut v));
         }
         v
     }
@@ -69,38 +60,5 @@ impl ViewHost for Form {
     }
     fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
         crate::iced_ui::with_nav_model(crate::iced_ui::FORM_SPLASH, |m| m.set_bar_colour(control, colour));
-    }
-}
-
-/// The player of a view's argument (an index, or the current player; `EEScreensViewPlayer`): None past the 17
-/// slots, for an empty one, or for no current player.
-fn view_player<'t>(w: &WorldView<'t>, arg: u32) -> Option<PlayerView<'t>> {
-    // (`(unsigned long)gWorld.mCurrentPlayer`: -1 is past the slots)
-    let index = if arg == EE_SCREENS_VIEW_CURRENT { w.current_player_index() as u64 } else { arg as u64 };
-    if index < 17 {
-        w.player(index as usize)
-    } else {
-        None
-    }
-}
-
-/// The world group's and the player group's members the views hold, over the C++ fill's record.
-fn world_view(token: &ee_sim::world::WorldRead, w: &WorldView<'_>, group: u32, arg: u32, v: &mut EeScreensGameView) {
-    if group == EE_SCREENS_VIEW_WORLD {
-        v.ghosts = w.ghost_units_len() as u32;
-        v.has_player = view_player(w, EE_SCREENS_VIEW_CURRENT).is_some();
-        v.game_speed = w.game_speed();
-        v.cinematic = w.in_cinematic();
-        v.user_paused = w.user_paused();
-        v.players = w.num_players() as u32;
-        v.current = w.current_player_index() as i32;
-        v.teams_locked = w.teams_locked();
-        v.cheats = w.cheats_enabled();
-    } else if let Some(p) = view_player(w, arg) {
-        v.present = true;
-        v.observer = p.observer();
-        v.chat_type = p.player().saved.mChatType;
-        v.colour = p.color();
-        v.airport_selected = crate::screens::hud_views::airport_selected(token, p);
     }
 }

@@ -44,18 +44,20 @@ struct Counters {
 #[derive(Debug)]
 pub(crate) struct Stats {
     players: Box<[Counters]>,
+    losses: Vec<Losses>,
     next_hash: u32,
 }
 
 impl Default for Stats {
     fn default() -> Self {
-        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), next_hash: 0 }
+        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), losses: Vec::new(), next_hash: 0 }
     }
 }
 
 impl Stats {
     fn reset(&mut self) {
         self.players.fill(Counters::default());
+        self.losses.clear();
         self.next_hash = 0;
     }
 
@@ -83,11 +85,27 @@ fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
 pub fn ee_ai_new_game() {
-    crate::ai::ai_world_mut(|w| {
-        with_stats(&w.ai_session, Stats::reset);
-        w.ai_losses.clear();
-        super::reflex::new_game(w);
-    });
+    let session = crate::ai::ai_world(|w| w.ai_session.clone());
+    with_stats(&session, Stats::reset);
+    session.reflexes.reset();
+}
+
+pub(super) fn with_losses<R>(session: &Session, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
+    with_stats(session, |stats| {
+        let all = &mut stats.losses;
+        if all.len() < 64 {
+            all.resize_with(64, Losses::default);
+        }
+        let l = &mut all[id];
+        if now < l.time {
+            // a new game in the same process
+            l.hits.clear();
+            l.incidents.clear();
+            l.next_id = 0;
+        }
+        l.time = now;
+        f(l)
+    })
 }
 
 fn counters<R>(session: &Session, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
@@ -493,15 +511,34 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
         let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
+        // No orders are issued during this report. Read each store and
+        // resource position once instead of resolving every pair of handles.
+        let stores: Vec<_> = stores
+            .into_iter()
+            .map(|store| {
+                let takes = store.class().map_or(0, |class| class_resource(&class));
+                let [x, y, _] = store.location();
+                (takes, [x, y])
+            })
+            .collect();
         for r in &gathered {
             let rtype = r.resource_type() as usize;
+            let to = match r.complex_unit() {
+                Some(complex) => {
+                    let [x, y, _] = complex.location();
+                    [x, y]
+                }
+                None => {
+                    let (x, y) = r.tile_xy();
+                    [x as i32 as f32, y as i32 as f32]
+                }
+            };
             let mut best = -1.0f32;
-            for s in &stores {
-                let takes = s.class().map_or(0, |k| class_resource(&k));
+            for &(takes, from) in &stores {
                 if takes != RESOURCE_ANY && takes != rtype as i32 {
                     continue;
                 }
-                let d = crate::cp::place_world::ee_cp_distance_squared_to_unit(s.handle(), r.handle());
+                let d = crate::units::unit_geom::distance_squared_y_first(from, to);
                 if best < 0.0 || d < best {
                     best = d;
                 }
@@ -713,7 +750,7 @@ mod tests {
             c.profile_sum = 99;
         });
         with_stats(session, |s| s.next_hash = 20000);
-        with_losses(5, 1000, |l| {
+        with_losses(session, 5, 1000, |l| {
             l.next_id = 4;
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
@@ -724,7 +761,7 @@ mod tests {
         });
         assert_eq!(with_stats(session, |s| s.next_hash), 0);
         // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(5, 2000, |l| {
+        with_losses(session, 5, 2000, |l| {
             assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
         });
     }

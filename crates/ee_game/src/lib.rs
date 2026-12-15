@@ -107,9 +107,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
-    // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
-    #[cfg(not(test))]
-    ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {

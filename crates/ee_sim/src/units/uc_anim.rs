@@ -24,6 +24,32 @@ const TERRAIN_SHALLOW_WATER: i32 = 10;
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
+/// Sample after the graphics tag callback, releasing the unit and its tile
+/// before asking the environment for the current storm coverage.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BreathWeather {
+    Cold,
+    CheckStorm([i32; 2]),
+    MissingUnit,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn breath_weather(self, time: f32) -> BreathWeather {
+        if !(time < 0.45 && time > 0.075) {
+            return BreathWeather::Cold;
+        }
+        let Some(unit) = self.key.and_then(|key| self.world.units().get(key)) else {
+            return BreathWeather::MissingUnit;
+        };
+        let tile = unit.rts.mTile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
+        if tile.is_some_and(|t| t.terrain_type() == TERRAIN_SNOW) {
+            BreathWeather::Cold
+        } else {
+            BreathWeather::CheckStorm([unit.rts.mTileX, unit.rts.mTileY])
+        }
+    }
+}
+
 /// A placed unit's tile and complex handle are captured before editing the active map.
 pub trait UcRegions {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
@@ -32,36 +58,57 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    pub(super) model: u64,
+    pub(super) model: Option<u64>,
     input: EeUnitsAnimateIn,
 }
 
 impl AnimationSnapshot {
-    pub(super) fn read(w: &crate::World, unit: &crate::world::Unit, class: u64, tick_ms: u32) -> Option<Self> {
-        let cx = &unit.complex;
-        // Foundations select a player-specific model through a callback. Keep
-        // that lookup on the ordered statement path, as for unregistered data.
-        if cx.mIsFoundation {
-            return None;
-        }
-        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
-        let fields = &w.unit_classes().by_handle(class)?.fields;
-        Some(Self {
-            model: stats.links.mModel.raw() as u64,
+    pub(super) fn sample(class: u64, unit: u64) -> Self {
+        crate::world::game_hooks::with_world(|world| {
+            let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+            Self::read(world, world.units().get_by_handle(unit), class, tick)
+        })
+    }
+
+    fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
+        let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
+        let stats = unit.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        // Projection of a player-specific foundation model may call back into
+        // the simulation. Its clock is sampled again after that projection.
+        let model = match (unit, fields, stats, tick_ms) {
+            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => {
+                Some(stats.links.mModel.raw() as u64)
+            }
+            _ => None,
+        };
+        Self {
+            model,
             input: EeUnitsAnimateIn {
-                paused: cx.mIsAnimationPaused,
-                state: cx.mAnimation,
-                time: cx.mAnimationTime,
-                frame: unit.physical_model.frame,
-                tick_ms,
-                can_fire_over_walls: stats.fields.mCanFireOverWalls,
-                velocity: cx.mVelocity,
-                yaw_velocity: cx.mAngularVelocity.yaw,
-                max_velocity: fields.mMaxVelocity,
-                max_angular_velocity: fields.mMaxAngularVelocity,
+                paused: unit.is_some_and(|u| u.complex.mIsAnimationPaused),
+                state: unit.map_or(0, |u| u.complex.mAnimation),
+                time: unit.map_or(0, |u| u.complex.mAnimationTime),
+                frame: unit.map_or(0, |u| u.physical_model.frame),
+                tick_ms: tick_ms.unwrap_or_default(),
+                can_fire_over_walls: stats.is_some_and(|s| s.fields.mCanFireOverWalls),
+                velocity: unit.map_or(0., |u| u.complex.mVelocity),
+                yaw_velocity: unit.map_or(0., |u| u.complex.mAngularVelocity.yaw),
+                max_velocity: fields.map_or(0., |c| c.mMaxVelocity),
+                max_angular_velocity: fields.map_or(0., |c| c.mMaxAngularVelocity),
                 ..Default::default()
             },
-        })
+        }
+    }
+
+    pub(super) fn apply_clock(self, input: &mut EeUnitsAnimateIn) {
+        input.tick_ms = self.input.tick_ms;
+        input.time = self.input.time;
+        input.frame = self.input.frame;
+        if !input.paused && input.speed_scaled {
+            input.velocity = self.input.velocity;
+            input.max_velocity = self.input.max_velocity;
+            input.yaw_velocity = self.input.yaw_velocity;
+            input.max_angular_velocity = self.input.max_angular_velocity;
+        }
     }
 
     pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
@@ -104,13 +151,7 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
     h.animation_model(unit, &mut i);
     i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
-    i.tick_ms = h.tick_ms() as u32;
-    i.time = h.animation_time(unit);
-    i.frame = h.animation_frame(unit);
-    if !i.paused && i.speed_scaled {
-        i.velocity = h.unit_velocity(unit);
-        (i.max_velocity, i.yaw_velocity, i.max_angular_velocity) = h.animation_speeds(class, unit);
-    }
+    h.animation_clock(class, unit, &mut i);
     i
 }
 
@@ -140,16 +181,12 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse && h.has_breath_tag(unit, i.state) {
-            let mut allowed = true;
-            let tile = h.unit_tile(unit);
-            let time_of_day = h.time_of_day();
-            if time_of_day < 0.45 && time_of_day > 0.075 && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW) {
-                allowed = h.in_snow(unit);
-            }
-            if allowed && h.seen_by_current(unit) {
-                h.horse_breath(unit);
-            }
+        if h.class_profile(class).horse
+            && h.has_breath_tag(unit, i.state)
+            && h.cold_enough_for_breath(unit)
+            && h.seen_by_current(unit)
+        {
+            h.horse_breath(unit);
         }
     }
     let sound = match o.sound {
@@ -318,12 +355,39 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Resolve the healer, upgrade and cargo eligibility together. The actual
+    /// cargo slots must be read after the timer capture, one passenger at a time.
+    pub(super) fn regeneration(
+        self,
+        garrison: bool,
+        tick_ms: Option<i32>,
+    ) -> Option<crate::combat::EeCombatRegenerateIn> {
+        let unit = self.key.and_then(|key| self.world.units().get(key));
+        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        if garrison
+            && (stats.is_none_or(|s| s.fields.mHealingPoints == 0) || unit.is_none_or(|u| u.complex.mCargo.is_empty()))
+        {
+            return None;
+        }
+        let (Some(u), Some(stats), Some(tick_ms)) = (unit, stats, tick_ms) else {
+            // Even a missing record produces the base regeneration capture.
+            return Some(Default::default());
+        };
+        Some(crate::combat::EeCombatRegenerateIn {
+            timer: u.complex.mRegenerationTimer,
+            tick_ms,
+            hit_points: u.unit.mHitPoints,
+            regeneration: stats.fields.mRegeneration,
+            max_hit_points: stats.fields.mMaxHitPoints,
+            interval: 0,
+        })
+    }
+}
+
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    if h.healing_points(unit) == 0 || h.passenger_count(unit) == 0 || h.cinematic() {
-        return;
-    }
-    let state = h.regeneration_input(unit);
+    let Some(state) = h.regeneration_input(unit, true) else { return };
     let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
         timer: state.timer,
         tick_ms: state.tick_ms,
@@ -350,10 +414,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
 pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    if h.cinematic() {
-        return;
-    }
-    let change = ee_combat_regenerate_captured(&h.regeneration_input(unit));
+    let Some(state) = h.regeneration_input(unit, false) else { return };
+    let change = ee_combat_regenerate_captured(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
         h.refresh_active_group(unit);

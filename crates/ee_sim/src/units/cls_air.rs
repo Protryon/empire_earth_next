@@ -390,6 +390,58 @@ fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
     h.plain(unit)
 }
 
+/// Read the current flight goal and its target from one generation of the
+/// arena. Patrol and exploration used host queries which yield zero values
+/// before goal registration. A missing attack target means no goal point.
+pub(super) fn flight_target(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    host_registered: bool,
+) -> Option<[f32; 3]> {
+    use crate::unit_ids::EEUnitGoalKind as K;
+    use crate::world::{goal::GoalKind, UnitView};
+    let goal = world.goals().get(unit.complex.mGoalState?)?;
+    match goal.kind {
+        k if k == K::kGoalAttackGround as u8 || k == K::kGoalLocation as u8 => {
+            // GetGroundTargetPoint also handles location goals using its
+            // zero fallback for any record without an attack-ground state.
+            Some(match &goal.state {
+                GoalKind::AttackGround(g) => g.target.map(f32::from_bits),
+                _ => [0.; 3],
+            })
+        }
+        k if k == K::kGoalAttackUnit as u8 => {
+            let GoalKind::AttackUnit(attack) = &goal.state else { return None };
+            if attack.target == 0 {
+                return None;
+            }
+            let at = world.units().get_by_handle(attack.target).and_then(|target| {
+                if let Some(complex) = target.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id)) {
+                    return Some(complex.location_in(world));
+                }
+                let tile = world.map()?.tile_at_pos(target.rts.mTile?)?;
+                Some([target.rts.mTileX as f32 + 0.5, target.rts.mTileY as f32 + 0.5, tile.height()])
+            });
+            Some(at.unwrap_or_default())
+        }
+        k if k == K::kGoalPatrol as u8 => {
+            let target = match &goal.state {
+                GoalKind::Patrol(p) if host_registered => p.target_handle(),
+                _ => 0,
+            };
+            Some(UnitView::from_world_handle(world, target).map(|u| u.location_in(world)).unwrap_or_default())
+        }
+        k if k == K::kGoalExplore as u8 => {
+            let (x, y) = match &goal.state {
+                GoalKind::Explore(e) if host_registered => e.tile(),
+                _ => (0, 0),
+            };
+            Some([x as f32 + 0.5, y as f32 + 0.5, 0.])
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn flight_command(world: &crate::World, handle: u64) -> i32 {
     crate::world::UnitView::from_world_handle(world, handle)
         .filter(|u| u.is_complex())
@@ -565,6 +617,40 @@ pub fn air_animal_condition<H: ConditionHost + ?Sized>(h: &mut H, unit: u64, eve
 mod tests {
     use super::*;
     use crate::units::unit_fields::EeUnitsComplexUnitFields;
+
+    #[test]
+    fn flight_goal_distinguishes_unset_stale_and_missing_targets() {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        use crate::world::{goal::GoalKind, Map, Unit};
+        let mut world = crate::World::new();
+        let mut flyer = Unit::new(true);
+        let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
+        flyer.complex.mGoalState = Some(goal);
+        assert_eq!(flight_target(&world, &flyer, true), None);
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (slot, _) = map.take_next_tile(3.5).unwrap();
+        map.set_grid_slot(1, 0, Some(slot));
+        world.install_map(map);
+        let mut target = Box::new(Unit::new(false));
+        target.rts.mTile = Some(crate::ids::TilePos::new(1, 0));
+        target.rts.mTileX = 1;
+        let (id, handle) = world.units_mut().insert(target, false);
+        world.goals_mut().get_mut(goal).unwrap().state =
+            GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                target: handle,
+                ..Default::default()
+            });
+        assert_eq!(flight_target(&world, &flyer, true), Some([1.5, 0.5, 3.5]));
+        world.units_mut().remove(id);
+        assert_eq!(flight_target(&world, &flyer, true), Some([0.; 3]));
+        world.goals_mut().get_mut(goal).unwrap().kind = K::kGoalExplore as u8;
+        assert_eq!(flight_target(&world, &flyer, false), Some([0.5, 0.5, 0.]));
+        world.goals_mut().remove(goal);
+        assert_eq!(flight_target(&world, &flyer, true), None);
+    }
 
     #[test]
     fn projectile_category_uses_the_held_world_for_present_and_missing_links() {

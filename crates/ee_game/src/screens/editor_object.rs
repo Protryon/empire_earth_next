@@ -12,9 +12,6 @@ use selection::{Gesture, Pointer};
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
 
-/// The class list: the scenario-selectable unit classes (no projectile or missile) after class 0, sorted by name
-/// (the original's `std::sort` and comparator), into the borrowed type list -> their count.
-pub const EE_SCREENS_SEOB_OP_UNIT_TYPES: u32 = 104;
 /// The scenario objects' list: i0 the operation (`EE_SCREENS_SEOB_SM_*`) on the entry i1.
 pub const EE_SCREENS_SEOB_OP_SM: u32 = 107;
 /// The editor's unit selection cleared.
@@ -289,7 +286,7 @@ pub trait ObjectHost: SeplHost {
     fn gesture(&mut self, gesture: Gesture);
 
     fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)>;
-    fn class_name(&mut self, id: u32) -> Vec<u8>;
+    fn object_classes(&mut self) -> Vec<(u32, Vec<u8>)>;
     fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String>;
 }
 
@@ -615,12 +612,8 @@ impl Object {
             model.object_fields.references[ObjectReference::Area as usize] = None;
         }
         if self.model.lock().object_fields.classes.entries.is_empty() {
-            let cap = 4096usize;
-            let mut types = vec![0u32; cap];
-            let mut request = super::editor_trigx::Statement { types: &mut types, ..Default::default() };
-            let n = h.trigger(EE_SCREENS_SEOB_OP_UNIT_TYPES, &mut request, &mut [cap as i32, 0, 0, 0], &mut [0.0; 4]);
-            types.truncate((n.max(0) as usize).min(cap));
-            let classes: Vec<_> = types.into_iter().map(|id| (id, h.class_name(id))).collect();
+            let mut classes = h.object_classes();
+            classes.truncate(4096);
             self.model.lock().object_fields.classes.entries = classes.into();
         }
         self.model.lock().object_fields.state_line = None;
@@ -921,9 +914,9 @@ mod tests {
         fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)> {
             vec![(1, b"Ships".to_vec()), (3, b"Ground".to_vec())]
         }
-        fn class_name(&mut self, id: u32) -> Vec<u8> {
+        fn object_classes(&mut self) -> Vec<(u32, Vec<u8>)> {
             self.class_reads += 1;
-            format!("Class{id}").into_bytes()
+            [0, 30, 10, 20].into_iter().map(|id| (id, format!("Class{id}").into_bytes())).collect()
         }
         fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
             if kind == ee_sim::scenario::lists::NameList::Areas {
@@ -953,10 +946,6 @@ mod tests {
                     0
                 }
                 EE_SCREENS_SEOB_OP_OBJ_EXISTS => self.names.contains_key(&i[0]) as i32,
-                EE_SCREENS_SEOB_OP_UNIT_TYPES => {
-                    call.types[..4].copy_from_slice(&[0u32, 30, 10, 20]);
-                    4
-                }
                 EE_SCREENS_SEOB_OP_SELECTED_COUNT => self.selected.len() as i32,
                 EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => self.selected[i[0] as usize].0,
                 EE_SCREENS_SEOB_OP_TEXT => {
@@ -1097,7 +1086,7 @@ mod tests {
         let (mut h, o, _) = made();
         o.activate(&mut h);
         o.activate(&mut h);
-        assert_eq!(h.class_reads, 4);
+        assert_eq!(h.class_reads, 1);
         assert_eq!(o.model.lock().object_fields.classes.labels(), ["Class0", "Class30", "Class10", "Class20"]);
     }
 

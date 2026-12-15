@@ -44,6 +44,12 @@ pub struct Cast {
     technology: i32,
 }
 
+impl Cast {
+    pub(super) fn technology(&self) -> i32 {
+        self.technology
+    }
+}
+
 /// The empty goal of `EEUGCastCalamity(inArg)` (the load's): no units, tile -10000, technology 100000.
 pub(super) const EMPTY: Cast =
     Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
@@ -504,6 +510,22 @@ mod tests {
     use super::*;
     use crate::units::rust_goal::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn only_a_live_special_cast_keeps_its_action_off_map() {
+        use crate::units::cu_records::Query;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let idle = |world: &crate::World| Query::IdleOffMap.get(world, unit);
+        assert_eq!(idle(&world), 0);
+        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, true, 0);
+        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+        assert_eq!(idle(&world), 1);
+        world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(Cast { technology: 0x77c, ..EMPTY });
+        assert_eq!(idle(&world), 0);
+        world.goals_mut().remove(goal);
+        assert_eq!(idle(&world), 1);
+    }
 
     /// A world of units by handle (tile, position, id) with a calamity class and a log of the world calls.
     #[derive(Default)]

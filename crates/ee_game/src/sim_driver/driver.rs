@@ -649,7 +649,7 @@ impl Driver {
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                self.game.unit_sweep(&mut ticks.unit_sweep);
+                self.game.unit_sweep(&mut ticks.unit_sweep, scope.token(), world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten

@@ -84,6 +84,10 @@ pub struct Build {
 }
 
 impl Build {
+    pub(super) fn target(&self) -> u64 {
+        self.target.object()
+    }
+
     /// `EEUGBuildRepair(inArg)`: no player, building or class, no technology
     pub(super) fn empty() -> Build {
         Build {

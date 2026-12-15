@@ -570,6 +570,14 @@ fn the_record_fills_the_node_and_the_epoch() {
 }
 
 #[test]
+fn missing_player_cannot_receive_a_scenario_tree_effect() {
+    use crate::units::player::PlayerQuery;
+    let world = crate::World::new();
+    assert_eq!(PlayerTechnology(1001).read(&world, 0), None);
+    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, 0));
+}
+
+#[test]
 fn the_media_table_files_effects_by_unit_type() {
     let mut w = game();
     w.classes.insert(5, 50);
@@ -584,11 +592,16 @@ fn the_media_table_files_effects_by_unit_type() {
     assert_eq!(table[&50].techs[3], vec![1000]);
     assert_eq!(table[&60].technology, 1000);
     assert_eq!(table[&50].technology, tree::TECH_NONE);
-    let t = w.t();
-    w.with_tree_mut(|t| t.mStartEpoch = 1);
+    let epochs = w.epochs.clone();
+    w.with_tree_mut(|t| {
+        t.mStartEpoch = 1;
+        t.epochs_mut().extend(epochs);
+    });
+    let catalog = store::with_mut(|s| std::mem::take(&mut s.epochs));
+    tech_ids::ee_tech_register_node(1001, 0);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        later_effects(&table, id, unit_type, 6).is_none_or(|ids| is_latest_effect(w, t.get().start, ids))
+        store::with(|s| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
@@ -596,6 +609,7 @@ fn the_media_table_files_effects_by_unit_type() {
     assert!(latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1000, 51));
     assert!(later_effects(&table, 1000, 50, 0).is_none());
+    store::with_mut(|s| s.epochs = catalog);
     // Rebuilding appends to existing media lists without clearing unrelated upgrades.
     table.get_mut(&50).unwrap().technology = 999;
     apply_class_effects(&mut table, class_effects(&mut w));

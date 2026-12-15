@@ -128,7 +128,10 @@ pub fn player_tree(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    crate::units::rec::with_player_ref(player as u64, |p| tree_raw(p.objects.mTechnologies)).unwrap_or(0)
+    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player as u64), |p| {
+        tree_raw(p.objects.mTechnologies)
+    })
+    .unwrap_or(0)
 }
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).

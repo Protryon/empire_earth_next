@@ -143,6 +143,7 @@ fn trim_waypoints(count: usize, mut pop_auto: impl FnMut() -> bool) {
 
 #[cfg(not(test))]
 pub(crate) mod game;
+mod links;
 #[cfg(test)]
 #[path = "dop_repair_tests.rs"]
 mod tests;

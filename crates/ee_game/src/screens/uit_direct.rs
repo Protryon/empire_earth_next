@@ -123,7 +123,7 @@ pub(crate) fn ug_timer_running() -> bool {
 // ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the
 // ee_sim views of their Rust records; a NULL object answers 0)
 
-use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead};
 
 pub(crate) fn token() -> WorldRead {
     // SAFETY: the UI thread's calls run where the C++ shims read the same objects
@@ -233,21 +233,24 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
-    with_unit(box_unit(call), 0, |u| {
-        u.stats().and_then(|s| s.class()).map_or(0, |c| {
-            let armor = c.unit_class().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).map_or(0, |v| v as i64)
-        })
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    let Some(id) = call.o.mUnit else { return 0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        let class = world.class(stats.class_id()?)?;
+        class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
     })
+    .unwrap_or(0)
 }
-/// `mStats->mArmor[index]` of the status box call's unit (0 past the six).
+/// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
-    with_unit(box_unit(call), 0.0, |u| {
-        u.stats().map_or(0.0, |s| {
-            let armor = s.upgrade().fields.mArmor;
-            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).unwrap_or(0.0)
-        })
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    let Some(id) = call.o.mUnit else { return 0.0 };
+    read_unit(UnitKey::Id(id), |world, unit| {
+        let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+        stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
     })
+    .unwrap_or(0.)
 }
 pub(crate) fn pt_upgrade_build_scale(up: usize) -> f32 {
     with_stats(up, 0.0, |s| s.upgrade().fields.mBuildTimeScale)
@@ -298,10 +301,12 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
     { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.player().fields.mJITManufacturing)
 }
 
-pub(crate) fn world_options_set_load_type(load_type: i32) {
-    if WorldView::global(&token()).is_some() {
-        crate::gamecpp::global_objects::with_world_options(|options| options.fields_mut().mLoadType = load_type as u32);
-    }
+pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
+    // The game's world hook publishes the address of the static WorldM object.
+    let published = ee_sim::world::game_hooks::is_installed();
+    crate::gamecpp::global_objects::with_world_options(|options| {
+        options.select_default_scenario(published, name.bytes())
+    });
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
 pub(crate) fn um_clear_multiplayer() {
@@ -363,8 +368,7 @@ macro_rules! world_query {
         $(
             $(#[$meta])*
             $vis fn $name() -> $ret {
-                let t = token();
-                WorldView::global(&t).map_or($default, |$w| $body)
+                super::hud_views::dispatch(|screen| screen.live.map_or($default, |$w| $body))
             }
         )*
     };
@@ -391,15 +395,22 @@ world_query! {
     pub(crate) fn mf_using_carbon() -> bool = false, |w| w.using_carbon();
     /// `(int32_t)gWorld.mNumberOfWondersToWin` (the panel groups' value, panel_groups_ffi.rs).
     pub(crate) fn group_wonders_to_win() -> i32 = 0, |w| w.wonders_to_win() as i32;
-    /// `gWorld.mMap`'s RTS record's width (0 without a map).
-    pub(crate) fn mm_map_width() -> i32 = 0, |w| w.map().map_or(0, |m| m.as_map().rts.mL195614);
-    /// `gWorld.mMap`'s RTS record's height (0 without a map).
-    pub(crate) fn mm_map_height() -> i32 = 0, |w| w.map().map_or(0, |m| m.as_map().rts.mL195610);
-    /// `gWorld.mMap`'s RTS record's size (0 without a map).
-    pub(crate) fn mm_map_size() -> i32 = 0, |w| w.map().map_or(0, |m| m.as_map().rts.mSize);
-    /// `(int32_t)gWorld.GetCurrentPlayer()->mPlayerID` (0 without a world or a current player).
-    pub(crate) fn current_player_id() -> i32 = 0, |w| w.current_player().map_or(0, |p| p.id() as i32);
 }
+
+/// Sample the dimensions together before applying the minimap transformation.
+pub(crate) fn map_dimensions() -> super::mini_map::EeScreensMiniMapUpdate {
+    super::hud_views::dispatch(|screen| {
+        let Some(map) = screen.live.and_then(|world| world.map()) else { return Default::default() };
+        let rts = &map.as_map().rts;
+        super::mini_map::EeScreensMiniMapUpdate {
+            width: rts.mL195614,
+            height: rts.mL195610,
+            size: rts.mSize,
+            ..Default::default()
+        }
+    })
+}
+
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: usize) -> usize {
     with_unit(unit, 0, |u| u.player().map_or(0, |p| p.handle() as usize))
@@ -488,11 +499,7 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 /// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
 fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    let t = token();
-    match usize::try_from(index).ok().and_then(|i| ClassView::by_index(&t, i)) {
-        Some(c) => f(&c),
-        None => default,
-    }
+    usize::try_from(index).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |c| f(&c))).unwrap_or(default)
 }
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
@@ -629,12 +636,12 @@ pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {
-    let player = current_player_id();
+    let player = super::hud_views::local_player_id();
     placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
-    let player = current_player_id();
+    let player = super::hud_views::local_player_id();
     placement::ee_screens_gate_initialize(&form_gate(call_form(rec)), player)
 }
 #[cfg(not(test))]

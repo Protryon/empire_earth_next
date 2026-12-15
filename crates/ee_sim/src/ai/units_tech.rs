@@ -4,13 +4,42 @@ use crate::ids::TechNodeId;
 use crate::tech::nodes::EeTechNodeOp;
 use crate::tech::tree_objects as to;
 
-/// The player's difficulty modifier applies to the final integer value,
-/// after each base resource price has been rounded by GetCost.
-pub(crate) fn resource_costs(player: &crate::world::PlayerView<'_>, node: TechNodeId, unit_class: i32) -> [i32; 5] {
-    let price = crate::tech::pricing::PreparedCost::for_node(node, unit_class);
-    let base: [i32; 5] = std::array::from_fn(|i| price.resource(i as i32 + 2, 1.0));
-    let cp = player.computer_fields();
-    base.map(|cost| cp.get().scale_cost(cost))
+/// The listed price comes from the node's default table. The actual
+/// price may use a producer-specific table and emits capture records.
+pub(in crate::ai) struct Price {
+    paid: crate::tech::pricing::PreparedCost,
+    listed: [i32; 5],
+    scale: crate::cp::player::CostScale,
+}
+
+impl Price {
+    pub(in crate::ai) fn prepare(
+        world: &crate::World,
+        player: &crate::world::Player,
+        node: TechNodeId,
+        unit_class: i32,
+    ) -> Self {
+        let default = &world.tech().node_data(node).expect("a loaded tech node's data").fields.mCosts;
+        Self {
+            paid: crate::tech::pricing::PreparedCost::in_world(world, node, unit_class),
+            listed: std::array::from_fn(|i| default[i + 2]),
+            scale: player.computer().expect("computer player").fields.cost_scale(),
+        }
+    }
+    pub(in crate::ai) fn for_player(me: crate::ai::CpHandle, node: TechNodeId, unit_class: i32) -> Self {
+        crate::cp::Owner::Player(me.0)
+            .read(|world, player| Self::prepare(world, player, node, unit_class))
+            .expect("registered computer player")
+    }
+    /// Complete GetCost for all five resources before scaling, outside the
+    /// world borrow, so capture callbacks are free to inspect the game.
+    pub(in crate::ai) fn paid(&self) -> [i32; 5] {
+        let base: [i32; 5] = std::array::from_fn(|i| self.paid.resource(i as i32 + 2, 1.0));
+        base.map(|cost| self.scale.apply(cost))
+    }
+    pub(super) fn listed(&self) -> [i32; 5] {
+        self.listed.map(|cost| self.scale.apply(cost))
+    }
 }
 
 pub(super) fn player_node(player: &crate::world::PlayerView<'_>, tech: i32) -> Option<TechNodeId> {

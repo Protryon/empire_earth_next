@@ -421,15 +421,14 @@ impl UuWorld for Game {
     fn clear_ambient(&mut self, unit: u64) {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
-        crate::units::rec::MapSource::Active(0).edit(|map| {
-            if let Some(regions) = map.unit_regions_mut() {
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
+        crate::units::rec::edit_before_live_update(|world| {
+            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-        });
-    }
-    fn loading_saved_game(&mut self) -> bool {
-        crate::units::rec::loading_saved_game()
+            add.then_some(())
+        })
+        .is_some()
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);

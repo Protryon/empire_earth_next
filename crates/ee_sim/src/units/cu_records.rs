@@ -152,7 +152,7 @@ pub enum Query {
     CargoCount,
     TileX,
     TileY,
-    HasGoalState,
+    IdleOffMap,
     Disabled,
     HasCloakTime,
     CloakTime,
@@ -475,7 +475,14 @@ impl Query {
             Self::CargoCount => cx.mCargo.len() as i64,
             Self::TileX => i64::from(x.rts.mTileX),
             Self::TileY => i64::from(x.rts.mTileY),
-            Self::HasGoalState => i64::from(cx.mGoalState.is_some()),
+            Self::IdleOffMap => i64::from(cx.mGoalState.is_some_and(|id| {
+                // A stale state still requires going idle. Only a live cast
+                // of this technology continues off map.
+                !world.goals().get(id).is_some_and(|g| {
+                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology()==0x77c)
+                })
+            })),
             Self::Disabled => i64::from(cx.mIsDisabled),
             Self::HasCloakTime => i64::from(cx.mCloaked > 0),
             Self::CloakTime => i64::from(cx.mCloaked),
@@ -623,7 +630,11 @@ pub enum Field {
 
 /// Match the first passenger in cargo order. A vacant or stale link has
 /// the same zero ID and null handle as the individual cargo reads.
-fn passenger(units: &crate::world::unit::Units, carrier: &crate::world::Unit, saved: i64) -> Option<(usize, u64)> {
+pub(super) fn passenger(
+    units: &crate::world::unit::Units,
+    carrier: &crate::world::Unit,
+    saved: i64,
+) -> Option<(usize, u64)> {
     carrier.complex.mCargo.iter().enumerate().find_map(|(i, &link)| {
         let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID));
         (candidate == saved).then(|| (i, units.handle_of_opt(link)))
@@ -1077,7 +1088,6 @@ mod recording {
         LocationY,
         GoalKindOf,
         GoalIsBuild,
-        GoalKind,
         RestoreBehavior,
         ResetLinks,
         InReach,
@@ -1168,7 +1178,6 @@ mod recording {
         AttackTargetIsThis,
         GroundGoalOf,
         BuildGoalTarget,
-        CastCalamityType,
         GatherGoal,
         FindGatherSpot,
         SetUnloadTransport,

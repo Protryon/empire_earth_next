@@ -26,6 +26,10 @@ pub struct Patrol {
 }
 
 impl Patrol {
+    pub(super) fn target_handle(&self) -> u64 {
+        self.target.object()
+    }
+
     pub(super) fn empty(group: u64) -> Self {
         Self { group: Held::Object(group), target: Held::None, forward: true }
     }
@@ -108,11 +112,17 @@ pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost) {
 
 /// The current point (`mTarget`; 0: none or not resolved), the group (`mPatrolGroup`), the direction.
 pub fn target(goal: u64) -> u64 {
-    get(goal).target.object()
+    get(goal).target_handle()
+}
+
+impl Patrol {
+    pub(super) fn group_handle(&self) -> u64 {
+        self.group.object()
+    }
 }
 
 pub fn group(goal: u64) -> u64 {
-    get(goal).group.object()
+    get(goal).group_handle()
 }
 
 pub fn forward(goal: u64) -> bool {

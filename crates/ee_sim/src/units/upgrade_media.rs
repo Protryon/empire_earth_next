@@ -375,7 +375,7 @@ pub mod game {
     }
 
     use crate::ids::StatsHandle;
-    use crate::world::unit_class_upgrade::{upgrade_class_handle, with_upgrade, with_upgrade_mut};
+    use crate::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
 
     /// The parts of a live upgrade needed by the loader. Refresh after each callback or lock
     /// transition, since another loader may have replaced media or completed a pending load.
@@ -403,7 +403,7 @@ pub mod game {
 
     impl Game {
         fn snapshot(&self) -> Option<MediaSnapshot> {
-            with_upgrade(self.upgrade.raw_u64(), |u| MediaSnapshot {
+            with_upgrade(self.upgrade.raw_u64(), |u, _| MediaSnapshot {
                 loading_media: u.is_loading_media.load(Ordering::Acquire),
                 loading_buttons: u.is_loading_buttons.load(Ordering::Acquire),
                 links: u.links,
@@ -413,7 +413,7 @@ pub mod game {
         }
 
         fn apply(&self, change: MediaChange) {
-            with_upgrade_mut(self.upgrade.raw_u64(), |u| match change {
+            with_upgrade_mut(self.upgrade.raw_u64(), |u, _| match change {
                 MediaChange::Slot(slot, value) => u.links.set_media_slot(slot, value),
                 MediaChange::Counts(media, buttons) => {
                     u.fields.mMediaCount = media;
@@ -425,9 +425,11 @@ pub mod game {
         }
 
         fn live(upgrade: StatsHandle, player: u64) -> Option<Self> {
-            crate::world::game_hooks::with_world(|world| {
-                world.upgrade(upgrade.raw_u64())?;
-                Some(Self { upgrade, player, locks: world.upgrade_locks.clone(), guard: None })
+            with_upgrade(upgrade.raw_u64(), |_, world| Self {
+                upgrade,
+                player,
+                locks: world.upgrade_locks.clone(),
+                guard: None,
             })
         }
     }
@@ -477,14 +479,12 @@ pub mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
-            // player (units round 21: were the host's cases)
-            let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
-            let player = self.player;
-            if buttons {
-                crate::units::uc_media::buttons(class, player, load);
-            } else {
-                crate::units::uck_dispatch::game::class_media(class, player, load);
+            let assets = with_upgrade(self.upgrade.raw_u64(), |upgrade, world| {
+                crate::units::uc_media::ClassMedia::resolve(world, upgrade, self.player, buttons)
+            })
+            .flatten();
+            if let Some(assets) = assets {
+                assets.apply(self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {

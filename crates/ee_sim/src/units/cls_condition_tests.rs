@@ -194,7 +194,13 @@ impl CondHost for Mock {
             Focus::Contact => {
                 state.line_of_sight = float(Trace::LineOfSight, 0);
                 state.initial_contact = point(Trace::InitialContact);
+            }
+            Focus::Attack => {
                 state.crusader = int(Trace::Crusader, 0) != 0;
+                if self.goal_info(unit, true).is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+                    self.log.push((Trace::AttackGoal, 0));
+                    state.attack = Some(self.attack.unwrap_or_default());
+                }
             }
             Focus::Target(target) => state.distance_squared = float(Trace::DistanceTo, target),
             Focus::Orders => {
@@ -350,10 +356,6 @@ impl CondHost for Mock {
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         self.answer(Trace::BuildQueue, unit, 0, 1) != 0
-    }
-    fn attack_goal_info(&mut self, _unit: u64) -> Option<AttackGoal> {
-        self.log.push((Trace::AttackGoal, 0));
-        self.attack
     }
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
         let key = (Trace::Member, unit, class, member as i64);
@@ -748,4 +750,44 @@ fn behavior_answers_are_independent() {
             assert_eq!(answer(&mut m, event), i32::from(mask & bit != 0));
         }
     }
+}
+#[test]
+fn the_attack_goal_flags() {
+    let mut world = crate::World::new();
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    let other = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.saved.mEnemies[2] = 1;
+    world.set_player(pid, player);
+    let mut enemy = Box::new(crate::world::Player::new());
+    enemy.rts.mPlayerID = 2;
+    world.set_player(other, enemy);
+    let mut t = Box::new(crate::world::Unit::new(true));
+    t.rts.mPlayer = Some(other);
+    t.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    t.complex.mIsDisabled = true;
+    let (tid, target) = world.units_mut().insert(t, true);
+    world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
+    let mut s = Box::new(crate::world::Unit::new(true));
+    s.rts.mPlayer = Some(pid);
+    s.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (uid, unit) = world.units_mut().insert(s, true);
+    let info = |world: &crate::World| TriggerState::read(world, unit, Focus::Attack).attack;
+    assert_eq!(info(&world), None);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
+    world.units_mut().get_mut(uid).unwrap().complex.mGoalState = Some(goal);
+    assert_eq!(info(&world), Some(AttackGoal::default()));
+    world.goals_mut().get_mut(goal).unwrap().state =
+        crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target,
+            convert: 1,
+            ..Default::default()
+        });
+    assert_eq!(info(&world), Some(AttackGoal { valid: false, conversion: true, friendly: false }));
+    world.units_mut().get_mut(tid).unwrap().complex.mDisabledReason = 0x1a;
+    world.player_mut(pid).unwrap().saved.mEnemies[2] = 0;
+    assert_eq!(info(&world), Some(AttackGoal { valid: true, conversion: true, friendly: true }));
+    world.goals_mut().remove(goal);
+    assert_eq!(info(&world), None)
 }

@@ -11,6 +11,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
+use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
@@ -57,57 +58,66 @@ fn position(t: &GeTransformation) -> Ge3DPoint {
     Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
 }
 
-/// What the constructors read of a unit (`EEUnit*`): its tile, class and stats numbers, its owner's colour, its
-/// complex unit's physical model, animation, weapon tag point, velocity and high fire.
-struct Reads {
-    tile: (i64, i64),
-    class_scale: f32,
-    tile_size: i32,
-    unit_type: u64,
-    shoots_high: bool,
-    over_walls: bool,
-    color: [f32; 3],
-    complex: Option<ComplexReads>,
+/// Only copied facts cross the boundary between validating the effect entry
+/// and calling media, model, visibility and unit-reference services.
+#[derive(Clone, Copy)]
+pub(crate) enum Geometry {
+    Direct,
+    Smoke { at: Ge3DPoint, radius: f32 },
+    Particle { at: Option<Ge3DPoint>, tile: (i64, i64), half: f32 },
+    Beam { tag: i32 },
+    Shot { target: effect_reads::Physical, color: [f32; 3] },
+    Breath { physical: effect_reads::Physical, animation: usize, unit_type: u64, moving: bool },
+    Projectile { target: effect_reads::Physical, high_arc: bool },
 }
 
-struct ComplexReads {
-    physical: effect_reads::Physical,
-    animation: usize,
-    weapon_tag_point: u32,
-    moving: bool,
-    firing_high: bool,
-}
-
-fn read(unit: u64) -> Reads {
-    ee_sim::world::game_hooks::with_world(|world| {
-        let u = UnitView::from_world_handle(world, unit).expect("an entry's unit");
-        let class = &u.class_in(world).expect("a unit's class").unit_class().fields;
-        let over_walls = u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls);
-        let complex = u.complex_unit_in(world).map(|c| {
-            let cf = c.complex_fields();
-            let physical = c
-                .unit_id()
-                .and_then(|cx_id| effect_reads::physical_in(world.units(), cx_id))
-                .unwrap_or_else(|| effect_reads::physical(&c));
-            ComplexReads {
-                physical,
-                animation: effect_reads::animation(&c),
-                weapon_tag_point: cf.mWeaponTagPoint,
-                moving: cf.mVelocity != 0.0,
-                firing_high: cf.mIsFiringHigh,
-            }
-        });
-        Reads {
-            tile: u.tile_xy(),
-            class_scale: class.mScale,
-            tile_size: class.mTileSize,
-            unit_type: class.mUnitType as u64,
-            shoots_high: class.mShootsHigh,
-            over_walls,
-            color: u.player_in(world).map_or([0.0; 3], |p| p.color()),
-            complex,
+pub(crate) fn geometry(
+    world: &ee_sim::World,
+    entry: EeGfxEffectEntry,
+    graphic: &EeDataGraphicEffectFields,
+    from: Option<&UnitView<'_>>,
+    to: Option<&UnitView<'_>>,
+) -> Geometry {
+    use EeGfxEffectEntry::{BetweenUnits, Unit, UnitToPoint};
+    let kind = graphic.mKind as i32;
+    let source = || from.expect("the entry's unit");
+    let class = || &source().class_in(world).expect("the unit's class").unit_class().fields;
+    let shooter = || source().complex_unit_in(world).expect("the shooter's complex unit");
+    let target =
+        || effect_reads::physical(&to.and_then(|u| u.complex_unit_in(world)).expect("the target's complex unit"));
+    match (entry, kind) {
+        (Unit, SMOKE) => {
+            Geometry::Smoke { at: position(&effect_reads::physical(&shooter()).location), radius: class().mScale * 0.5 }
         }
-    })
+        (Unit, PARTICLE_2D) => Geometry::Particle {
+            at: source().complex_unit_in(world).map(|c| position(&effect_reads::physical(&c).location)),
+            tile: source().tile_xy(),
+            half: class().mTileSize as f32 * 0.5,
+        },
+        (UnitToPoint | BetweenUnits, TRACER_BEAM) => {
+            Geometry::Beam { tag: shooter().complex_fields().mWeaponTagPoint as i32 }
+        }
+        (BetweenUnits, TRACERS | SHELLS) => {
+            Geometry::Shot { target: target(), color: source().player_in(world).map_or([0.0; 3], |p| p.color()) }
+        }
+        (BetweenUnits, WINTER_BREATH) => {
+            let c = shooter();
+            Geometry::Breath {
+                physical: effect_reads::physical(&c),
+                animation: effect_reads::animation(&c),
+                unit_type: class().mUnitType as u64,
+                moving: c.complex_fields().mVelocity != 0.0,
+            }
+        }
+        (BetweenUnits, SMOKE_MUZZLE_BLAST | PROJECTILE_2D) => Geometry::Projectile {
+            target: target(),
+            high_arc: kind == SMOKE_MUZZLE_BLAST
+                && (class().mShootsHigh
+                    || (source().stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+                        && shooter().complex_fields().mIsFiringHigh)),
+        },
+        _ => Geometry::Direct,
+    }
 }
 
 fn graphic(unit: u64) -> Gobj {
@@ -178,24 +188,24 @@ fn place_at(e: EffectPtr, at: Ge3DPoint) {
 /// its tile's centre on the ground (0 off the map); the multi-effect's own unit is none (its linked effects are made
 /// on the unit); the light glow keeps its unit when asked, the confirmation shows goal queue `goal`, the emitter
 /// follows tag point `tag`.
-fn on_unit(e: EffectPtr, unit: u64, g: u64, kind: i32, keeps: bool, tag: i32, goal: u32) {
-    if kind == SMOKE {
-        let u = read(unit);
+fn on_unit(e: EffectPtr, args: &EeGfxEffectArgs, graphic: &EeDataGraphicEffectFields, geometry: Geometry) {
+    let kind = graphic.mKind as i32;
+    let (unit, g, keeps, tag, goal) =
+        (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
+    if let Geometry::Smoke { at, radius } = geometry {
         attach(e, 0, g, kind, false);
-        place_at(e, position(&u.complex.expect("the smoke's complex unit").physical.location));
-        rec(e).smoke.radius = u.class_scale * 0.5;
+        place_at(e, at);
+        rec(e).smoke.radius = radius;
         return;
     }
-    if kind == PARTICLE_2D {
+    if let Geometry::Particle { at, tile, half } = geometry {
         attach(e, unit, g, kind, false);
-        let u = read(unit);
-        let at = match &u.complex {
-            Some(c) => position(&c.physical.location),
+        let at = match at {
+            Some(p) => p,
             None => {
-                let half = u.tile_size as f32 * 0.5;
-                let (x, y) = (half + u.tile.0 as i32 as f32, half + u.tile.1 as i32 as f32);
+                let (x, y) = (half + tile.0 as i32 as f32, half + tile.1 as i32 as f32);
                 let terrain = (world().terrain)();
-                let z = if terrain.is_valid_tile(u.tile.0 as _, u.tile.1 as _) { terrain.mesh_z(x, y) } else { 0.0 };
+                let z = if terrain.is_valid_tile(tile.0 as _, tile.1 as _) { terrain.mesh_z(x, y) } else { 0.0 };
                 Ge3DPoint { x, y, z }
             }
         };
@@ -214,7 +224,9 @@ fn on_unit(e: EffectPtr, unit: u64, g: u64, kind: i32, keeps: bool, tag: i32, go
 
 /// From a unit to a point: the confirmation there; the smoke muzzle blast and the 2D projectile from the unit's weapon
 /// point; the pulse cannon ball from its weapon point, the citizen beam towards it, the tracer beam to it.
-fn unit_to_point(e: EffectPtr, unit: u64, target: Ge3DPoint, g: u64, kind: i32, goal: u32) {
+fn unit_to_point(e: EffectPtr, args: &EeGfxEffectArgs, graphic: &EeDataGraphicEffectFields, geometry: Geometry) {
+    let kind = graphic.mKind as i32;
+    let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
         attach(e, 0, g, kind, false);
         let (start, _) = if kind == PROJECTILE_2D { weapon_point(unit, 2, true) } else { weapon_point(unit, 5, false) };
@@ -230,9 +242,9 @@ fn unit_to_point(e: EffectPtr, unit: u64, target: Ge3DPoint, g: u64, kind: i32, 
         call(e, EeGfxEffect3DOp::CreateAt, std::ptr::null_mut());
         return;
     }
-    if kind == TRACER_BEAM {
+    if let Geometry::Beam { tag } = geometry {
         rec(e).tracer.target_point = target;
-        rec(e).tracer.weapon_tag_point = read(unit).complex.expect("the beam's complex unit").weapon_tag_point as i32;
+        rec(e).tracer.weapon_tag_point = tag;
     } else if kind == CITIZEN_BEAM {
         rec(e).shot.end = target;
     } else {
@@ -259,25 +271,25 @@ fn mouth_point(unit_type: u64, t: &GeTransformation) -> Ge3DPoint {
 /// breath at `from`'s mouth tag point (or its mouth by unit type), its scaled location, whether the tag list was found
 /// and whether it moves; the smoke muzzle blast and the 2D projectile from `from`'s weapon tag point to `to`'s model
 /// point on its scaled location, the blast's 15 higher for a high-arc shooter.
-fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
-    if kind == TRACER_BEAM {
+fn between_units(e: EffectPtr, args: &EeGfxEffectArgs, fields: &EeDataGraphicEffectFields, geometry: Geometry) {
+    let kind = fields.mKind as i32;
+    let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
+    if let Geometry::Beam { tag } = geometry {
         attach(e, from, g, kind, false);
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
-            (*e).target_id = effect_reads::resolve_unit_id(to);
+            (*e).target_id = if to == 0 { None } else { (world().unit_reference)(to) };
         }
         if to != 0 {
-            (world().unit_reference)(to);
             rec(e).tracer.target_point = pick_point(to);
         }
-        rec(e).tracer.weapon_tag_point = read(from).complex.expect("the beam's complex unit").weapon_tag_point as i32;
+        rec(e).tracer.weapon_tag_point = tag;
         call(e, EeGfxEffect3DOp::Create, std::ptr::null_mut());
         return;
     }
-    if kind == TRACERS || kind == SHELLS {
+    if let Geometry::Shot { target, color: c } = geometry {
         attach(e, to, g, kind, false);
-        let target = read(to).complex.expect("the target's complex unit").physical;
         let mut t = target.location;
         let (start, tagged) = weapon_point(from, 7, true);
         rec(e).shot.path.start = start;
@@ -285,38 +297,35 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
             crate::gfx::tags::scale(&mut t, target.scale);
         }
         let end = t.apply_point(pick_point(to));
-        let c = read(from).color;
         rec(e).shot.location = end;
         rec(e).shot.color = crate::gfx::effects::EeGfxColor { red: c[0], green: c[1], blue: c[2] };
         call(e, EeGfxEffect3DOp::Create, std::ptr::null_mut());
         return;
     }
     attach(e, 0, g, kind, false);
-    let shooter = read(from);
-    let c = shooter.complex.as_ref().expect("the shooter's complex unit");
-    if kind == WINTER_BREATH {
-        let mut t = c.physical.location;
-        let mouths = graphic(from).tag_points(c.animation, 0x16);
-        crate::gfx::tags::scale(&mut t, c.physical.scale);
+    if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
+        let mut t = physical.location;
+        let mouths = graphic(from).tag_points(animation, 0x16);
+        crate::gfx::tags::scale(&mut t, physical.scale);
         let at = match mouths {
-            Some(list) => effect_reads::tag_point(list, 0, c.physical.frame, &t, None),
-            None => mouth_point(shooter.unit_type, &t),
+            Some(list) => effect_reads::tag_point(list, 0, physical.frame, &t, None),
+            None => mouth_point(unit_type, &t),
         };
         let r = rec(e);
         r.sprite.start = at;
         r.aged.transformation = t;
         r.sprite.flag = mouths.is_some();
-        r.sprite.shrinking = c.moving;
+        r.sprite.shrinking = moving;
         call(e, EeGfxEffect3DOp::CreateBetween, std::ptr::null_mut());
         return;
     }
     let projectile = kind == PROJECTILE_2D;
-    let target = read(to).complex.expect("the target's complex unit").physical;
+    let Geometry::Projectile { target, high_arc } = geometry else { unreachable!("validated between-units effect") };
     let mut t = target.location;
     let (start, _) = weapon_point(from, if projectile { 1 } else { 4 }, projectile);
     crate::gfx::tags::scale(&mut t, target.scale);
     let mut end = t.apply_point(graphic(to).default_point());
-    if !projectile && (shooter.shoots_high || (shooter.over_walls && c.firing_high)) {
+    if high_arc {
         end.z += TARGET_LIFT;
     }
     rec(e).sprite.start = start;
@@ -329,14 +338,14 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
 /// velocity, the velocity particle, the 3D particle and the emitter at its start moving along it, the multi-effect's
 /// linked effects along it; rain and snow over the tiles, centred on them; the water ripple at a transformation, the
 /// battlefield decal at its point.
-pub(crate) fn construct(a: &EeGfxEffectArgs) -> EffectPtr {
+pub(crate) fn construct(a: &EeGfxEffectArgs, fields: &EeDataGraphicEffectFields, geometry: Geometry) -> EffectPtr {
+    let kind = fields.mKind as i32;
     let e = obj::ee_gfx_effect_new();
     let g = a.graphic_effect;
-    let kind = GraphicEffect(g as usize).fields().mKind as i32;
     match a.entry {
-        EeGfxEffectEntry::Unit => on_unit(e, a.unit, g, kind, a.keeps_unit, a.tag_point, a.goal_index),
-        EeGfxEffectEntry::BetweenUnits => between_units(e, a.unit, a.to_unit, g, kind),
-        EeGfxEffectEntry::UnitToPoint => unit_to_point(e, a.unit, a.at, g, kind, a.goal_index),
+        EeGfxEffectEntry::Unit => on_unit(e, a, fields, geometry),
+        EeGfxEffectEntry::BetweenUnits => between_units(e, a, fields, geometry),
+        EeGfxEffectEntry::UnitToPoint => unit_to_point(e, a, fields, geometry),
         EeGfxEffectEntry::Placed => {
             attach(e, 0, g, kind, false);
             place_at(e, a.at);
@@ -404,6 +413,48 @@ pub(crate) fn construct(a: &EeGfxEffectArgs) -> EffectPtr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepare_reads_the_source_flags_and_the_targets_model_before_callbacks() {
+        use ee_sim::world::{unit::Unit, unit_class::UnitClass};
+        use EeGfxEffectEntry::{BetweenUnits, UnitToPoint};
+        let mut w = ee_sim::World::new();
+        let class_id = ee_sim::ids::ClassId::new(2);
+        let mut class = UnitClass::new();
+        class.fields.mShootsHigh = true;
+        w.unit_classes_mut().insert(class_id, class);
+        let [a, b] = [1, 2].map(|n| {
+            let mut u = Box::new(Unit::new(true));
+            u.unit.mUnitClass = Some(class_id);
+            u.rts.mObjectKind.mValue = 2;
+            u.physical_model.frame = n;
+            u.complex.mWeaponTagPoint = n + 10;
+            let (id, _) = w.units_mut().insert(u, true);
+            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            id
+        });
+        let from = UnitView::from_world_id(&w, a);
+        let to = UnitView::from_world_id(&w, b);
+        let prepare = |entry, kind| {
+            geometry(
+                &w,
+                entry,
+                &EeDataGraphicEffectFields { mKind: kind as _, ..Default::default() },
+                from.as_ref(),
+                to.as_ref(),
+            )
+        };
+        assert!(matches!(prepare(UnitToPoint, TRACER_BEAM), Geometry::Beam { tag: 11 }));
+        assert!(
+            matches!(prepare(BetweenUnits, WINTER_BREATH), Geometry::Breath { physical, .. } if physical.frame == 1)
+        );
+        for (kind, expected) in [(PROJECTILE_2D, false), (SMOKE_MUZZLE_BLAST, true)] {
+            let Geometry::Projectile { target, high_arc } = prepare(BetweenUnits, kind) else {
+                panic!("projectile geometry")
+            };
+            assert_eq!((target.frame, high_arc), (2, expected));
+        }
+    }
 
     #[test]
     fn the_mouth_offsets_follow_the_unit_type() {

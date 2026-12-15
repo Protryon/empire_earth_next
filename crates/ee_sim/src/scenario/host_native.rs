@@ -68,11 +68,10 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
         ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
-            let inside = crate::units::player_lists::with_player_town(
-                crate::units::player_units::Roster::Slot(a as usize),
-                b as usize,
-                |area| crate::astar::area_ops::ee_astar_area_hull_contains(area, pt),
-            );
+            let inside = crate::scenario::world_views::read_world(|w| {
+                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as usize)?;
+                Some(crate::astar::area_ops::ee_astar_area_hull_contains(area, pt))
+            });
             i64::from(inside.unwrap_or(false))
         }
         ScenarioRead::UnitSeenBy(a, b) => {

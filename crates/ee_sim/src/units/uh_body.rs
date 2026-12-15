@@ -19,30 +19,62 @@ const GOAL_LOAD_GARRISON: u8 = 12;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
+#[derive(Clone, Copy)]
+pub enum Creation {
+    Unit(i32),
+    Building(u64),
+}
+
+#[derive(Default)]
+pub struct ResearchProperties {
+    pub kind: i32,
+    pub hero: bool,
+    pub bundeswehr: bool,
+    pub makes_unit: bool,
+}
+
+impl ResearchProperties {
+    pub(super) fn read(world: &crate::World, player: u64, technology: i32) -> Option<Self> {
+        if player == 0 {
+            return None;
+        }
+        let tree = world.player(world.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, technology)?;
+        Some(Self::from_node(world, node))
+    }
+    fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
+        // A registered node still counts as found before its data is attached.
+        let Some(data) = world.tech().node_data(node) else { return Self::default() };
+        let class = data.fields.mUnitClass;
+        let hero = class > 0
+            && world
+                .unit_classes()
+                .at(class as usize)
+                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::EEUnitAIKind::kAIKindHero as u32);
+        let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let bundeswehr = world.civ_tables.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
+        Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit }
+    }
+}
+
 pub trait UnitProperties {
     fn map_tile(&mut self, x: i64, y: i64) -> u64;
     fn tile_height(&mut self, tile: u64) -> f32;
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
-    fn unit_type_of(&mut self, unit: u64) -> u32;
-    fn complex_of_unit(&mut self, unit: u64) -> u64;
     fn resolve_unit(&mut self, unit: u32) -> u64;
     fn max_velocity(&mut self, unit: u32) -> f32;
     fn goal_state(&mut self, unit: u32) -> u64;
     fn goal_kind(&mut self, goal: u64) -> u8;
     fn has_tile_node(&mut self, unit: u64) -> bool;
-    fn stats_creation_sound(&mut self, unit: u64) -> u64;
     fn can_garrison(&mut self, unit: u32) -> bool;
-    fn node_bundeswehr(&mut self, node: u64) -> bool;
-    fn current_player_id(&mut self) -> u32;
 }
 
 pub trait ResearchQueries {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64;
     fn tech_node(&mut self, player: u64, technology: i64) -> u64;
-    fn node_kind(&mut self, node: u64) -> i32;
-    fn node_hero(&mut self, node: u64) -> bool;
+    fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
 
 pub trait UnitOrders {
@@ -56,13 +88,10 @@ pub trait UnitOrders {
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
     fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32);
-    fn node_makes_unit(&mut self, node: u64) -> bool;
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
-    fn patrol_goal(&mut self, id: u32) -> u64;
-    fn load_gather_goal(&mut self, id: u32) -> u64;
     fn load_goal(&mut self, id: u32) -> u64;
     fn restore_combat_readiness(&mut self, unit: u64);
     fn delete_goal(&mut self, goal: u64);
@@ -70,12 +99,11 @@ pub trait UnitOrders {
     fn load_tile(&mut self, goal: u64) -> [i32; 2];
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
     fn goal_patrol_group(&mut self, goal: u64) -> u64;
-    fn gather_resource(&mut self, goal: u64) -> u64;
     fn unit_blocks(&mut self, first: u32, other: u64) -> bool;
 }
 
 pub trait PlacementServices {
-    fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64;
+    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64;
     fn play_sound(&mut self, sound: u64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
@@ -192,16 +220,6 @@ pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f3
     h.pg_dereference(group);
 }
 
-/// `ee_units_host_unit_goal_patrol_route`: the route of the unit's current patrol goal (0: none).
-pub fn unit_goal_patrol_route<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u64 {
-    let goal = h.patrol_goal(unit);
-    if goal != 0 {
-        h.goal_patrol_group(goal)
-    } else {
-        0
-    }
-}
-
 /// `ee_units_host_goal_patrol_add_point`: the point added to a new patrol goal's route, the route registered.
 pub fn goal_patrol_add_point<H: UhHost + ?Sized>(h: &mut H, goal: u64, x: f32, y: f32, player: u64) {
     let group = h.goal_patrol_group(goal);
@@ -309,22 +327,18 @@ fn ids_of<H: UhHost + ?Sized>(h: &mut H, units: &[u64]) -> Vec<u32> {
     units.iter().map(|&unit| h.object_id(unit)).collect()
 }
 
-/// `ee_units_host_unit_load_farm`: the farm of the unit's gather goal (none: not a farm).
-pub fn unit_load_farm<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u32 {
-    let goal = h.load_gather_goal(unit);
-    if goal == 0 {
+/// A gather goal points at a resource part. Farm orders need the complex owner's saved unit ID.
+pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
+    let Some(part) = world.units().get_by_handle(resource) else { return NONE };
+    if part
+        .unit
+        .mUnitClass
+        .and_then(|class| world.class(class))
+        .is_none_or(|class| class.fields.mUnitType != UNIT_TYPE_FARM)
+    {
         return NONE;
     }
-    let resource = h.gather_resource(goal);
-    if resource == 0 || h.unit_type_of(resource) != UNIT_TYPE_FARM {
-        return NONE;
-    }
-    let complex = h.complex_of_unit(resource);
-    if complex != 0 {
-        h.object_id(complex)
-    } else {
-        NONE
-    }
+    part.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(NONE, |unit| unit.rts.mUnitID)
 }
 
 /// `ee_units_host_farm_drop_sites`: `EEGetFarmDropSites`' sites (ids) and whether it found one.
@@ -435,25 +449,21 @@ pub fn transport_filter<H: UhHost + ?Sized>(h: &mut H, transport: u32, units: &[
 
 /// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
 pub fn research_node<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u8, i32) {
-    let node = h.tech_node(player, i64::from(technology));
-    if node == 0 {
-        return (0, 0);
-    }
+    let Some(node) = h.research_properties(player, technology) else { return (0, 0) };
     let mut bits = EE_UNITS_RESEARCH_FOUND;
-    let kind = h.node_kind(node);
-    if h.node_hero(node) {
+    if node.hero {
         bits |= EE_UNITS_RESEARCH_HERO;
     }
-    if h.node_bundeswehr(node) {
+    if node.bundeswehr {
         bits |= EE_UNITS_RESEARCH_BUNDESWEHR;
     }
-    if h.node_makes_unit(node) {
+    if node.makes_unit {
         bits |= EE_UNITS_RESEARCH_MAKES_UNIT;
     }
     if h.is_epoch(i64::from(technology)) {
         bits |= EE_UNITS_RESEARCH_EPOCH;
     }
-    (bits, kind)
+    (bits, node.kind)
 }
 
 /// `ee_units_host_hack_create_unit` (the cheat's unit): at the point's ground facing pi, its reload cleared and its
@@ -469,8 +479,8 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
     if h.has_tile_node(unit) {
         h.restore_combat_readiness(unit);
     }
-    let sound = h.upgrade_creation_sound(unit_type, player_id);
-    if player_id == i64::from(h.current_player_id()) && sound != 0 {
+    let sound = h.local_creation_sound(Creation::Unit(unit_type), player_id);
+    if sound != 0 {
         h.play_sound(sound);
     }
 }
@@ -489,11 +499,9 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    if player_id == i64::from(h.current_player_id()) {
-        let sound = h.stats_creation_sound(unit);
-        if sound != 0 {
-            h.play_sound(sound);
-        }
+    let sound = h.local_creation_sound(Creation::Building(unit), player_id);
+    if sound != 0 {
+        h.play_sound(sound);
     }
 }
 

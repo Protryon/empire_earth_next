@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::{place_at, with_formation_fields, FormationSource, Placement};
+use crate::formations::units::FormationSource;
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -94,6 +94,11 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 }
 
 impl go::GroupRecords for crate::World {
+    type Layout<'a> = crate::formations::units::PathFormation<'a>;
+    fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
+        crate::formations::units::PathFormation::new(self, formation, units)
+    }
+
     fn member_by_id(&self, id: u32) -> u64 {
         crate::units::uu_cases::world_unit_in(self, id)
     }
@@ -177,12 +182,6 @@ impl GroupHost for GameGroups {
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
-    }
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        with_formation_fields(formation, |f| f.mCenter = center)
-    }
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
-        place_at(center, Placement::Path { formation, units }).into_iter().map(|s| s.position).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -394,7 +393,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         let sound = crate::world::game_hooks::with_world_mut(|w| {
             let selection = cue == crate::units::selection::Sound::Selection;
             let world = WorldView::from_world(w);
-            if selection && !world.as_ref()?.fields().get().mExecutingLocalSelection {
+            if selection && (world.is_none() || !w.executing_local_selection) {
                 return None;
             }
             let local = world.map(|view| view.current_player().map_or(0, |p| p.handle()));

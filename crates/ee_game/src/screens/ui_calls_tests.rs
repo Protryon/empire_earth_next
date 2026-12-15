@@ -80,10 +80,7 @@ fn the_game_starts() {
     let mut f = Fake::default();
     f.text("scenario_extension", b".scn");
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_SCENARIO_OPTIONS, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "scenario_extension(out)\nworld_options_set_load_type(1)\nworld_options_set_map_type(\"ScenDefault.scn\")"
-    );
+    assert_eq!(f.calls(), "scenario_extension(out)\nselect_default_scenario(\"ScenDefault.scn\")");
     let mut f = Fake::default();
     f.answer("header_new", &[3]);
     assert_eq!(ui_game(&mut f, 1, EE_SCREENS_UG_OP_LOAD_HEADER, 9, 0), Some(1));

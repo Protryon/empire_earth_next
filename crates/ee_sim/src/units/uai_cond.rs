@@ -7,7 +7,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::units::cls_condition::{AttackGoal, MapCheck, Member, Owner};
+use crate::units::cls_condition::{MapCheck, Member, Owner};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
@@ -101,10 +101,6 @@ pub trait UaiHost {
     fn restart_search(&mut self, unit: u64);
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
     fn owner_state(&mut self, unit: u64) -> OwnerState;
-    fn disabled(&mut self, target: u64) -> bool;
-    fn protected(&mut self, target: u64) -> bool;
-    fn same_player(&mut self, unit: u64, target: u64) -> bool;
-    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool;
     fn default_response_range(&mut self) -> f32;
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
     fn in_space(&mut self, unit: u64) -> bool;
@@ -120,10 +116,6 @@ pub trait UaiHost {
     fn pop_build_target(&mut self, unit: u64) -> u64;
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64;
     fn start_action(&mut self, unit: u64, action: i32);
-    fn attack_goal(&mut self, unit: u64) -> u64;
-    fn attack_target(&mut self, goal: u64) -> u64;
-    fn on_map(&mut self, target: u64) -> bool;
-    fn convert_attack(&mut self, goal: u64) -> bool;
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
@@ -286,18 +278,6 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> boo
     h.set_goal(unit, goal, false);
     h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
     true
-}
-
-pub(super) fn attack_goal_info<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Option<AttackGoal> {
-    let goal = h.attack_goal(unit);
-    if goal == 0 {
-        None
-    } else {
-        let t = h.attack_target(goal);
-        let valid = t != 0 && (!h.on_map(t) || !h.disabled(t) || h.protected(t));
-        let friendly = t != 0 && (h.same_player(unit, t) || h.friendly_stance(unit, t));
-        Some(AttackGoal { valid, conversion: h.convert_attack(goal), friendly })
-    }
 }
 
 pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, member: Member) -> bool {

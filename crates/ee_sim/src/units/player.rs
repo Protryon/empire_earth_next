@@ -375,14 +375,8 @@ pub trait PlayerHost {
             .read(|_, unit| unit)
             .unwrap_or(0)
     }
+    #[cfg(test)]
     fn next_complex(&mut self, previous: u64) -> u64 {
-        #[cfg(not(test))]
-        return super::player_body::next_complex_unit(
-            &mut super::group_host::GameGroups,
-            self.live().player as u64,
-            previous,
-        );
-        #[cfg(test)]
         panic!("no complex iterator for {previous}");
     }
     fn player_count(&mut self) -> u32 {
@@ -400,23 +394,20 @@ pub trait PlayerHost {
         #[cfg(test)]
         panic!("no swap for {unit}");
     }
-    fn queue_tech(&mut self, unit: u64, i: usize) -> i32 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| crate::world::UnitView::from_world_handle(w, h)?.build_queue_technology(i))
-            .flatten()
-            .unwrap_or(0) as i32
+    #[cfg(test)]
+    fn queue_tech(&mut self, unit: u64, index: usize) -> i32 {
+        panic!("no queue for {unit} at {index}");
     }
+    #[cfg(test)]
     fn pending_population(&mut self) -> i32 {
-        self.live().read(super::player_views::PendingPopulation)
+        panic!("no pending queue")
     }
     fn set_contains(&mut self, set: i32, t: u32) -> bool {
         self.live().read(super::player_views::InSet(set, t))
     }
+    #[cfg(test)]
     fn container_category(&mut self, unit: u64) -> i32 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| Some(crate::world::UnitView::from_world_handle(w, h)?.class_in(w)?.category() as i32))
-            .flatten()
-            .unwrap_or(0)
+        panic!("no container category for {unit}");
     }
     fn generate(&mut self) -> f32 {
         #[cfg(not(test))]
@@ -1090,22 +1081,62 @@ pub fn ee_units_player_set_host(host: &'static dyn PlayerServices) {
     let _ = PLAYER_HOST.set(host);
 }
 
-/// Runs `f` on a live `World`-owned `Player` handle (placed or unplaced).
-#[track_caller]
-pub fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(f))
+/// A registered handle addresses the allocation, including an unplaced
+/// player. A slot lookup requires an installed player. During
+/// reload a registered player can still be waiting for its slot.
+#[derive(Clone, Copy)]
+pub enum PlayerLookup {
+    Handle(u64),
+    SlotOf(u64),
 }
 
-/// Runs `f` mutably on a live `World`-owned `Player` handle (placed or unplaced).
+impl From<u64> for PlayerLookup {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+impl PlayerLookup {
+    fn missing(self) -> bool {
+        matches!(self, Self::Handle(0) | Self::SlotOf(0))
+    }
+
+    fn get(self, world: &crate::World) -> Option<&crate::world::Player> {
+        match self {
+            Self::Handle(h) => world.player_by_handle(h),
+            Self::SlotOf(h) => world.player(world.player_id_of_addr(h as usize)?),
+        }
+    }
+
+    fn get_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Player> {
+        match self {
+            Self::Handle(h) => world.player_by_handle_mut(h),
+            Self::SlotOf(h) => world.player_mut(world.player_id_of_addr(h as usize)?),
+        }
+    }
+}
+
+/// Project a live player without holding the arena over callbacks.
 #[track_caller]
-pub fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
-    if player == 0 {
+pub fn with_player<R>(player: impl Into<PlayerLookup>, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f))
+    crate::world::game_hooks::with_world(|world| key.get(world).map(f))
+}
+
+/// Update a live player through the same allocation or slot selection as `with_player`.
+#[track_caller]
+pub fn with_player_mut<R>(
+    player: impl Into<PlayerLookup>,
+    f: impl FnOnce(&mut crate::world::Player) -> R,
+) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
 }
 
 /// The player and its registered host. Resolve the live statistics only when

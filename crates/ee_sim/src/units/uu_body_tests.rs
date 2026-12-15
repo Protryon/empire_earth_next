@@ -190,8 +190,13 @@ impl UbHost for Mock {
     fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8) {
         self.searches.push((unit, target, tile, radius));
     }
-    fn outermost(&self, unit: u64) -> u64 {
-        unit
+    fn target_site(&self, unit: u64) -> TargetSite {
+        let site = self.placement(unit);
+        if site.previous == 0 && site.next == 0 {
+            TargetSite::Single(site.tile)
+        } else {
+            TargetSite::Linked(site.next)
+        }
     }
     fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
         !self.excluded.contains(&part)
@@ -307,12 +312,11 @@ impl UbHost for Mock {
             .map(|&handle| ClassSummary { handle, kind: unit_type, model: unit_type as u64, ..Default::default() })
             .unwrap_or_default()
     }
-    fn target_profile(&mut self, _: u64) -> TargetProfile {
-        self.profile
-    }
-    fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool {
-        self.influence.push((player, area));
-        true
+    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+        self.profile.search(tile, scale, |player, area| {
+            self.influence.push((player, area));
+            true
+        })
     }
     fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
         self.region_search = Some((unit, area, tile, scale));
@@ -798,10 +802,9 @@ fn an_upgrade_splits_into_its_category_and_level() {
 
 #[test]
 fn passengers_transfer_last_first_with_the_receiving_player() {
-    let mut host = Mock::default().place(NEW_UNIT, |p| p.player = PLAYER);
-    host.cargo = vec![47, 75];
+    let mut host = Mock { cargo: vec![47, 75], ..Default::default() };
     let mut transfers = Vec::new();
-    move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));
+    move_passengers(&mut host, PLAYER, UNIT, |_, passenger, player| transfers.push((passenger, player)));
     assert_eq!(transfers, [(75, PLAYER), (47, PLAYER)]);
 }
 
@@ -843,4 +846,48 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
     assert_eq!(UnitStep::new(&mut world, new, false).conversion_state(old, 0), None);
     assert_eq!(world.units().get_by_handle(old).unwrap().complex.mBuildQueue.len(), 1);
     assert!(world.units().get_by_handle(new).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn inactive_influence_skips_the_walk_but_nearby_anti_air_still_uses_the_list() {
+    let mut profile = TargetProfile { attacks: true, range: 2., tile: [1, -2], ..Default::default() };
+    assert_eq!(
+        profile.search(None, 1.5, |_, area| {
+            assert_eq!(area, [1, -2, 4, -5]);
+            false
+        }),
+        None
+    );
+    profile.attacks = false;
+    profile.anti_air = true;
+    assert_eq!(profile.search(None, 1., |_, _| panic!("no influence test")), Some(TargetSearch::AlongList([1, -2])));
+    assert_eq!(profile.search(Some([1, -2]), 1., |_, _| panic!("no influence test")), None);
+}
+
+#[test]
+fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
+    let mut world = crate::World::new();
+    let mut insert = |x: f32| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.physical_model.location.m[0][3] = x;
+        world.units_mut().insert(unit, true)
+    };
+    let (_, origin) = insert(0.);
+    let (first, _) = insert(1.);
+    let (middle, carrier) = insert(4.);
+    let (last, tail) = insert(3.);
+    let units = world.units_mut();
+    units.get_mut(first).unwrap().complex.mNextPart = Some(middle);
+    units.get_mut(middle).unwrap().complex.mPreviousPart = Some(first);
+    units.get_mut(middle).unwrap().complex.mNextPart = Some(last);
+    units.get_mut(last).unwrap().complex.mPreviousPart = Some(middle);
+    assert!(matches!(TargetSite::read(&world,tail),TargetSite::Linked(next) if next==carrier));
+    assert_eq!(
+        crate::units::uu_cases::gate_candidates(&world, world.units().get(last).unwrap(), origin),
+        [(carrier, 16.), (tail, 9.)]
+    );
+    world.units_mut().remove(first).unwrap();
+    world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units().get(last).unwrap();
+    assert_eq!(crate::units::cu_inline::outermost_carrier(world.units(), unit).as_handle(), tail);
 }

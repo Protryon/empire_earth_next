@@ -18,6 +18,10 @@ fn owner<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> usize {
     }
 }
 
+pub(super) fn relation_bits(same: bool, allied: bool, enemy: bool) -> i32 {
+    i32::from(same) | i32::from(allied) << 1 | i32::from(enemy) << 2
+}
+
 /// One area effect host call: its reply in `r`.
 pub(crate) fn host<C: Cpp + ?Sized>(
     c: &mut C,
@@ -29,23 +33,15 @@ pub(crate) fn host<C: Cpp + ?Sized>(
     let t = target;
     match call.op {
         EeAreaEffectOp::TargetInSet => r.ok = c.aeh_set_contains(t, call.a),
-        EeAreaEffectOp::TargetTechKind4 => {
-            let node = c.aeh_tech_node(call.a, t);
-            r.ok = node != 0 && c.aeh_node_kind(node) == 4;
-        }
-        EeAreaEffectOp::Relation => {
-            let player = c.aeh_player(call.a);
-            let other = c.aeh_player(call.b);
-            let same = if other == player { 1 } else { 0 };
-            let allied = if c.aeh_allied(player, other) { 2 } else { 0 };
-            let enemy = if c.aeh_enemy(player, other) { 4 } else { 0 };
-            r.value = same | allied | enemy;
-        }
+        EeAreaEffectOp::TargetTechKind4 => r.ok = c.aeh_tech_kind(call.a, t) == 4,
+        EeAreaEffectOp::Relation => r.value = c.aeh_relation(call.a, call.b),
         EeAreaEffectOp::TargetBuilt => r.ok = c.aeh_built(t),
         EeAreaEffectOp::TargetRepairable => r.ok = c.aeh_repairable(t),
         EeAreaEffectOp::TargetPosition => {
-            r.x = c.aeh_position_x(t);
-            r.y = c.aeh_position_y(t);
+            let mut pos = [0.; 3];
+            c.aeh_position(t, &mut pos);
+            r.x = pos[0];
+            r.y = pos[1];
         }
         EeAreaEffectOp::Continent => {
             c.aeh_tile_x(call.a);
@@ -96,10 +92,21 @@ mod tests {
     #[test]
     fn the_relation_bits() {
         let mut fake = Fake::default();
-        fake.answer("aeh_player", &[5, 6]).answer("aeh_enemy", &[1]);
+        assert_eq!(relation_bits(true, true, false), 3);
+        assert_eq!(relation_bits(false, true, true), 6);
+        fake.answer("aeh_relation", &[i64::from(relation_bits(false, false, true))]);
         let r = run(&mut fake, 0, EeAreaEffectCall { a: 1, b: 2, ..EeAreaEffectCall::new(EeAreaEffectOp::Relation) });
         assert_eq!(r.value, 4);
-        assert_eq!(fake.calls(), "aeh_player(1)\naeh_player(2)\naeh_allied(5, 6)\naeh_enemy(5, 6)");
+        assert_eq!(fake.calls(), "aeh_relation(1, 2)");
+    }
+
+    #[test]
+    fn both_coordinates_come_from_one_target_snapshot() {
+        let mut fake = Fake::default();
+        fake.out("aeh_position", -3).out("aeh_position", 27).out("aeh_position", 11);
+        let r = run(&mut fake, 0, EeAreaEffectCall::new(EeAreaEffectOp::TargetPosition));
+        assert_eq!((r.x, r.y), (-3., 27.));
+        assert_eq!(fake.log.len(), 1);
     }
 
     #[test]

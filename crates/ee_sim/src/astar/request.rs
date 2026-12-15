@@ -46,13 +46,19 @@ pub(crate) fn with_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> R) -> 
 
 fn access_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> (R, bool)) -> Option<R> {
     let id = id_of(h)?;
-    write_world(|w| {
-        let (value, drop_it) = f(w.path_requests.get_mut(id)?);
-        if drop_it {
-            w.path_requests.remove(id);
-        }
-        Some(value)
-    })
+    write_world(|w| access_in(w, id, f))
+}
+
+fn access_in<R>(
+    world: &mut crate::World,
+    id: PathRequestId,
+    f: impl FnOnce(&mut PathRequest) -> (R, bool),
+) -> Option<R> {
+    let (value, drop_it) = f(world.path_requests.get_mut(id)?);
+    if drop_it {
+        world.path_requests.remove(id);
+    }
+    Some(value)
 }
 
 pub(crate) fn add_ref(h: u64) {
@@ -60,10 +66,20 @@ pub(crate) fn add_ref(h: u64) {
 }
 
 pub(crate) fn release(h: u64) {
-    access_request(h, |q| {
-        q.refs = q.refs.wrapping_sub(1);
-        ((), q.refs == 0)
-    });
+    access_request(h, drop_reference);
+}
+
+fn drop_reference(q: &mut PathRequest) -> ((), bool) {
+    q.refs = q.refs.wrapping_sub(1);
+    ((), q.refs == 0)
+}
+
+/// Release a request from the arena that owns the caller's route list.
+/// Removing a path only drops its record and tiles. It cannot invoke callbacks.
+pub(crate) fn release_in(world: &mut crate::World, h: u64) {
+    if let Some(id) = id_of(h) {
+        access_in(world, id, drop_reference);
+    }
 }
 
 pub(crate) fn record_of(h: u64) -> RequestRecord {
@@ -297,6 +313,22 @@ mod tests {
         assert!(rr.r.flags[3] && !rr.r.flags[2]);
         assert!(!rr.r.done && rr.path.is_empty() && rr.r.length == 0);
         release(h);
+    }
+
+    #[test]
+    fn releasing_player_routes_rejects_removed_requests_and_retains_shared_paths() {
+        let shared = new(1, 1, [0, 0], [1, 1], &[true; 17]);
+        let unique = new(2, 1, [0, 0], [1, 1], &[true; 17]);
+        add_ref(shared);
+        write_world(|world| {
+            release_in(world, unique);
+            release_in(world, unique);
+            release_in(world, 0);
+            release_in(world, shared);
+        });
+        assert_eq!(references(shared), Some(1));
+        assert_eq!(references(unique), None);
+        release(shared);
     }
 
     #[test]

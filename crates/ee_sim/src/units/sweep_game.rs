@@ -26,7 +26,10 @@ fn position(unit: u64) -> [f32; 3] {
 
 impl PlacementHost for Game {
     fn create_unit(&mut self, class: u64, player: u64, (x, y): (i64, i64)) -> u64 {
-        let id = crate::units::rec::with_player_ref(player, |pl| pl.rts.mPlayerID as i64).unwrap_or(0);
+        let id = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+            pl.rts.mPlayerID as i64
+        })
+        .unwrap_or(0);
         crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], id as i32, false) as u64
     }
     fn add_pending(&mut self, player: u64) {
@@ -75,9 +78,6 @@ impl GroupCapture for Game {
         let mut point = [0.; 3];
         goals::ee_units_goal_point(GoalAction::Location, goal, 0, &mut point, true);
         point
-    }
-    fn pending_count(&mut self, player: u64) -> u32 {
-        crate::units::group_host::with_lists(player, |groups| groups.pending.len() as u32)
     }
     fn random(&mut self) -> i32 {
         crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i32

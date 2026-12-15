@@ -209,12 +209,8 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
     0
 }
 
-/// Object type counts and shared effect resources.
+/// Shared effect resources.
 fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
-    if op == EE_SCREENS_SEETX_CLASS_COUNT {
-        let t = ee_sim::world::view::WorldRead::begin();
-        return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
-    }
     if (EE_SCREENS_SEETX_BEHAVIOR..=EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32).contains(&op) {
         let b = ee_data::tables::cp_behavior(i[0] as usize);
         return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {
@@ -229,11 +225,11 @@ fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
             _ => return None,
         });
     }
-    crate::screens::editor_sorted::seetx(op, i)
+    None
 }
 
 /// Remaining shared effect and condition operations.
-pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
+pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>) -> i32 {
     match op {
         EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
             crate::screens::editor_form_ffi::set_trigger_text(
@@ -253,6 +249,8 @@ pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &m
             crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager()).class_count()
                 as i32
         }
-        _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
+        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
+        EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
+        _ => 0,
     }
 }

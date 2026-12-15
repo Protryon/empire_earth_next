@@ -169,6 +169,14 @@ pub trait ConstructionHost: UbHost {
     fn replant(&mut self, unit: u64);
 }
 
+/// An owned search area lets the target walk re-enter the world after the
+/// unit profile and influence map have both been released.
+#[derive(Debug, PartialEq)]
+pub enum TargetSearch {
+    AlongList([i32; 2]),
+    Regions { tile: [i32; 2], area: [i32; 4], scale: f32 },
+}
+
 /// Inputs read together before walking influence or unit lists.
 #[derive(Default, Clone, Copy)]
 pub struct TargetProfile {
@@ -195,18 +203,27 @@ impl TargetProfile {
             anti_air: class.is_some_and(|c| i64::from(c.fields.mAmmoType) == AMMO_ANTI_AIR),
         }
     }
-    fn search(self, h: &mut (impl UbHost + ?Sized), unit: u64, [x, y]: [i32; 2], scale: f32) -> u64 {
-        if !self.attacks {
-            return 0;
+    fn search(
+        self,
+        tile: Option<[i32; 2]>,
+        scale: f32,
+        influence: impl FnOnce(u32, [i32; 4]) -> bool,
+    ) -> Option<TargetSearch> {
+        if tile.is_none() && self.anti_air {
+            return Some(TargetSearch::AlongList(self.tile));
         }
+        if !self.attacks {
+            return None;
+        }
+        let [x, y] = tile.unwrap_or(self.tile);
         let range = self.range * scale;
         let radius = ceil(if range > self.sight { range } else { self.sight });
         let area = [y.wrapping_add(radius), x.wrapping_sub(radius), x.wrapping_add(radius), y.wrapping_sub(radius)];
-        if self.anti_air || h.enemy_influence(self.player_id, area) {
-            h.search_regions(unit, area, [x, y], scale)
-        } else {
-            0
-        }
+        (self.anti_air || influence(self.player_id, area)).then_some(TargetSearch::Regions {
+            tile: [x, y],
+            area,
+            scale,
+        })
     }
 }
 
@@ -243,7 +260,7 @@ impl ClassSummary {
 
     #[cfg(not(test))]
     pub(super) fn lookup(key: impl Into<crate::units::rec::ClassRef>) -> Self {
-        crate::units::rec::with_class_ref(key, Self::read).unwrap_or_default()
+        crate::units::rec::with_class_ref(key, |c, _| Self::read(c)).unwrap_or_default()
     }
 
     pub(super) fn slot(unit_type: i64) -> Option<crate::units::rec::ClassRef> {
@@ -260,6 +277,23 @@ pub struct Cast {
     target: [f32; 3],
     origin: [f32; 3],
     range: u32,
+}
+
+pub enum TargetSite {
+    Single([i32; 2]),
+    Linked(u64),
+}
+
+impl TargetSite {
+    fn read(world: &crate::World, handle: u64) -> Self {
+        let units = world.units();
+        let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
+        if units.handle_of_opt(unit.complex.mPreviousPart) == 0 && units.handle_of_opt(unit.complex.mNextPart) == 0 {
+            return Self::Single([unit.rts.mTileX, unit.rts.mTileY]);
+        }
+        let head = crate::units::cu_inline::outermost_carrier(units, unit);
+        Self::Linked(units.handle_of_opt(head.complex.mNextPart))
+    }
 }
 
 /// Related placement and linkage values read before a callback can change the arena.
@@ -355,7 +389,7 @@ pub trait UbHost {
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8);
-    fn outermost(&self, unit: u64) -> u64;
+    fn target_site(&self, unit: u64) -> TargetSite;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
     fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2];
@@ -383,8 +417,7 @@ pub trait UbHost {
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
-    fn target_profile(&mut self, unit: u64) -> TargetProfile;
-    fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool;
+    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
     fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
     fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
     fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
@@ -740,13 +773,13 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
 /// enemy near it.
 pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    let site = h.placement(target);
-    if site.previous == 0 && site.next == 0 {
-        h.search_near_old(unit, target, site.tile, 2);
-        return;
-    }
-    let carrier = h.outermost(target);
-    let mut link = h.placement(carrier).next;
+    let mut link = match h.target_site(target) {
+        TargetSite::Single(tile) => {
+            h.search_near_old(unit, target, tile, 2);
+            return;
+        }
+        TargetSite::Linked(next) => next,
+    };
     while h.placement(link).next != 0 {
         if h.can_target_part(unit, link) {
             let goal = h.attack_goal(unit);
@@ -889,11 +922,10 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
 /// a conversion).
 fn move_passengers<H: UbHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    player: u64,
     container: u64,
     mut transfer: impl FnMut(&mut H, u64, u64),
 ) {
-    let player = h.placement(unit).player;
     // Transferring may change the cargo list, so pop one at a time.
     while let Some(cargo) = h.unload_last(container) {
         transfer(h, cargo, player);
@@ -923,15 +955,18 @@ pub fn player_class_graphic<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
 pub fn find_target_near<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
-    h.target_profile(unit).search(h, unit, tile, scale)
+    search(h, unit, Some(tile), scale)
 }
 
 pub fn find_nearby_target<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let profile = h.target_profile(unit);
-    if profile.anti_air {
-        h.search_list(unit, profile.tile)
-    } else {
-        profile.search(h, unit, profile.tile, 1.)
+    search(h, unit, None, 1.)
+}
+
+fn search<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
+    match h.target_search(unit, tile, scale) {
+        Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
+        Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
+        None => 0,
     }
 }
 
@@ -1072,10 +1107,11 @@ pub mod game {
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
-            crate::units::unit_calls::game::copy_from(unit, source, |other, conversion| {
+            crate::units::unit_calls::game::copy_from(unit, source, |other, owners| {
+                let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
                 let mut child = Game::new(&mut *self.commands);
-                move_passengers(&mut child, unit, other, |h, mut cargo, player| {
+                move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
                         let id = i64::from(h.player_id(player));
                         cargo = convert_unit(h, cargo, id, true);
@@ -1320,8 +1356,10 @@ pub mod game {
                 0,
             );
         }
-        fn outermost(&self, unit: u64) -> u64 {
-            crate::units::cu_inline::outermost_carrier(unit)
+        fn target_site(&self, unit: u64) -> TargetSite {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(TargetSite::read)
+                .unwrap_or(TargetSite::Single([0; 2]))
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
@@ -1504,10 +1542,14 @@ pub mod game {
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            let ratio = crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |up, (class, _)| {
-                raise_max_hp(class?.fields.mHitPoints, &mut up.fields.mMaxHitPoints, factor)
-            })??;
-            (!crate::units::rec::loading_saved_game()).then_some(ratio)
+            if upgrade == 0 {
+                return None;
+            }
+            crate::units::rec::edit_before_live_update(|world| {
+                let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
+                let base = classes.get(up.class_id()?)?.fields.mHitPoints;
+                raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)
+            })
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
@@ -1534,19 +1576,17 @@ pub mod game {
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::host_fwd::unit_transform(unit)
         }
-        fn target_profile(&mut self, unit: u64) -> TargetProfile {
-            crate::units::rec::with_unit_and_class(unit, TargetProfile::read).unwrap_or_default()
-        }
-        fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool {
-            crate::units::uu_host::read(|t| {
-                let Some(world) = crate::world::WorldView::global(t) else {
-                    return false;
-                };
-                let Some((table, size)) = world.influence_table() else {
-                    return false;
-                };
-                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-            })
+        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+            crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+                TargetProfile::read(world, unit, class).search(tile, scale, |player, area| {
+                    let Some((table, size)) =
+                        crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
+                    else {
+                        return false;
+                    };
+                    influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+                })
+            })?
         }
         fn search_regions(
             &mut self,
@@ -1600,7 +1640,7 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::new(()), unit, container, |_, cargo, _| {
+        move_passengers(&mut Game::new(()), 0, container, |_, cargo, _| {
             board(unit, cargo, false);
         });
     }
