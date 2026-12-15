@@ -588,12 +588,9 @@ pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaP
         _ => None,
     };
     session.update(|world| {
-        let store = world.areas_mut();
-        let (_, handle) = store.insert(Area::from_payload(payload));
+        let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
         if let Some((sector, id)) = parent {
-            if let Some(record) = store.sector_mut(sector) {
-                record.insert_sub(id, handle);
-            }
+            with_sector_in(world, sector, |record| record.insert_sub(id, handle));
         }
         handle
     })
@@ -654,20 +651,23 @@ pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Optio
     Some(area.serial)
 }
 
-/// Read any shared inputs before borrowing the selected area mutably.
-fn with_area_object<R, T>(
-    handle: u64,
-    inputs: impl FnOnce(&crate::World) -> T,
-    f: impl FnOnce(AreaMut<'_>, T) -> Option<R>,
-) -> Option<R> {
+/// Boundary shim for unmigrated external callers until they pass an explicit [`crate::World`].
+#[cfg(not(test))]
+#[allow(dead_code)]
+fn with_area_object<R>(handle: u64, f: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
     if handle == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|world| {
-        let inputs = inputs(world);
-        let selected = AreaMut::resolve(world, handle)?;
-        f(selected, inputs)
-    })
+    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).update(f)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn with_area_object<R>(handle: u64, f: impl FnOnce(&mut crate::World) -> Option<R>) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(f)
 }
 
 /// Capture the region size from the same world that owns the area.
@@ -687,26 +687,6 @@ pub(crate) fn rebuild_hull_in(
         base.tiles.set.create(points);
     }
     crate::astar::area_ops::update_hull_captured(&recording, &mut base.area, &base.tiles, region);
-}
-
-pub(super) fn rebuild_hull(h: u64, points: Option<&[crate::astar::continent_grid::EePoint]>) {
-    with_area_object(
-        h,
-        |world| {
-            let region = crate::world::WorldView::from_world(world)
-                .and_then(|view| view.influence_table())
-                .map_or(0, |(_, size)| size);
-            (region, world.shared.recording.clone())
-        },
-        |obj, (region, recording)| {
-            let base = obj.base()?;
-            if let Some(points) = points {
-                base.tiles.set.create(points);
-            }
-            crate::astar::area_ops::update_hull_captured(&recording, &mut base.area, &base.tiles, region);
-            Some(())
-        },
-    );
 }
 
 pub(crate) fn set_hull_in(world: &mut crate::World, h: u64, points: &[crate::astar::hull::EeHullPoint]) {
@@ -729,19 +709,38 @@ pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: crate::astar::
     super::area_ops::remove_tile_captured(&recording, &mut base.area, &mut base.tiles, p).then_some(base.area.area_type)
 }
 
-fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
-    with_area_object(
-        handle,
-        |_| (),
-        |obj, ()| match obj {
-            AreaMut::Cm(payload) => f(payload),
-            _ => None,
-        },
-    )
+fn inspect_payload_in<R>(world: &crate::World, handle: u64, f: impl FnOnce(&AreaPayload) -> Option<R>) -> Option<R> {
+    if handle == 0 || world.towns().contains(handle) {
+        return None;
+    }
+    f(world.areas().payload(handle)?)
+}
+
+fn with_payload_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut AreaPayload) -> Option<R>,
+) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    match AreaMut::resolve(world, handle)? {
+        AreaMut::Cm(payload) => f(payload),
+        _ => None,
+    }
+}
+
+/// Runs `f` on the shared `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+pub(crate) fn inspect_area_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray) -> R,
+) -> Option<R> {
+    let base = area_ref_in(world.areas(), world.towns(), handle)?;
+    Some(f(&base.area, &base.tiles))
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
-#[cfg(not(test))]
 pub(crate) fn with_area_in<R>(
     world: &mut crate::World,
     handle: u64,
@@ -755,20 +754,17 @@ pub(crate) fn with_area_in<R>(
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
+#[allow(dead_code)]
 pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R) -> Option<R> {
-    with_area_object(
-        handle,
-        |_| (),
-        |obj, ()| {
-            let base = obj.base()?;
-            Some(f(&mut base.area, &mut base.tiles))
-        },
-    )
+    with_area_object(handle, |world| with_area_in(world, handle, f))
 }
 
 pub(crate) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
     if handle == 0 {
         return None;
+    }
+    if let Some(town) = towns.get(handle) {
+        return Some(&town.area);
     }
     if let Some(&id) = store.by_handle.get(&handle) {
         return store.arena.get(id)?.payload.area_base();
@@ -776,66 +772,175 @@ pub(crate) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle
     if let Some(&id) = store.herd_by_handle.get(&handle) {
         return Some(&store.herds.get(id)?.area);
     }
-    towns.get(handle).map(|o| &o.area)
+    None
 }
 
-pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
+pub(crate) fn inspect_continent_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarContinentRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::Continent(o) => Some(f(&o.rec)),
+        _ => None,
+    })
+}
+
+pub(crate) fn with_continent_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarContinentRecord) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
         AreaPayload::Continent(o) => Some(f(&mut o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_path_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
+#[allow(dead_code)]
+pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
+    with_area_object(handle, |world| with_continent_in(world, handle, f))
+}
+
+pub(crate) fn inspect_path_area_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarPathAreaRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::PathArea(o) => Some(f(&o.rec)),
+        _ => None,
+    })
+}
+
+#[allow(dead_code)]
+pub(crate) fn with_path_area_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
         AreaPayload::PathArea(o) => Some(f(&mut o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_forest<R>(handle: u64, f: impl FnOnce(&mut EeAStarForestRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
+#[allow(dead_code)]
+pub(crate) fn with_path_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R) -> Option<R> {
+    with_area_object(handle, |world| with_path_area_in(world, handle, f))
+}
+
+pub(crate) fn inspect_forest_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarForestRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::Forest(o) => Some(f(&o.rec)),
+        _ => None,
+    })
+}
+
+pub(crate) fn with_forest_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarForestRecord) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
         AreaPayload::Forest(o) => Some(f(&mut o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_hill<R>(handle: u64, f: impl FnOnce(&mut EeAStarHillRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
-        AreaPayload::Hill(o) => Some(f(&mut o.rec)),
+#[allow(dead_code)]
+pub(crate) fn with_forest<R>(handle: u64, f: impl FnOnce(&mut EeAStarForestRecord) -> R) -> Option<R> {
+    with_area_object(handle, |world| with_forest_in(world, handle, f))
+}
+
+pub(crate) fn inspect_hill_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarHillRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::Hill(o) => Some(f(&o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_choke<R>(handle: u64, f: impl FnOnce(&mut EeAStarChokeRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
-        AreaPayload::Choke(o) => Some(f(&mut o.rec)),
+pub(crate) fn inspect_choke_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarChokeRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::Choke(o) => Some(f(&o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_rect<R>(handle: u64, f: impl FnOnce(&mut EeAStarRectRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
+pub(crate) fn with_rect_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarRectRecord) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
         AreaPayload::Rect(o) => Some(f(&mut o.rec)),
         _ => None,
     })
 }
 
-pub(crate) fn with_sector<R>(handle: u64, f: impl FnOnce(&mut EeAStarSectorRecord) -> R) -> Option<R> {
-    with_payload(handle, |p| match p {
+pub(crate) fn inspect_sector_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarSectorRecord) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::Sector(o) => Some(f(&o.rec)),
+        _ => None,
+    })
+}
+
+pub(crate) fn with_sector_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarSectorRecord) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
         AreaPayload::Sector(o) => Some(f(&mut o.rec)),
         _ => None,
     })
 }
 
+pub(crate) fn inspect_sub_in<R>(
+    world: &crate::World,
+    handle: u64,
+    f: impl FnOnce(&EeAStarSubSectorRecord, &EeSparseArray) -> R,
+) -> Option<R> {
+    inspect_payload_in(world, handle, |p| match p {
+        AreaPayload::SubSector(o) => Some(f(&o.rec, &o.tiles)),
+        _ => None,
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn with_sub_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
+) -> Option<R> {
+    with_payload_in(world, handle, |p| match p {
+        AreaPayload::SubSector(o) => Some(f(&mut o.rec, &mut o.tiles)),
+        _ => None,
+    })
+}
+
+#[cfg(not(test))]
 pub(crate) fn with_sub<R>(
     handle: u64,
     f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
 ) -> Option<R> {
-    with_payload(handle, |p| match p {
-        AreaPayload::SubSector(o) => Some(f(&mut o.rec, &mut o.tiles)),
-        _ => None,
-    })
+    with_area_object(handle, |world| with_sub_in(world, handle, f))
 }
 
 /// Player areas may call the simulation while changing their membership.
@@ -1071,14 +1176,7 @@ pub(crate) fn with_town_fields_mut_in<R>(
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
-    with_area_object(
-        handle,
-        |_| (),
-        |obj, ()| match obj {
-            AreaMut::Town(town) => Some(f(&mut town.town)),
-            _ => None,
-        },
-    )
+    with_area_object(handle, |world| with_town_fields_mut_in(world, handle, f))
 }
 
 #[cfg(test)]
@@ -1149,11 +1247,16 @@ mod tests {
                 id
             });
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
-                let area_type = with_area(h, |a, _| a.area_type).expect("area record");
+                let area_type =
+                    crate::world::game_hooks::with_world(|world| inspect_area_in(world, h, |a, _| a.area_type))
+                        .expect("area record");
                 assert_eq!(area_type, 0);
             }
             if t == EeAStarCmTable::PathAreas {
-                assert_eq!(with_path_area(h, |r| r.unit_id), Some(-1));
+                assert_eq!(
+                    crate::world::game_hooks::with_world(|world| inspect_path_area_in(world, h, |r| r.unit_id)),
+                    Some(-1)
+                );
             }
             free_object(h);
             crate::world::game_hooks::with_world(|world| {
@@ -1277,16 +1380,17 @@ mod tests {
         let town = new_town_storage(0);
         let herd = new_herd(9);
         for (h, serial) in [(town, 17), (herd, 23)] {
-            with_area(h, |a, _| a.serial = serial).expect("area base");
-            assert!(with_continent(h, |_| ()).is_none());
-            assert_eq!(with_area(h, |a, _| a.serial), Some(serial));
+            crate::world::game_hooks::with_world_mut(|w| with_area_in(w, h, |a, _| a.serial = serial))
+                .expect("area base");
+            assert!(crate::world::game_hooks::with_world(|w| inspect_continent_in(w, h, |_| ())).is_none());
+            assert_eq!(crate::world::game_hooks::with_world(|w| inspect_area_in(w, h, |a, _| a.serial)), Some(serial));
         }
         assert!(with_town_fields(herd, |_| ()).is_none());
         assert!(with_herd_fields(town, |_| ()).is_none());
         delete_town_storage(town);
         delete_herd_storage(herd);
         for h in [0, town, herd] {
-            assert!(with_area(h, |_, _| ()).is_none());
+            assert!(crate::world::game_hooks::with_world(|w| inspect_area_in(w, h, |_, _| ())).is_none());
             assert!(with_town_fields(h, |_| ()).is_none());
             assert!(with_herd_fields(h, |_| ()).is_none());
         }
@@ -1302,8 +1406,11 @@ mod tests {
             crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture),
             AreaPayload::SubSector(child),
         );
-        let sub_id = crate::world::game_hooks::with_world(|world| world.areas().id_of(sub)).unwrap();
-        assert_eq!(with_sector(s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
+        let sub_id = crate::world::game_hooks::with_world(|world| {
+            assert_eq!(inspect_sector_in(world, s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
+            world.areas().id_of(sub)
+        })
+        .unwrap();
         free_object(s);
         assert_eq!(crate::world::game_hooks::with_world(|world| world.areas().handle_of(sub_id)), None);
         assert_eq!(LAYOUT.area_record, 0);
@@ -1428,5 +1535,84 @@ mod tests {
         });
         assert_eq!(first.inspect(|w| w.areas().herd_fields(replacement).map(|h| h.mBirthTimer)), Some(333));
         assert_eq!(second.inspect(|w| w.areas().herd_fields(HERD).map(|h| h.mBirthTimer)), Some(900));
+    }
+
+    #[test]
+    fn explicit_area_inspectors_and_mutators_isolate_equal_handles_across_worlds() {
+        use crate::astar::continent_grid::EePoint;
+
+        const CONT: u64 = 0x9100;
+        const SEC: u64 = 0x9101;
+        const TOWN: u64 = 0x9102;
+        const HERD: u64 = 0x9103;
+
+        let make_world = |cont_id: u16, cat: u8, sec_id: u16, serial_base: u32| {
+            let mut world = crate::World::new();
+            let mut cont = Box::<EeAStarContinentObj>::default();
+            cont.base.area.serial = serial_base;
+            cont.base.area.area_type = 1;
+            cont.rec.id = cont_id;
+            cont.rec.category = cat;
+            world.areas_mut().insert_continent_for_test(CONT, cont);
+
+            let mut sec = Box::<EeAStarSectorObj>::default();
+            sec.rec.id = sec_id;
+            world.areas_mut().insert_payload_for_test(SEC, AreaPayload::Sector(sec));
+
+            world.towns_mut().insert_town_for_test(TOWN, 0);
+            world.areas_mut().insert_herd_for_test(HERD, 9);
+            with_area_in(&mut world, TOWN, |a, _| a.serial = serial_base + 1).unwrap();
+            with_area_in(&mut world, HERD, |a, _| a.serial = serial_base + 2).unwrap();
+            world
+        };
+
+        let mut first = make_world(3, 1, 10, 100);
+        let second = make_world(7, 2, 20, 200);
+
+        // Mutate `first` through explicit `&mut World` helpers.
+        with_area_in(&mut first, CONT, |a, tiles| {
+            a.serial = 150;
+            tiles.set.insert(EePoint { x: 4, y: 5 });
+        })
+        .unwrap();
+        with_area_in(&mut first, TOWN, |a, tiles| {
+            a.serial = 151;
+            tiles.set.insert(EePoint { x: 1, y: 2 });
+        })
+        .unwrap();
+        with_area_in(&mut first, HERD, |a, _| a.serial = 152).unwrap();
+        with_continent_in(&mut first, CONT, |c| {
+            c.id = 33;
+            c.category = 4;
+        })
+        .unwrap();
+        with_sector_in(&mut first, SEC, |s| s.id = 99).unwrap();
+
+        // `first` observes all updates via `&World` inspectors without global hooks.
+        assert_eq!(inspect_area_in(&first, CONT, |a, t| (a.serial, t.set.size())), Some((150, 1)));
+        assert_eq!(inspect_area_in(&first, TOWN, |a, t| (a.serial, t.set.size())), Some((151, 1)));
+        assert_eq!(inspect_area_in(&first, HERD, |a, t| (a.serial, t.set.size())), Some((152, 0)));
+        assert_eq!(inspect_continent_in(&first, CONT, |c| (c.id, c.category)), Some((33, 4)));
+        assert_eq!(inspect_sector_in(&first, SEC, |s| s.id), Some(99));
+
+        // `second` holds identical handles and remains completely untouched.
+        assert_eq!(inspect_area_in(&second, CONT, |a, t| (a.serial, t.set.size())), Some((200, 0)));
+        assert_eq!(inspect_area_in(&second, TOWN, |a, t| (a.serial, t.set.size())), Some((201, 0)));
+        assert_eq!(inspect_area_in(&second, HERD, |a, t| (a.serial, t.set.size())), Some((202, 0)));
+        assert_eq!(inspect_continent_in(&second, CONT, |c| (c.id, c.category)), Some((7, 2)));
+        assert_eq!(inspect_sector_in(&second, SEC, |s| s.id), Some(20));
+
+        // Cross-kind and zero handles return None in both worlds.
+        for w in [&first, &second] {
+            assert!(inspect_area_in(w, 0, |_, _| ()).is_none());
+            assert!(inspect_area_in(w, SEC, |_, _| ()).is_none());
+            assert!(inspect_continent_in(w, SEC, |_| ()).is_none());
+            assert!(inspect_continent_in(w, TOWN, |_| ()).is_none());
+            assert!(inspect_continent_in(w, HERD, |_| ()).is_none());
+            assert!(inspect_sector_in(w, CONT, |_| ()).is_none());
+            assert!(inspect_sector_in(w, TOWN, |_| ()).is_none());
+        }
+        assert!(with_area_in(&mut first, 0, |_, _| ()).is_none());
+        assert!(with_area_in(&mut first, SEC, |_, _| ()).is_none());
     }
 }

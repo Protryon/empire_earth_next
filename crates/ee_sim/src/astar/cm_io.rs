@@ -45,14 +45,24 @@ pub struct EeAStarCmLayout {
 
 // ---- the tile helpers over the safe `astar::objects` table
 
+/// The forest `h`'s `GetResourceKind()` in `world`.
+pub fn forest_resource_kind_in(world: &crate::World, h: u64) -> i32 {
+    crate::astar::objects::inspect_forest_in(world, h, |f| f.resource_kind as i32).unwrap_or(0)
+}
+
 /// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
 pub fn forest_resource_kind(h: u64) -> i32 {
-    crate::astar::objects::with_forest(h, |f| f.resource_kind as i32).unwrap_or(0)
+    super::world_view::read_world(|world| forest_resource_kind_in(world, h))
+}
+
+/// `SetNextRenewal` in `world`.
+pub fn set_forest_next_renewal_in(world: &mut crate::World, h: u64, time: u32) {
+    crate::astar::objects::with_forest_in(world, h, |f| f.next_renewal = time);
 }
 
 /// `SetNextRenewal`.
 pub fn set_forest_next_renewal(h: u64, time: u32) {
-    crate::astar::objects::with_forest(h, |f| f.next_renewal = time);
+    super::world_view::write_world(|world| set_forest_next_renewal_in(world, h, time));
 }
 
 /// The empty-set result is the input point, also used for a retired town.
@@ -69,18 +79,28 @@ pub(crate) fn closest_town_tile(
     Some(record.map_or(point, |r| r.area.tiles.set.closest_point(point)))
 }
 
+/// The area `h`'s tile count (`GetNumTiles`) in `world`.
+pub fn area_tile_count_in(world: &crate::World, h: u64) -> i32 {
+    crate::astar::objects::inspect_area_in(world, h, |_, t| t.set.size() as i32).unwrap_or(0)
+}
+
 /// The area `h`'s tile count (`GetNumTiles`).
 pub fn area_tile_count(h: u64) -> i32 {
-    crate::astar::objects::with_area(h, |_, t| t.set.size() as i32).unwrap_or(0)
+    super::world_view::read_world(|world| area_tile_count_in(world, h))
+}
+
+/// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`) in `world`.
+pub fn area_tile_points_in(world: &crate::World, h: u64) -> Vec<EePoint> {
+    let mut list = Vec::new();
+    crate::astar::objects::inspect_area_in(world, h, |_, t| {
+        t.set.points(crate::astar::sparse::PointList::All(1), &mut list);
+    });
+    list
 }
 
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`).
 pub fn area_tile_points(h: u64) -> Vec<EePoint> {
-    let mut list = Vec::new();
-    crate::astar::objects::with_area(h, |_, t| {
-        t.set.points(crate::astar::sparse::PointList::All(1), &mut list);
-    });
-    list
+    super::world_view::read_world(|world| area_tile_points_in(world, h))
 }
 
 /// Preserve table order, including repeated entries. Stale and dormant
@@ -170,16 +190,29 @@ impl EeAStarCmRecord {
         })
     }
 
+    /// `FindPathSubSector` in `world`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
+    pub fn find_sub_sector_in(&self, world: &crate::World, pt: EePoint) -> u64 {
+        let Some(s) = self.listed_sector(pt.x, pt.y) else { return 0 };
+        crate::astar::objects::inspect_sector_in(world, s, |sec| {
+            sec.lists
+                .sub_sectors
+                .iter()
+                .map(|e| e.sub)
+                .find(|&sub| {
+                    crate::astar::objects::inspect_sub_in(world, sub, |_, tiles| tiles.set.contains(pt))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+    }
+
     /// `FindPathSubSector`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
     pub fn find_sub_sector(&self, x: i32, y: i32) -> u64 {
-        let Some(s) = self.listed_sector(x, y) else { return 0 };
-        let tile = EePoint { x: x as i32, y: y as i32 };
-        let subs: Vec<u64> =
-            crate::astar::objects::with_sector(s, |sec| sec.lists.sub_sectors.iter().map(|e| e.sub).collect())
-                .unwrap_or_default();
-        subs.into_iter()
-            .find(|&sub| crate::astar::objects::with_sub(sub, |_, tiles| tiles.set.contains(tile)).unwrap_or(false))
-            .unwrap_or(0)
+        if self.listed_sector(x, y).is_none() {
+            return 0;
+        }
+        super::world_view::read_world(|world| self.find_sub_sector_in(world, EePoint { x: x as i32, y: y as i32 }))
     }
 
     /// The inline `GetPathSubSectorID(x, y)`: the grid's id, or `FindPathSubSectorID` without it; 0 off the map.
@@ -191,10 +224,10 @@ impl EeAStarCmRecord {
             let at = self.width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
             return g.get(at).copied().unwrap_or(0);
         }
-        match self.find_sub_sector(x, y) {
-            0 => 0,
-            s => crate::astar::objects::with_sub(s, |rec, _| rec.id).unwrap_or(0),
+        if self.listed_sector(x, y).is_none() {
+            return 0;
         }
+        super::world_view::read_world(|world| self.sub_sector_id_at_in(world, EePoint { x, y }))
     }
 }
 
@@ -674,8 +707,8 @@ fn cap_tiles(o: &mut Out, s: &EeSparseArray) {
     }
 }
 
-fn cap_area(o: &mut Out, h: u64) {
-    crate::astar::objects::with_area(h, |a, tiles| {
+fn cap_area(o: &mut Out, world: &crate::World, h: u64) {
+    crate::astar::objects::inspect_area_in(world, h, |a, tiles| {
         o.u32(a.serial as u32);
         o.long(a.area_type);
         o.rect(&a.bounds);
@@ -691,8 +724,8 @@ fn cap_ids(o: &mut Out, objects: &[u64], id: impl Fn(u64) -> u16) {
     }
 }
 
-/// `EEAIContinentFill`: the CNTR record's bytes.
-pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
+/// `EEAIContinentFill`: the CNTR record's bytes read from `world`.
+pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: true };
     let t = r.tables();
     o.u32(r.width as u32);
@@ -717,8 +750,9 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
     o.i32(r.tile_flags.is_some() as i32);
     for x in 0..r.width as i32 {
         for y in 0..r.height as i32 {
-            o.u32(r.continent_id_at(x, y) as u32);
-            o.u32(r.sub_sector_id_at(x, y) as u32);
+            let pt = EePoint { x, y };
+            o.u32(r.continent_id_at_in(world, pt) as u32);
+            o.u32(r.sub_sector_id_at_in(world, pt) as u32);
             let at = (x as u32).wrapping_mul(r.width).wrapping_add(y as u32) as usize;
             o.long(r.tile_values.as_ref().map_or(0, |g| g.get(at).copied().unwrap_or(0)));
         }
@@ -733,8 +767,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         }
         None => o.i32(0),
     }
-    let continent_id = |h: u64| crate::astar::objects::with_continent(h, |c| c.id).unwrap_or(0);
-    let sub_id = |h: u64| crate::astar::objects::with_sub(h, |s, _| s.id).unwrap_or(0);
+    let continent_id = |h: u64| crate::astar::objects::inspect_continent_in(world, h, |c| c.id).unwrap_or(0);
+    let sub_id = |h: u64| crate::astar::objects::inspect_sub_in(world, h, |s, _| s.id).unwrap_or(0);
     let continents = r.table(EeAStarCmTable::Continents);
     o.i32(continents.len() as i32);
     for &c in continents {
@@ -742,8 +776,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if c == 0 {
             continue;
         }
-        cap_area(&mut o, c);
-        let (neighbors, counts) = crate::astar::objects::with_continent(c, |rec| {
+        cap_area(&mut o, world, c);
+        let (neighbors, counts) = crate::astar::objects::inspect_continent_in(world, c, |rec| {
             o.u32(rec.id as u32);
             o.i32(rec.category as i32);
             let lists = rec.lists();
@@ -767,8 +801,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if h == 0 {
             continue;
         }
-        cap_area(&mut o, h);
-        crate::astar::objects::with_path_area(h, |p| {
+        cap_area(&mut o, world, h);
+        crate::astar::objects::inspect_path_area_in(world, h, |p| {
             o.u32(p.id as u32);
             o.u32(p.continent_id as u32);
             o.long(p.kind);
@@ -786,7 +820,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        let (neighbors, path_area_ids, held) = crate::astar::objects::with_sector(s, |rec| {
+        let (neighbors, path_area_ids, held) = crate::astar::objects::inspect_sector_in(world, s, |rec| {
             o.u32(rec.id as u32);
             o.rect(&rec.bounds);
             o.point(rec.center);
@@ -808,13 +842,13 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        let sec_handle = crate::astar::objects::with_sub(s, |rec, _| rec.sector).unwrap_or(0);
+        let sec_handle = crate::astar::objects::inspect_sub_in(world, s, |rec, _| rec.sector).unwrap_or(0);
         let sec_id = if sec_handle == 0 {
             -1
         } else {
-            crate::astar::objects::with_sector(sec_handle, |sec| sec.id as i32).unwrap_or(-1)
+            crate::astar::objects::inspect_sector_in(world, sec_handle, |sec| sec.id as i32).unwrap_or(-1)
         };
-        let (neighbors, links) = crate::astar::objects::with_sub(s, |rec, tiles| {
+        let (neighbors, links) = crate::astar::objects::inspect_sub_in(world, s, |rec, tiles| {
             o.u32(rec.id as u32);
             o.long(rec.kind);
             o.point(rec.location);
@@ -842,8 +876,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if h == 0 {
             continue;
         }
-        cap_area(&mut o, h);
-        crate::astar::objects::with_choke(h, |c| {
+        cap_area(&mut o, world, h);
+        crate::astar::objects::inspect_choke_in(world, h, |c| {
             o.long(c.index);
             o.u32(c.continent_id as u32);
             o.ulongs(c.area_serials());
@@ -856,8 +890,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if h == 0 {
             continue;
         }
-        cap_area(&mut o, h);
-        crate::astar::objects::with_hill(h, |k| {
+        cap_area(&mut o, world, h);
+        crate::astar::objects::inspect_hill_in(world, h, |k| {
             o.u32(k.continent_id as u32);
             o.u32(k.id as u32);
         });
@@ -869,8 +903,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if h == 0 {
             continue;
         }
-        cap_area(&mut o, h);
-        crate::astar::objects::with_forest(h, |f| {
+        cap_area(&mut o, world, h);
+        crate::astar::objects::inspect_forest_in(world, h, |f| {
             for v in [f.resource_kind, f.num_resources1, f.num_resources2, f.num_resources3] {
                 o.long(v);
             }
@@ -884,7 +918,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
     for &h in rects {
         o.i32((h != 0) as i32);
         if h != 0 {
-            cap_area(&mut o, h);
+            cap_area(&mut o, world, h);
         }
     }
     o.points(&t.shore[EeAStarCmShore::Shore as usize]);
@@ -902,10 +936,27 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         o.i32(if a.area == 0 {
             -1
         } else {
-            crate::astar::objects::with_area(a.area, |rec, _| rec.area_type as i32).unwrap_or(-1)
+            crate::astar::objects::inspect_area_in(world, a.area, |rec, _| rec.area_type as i32).unwrap_or(-1)
         });
     }
     o.bytes
+}
+
+/// `EEAIContinentFill`: the CNTR record's bytes.
+pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
+    super::world_view::read_world(|world| capture_fill_in(world, r))
+}
+
+/// `EEAIContinentDigest` in `world`: the FNV-1a 64 of the CNTR bytes; 0 before the regions exist.
+pub fn capture_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u64 {
+    if r.table(EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
+        return 0;
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in capture_fill_in(world, r) {
+        hash = (hash ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 /// `EEAIContinentDigest`: the FNV-1a 64 of the CNTR bytes; 0 before the regions exist (no sectors to divide by).
@@ -913,11 +964,7 @@ pub fn capture_digest(r: &EeAStarCmRecord) -> u64 {
     if r.table(EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
         return 0;
     }
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in capture_fill(r) {
-        hash = (hash ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    super::world_view::read_world(|world| capture_digest_in(world, r))
 }
 
 // ---- the reader
@@ -1472,6 +1519,19 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
 impl EeAStarCmRecord {
     /// TEST ONLY: `EEAIContinentCapture(tag)`: one record of the manager's state under `tag` (CNTB, CNTR); nothing
     /// unless the capture is on.
+    pub(super) fn capture_in(
+        &self,
+        session: super::cm_passes::RegionOwner<'_>,
+        tag: u32,
+        recording: &crate::app::capture::Recording,
+    ) {
+        if !recording.active() {
+            return;
+        }
+        let bytes = session.inspect(|world| capture_fill_in(world, self));
+        recording.commit(tag, &bytes);
+    }
+
     pub fn capture(&self, tag: u32, recording: &crate::app::capture::Recording) {
         if !recording.active() {
             return;
@@ -1489,11 +1549,16 @@ pub fn area_bytes(world: &crate::World, h: u64) -> Vec<u8> {
     o.bytes
 }
 
+/// `EEReadAreaBytes` in `world`: an area from those bytes; false unless they were exactly one area.
+pub fn read_area_bytes_in(world: &mut crate::World, h: u64, block: &[u8]) -> bool {
+    let mut i = In { bytes: block, at: 0 };
+    crate::astar::objects::with_area_in(world, h, |a, tiles| read_area(&mut i, a, tiles)).flatten().is_some()
+        && i.at == block.len()
+}
+
 /// `EEReadAreaBytes`: an area from those bytes; false unless they were exactly one area.
 pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
-    let mut i = In { bytes: block, at: 0 };
-    crate::astar::objects::with_area(h, |a, tiles| read_area(&mut i, a, tiles)).flatten().is_some()
-        && i.at == block.len()
+    super::world_view::write_world(|world| read_area_bytes_in(world, h, block))
 }
 
 #[cfg(test)]
@@ -1565,12 +1630,12 @@ mod tests {
     fn player_area_queries_follow_the_town_and_herd_lifetimes() {
         use crate::astar::{cm_host, cm_io, hull::EeHullPoint, objects};
 
-        let town = objects::new_town_storage(0);
-        let herd = objects::new_herd(9);
+        let mut world = crate::World::new();
+        let (_, town) = world.towns_mut().alloc_town(0);
+        let (_, herd) = world.areas_mut().alloc_herd(9);
         let query = EePoint { x: 2, y: 1 };
-        let closest = || crate::world::game_hooks::with_world(|w| closest_town_tile(w, town, query, None).unwrap());
-        assert_eq!(closest(), query);
-        objects::with_area(town, |area, tiles| {
+        assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), query);
+        objects::with_area_in(&mut world, town, |area, tiles| {
             area.set_hull(&[
                 EeHullPoint::new(0, 0),
                 EeHullPoint::new(4, 0),
@@ -1580,20 +1645,20 @@ mod tests {
             tiles.set.insert_all(&[EePoint { x: 1, y: 1 }, EePoint { x: 3, y: 1 }, EePoint { x: 8, y: 8 }]);
         })
         .unwrap();
-        objects::with_area(herd, |_, tiles| tiles.set.insert(query)).unwrap();
+        objects::with_area_in(&mut world, herd, |_, tiles| tiles.set.insert(query)).unwrap();
 
-        assert_eq!(cm_io::area_tile_count(town), 3);
-        assert_eq!(cm_io::area_tile_count(herd), 1);
-        assert!(cm_host::contains(town, 1, 1));
-        assert!(!cm_host::contains(town, 2, 1)); // inside the hull, absent from the set
-        assert!(!cm_host::contains(town, 8, 8)); // present in the set, outside the hull
-        assert_eq!(closest(), EePoint { x: 3, y: 1 });
+        assert_eq!(cm_io::area_tile_count_in(&world, town), 3);
+        assert_eq!(cm_io::area_tile_count_in(&world, herd), 1);
+        assert!(cm_host::contains_in(&world, town, EePoint { x: 1, y: 1 }));
+        assert!(!cm_host::contains_in(&world, town, EePoint { x: 2, y: 1 })); // inside the hull, absent from the set
+        assert!(!cm_host::contains_in(&world, town, EePoint { x: 8, y: 8 })); // present in the set, outside the hull
+        assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), EePoint { x: 3, y: 1 });
 
-        objects::delete_town_storage(town);
-        objects::delete_herd_storage(herd);
-        assert!(!cm_host::contains(town, 1, 1));
-        assert_eq!(cm_io::area_tile_count(herd), 0);
-        assert_eq!(closest(), query);
+        world.towns_mut().remove_town(town).unwrap();
+        world.areas_mut().remove_herd(herd).unwrap();
+        assert!(!cm_host::contains_in(&world, town, EePoint { x: 1, y: 1 }));
+        assert_eq!(cm_io::area_tile_count_in(&world, herd), 0);
+        assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), query);
     }
 
     fn set() -> EeSparseArray {

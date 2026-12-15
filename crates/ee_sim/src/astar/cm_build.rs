@@ -113,38 +113,44 @@ impl EeAStarCmRecord {
 
     /// `EEAIRectangleArea::UpdateContinents`: its tiles on the map counted by their continent's category, the
     /// continent with most of them (the lowest id on a tie, 0 for none) stored and returned.
-    pub fn rect_update_continents(&self, area: u64) -> u16 {
-        let Some((left, right, top, bottom)) = objects::with_rect(area, |rec| {
-            rec.num_land_tiles = 0;
-            rec.num_water_tiles = 0;
-            rec.num_space_tiles = 0;
-            (rec.rect.left, rec.rect.right, rec.rect.top, rec.rect.bottom)
+    pub(super) fn rect_update_continents_in(&self, session: super::cm_passes::RegionOwner<'_>, area: u64) -> u16 {
+        let Some(rect) = session.update(|w| {
+            objects::with_rect_in(w, area, |rec| {
+                rec.num_land_tiles = 0;
+                rec.num_water_tiles = 0;
+                rec.num_space_tiles = 0;
+                rec.rect
+            })
         }) else {
             return 0;
         };
-        let mut counts: std::collections::BTreeMap<u16, i32> = std::collections::BTreeMap::new();
-        let (mut land, mut water, mut space) = (0i32, 0i32, 0i32);
-        let mut x = left;
-        while x <= right {
-            let mut y = top;
-            while y <= bottom {
-                if cm_host::terrain(x as i32, y as i32) >= 0 {
-                    let id = self.continent_id_at(x, y);
-                    let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };
-                    if let Some((cat, cid)) = objects::with_continent(c, |cr| (cr.category, cr.id)) {
-                        match cat {
-                            CATEGORY_LAND => land += 1,
-                            CATEGORY_WATER => water += 1,
-                            CATEGORY_SPACE => space += 1,
-                            _ => {}
+        let (counts, land, water, space) = session.inspect(|w| {
+            let mut counts: std::collections::BTreeMap<u16, i32> = std::collections::BTreeMap::new();
+            let (mut land, mut water, mut space) = (0i32, 0i32, 0i32);
+            let mut x = rect.left;
+            while x <= rect.right {
+                let mut y = rect.top;
+                while y <= rect.bottom {
+                    let pt = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+                    if cm_host::terrain_in(w, pt) >= 0 {
+                        let id = self.continent_id_at_in(w, pt);
+                        let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };
+                        if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {
+                            match cat {
+                                CATEGORY_LAND => land += 1,
+                                CATEGORY_WATER => water += 1,
+                                CATEGORY_SPACE => space += 1,
+                                _ => {}
+                            }
+                            *counts.entry(cid).or_insert(0) += 1;
                         }
-                        *counts.entry(cid).or_insert(0) += 1;
                     }
+                    y += 1;
                 }
-                y += 1;
+                x += 1;
             }
-            x += 1;
-        }
+            (counts, land, water, space)
+        });
         let mut best = 0u16;
         let mut most: i32 = 0;
         for (&id, &n) in &counts {
@@ -153,13 +159,21 @@ impl EeAStarCmRecord {
                 best = id;
             }
         }
-        objects::with_rect(area, |rec| {
-            rec.num_land_tiles = land;
-            rec.num_water_tiles = water;
-            rec.num_space_tiles = space;
-            rec.continent_id = best;
+        session.update(|w| {
+            objects::with_rect_in(w, area, |rec| {
+                rec.num_land_tiles = land;
+                rec.num_water_tiles = water;
+                rec.num_space_tiles = space;
+                rec.continent_id = best;
+            });
         });
         best
+    }
+
+    /// `EEAIRectangleArea::UpdateContinents`: its tiles on the map counted by their continent's category, the
+    /// continent with most of them (the lowest id on a tie, 0 for none) stored and returned.
+    pub fn rect_update_continents(&self, area: u64) -> u16 {
+        self.rect_update_continents_in(super::cm_passes::RegionOwner(&crate::astar::world_view::RegisteredWorld), area)
     }
 }
 

@@ -826,6 +826,7 @@ impl Cm {
 
 /// The link walks' view of the sub sectors: the id at a tile from the fill's grid (null: the manager's lookup).
 struct GridView<'a> {
+    world: &'a crate::World,
     r: &'a EeAStarCmRecord,
     fill: Option<&'a EeAStarFlood>,
 }
@@ -839,7 +840,7 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
         if (x as i32 as u32) >= r.width || (y as i32 as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at(x as i32, y as i32)
+        r.sub_sector_id_at_in(self.world, EePoint { x: x as i32, y: y as i32 })
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize) != 0
@@ -848,9 +849,11 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
 
 impl Cm {
     fn walk(&mut self, session: RegionOwner<'_>, fill: Option<&EeAStarFlood>, x0: i32, x1: i32, y0: i32, y1: i32) {
-        let mut view = GridView { r: self.rec(), fill };
         let mut links = Vec::new();
-        crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        session.inspect(|world| {
+            let mut view = GridView { world, r: self.rec(), fill };
+            crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        });
         session.update(|w| self.rec().apply_links(w.areas_mut(), &links));
     }
 }
@@ -912,7 +915,7 @@ impl Cm {
             let h = objects::publish(p.session, AreaPayload::Rect(obj));
             // `AddRectangleArea`
             self.set(EeAStarCmTable::RectangleAreas, e.id as usize, h);
-            self.rec().rect_update_continents(h);
+            self.rec().rect_update_continents_in(p.session, h);
             self.rec_mut().tables_mut().add_area(serial, h);
         }
     }
@@ -1386,7 +1389,7 @@ pub fn build_regions(
         cm.create_scenario_areas(scenario, scenario_ids, &p);
     }
     cm.number_chains(p.session, &crate::astar::search_note::Notes::new(p.recording.clone()));
-    cm.rec().capture(CNTB, &p.recording);
+    cm.rec().capture_in(p.session, CNTB, &p.recording);
     let rec = cm.rec_mut();
     rec.set_grid(EeAStarCmGrid::TileValues, None);
     if !p.keep_continent_ids {
@@ -1495,7 +1498,9 @@ pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> boo
                 .unwrap_or_default()
         });
         // Containment and the CNTQ record observe the stale subsector.
-        let a = cm.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, loc.x, loc.y);
+        let a = session.inspect(|w| {
+            cm.rec().area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, EePoint { x: loc.x, y: loc.y })
+        });
         session.update(|w| {
             let areas = w.areas_mut();
             let area_id = areas.path_record_mut(a).map(|ar| ar.id);
@@ -1520,7 +1525,7 @@ pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> boo
     let rec = cm.rec_mut();
     rec.state = 0;
     rec.checksum = 0;
-    rec.capture(CNTR, &p.recording);
+    rec.capture_in(session, CNTR, &p.recording);
     rec.tables().sector_tiles.is_empty()
 }
 
@@ -1621,9 +1626,14 @@ mod tests {
         assert_eq!(cm.rec().table(EeAStarCmTable::Hills), &[0, first, 0, second]);
         for (serial, handle) in [(21, first), (22, second)] {
             assert_eq!(cm.rec().tables().area(serial), handle);
-            assert_eq!(objects::with_area(handle, |a, _| a.serial), Some(serial));
+            assert_eq!(
+                RegionOwner(&Fixture).inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)),
+                Some(serial)
+            );
         }
-        let ids = objects::with_continent(land, |c| c.lists().unwrap().ids(EeAStarContinentList::Hills).to_vec());
+        let ids = RegionOwner(&Fixture).inspect(|w| {
+            objects::inspect_continent_in(w, land, |c| c.lists().unwrap().ids(EeAStarContinentList::Hills).to_vec())
+        });
         assert_eq!(ids, Some(vec![1, 3]));
         for handle in [first, second, land] {
             objects::free_object(handle);

@@ -117,22 +117,23 @@ mod tests {
 
     #[test]
     fn continents_use_shore_only_when_both_shores_exist() {
-        let closest_points_of = |a, b| {
+        let mut world = crate::World::new();
+        let closest_points_of = |w: &crate::World, a, b| {
             let mut query = Measurements::default();
-            let result = crate::world::game_hooks::with_world(|world| query.closest_points(world, a, b));
+            let result = query.closest_points(w, a, b);
             query.commit();
             result
         };
-        let hull_distance_squared = |a, b| {
+        let hull_distance_squared = |w: &crate::World, a, b| {
             let mut query = Measurements::default();
-            let result = crate::world::game_hooks::with_world(|world| query.hull_distance_squared(world, a, b));
+            let result = query.hull_distance_squared(w, a, b);
             query.commit();
             result
         };
-        let a = objects::new_object(EeAStarCmTable::Continents);
-        let b = objects::new_object(EeAStarCmTable::Continents);
+        let (_, a) = world.areas_mut().alloc(EeAStarCmTable::Continents);
+        let (_, b) = world.areas_mut().alloc(EeAStarCmTable::Continents);
         for (h, x) in [(a, 0), (b, 10)] {
-            objects::with_area(h, |rec, tiles| {
+            objects::with_area_in(&mut world, h, |rec, tiles| {
                 rec.area_type = CONTINENT;
                 tiles.set.create(&[
                     EePoint { x, y: 0 },
@@ -145,16 +146,16 @@ mod tests {
             .unwrap();
         }
         let shore = EeHullPoint::new(0, 3);
-        objects::with_continent(a, |c| c.lists_mut().add_shore_tile(shore)).unwrap();
-        let fallback = closest_points_of(a, b);
+        objects::with_continent_in(&mut world, a, |c| c.lists_mut().add_shore_tile(shore)).unwrap();
+        let fallback = closest_points_of(&world, a, b);
         assert!(fallback.0);
         assert_ne!(fallback.1 .0, shore);
-        objects::with_continent(b, |c| c.lists_mut().add_shore_tile(EeHullPoint::new(10, 1))).unwrap();
-        assert_eq!(closest_points_of(a, b).1 .0, shore);
-        assert!(hull_distance_squared(a, b) > 0.);
-        objects::free_object(b);
-        assert_eq!(closest_points_of(a, b), Default::default());
-        assert_eq!(hull_distance_squared(a, b), 0.);
-        objects::free_object(a);
+        objects::with_continent_in(&mut world, b, |c| c.lists_mut().add_shore_tile(EeHullPoint::new(10, 1))).unwrap();
+        assert_eq!(closest_points_of(&world, a, b).1 .0, shore);
+        assert!(hull_distance_squared(&world, a, b) > 0.);
+        assert!(world.areas_mut().free_by_handle(b));
+        assert_eq!(closest_points_of(&world, a, b), Default::default());
+        assert_eq!(hull_distance_squared(&world, a, b), 0.);
+        assert!(world.areas_mut().free_by_handle(a));
     }
 }

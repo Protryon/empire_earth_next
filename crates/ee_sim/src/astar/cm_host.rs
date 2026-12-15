@@ -35,7 +35,7 @@ pub fn update_hull_in(world: &mut crate::World, h: u64) {
 
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
 pub fn area_create_safe(h: u64, points: &[EePoint]) {
-    objects::rebuild_hull(h, Some(points));
+    crate::astar::world_view::write_world(|world| area_create_in(world, h, points));
 }
 
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
@@ -46,7 +46,7 @@ pub fn area_create(h: u64, points: &[EePoint]) {
 /// `EEAIArea::UpdateHull()`: the hull from the tiles' extreme edge points, the bounds in the world's influence
 /// table's regions (HULL 1).
 pub fn update_hull(h: u64) {
-    objects::rebuild_hull(h, None);
+    crate::astar::world_view::write_world(|world| update_hull_in(world, h));
 }
 
 /// `EEAIArea::AreaCreate(tiles)` for the C++ (`EEAIArea::Create` of every kind but a herd).
@@ -141,9 +141,6 @@ pub(crate) fn has_tile_in(world: &crate::World, p: EePoint) -> bool {
 }
 pub(crate) fn terrain_in(world: &crate::World, p: EePoint) -> i64 {
     tile(world, p.x, p.y).map_or(-1, |t| t.terrain_type())
-}
-pub(crate) fn terrain(x: i32, y: i32) -> i64 {
-    read_world(|world| terrain_in(world, EePoint { x, y }))
 }
 pub(crate) fn ai_value(world: &crate::World, x: i32, y: i32) -> i8 {
     tile(world, x, y).map_or(0, |t| t.ai_value())

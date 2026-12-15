@@ -130,17 +130,24 @@ pub use game::*;
 mod game {
 
     use super::*;
-    use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::world_view::{unit_id_in, write_world};
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+    use crate::astar::world_view::{read_world, unit_id_in, write_world};
     use crate::units::goals;
     use crate::units::waypoints as wp;
 
+    /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`) in `world`.
+    fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> (i32, i32) {
+        let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
+        let l = crate::astar::objects::inspect_sub_in(world, h, |s, _| s.location).unwrap_or_default();
+        (l.x as i32, l.y as i32)
+    }
+
     /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`).
     fn sub_location(id: i32) -> (i32, i32) {
-        let r = crate::astar::world_view::cm().expect("the continent manager");
-        let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
-        let l = crate::astar::objects::with_sub(h, |s, _| s.location).unwrap_or_default();
-        (l.x as i32, l.y as i32)
+        crate::astar::world_view::with_manager(|world, manager| {
+            let r = manager.record().expect("the continent manager");
+            sub_location_in(world, r, id)
+        })
     }
 
     /// `EEPathManager::RequestUnitPaths(unit, request, path, from)`: the found graph path's sub sector ids `path` (the
@@ -174,8 +181,16 @@ mod game {
                 }
             }
         } else if request != 0 {
-            let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location(id)).collect();
-            let start = crate::astar::objects::with_sub(from, |s, _| (s.location.x as i32, s.location.y as i32));
+            let (locations, start) = read_world(|world| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager");
+                let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location_in(world, r, id)).collect();
+                let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| {
+                    (s.location.x as i32, s.location.y as i32)
+                });
+                (locations, start)
+            });
             let (tiles, length) = request_path(&locations, start);
             crate::astar::request::set_path(request, &tiles, length);
         }

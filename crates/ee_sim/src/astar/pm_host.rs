@@ -317,7 +317,7 @@ impl GraphWorld for PathServices {
     fn terrain_flags(&self, unit: u64) -> Option<[bool; 17]> {
         #[cfg(not(test))]
         {
-            let class = crate::units::rec::unit_class_handle(unit);
+            let class = read_world(|w| crate::units::rec::unit_class_handle_in(w, unit));
             (class != 0).then(|| crate::units::gather_spot::class_terrain_flags(class, unit))
         }
         #[cfg(test)]
