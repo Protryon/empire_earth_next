@@ -527,11 +527,11 @@ impl WorldHost for PwCtx {
     fn forest_size(&self, forest: u64) -> usize {
         cm_io::area_tile_count(forest) as usize
     }
-    fn ai_schedule(&self) -> (u32, u32, u32) {
+    fn ai_schedule(&self) -> SavedSchedule {
         schedule::snapshot()
     }
-    fn set_ai_schedule(&mut self, next: u32, time: u32) {
-        schedule::restore(next, time);
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
+        schedule::queue_restore(saved);
     }
     fn tile_count(&self) -> u32 {
         let m = map();

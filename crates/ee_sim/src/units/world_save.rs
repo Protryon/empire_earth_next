@@ -84,9 +84,8 @@ pub trait WorldHost: SaveIo {
     fn forest_at(&self, x: i32, y: i32) -> u64;
     fn set_renewal(&mut self, forest: u64, time: u32);
     fn forest_size(&self, forest: u64) -> usize;
-    /// Next player, scheduled time and total players.
-    fn ai_schedule(&self) -> (u32, u32, u32);
-    fn set_ai_schedule(&mut self, next: u32, time: u32);
+    fn ai_schedule(&self) -> SavedSchedule;
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
     fn tile_count(&self) -> u32;
     fn tile_units(&self, index: u32) -> Vec<u64>;
     fn set_tile_units(&mut self, index: u32, units: &[u64]);
@@ -128,8 +127,6 @@ pub enum Pending {
     UnitOrder(Vec<u32>, [Vec<u32>; 3]),
     /// each forest's renewal and tiles
     Forests(Vec<(u32, Vec<(i32, i32)>)>),
-    /// the next player and its update time
-    AiSchedule(u32, u32),
     /// each tile's index and its units' ids
     TileOrder(Vec<(u32, Vec<u32>)>),
     /// each region's index and its units' ids
@@ -211,6 +208,26 @@ fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     result
 }
 
+/// The save records a roster index and deadline. The loaded game supplies
+/// its own player count and interval when it rebuilds the roster.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SavedSchedule {
+    pub next_player: u32,
+    pub next_time: u32,
+}
+
+impl SavedSchedule {
+    pub(crate) fn restore(&mut self, saved: Self, players: usize) -> Result<(), &'static str> {
+        if saved.next_player as usize >= players {
+            return Err(
+                "EEPWorldHelper: the loaded computer players are not the saved ones: their schedule is the load's\n",
+            );
+        }
+        *self = saved;
+        Ok(())
+    }
+}
+
 /// `LoadAISchedule`.
 fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     let (mut next, mut time): (u32, u32) = (0, 0);
@@ -219,7 +236,7 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
         result = h.read_ulong(&mut time);
     }
     if result == OK {
-        h.after_load(Pending::AiSchedule(next, time));
+        h.after_load_ai_schedule(SavedSchedule { next_player: next, next_time: time });
     }
     result
 }
@@ -464,9 +481,9 @@ fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveAISchedule` (its writes' results ignored).
 fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) {
-    let (next, time, _) = h.ai_schedule();
-    h.write_ulong(next);
-    h.write_ulong(time);
+    let saved = h.ai_schedule();
+    h.write_ulong(saved.next_player);
+    h.write_ulong(saved.next_time);
 }
 
 /// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
@@ -660,16 +677,6 @@ fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, 
     }
 }
 
-/// The schedule when the loaded game has the saved player.
-fn restore_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, next: u32, time: u32) {
-    let players = h.ai_schedule().2;
-    if next < players {
-        h.set_ai_schedule(next, time);
-    } else {
-        h.debug("EEPWorldHelper: the loaded computer players are not the saved ones: their schedule is the load's\n");
-    }
-}
-
 /// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
 fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
     let count = h.tile_count();
@@ -798,7 +805,6 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
     match pending {
         Pending::UnitOrder(chain, lists) => restore_unit_order(h, chain, lists),
         Pending::Forests(forests) => restore_forests(h, forests),
-        Pending::AiSchedule(next, time) => restore_ai_schedule(h, *next, *time),
         Pending::TileOrder(tiles) => restore_tile_order(h, tiles),
         Pending::RegionOrder(regions) => restore_region_order(h, regions),
         Pending::PlayerUnitOrder(orders) => {
