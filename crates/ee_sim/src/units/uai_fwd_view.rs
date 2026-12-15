@@ -55,15 +55,6 @@ pub(super) fn damage_factor(row: i32, column: i32) -> f32 {
     crate::combat::damage_table::ee_combat_damage_factor(row, column)
 }
 
-/// `goal` when it is a goal of `kind` (the C++ `EERustGoalCast`), else 0
-pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
-    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
-        goal
-    } else {
-        0
-    }
-}
-
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
     crate::units::goal_calls::attack(arg, attacker, target, false) as usize
