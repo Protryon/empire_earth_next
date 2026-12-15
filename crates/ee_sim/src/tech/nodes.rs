@@ -202,7 +202,6 @@ pub trait TechGame: Sync {
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
     fn needs_unit_media(&self, node: TechNodeId) -> bool;
-    fn class_type(&self, class: i32) -> Option<i32>;
     fn media(&self, player: usize, kind: Media, id: i32, load: bool);
 }
 
@@ -249,7 +248,6 @@ pub trait TechHost {
     fn show_epoch_name(&mut self, id: i32);
     fn verify_failed(&mut self, line: i32);
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool;
-    fn class_type(&mut self, class: i32) -> Option<i32>;
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
     fn read_long(&mut self, value: &mut i32) -> i32;
     fn read_bool(&mut self, value: &mut bool) -> i32;
@@ -1419,45 +1417,60 @@ fn apply_class_effects(table: &mut UnitClassTable, effects: Vec<ClassEffect>) {
     }
 }
 
-/// `EETechTree::BuildUnitClassInfo` over gTechTree (the host's tree): for every epoch's nodes and the epoch, each
-/// effect of its researched event filed under its unit class's type (the model and sound kinds), and a kind-9
-/// effect's id under the type of the class its technology builds.
-fn class_effects<H: TechHost + ?Sized>(h: &mut H) -> Vec<ClassEffect> {
+/// `EETechTree::BuildUnitClassInfo`. The epoch list supplies traversal order.
+/// Look up each ID again through the catalog, as in the original tree walk.
+fn class_effects(
+    store: &store::TechStore,
+    tree: TechTreeId,
+    classes: &crate::world::UnitClassTable,
+    events: &crate::scenario::event::EvTable,
+) -> Vec<ClassEffect> {
+    let data = |n| &store.node_data(n).expect("a loaded tech node's data").fields;
+    let class_type = |index| {
+        let id = crate::ids::ClassId::new(u16::try_from(index).ok()?);
+        classes.get(id).map(|class| class.fields.mUnitType as i32)
+    };
     let mut changes = Vec::new();
-    let count = h.epoch_count();
-    for epoch in 0..count {
-        let mut ids = Vec::new();
-        if epoch_in_range(h, epoch) {
-            let e = h.epoch(epoch);
-            ids.extend(h.epoch_nodes(e).into_iter().map(id_of));
-        }
-        ids.push(epoch);
-        for id in ids {
-            let Some(n) = h.node(id) else { continue };
-            if data(n).mResearchedEvent <= 0 {
+    for epoch in 0..store.epochs.count {
+        let nodes = store.tree_fields(tree).epoch(epoch.into()).and_then(|e| store.lists(e));
+        let ids = nodes.into_iter().flat_map(|l| l.nodes.values()).map(|&node| data(node).mID);
+        for id in ids.chain(std::iter::once(epoch)) {
+            let Some(n) = store.tree_get(tree, id) else { continue };
+            let event = data(n).mResearchedEvent;
+            if event <= 0 {
                 continue;
             }
-            let effects = h.effect_count(n);
-            for j in 0..effects {
-                let crate::scenario::event::EeScenarioEvEffect {
-                    mKind: kind,
-                    mUnitClass: unit_class,
-                    mTechnology: technology,
-                    ..
-                } = h.effect(n, j);
-                let unit_type = if unit_class > 0 { h.class_type(unit_class) } else { None };
-                if kind == KIND_UPGRADE {
-                    let built = h.node(technology).map(|t| data(t).mUnitClass as i32);
-                    if let Some(upgraded) = built.and_then(|c| h.class_type(c)) {
-                        changes.push(ClassEffect::Upgrade { unit_type: upgraded, technology: id });
+            let Some(row) = events.event_by_id(event) else { continue };
+            for j in 0..row.mNumEffects as i32 {
+                let Some(effect) = events.event_step(event, Some(j as usize), Some(100000)).1.and_then(|s| s.effect)
+                else {
+                    continue;
+                };
+                if effect.mKind == KIND_UPGRADE {
+                    let built = store.tree_get(tree, effect.mTechnology).map(|t| data(t).mUnitClass as i32);
+                    if let Some(unit_type) = built.and_then(class_type) {
+                        changes.push(ClassEffect::Upgrade { unit_type, technology: id });
                     }
-                } else if let (Some(t), Some(k)) = (unit_type, MEDIA_KINDS.iter().position(|m| *m == kind)) {
-                    changes.push(ClassEffect::Media { unit_type: t, kind: k, technology: id });
+                } else if effect.mUnitClass > 0 {
+                    if let (Some(unit_type), Some(kind)) =
+                        (class_type(effect.mUnitClass), MEDIA_KINDS.iter().position(|m| *m == effect.mKind))
+                    {
+                        changes.push(ClassEffect::Media { unit_type, kind, technology: id });
+                    }
                 }
             }
         }
     }
     changes
+}
+
+/// Run after class links have settled, under the same borrow. No media or
+/// scenario callbacks run while the class index is being populated.
+#[cfg(not(test))]
+pub(crate) fn build_class_info(world: &mut crate::World) {
+    let tree = world.tech_mut().global_tree();
+    let changes = class_effects(world.tech(), tree, world.unit_classes(), &world.tech().events);
+    apply_class_effects(&mut world.tech_class_info, changes);
 }
 
 /// Later effects of the same media kind and unit type, after the first matching event.
@@ -1629,9 +1642,6 @@ impl TechHost for WalkHost<'_> {
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         self.game.needs_unit_media(node)
-    }
-    fn class_type(&mut self, class: i32) -> Option<i32> {
-        self.game.class_type(class)
     }
     fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
         self.game.media(player, kind, id, load)
@@ -1809,8 +1819,6 @@ pub enum EeTechTreeOp {
     Checksum = 10,
     /// `ApplySavedState(a, b)`
     ApplySavedState = 13,
-    /// `BuildUnitClassInfo` over this tree (gTechTree)
-    BuildUnitClassInfo = 14,
 }
 
 /// Returns the checksum for a checksum walk, otherwise zero.
@@ -1837,10 +1845,6 @@ pub fn ee_tech_walk_tree(
         EeTechTreeOp::SetPrerequisite => tree_set_prerequisite(h, a, b),
         EeTechTreeOp::Checksum => return tree_checksum(h, t) as i32,
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
-        EeTechTreeOp::BuildUnitClassInfo => {
-            let changes = class_effects(h);
-            crate::world::game_hooks::with_world_mut(|world| apply_class_effects(&mut world.tech_class_info, changes));
-        }
     }
     0
 }
