@@ -544,10 +544,6 @@ pub(crate) fn sb_text_class_name(call: &mut BoxCallHead) {
         call.text.assign_bytes(s);
     }
 }
-/// `unit->GetUnitID()`.
-pub(crate) fn sh_unit_id(unit: usize) -> u32 {
-    r::rts(unit).mUnitID as u32
-}
 
 // ---- the unit hack (`EEUIFMGUnitHack`: the form's [`UnitHack`], Rust-made since UI round 14)
 
