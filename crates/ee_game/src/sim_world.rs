@@ -35,7 +35,14 @@ fn owned_world() -> WorldStore {
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
                 .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1')),
         );
-        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file));
+        let full_tags: Vec<_> = ee_sim::combat::capture_fold::TAGS
+            .into_iter()
+            .filter_map(|tag| {
+                let name = std::str::from_utf8(tag).expect("ASCII combat tag");
+                std::env::var_os(format!("EE_SIM_CAPTURE_{name}_FULL")).map(|_| u32::from_le_bytes(*tag))
+            })
+            .collect();
+        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file, &full_tags));
         if let Err(error) = result {
             eprintln!("Could not open simulation capture {path:?}: {error}");
         }
