@@ -14,7 +14,6 @@ struct Log {
     cinematic: bool,
     mode: i32,
     players: u32,
-    observer: bool,
     messages: Vec<bool>,
     pending: Vec<bool>,
     media: usize,
@@ -78,9 +77,6 @@ impl Cinematic for Log {
         self.players
     }
     fn delay_wonders(&mut self, _index: u32, _elapsed: i32) {}
-    fn human(&mut self, index: u32) -> bool {
-        index == 1 && !self.observer
-    }
     fn letterbox_out(&mut self) {}
     fn restore_camera(&mut self) {
         self.log.push(Restore(self.f.mSavedCameraMode, self.f.mSavedZoom))
@@ -233,11 +229,22 @@ fn a_shown_message_moves_the_camera_only_with_a_unit_and_a_scroll_speed() {
 }
 #[test]
 fn a_human_plays_unless_observing() {
-    let mut l = Log::default();
-    l.players = 2;
-    assert!(human_playing(&mut l));
-    l.observer = true;
-    assert!(!human_playing(&mut l));
+    let mut world = crate::World::new();
+    let mut scene = crate::world::view_tests::FakeWorld::default();
+    let mut player = Box::new(crate::world::Player::new());
+    player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    scene.rts.mPlayers[1] = player.as_handle() as *mut _;
+    scene.rts.mNumPlayers = 2;
+    let view = crate::world::WorldView::fixture(&scene);
+    assert!(!human_playing(&world, view));
+    world.set_player(id, player);
+    assert!(human_playing(&world, view));
+    world.player_mut(id).unwrap().rts.mObserverMode = true;
+    assert!(!human_playing(&world, view));
+    world.player_mut(id).unwrap().rts.mObserverMode = false;
+    let _removed = world.take_player(id);
+    assert!(!human_playing(&world, view));
 }
 #[test]
 fn the_pending_effects_replay_and_the_media_and_units_walk() {

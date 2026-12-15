@@ -16,7 +16,6 @@ pub trait Cinematic: ManagerState {
     fn message_erase(&mut self, index: usize);
     fn num_players(&mut self) -> u32;
     fn delay_wonders(&mut self, index: u32, elapsed: i32);
-    fn human(&mut self, index: u32) -> bool;
     fn letterbox_out(&mut self);
     fn restore_camera(&mut self);
     fn restore_game_speed(&mut self);
@@ -173,12 +172,13 @@ pub fn hide_messages<H: Cinematic>(h: &mut H) {
     h.post_hide();
     h.stop_sounds();
 }
-pub fn human_playing<H: Cinematic>(h: &mut H) -> bool {
-    let mut human = false;
-    for i in 0..h.num_players() {
-        human |= h.human(i);
-    }
-    human
+/// Resolve only published slots, validating handles in the same player arena throughout the scan.
+pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<'_>) -> bool {
+    (0..view.num_players() as u32).any(|index| {
+        view.player(index as usize)
+            .and_then(|slot| world.player_by_handle(slot.handle()))
+            .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
+    })
 }
 #[cfg(test)]
 #[path = "cinematic_tests.rs"]
