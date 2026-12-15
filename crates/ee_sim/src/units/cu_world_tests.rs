@@ -380,6 +380,36 @@ fn links_move_their_references() {
 }
 
 #[test]
+fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
+    use crate::combat::world::ReloadSource;
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mReloadTime = 1250;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.complex.mReloadTimer = 1;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    assert!(Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, || panic!(
+        "early table read"
+    ))
+    .is_none());
+    world.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
+    let first =
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, || (0.5, 1.5)).unwrap();
+    assert_eq!(first.time, 1250);
+    Change::ReloadTimer { owner: first.owner, timer: 1001 }.apply(&mut world, handle);
+    let second =
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, || panic!("cached")).unwrap();
+    assert_eq!(second.time, 1502);
+    world.units_mut().remove(key);
+    let (replacement, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    Change::ReloadTimer { owner: second.owner, timer: 888 }.apply(&mut world, next);
+    assert_eq!(world.units().get(replacement).unwrap().complex.mReloadTimer, 0);
+}
+
+#[test]
 fn the_reload_range_is_read_once() {
     let mut world = crate::World::new();
     assert_eq!(world.reload_range, None);
@@ -388,8 +418,15 @@ fn the_reload_range_is_read_once() {
         .answer(Trace::ReloadRange, 0, 1, bits(1.5))
         .answer(Trace::RandomBetween, 0, bits(0.5), bits(2.0))
         .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
-    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
-    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
+    for _ in 0..2 {
+        Reload::prepare(
+            crate::units::step::UnitStep::new(&mut world, U, false),
+            crate::combat::world::ReloadSource::Goal(100),
+            || h.reload_range(U),
+        )
+        .unwrap()
+        .draw(&mut h, U);
+    }
     assert_eq!(h.count(Trace::ReloadRange), 2);
     assert_eq!(h.count(Trace::SetReloadTimer), 2);
     assert!(h.asked(Trace::SetReloadTimer, 0, 200));
