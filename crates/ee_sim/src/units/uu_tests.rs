@@ -141,7 +141,6 @@ struct MockUnit {
 struct Mock {
     tiles: BTreeMap<(i32, i32), (i32, f32, Vec<u64>)>,
     units: Vec<MockUnit>,
-    draws: Vec<i32>,
     lines: Vec<(i32, i32, i32, i32)>,
     regions: Vec<(i32, i32)>,
 }
@@ -364,7 +363,7 @@ impl UuHost for Mock {
         available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
-        self.draws.pop().unwrap_or(min)
+        min
     }
     fn random_float(&mut self, min: f32, _max: f32) -> f32 {
         min
@@ -625,11 +624,18 @@ fn the_placement_turns_and_grounds_the_place_found() {
 
 #[test]
 fn the_random_turns_draw_as_the_cpp() {
-    // draws popped from the end: the turn 1 (+ 4 - 1 = 4), then the side 1 (clockwise)
-    let mut m = Mock { draws: vec![1, 1], ..Default::default() };
-    assert_eq!(turn_away(&mut m, 0, 1), turn_direction(0, 4, true));
-    assert!(m.draws.is_empty());
-    assert_eq!(jitter(&mut m, 1.0, 5.0, 5.0), jitter_heading(1.0, 5.0));
+    let stream = ee_base::random::RandomStream::default();
+    let expected = ee_base::random::RandomStream::default();
+    stream.set_seed(404);
+    expected.set_seed(404);
+    let turn = expected.generate_int(0, 3) + 3;
+    let side = expected.generate_int(0, 1) != 0;
+    assert_eq!(turn_away(&stream, 0, 1), turn_direction(0, turn, side));
+    assert_eq!(stream.seed(), expected.seed());
+    assert_eq!(jitter(&stream, 1.0, 5.0, 5.0), jitter_heading(1.0, 5.0));
+    assert_eq!(stream.seed(), expected.seed());
+    assert_eq!(jitter(&stream, 1.0, -20.0, 20.0), jitter_heading(1.0, expected.generate() * 40.0 - 20.0));
+    assert_eq!(stream.seed(), expected.seed());
 }
 
 #[test]
