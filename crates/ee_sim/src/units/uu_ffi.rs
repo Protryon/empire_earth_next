@@ -300,17 +300,16 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
 /// The note can call into diagnostics, so open it after releasing the records.
-fn recorded_actor(kind: u32, unit: u64) -> (Note, uu::UuView) {
-    let (record, recording) = super::uu_cases::read_records(|reader| {
+fn recorded_actor(unit: u64) -> (uu::UuView, std::sync::Arc<crate::app::capture::Recording>) {
+    super::uu_cases::read_records(|reader| {
         (uu::UuView(uu::unit_record(reader.0, unit)), reader.0.shared.recording.clone())
-    });
-    let n = Note::for_recording(kind, Some(&recording));
-    n.i(recorded_id(&record));
-    (n, record)
+    })
 }
 
 pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
-    let (n, record) = recorded_actor(36, unit);
+    let (record, recording) = recorded_actor(unit);
+    let n = Note::for_recording(36, Some(&recording));
+    n.i(recorded_id(&record));
     n.t(tiles);
     uu::footprint_from(&mut Game, record, tiles);
     n.t(tiles);
@@ -329,7 +328,9 @@ pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
-    let (n, record) = recorded_actor(16, unit);
+    let (record, recording) = recorded_actor(unit);
+    let n = Note::for_recording(16, Some(&recording));
+    n.i(recorded_id(&record));
     let mut units = Vec::new();
     n.us(&units);
     let found = uu::farm_drop_sites(&mut Game, record, &mut units);
@@ -339,7 +340,9 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
 
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let (n, record) = recorded_actor(17, unit);
+    let (record, recording) = recorded_actor(unit);
+    let n = Note::for_recording(17, Some(&recording));
+    n.i(recorded_id(&record));
     n.i(i64::from(free_only)).i((*ring).into());
     let farm = uu::find_free_farm(&mut Game, record, free_only, ring);
     let complex = with_unit(farm, |f| f.complex_unit_handle());
@@ -959,7 +962,9 @@ pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i3
 
 /// `EEDepositLoad` (84).
 pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
-    let (n, load) = recorded_actor(84, unit);
+    let (load, recording) = recorded_actor(unit);
+    let n = Note::for_recording(84, Some(&recording));
+    n.i(recorded_id(&load));
     n.u(container).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
     uu_world::deposit_load(&mut Game, unit, container, load);
 }
