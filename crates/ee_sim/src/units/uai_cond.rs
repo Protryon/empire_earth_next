@@ -75,6 +75,72 @@ impl crate::units::cu_records::RecordQuery for ReadOwner {
     }
 }
 
+/// This decision precedes the target search, which may change the unit or its
+/// class. The search timer is reset separately, after the callbacks.
+#[derive(Debug, PartialEq)]
+pub struct NearbySearch {
+    kind: u8,
+    contact: Option<[f32; 3]>,
+}
+
+trait SearchInput {
+    fn kind(&mut self) -> u8;
+    fn forced_move(&mut self) -> bool;
+    fn timer(&mut self) -> i32;
+    fn heading(&mut self) -> f32;
+    fn returns_to_contact(&mut self) -> bool;
+    fn suppress_contact(&mut self) -> bool;
+    fn location(&mut self) -> [f32; 3];
+
+    fn plan(&mut self) -> Option<NearbySearch> {
+        let kind = self.kind();
+        let attack_move = kind == GOAL_LOCATION && !self.forced_move();
+        if self.timer() > 0 && !attack_move {
+            return None;
+        }
+        let contact = (self.heading() != NO_HEADING && self.returns_to_contact() && !self.suppress_contact())
+            .then(|| self.location());
+        Some(NearbySearch { kind, contact })
+    }
+}
+
+struct LiveSearch<'a> {
+    unit: Option<&'a crate::world::Unit>,
+    goal: Option<&'a crate::world::goal::Goal>,
+}
+
+impl SearchInput for LiveSearch<'_> {
+    fn kind(&mut self) -> u8 {
+        self.goal.map_or(0, |g| g.kind)
+    }
+    fn forced_move(&mut self) -> bool {
+        matches!(self.goal.map(|g| &g.state), Some(crate::world::goal::GoalKind::Location(l)) if l.forced_move)
+    }
+    fn timer(&mut self) -> i32 {
+        self.unit.map_or(0, |u| u.complex.mTargetSearchTimer)
+    }
+    fn heading(&mut self) -> f32 {
+        self.unit.map_or(0., |u| u.complex.mInitialContactHeading)
+    }
+    fn returns_to_contact(&mut self) -> bool {
+        crate::world::unit_fields::behavior_fields(self.unit.and_then(|u| u.complex.mBehavior))
+            .is_some_and(|b| b.mReturnsToInitialContactLocation)
+    }
+    fn suppress_contact(&mut self) -> bool {
+        self.goal.is_some_and(|g| g.b1c)
+    }
+    fn location(&mut self) -> [f32; 3] {
+        let p = self.unit.map(|u| u.complex.mInitialContactLocation).unwrap_or_default();
+        [p.x, p.y, p.z]
+    }
+}
+
+impl NearbySearch {
+    pub(super) fn read(world: &crate::World, unit: u64, goal: u64) -> Option<Self> {
+        LiveSearch { unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
+    }
+}
+
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
     /// Read the current behavior once per decision. No attached behavior means no permissions.
@@ -82,11 +148,8 @@ pub trait UaiHost {
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
     fn goal_kind(&mut self, goal: u64) -> u8;
-    fn goal_forced_move(&mut self, goal: u64) -> bool;
+    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch>;
     fn goal_b1c(&mut self, goal: u64) -> bool;
-    fn search_timer(&mut self, unit: u64) -> i32;
-    fn contact_heading(&mut self, unit: u64) -> f32;
-    fn contact_location(&mut self, unit: u64) -> [f32; 3];
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
     fn goal_state(&mut self, unit: u64) -> u64;
@@ -137,21 +200,9 @@ pub trait UaiHost {
 /// the initial contact or seen, an attack goal on it (ahead of a move, patrol or explore goal); the search timer
 /// restarted. Returns whether it gave the goal.
 pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bool {
-    let kind = if goal != 0 { h.goal_kind(goal) } else { 0 };
     let mut result = false;
-    let mut idle = goal != 0;
-    if idle {
-        idle = kind == GOAL_LOCATION;
-        if idle {
-            idle = !h.goal_forced_move(goal);
-        }
-    }
-    if h.search_timer(unit) <= 0 || idle {
-        let target = if h.contact_heading(unit) != NO_HEADING
-            && h.behavior(unit).mReturnsToInitialContactLocation
-            && (goal == 0 || !h.goal_b1c(goal))
-        {
-            let [x, y, _] = h.contact_location(unit);
+    if let Some(NearbySearch { kind, contact }) = h.nearby_search(unit, goal) {
+        let target = if let Some([x, y, _]) = contact {
             h.find_target_near(unit, floor(x), floor(y), 1.0)
         } else {
             h.find_nearby_target(unit)

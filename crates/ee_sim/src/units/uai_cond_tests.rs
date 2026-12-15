@@ -87,6 +87,43 @@ impl Mock {
     }
 }
 
+struct Search<'a> {
+    host: &'a mut Mock,
+    goal: u64,
+}
+
+impl SearchInput for Search<'_> {
+    fn kind(&mut self) -> u8 {
+        if self.goal == 0 {
+            0
+        } else {
+            self.host.goal_kind(self.goal)
+        }
+    }
+    fn forced_move(&mut self) -> bool {
+        self.host.log.push((Step::GoalForcedMove, self.goal, 0, 0));
+        self.host.answers.get(&(Step::GoalForcedMove, self.goal)).copied().unwrap_or(0) != 0
+    }
+    fn timer(&mut self) -> i32 {
+        self.host.log.push((Step::SearchTimer, 0, 0, 0));
+        self.host.answers.get(&(Step::SearchTimer, 0)).copied().unwrap_or(0) as i32
+    }
+    fn heading(&mut self) -> f32 {
+        self.host.log.push((Step::ContactHeading, 0, 0, 0));
+        self.host.floats.get(&(Step::ContactHeading, 0)).copied().unwrap_or_default()
+    }
+    fn returns_to_contact(&mut self) -> bool {
+        self.host.behavior(7).mReturnsToInitialContactLocation
+    }
+    fn suppress_contact(&mut self) -> bool {
+        self.goal != 0 && self.host.goal_b1c(self.goal)
+    }
+    fn location(&mut self) -> [f32; 3] {
+        self.host.log.push((Step::ContactLocation, 0, 0, 0));
+        self.host.point
+    }
+}
+
 impl UaiHost for Mock {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         assert_eq!(unit, 7);
@@ -103,28 +140,13 @@ impl UaiHost for Mock {
         self.log.push((Step::GoalKind, goal, 0, 0));
         self.answers.get(&(Step::GoalKind, goal)).copied().unwrap_or(0) as u8
     }
-    fn goal_forced_move(&mut self, goal: u64) -> bool {
-        self.log.push((Step::GoalForcedMove, goal, 0, 0));
-        self.answers.get(&(Step::GoalForcedMove, goal)).copied().unwrap_or(0) != 0
+    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch> {
+        assert_eq!(unit, 7);
+        Search { host: self, goal }.plan()
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
         self.log.push((Step::GoalB1C, goal, 0, 0));
         self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
-    }
-    fn search_timer(&mut self, unit: u64) -> i32 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::SearchTimer, 0, 0, 0));
-        self.answers.get(&(Step::SearchTimer, 0)).copied().unwrap_or(0) as i32
-    }
-    fn contact_heading(&mut self, unit: u64) -> f32 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::ContactHeading, 0, 0, 0));
-        self.floats.get(&(Step::ContactHeading, 0)).copied().unwrap_or_default()
-    }
-    fn contact_location(&mut self, unit: u64) -> [f32; 3] {
-        assert_eq!(unit, 7);
-        self.log.push((Step::ContactLocation, 0, 0, 0));
-        self.point
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         assert_eq!(unit, 7);
@@ -558,4 +580,37 @@ fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
     let mut h = Mock::default();
     assert!(launch(&mut h, 7, false));
     assert_eq!(h.ops(), [Step::TrafficQueueLength]);
+}
+
+#[test]
+fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
+    use crate::units::cu_records::Change;
+    use crate::units::location::EeUnitsLocationGoal;
+    use crate::world::goal::GoalKind;
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.complex.mTargetSearchTimer = 42;
+    u.complex.mInitialContactHeading = NO_HEADING;
+    let (id, unit) = world.units_mut().insert(u, true);
+    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let movement = |forced_move| GoalKind::Location(EeUnitsLocationGoal { forced_move, ..Default::default() });
+    world.goals_mut().get_mut(goal).unwrap().state = movement(true);
+    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    world.goals_mut().get_mut(goal).unwrap().state = movement(false);
+    assert_eq!(
+        NearbySearch::read(&world, unit, goal.to_raw()),
+        Some(NearbySearch { kind: GOAL_LOCATION, contact: None })
+    );
+    world.goals_mut().remove(goal);
+    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTargetSearchInterval = 777;
+    let key = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(key, class);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
+    Change::RestartSearch.apply(&mut world, unit);
+    assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 777);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    Change::RestartSearch.apply(&mut world, unit);
+    assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 0);
 }
