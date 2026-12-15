@@ -88,8 +88,10 @@ pub(crate) fn area_capture(
     radius: f32,
     friendly: bool,
 ) {
-    let Some(mut r) = crate::app::capture_record::Record::begin(u32::from_le_bytes(*b"CBAD")) else { return };
-    let (victims, attacker_id, target_id) = read_world(|w| {
+    let Some((owner, victims, attacker_id, target_id)) = read_world(|w| {
+        if !w.shared.recording.active() {
+            return None;
+        }
         let victims: Vec<_> = victim_handles
             .iter()
             .map(|&h| {
@@ -99,8 +101,11 @@ pub(crate) fn area_capture(
             .collect();
         let attacker = UnitView::from_world_handle(w, object).expect("a live attacker");
         let target = UnitView::from_world_handle(w, other).filter(|u| u.complex_unit_handle_in(w) != 0);
-        (victims, attacker.id(), target.map_or(-1, |u| u.id() as i32))
-    });
+        Some((w.shared.recording.clone(), victims, attacker.id(), target.map_or(-1, |u| u.id() as i32)))
+    }) else {
+        return;
+    };
+    let mut r = crate::app::capture_record::Record::for_recording(u32::from_le_bytes(*b"CBAD"), owner);
     r.i32(attacker_id as i32);
     r.i32(tile[0]);
     r.i32(tile[1]);

@@ -550,7 +550,7 @@ pub fn ee_net_sv_new_game(
     host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    io: &'static MessageIo,
+    io: MessageIo,
     comms: EeNetComms,
     max_players: u8,
     default_send_interval: u32,
@@ -596,7 +596,7 @@ pub fn ee_net_sv_new(
     host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    io: &'static MessageIo,
+    io: MessageIo,
     a: &EeNetSvArgs,
     comms: EeNetComms,
 ) -> EeNetServer {

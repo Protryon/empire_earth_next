@@ -183,27 +183,29 @@ pub fn ee_app_capture_active() -> bool {
     active_recording().is_some()
 }
 
+impl Recording {
+    pub fn only(&self, tags: &[u32]) {
+        self.with_stream(|s| s.filters.set_only(current().id(), tags));
+    }
+    pub fn exclusive(&self, on: bool) {
+        self.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+    }
+    pub fn close(&self) {
+        self.with_stream(|s| s.filters.closed = true);
+    }
+    pub fn hold(&self, on: bool) {
+        self.with_stream(|s| s.filters.held = on);
+    }
+}
 pub fn ee_app_capture_only(tags: &[u32]) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.set_only(current().id(), tags));
+        owner.only(tags);
     }
 }
 
 pub fn ee_app_capture_exclusive(on: bool) {
     if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
-    }
-}
-
-pub fn ee_app_capture_close() {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.closed = true);
-    }
-}
-
-pub fn ee_app_capture_hold(on: bool) {
-    if let Some(owner) = recording() {
-        owner.with_stream(|s| s.filters.held = on);
+        owner.exclusive(on);
     }
 }
 
@@ -262,6 +264,18 @@ mod tests {
     }
 
     #[test]
+    fn network_decisions_use_the_supplied_session_and_respect_its_filters() {
+        use crate::netmsg::decisions::{capture_decision, payload};
+        let tag = u32::from_le_bytes(*b"NMDC");
+        let bytes = recorded(|owner| {
+            capture_decision(owner, 3, &[7, -2]);
+            owner.with_stream(|s| s.filters.set_only(current().id(), &[1]));
+            capture_decision(owner, 1, &[19]);
+        });
+        assert_eq!(bytes, record_bytes(tag, &payload(3, &[7, -2])));
+    }
+
+    #[test]
     fn held_combat_records_never_reach_the_writer() {
         let bytes = recorded(|owner| {
             owner.with_stream(|s| s.filters.held = true);
@@ -291,7 +305,7 @@ mod tests {
         world.set_player(id, player);
         let handle = world.player_handle(id);
         let bytes = recorded(move |owner| {
-            world.shared.recording = owner.clone();
+            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));

@@ -38,7 +38,7 @@ impl CaptureRead for Snapshot {
 struct Live<G>(PhantomData<G>);
 impl<G: ScenarioGame> CaptureRead for Live<G> {
     fn camera_progress() -> (u32, u32) {
-        G::camera().map_or((0, 0), |camera| (camera.path_progress)())
+        G::camera().map_or((0, 0), |camera| (camera.path_progress)(&camera.targets))
     }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {

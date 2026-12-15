@@ -392,7 +392,9 @@ impl SessHost for session_objs::Frame {
     }
     fn execute(&mut self, m: u64) {
         let _world = super::WorldReadGuard::acquire();
-        crate::lle::nemsg::execute(m as P);
+        if let Some(shared) = self.message_world() {
+            crate::lle::nemsg::execute(m as P, &shared);
+        }
     }
     fn queue(&mut self, m: u64) {
         crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
@@ -466,11 +468,12 @@ impl SessHost for session_objs::Frame {
     }
     fn execute_selection(&mut self, m: u64) {
         let _world = super::WorldReadGuard::acquire();
+        let Some(shared) = self.message_world() else { return };
         let cur = super::records::world_current_player(super::records::g_world());
         ee_sim::units::player_body::execute_selection_message(
             &mut ee_sim::units::group_host::GameGroups,
             cur as u64,
-            |_| crate::lle::nemsg::execute(m as usize),
+            |_| crate::lle::nemsg::execute(m as usize, &shared),
         );
     }
 
