@@ -156,3 +156,36 @@ fn off_map_waypoint_uses_the_borrowed_world_terrain() {
     assert_eq!(waypoint_at_tile_in(&world, uid, x, y), Some(waypoint));
     assert_eq!(waypoint_at_tile_in(&world, uid, x + 1, y), None);
 }
+
+#[test]
+fn reversed_path_uses_one_origin_and_filters_edges_before_summing() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.physical_model.location.m[0][3] = 1.;
+    unit.waypoints = Some(Box::default());
+    let points = [[4., 4., 12.], [6., 0., 1.], [4., 4., 0.]];
+    let border = Some((6, 10, 8));
+    PathEdit::AppendReversed(&points).apply(&mut unit, border);
+    assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([4., 4., 0.], 17.)));
+    let edge = [6.1, 0.1, 0.];
+    PathEdit::Add { at: edge, snap: true }.apply(&mut unit, border);
+    assert_eq!(unit.waypoints.as_ref().unwrap().len(), 3);
+    PathEdit::SnapLast([6.8, 0.5, 1.]).apply(&mut unit, border);
+    assert_eq!(unit.waypoints.as_ref().unwrap().len(), 2);
+    PathEdit::SnapLast([4., 4., 1.]).apply(&mut unit, border);
+    assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([4., 4., 0.], 6.)));
+}
+
+#[test]
+fn arrival_and_path_removal_reset_different_collision_fields() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mCollisionState = 2;
+    unit.complex.mCollisionResolutionCount = 3.;
+    assert!(!PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 2);
+    assert!(!PathEdit::Remove(PathRemoval::Next).apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionResolutionCount, 0.);
+    assert_eq!(unit.complex.mCollisionState, 2);
+    unit.complex.mHasArrived = true;
+    assert!(PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 0);
+}
