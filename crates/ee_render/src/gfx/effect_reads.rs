@@ -240,22 +240,21 @@ impl Gobj {
 
 /// An `EEGraphicEffect*`'s record and object.
 #[derive(Clone, Copy, Debug)]
-pub struct GraphicEffect(pub usize);
+pub struct GraphicEffect<'a>(pub usize, pub &'a ee_sim::world::graphic_effects::GraphicEffects);
 
-impl GraphicEffect {
+impl GraphicEffect<'_> {
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        super::geffect_table::read_effect(self.0, |record| record.fields).unwrap_or_default()
+        self.1.read(self.0, |record| record.fields).unwrap_or_default()
     }
     pub fn object(self) -> Option<Gobj> {
-        Gobj::of(super::geffect_table::read_effect(self.0, |record| record.object)?)
+        Gobj::of(self.1.read(self.0, |record| record.object)?)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn set_kind(self, kind: i32) {
-        super::geffect_table::set_kind(self.0, kind);
+        self.1.set_kind(self.0, ee_sim::world::graphic_effects::GraphicKind(kind));
     }
     pub fn linked(self, i: usize) -> u64 {
-        super::geffect_table::read_effect(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0)
-            as u64
+        self.1.read(self.0, |record| record.linked.get(i).copied().unwrap_or(0)).unwrap_or(0) as u64
     }
 }
 
@@ -356,6 +355,12 @@ pub struct EffectScope<'a> {
     pub session: &'a ee_sim::world::game_hooks::SharedWorld,
 }
 
+impl<'a> EffectScope<'a> {
+    pub fn graphic(self, handle: usize) -> GraphicEffect<'a> {
+        GraphicEffect(handle, &self.session.graphic_effects)
+    }
+}
+
 /// One answer's view of the effect: the host's context and refs, and its unit.
 pub struct Ask<'a> {
     pub context: *mut c_void,
@@ -412,8 +417,8 @@ impl<'w> EffectViews<'w> {
 }
 
 impl Ask<'_> {
-    fn graphic_effect(&self) -> GraphicEffect {
-        GraphicEffect(self.refs.graphic_effect as usize)
+    fn graphic_effect(&self) -> GraphicEffect<'_> {
+        self.unit.token.graphic(self.refs.graphic_effect as usize)
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Gobj {

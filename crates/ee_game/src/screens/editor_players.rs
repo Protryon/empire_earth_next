@@ -340,6 +340,10 @@ pub trait SeplHost {
         Vec::new()
     }
 
+    fn scenario_graphics(&mut self) -> Vec<(u32, u32)> {
+        Vec::new()
+    }
+
     /// Selectable unit classes in the order shown by the AI effect editor.
     fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
         Vec::new()

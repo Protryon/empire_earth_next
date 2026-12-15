@@ -20,7 +20,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_manager::{self, EeGfxEffectEntry, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectPtr};
-use crate::gfx::effect_reads::{EffectUnit, GraphicEffect};
+use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
 use crate::gfx::effect_store::{self, EffectStore};
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
@@ -46,7 +46,7 @@ pub enum EeGfxCaptureOp<'a> {
 /// What the manager asks the C++ besides the effects' world (`EEEffectHost.cpp`).
 pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak)
-    pub damaged_tick: fn(effect: EffectPtr) -> EeGfxDamagedTick,
+    pub damaged_tick: fn(token: EffectScope<'_>, effect: EffectPtr) -> EeGfxDamagedTick,
     /// `gEffectDetail` (`set` >= 0: set it first)
     pub effect_detail: fn(set: i64) -> u32,
     /// the game's manager (`gEffectManager`'s Rust object; null: none)
@@ -205,7 +205,7 @@ impl ManagerHost for Objects<'_> {
     }
     fn above_detail(&mut self, e: effect_store::EffectPtr) -> bool {
         // SAFETY: a live effect
-        let g = GraphicEffect(unsafe { (*ep(e)).graphic_effect } as usize);
+        let g = self.token.graphic(unsafe { (*ep(e)).graphic_effect } as usize);
         // (unsigned long)mDetailLevel > gEffectDetail
         u64::from(g.fields().mDetailLevel as u32) > detail()
     }
@@ -258,7 +258,7 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
     fn create(&mut self, secondary: bool, index: u32) -> u32 {
         let e = self.effect;
         // SAFETY: the live controller
-        let (unit, g) = unsafe { ((*e).unit, GraphicEffect((*e).graphic_effect as usize)) };
+        let (unit, g) = unsafe { ((*e).unit, self.token.graphic((*e).graphic_effect as usize)) };
         let args = EeGfxEffectArgs {
             entry: EeGfxEffectEntry::Unit,
             graphic_effect: g.linked(if secondary { 1 } else { 0 }),
@@ -287,7 +287,7 @@ fn step(token: EffectScope<'_>, e: EffectPtr) -> i32 {
             std::ptr::null_mut(),
         );
     }
-    let tick = (mworld().damaged_tick)(e);
+    let tick = (mworld().damaged_tick)(token, e);
     let mut host = DamageChildren { token, effect: e };
     // SAFETY: the live effect's record; the host lives for the call
     unsafe { crate::gfx::ffi_effect::ee_gfx_effect_damaged_step((*e).record, &tick, &mut host) }
@@ -308,7 +308,7 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32 {
     let mut handle = 0u32;
     if kind < 7 {
-        let g = (obj::world().graphic_effect_by_id)(GOAL_EFFECTS[kind as usize]);
+        let g = token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]) as u64;
         let entry = if kind == 0 { EeGfxEffectEntry::Between } else { EeGfxEffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         create(token, current(), &args, &mut handle);
@@ -390,7 +390,7 @@ pub(crate) fn create(
     args: &EeGfxEffectArgs,
     out_handle: *mut u32,
 ) -> i32 {
-    let g = GraphicEffect(args.graphic_effect as usize).fields();
+    let g = token.graphic(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
     let kind = g.mKind as i32;
     use crate::gfx::effect_ctor::{self, Geometry};

@@ -494,10 +494,6 @@ mod stubs {
         unreachable!("GeModelRadius: no C++ in the tests")
     }
 
-    pub(crate) fn gfx_effect_size_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("GfxEffectSize: no C++ in the tests")
-    }
-
     pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("UnStatsAttack: no C++ in the tests")
     }
@@ -513,7 +509,7 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
-    use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
+    use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
@@ -1921,13 +1917,6 @@ mod imp {
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(model_radius(ee_sim::geom::model_handle::ModelHandle::from_raw(p as u64), a[0] as u32 as usize))
-    }
-
-    /// `GfxEffectSize`.
-    #[allow(unused_variables)]
-    pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(GraphicEffect(p).fields().mSize)
     }
 
     /// `UnStatsAttack`.
