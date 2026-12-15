@@ -92,6 +92,8 @@ impl EePhysicsObject {
         self.members.mSaveGameLock = None;
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
+        // Keep the original allocation alive through the native teardown call.
+        drop(self);
     }
 }
 
