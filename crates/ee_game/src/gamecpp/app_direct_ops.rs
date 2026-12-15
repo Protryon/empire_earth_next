@@ -68,9 +68,6 @@ mod stubs {
         0
     }
     pub(crate) fn screen_release_window() {}
-    pub(crate) fn st_new_environment_manager() -> P {
-        0
-    }
     pub(crate) fn st_delete_scenario(_: P) {}
     pub(crate) fn w_delete_scenario(_: P) {}
     pub(crate) fn w_create_minimap(_: P) {}
@@ -167,7 +164,6 @@ mod imp {
         RastActivateScreen(bool, u32),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        StNewEnvironmentManager,
         StDeleteScenario(P),
         WDeleteScenario(P),
         WCreateMiniMap(P),
@@ -415,11 +411,6 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::StNewEnvironmentManager => {
-                    let obj = Box::into_raw(Box::new(core::mem::zeroed::<ee_sim::records::EeEnvironmentFields>()));
-                    super::super::weather::ee_gamecpp_env_init(obj.cast());
-                    obj as usize as i64
-                }
                 AppCmd::StDeleteScenario(p) | AppCmd::WDeleteScenario(p) => {
                     let target =
                         if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
@@ -598,9 +589,6 @@ mod imp {
     }
     pub(crate) fn release_window_on(screen: u32) {
         exec(AppCmd::ScreenReleaseWindow(screen));
-    }
-    pub(crate) fn st_new_environment_manager() -> P {
-        exec(AppCmd::StNewEnvironmentManager) as P
     }
     pub(crate) fn st_delete_scenario(p: P) {
         exec(AppCmd::StDeleteScenario(p));

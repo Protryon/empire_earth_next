@@ -305,7 +305,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mEffectManager = core::ptr::null_mut();
     wf(w).mUB80 = 0;
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    super::weather::install_manager(0);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
     for i in 0..10 {
@@ -376,7 +375,6 @@ fn world_clear(w: P) {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
-        super::weather::install_manager(0);
     }
     super::app_direct::path_manager_call(4);
     let effects = wf(w).mEffectManager as P;
@@ -1261,7 +1259,6 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    super::weather::install_manager(0);
     rts::reset(w);
 }
 
@@ -1434,12 +1431,7 @@ fn dump_file_bytes(file: P, bytes: &[u8]) {
 }
 
 fn delete_environment(w: P) {
-    let env = wf(w).mEnvironmentManager;
-    if !env.is_null() {
-        super::weather::ee_gamecpp_env_delete_storms(env.cast());
-        // SAFETY: `mEnvironmentManager` was heap-allocated as `Box<EeEnvironmentFields>`
-        drop(super::take_boxed::<ee_sim::records::EeEnvironmentFields>(env as P));
-    }
+    super::delete_environment(wf(w).mEnvironmentManager as P);
 }
 
 fn ui_post_update_background() {
