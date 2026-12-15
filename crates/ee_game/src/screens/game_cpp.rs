@@ -823,7 +823,6 @@ shims! {
     fn fpu_precision_is_53() -> bool = tk_direct::fpu_precision_is_53;
     fn fpu_rounding_mode() -> u32 = tk_direct::fpu_rounding_mode;
     fn fpu_set_rounding_mode(mode: u32) = tk_direct::fpu_set_rounding_mode;
-    fn camera_update(seconds: f32) = crate::gamecpp::camera_io::ee_screenscpp_camera_update;
     fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_50a() = gfx_direct::wait_50a;
     fn physics_post_init() = cpp_direct::physics_post_init;

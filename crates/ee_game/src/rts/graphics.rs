@@ -239,7 +239,7 @@ mod rust {
     pub fn game_handle_message(graphics: usize, message: u32, first: usize, second: usize) {
         let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
         let session = Arc::clone(gf(&mut Ffi, graphics).session.as_ref().expect("graphics session"));
-        game::ee_gamecpp_gfx_handle_message(&session.camera, g, message as u32, a, b)
+        game::ee_gamecpp_gfx_handle_message(&session, g, message as u32, a, b)
     }
     pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, graphics, draw_mouse, show_scene)

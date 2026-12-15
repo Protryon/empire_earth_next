@@ -270,10 +270,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             }
             0
         }
-        EE_SCREENS_UG_OP_CAMERA => {
-            c.camera_update(f32::from_bits(a as u32));
-            0
-        }
         EE_SCREENS_UG_OP_RELEASE_SCENE => {
             c.gfx_release_scene();
             c.gfx_wait_50a();

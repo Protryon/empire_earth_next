@@ -113,9 +113,6 @@ fn the_game_starts() {
          server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_CAMERA, 0.5f32.to_bits() as i64, 0);
-    assert_eq!(f.calls(), "camera_update(0.5)");
-    let mut f = Fake::default();
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_GRAPHICS, 0, 0);
     assert_eq!(f.calls(), "ui_resume_graphics(1)");
 }

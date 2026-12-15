@@ -9,10 +9,10 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use super::camera_io::CameraIoHost;
-use ee_sim::world::camera_targets::CameraTargets;
+use ee_sim::world::game_hooks::SharedWorld;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::app::capture_record::{self, Record};
+use ee_sim::app::capture_record::Record;
 
 use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
@@ -96,9 +96,10 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_s
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
 /// world and the viewport (the orthographic size, the field of view, the clipping distances) and the mini map's
 /// view; CAMU before and after (TEST ONLY).
-pub(crate) fn update(targets: &CameraTargets, elapsed: f32) {
+pub(crate) fn update(session: &SharedWorld, elapsed: f32) {
+    let targets = &session.camera;
     let mut host = CameraIoHost(targets);
-    capture(&host, 0, elapsed);
+    capture(session, &host, 0, elapsed);
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
         let action = camera::update(f, h, elapsed, &mut size);
@@ -122,7 +123,7 @@ pub(crate) fn update(targets: &CameraTargets, elapsed: f32) {
         targets.set_following(false);
         super::globals::set!(gB529068, false);
     }
-    capture(&host, 1, elapsed);
+    capture(session, &host, 1, elapsed);
 }
 
 // CAMU stores points XYZ, quaternions XYZW and matrices row by row.
@@ -149,15 +150,9 @@ pub fn camera_flags(c: &EeAppCameraFields) -> u32 {
     (c.mChanged as u32) | (c.mIsFollowingUnitB as u32) << 1 | (c.mLocked as u32) << 2
 }
 
-/// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
-/// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
-/// (phase 0, with its elapsed time) and end (1).
-fn capture(host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
-    if !capture_record::active() {
-        return;
-    }
-    let c = host.snapshot();
-    let mut r = Record::new(u32::from_le_bytes(*b"CAMU"));
+/// The fixed CAMU header and pose precede the variable-length path.
+fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed: f32) -> Record {
+    let mut r = Record::for_recording(u32::from_le_bytes(*b"CAMU"), session.recording.clone());
     r.u32(phase);
     r.f32(elapsed);
     quaternion(&mut r, &c.mQ014);
@@ -170,14 +165,25 @@ fn capture(host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
     point(&mut r, &c.mEndFocus);
     matrix(&mut r, &c.mView);
     point(&mut r, &c.mTargetPoint);
-    r.u32(host.0.unit(0));
-    r.u32(host.0.unit(1));
+    r.u32(session.camera.unit(0));
+    r.u32(session.camera.unit(1));
     for f in [c.mFraction, c.mRate, c.mZoom, c.mWait, c.mWaited, c.mTurnYaw, c.mTurnPitch] {
         r.f32(f);
     }
     r.i32(c.mMode as i32);
     r.i32(c.mPathIndex as i32);
-    r.u32(camera_flags(&c));
+    r.u32(camera_flags(c));
+    r
+}
+
+/// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
+/// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
+/// (phase 0, with its elapsed time) and end (1).
+fn capture(session: &SharedWorld, host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
+    if !session.recording.active() {
+        return;
+    }
+    let mut r = camera_pose(session, &host.snapshot(), phase, elapsed);
     let keys = super::camera_io::keys().clone();
     r.u32(keys.len() as u32);
     for k in keys {
@@ -199,6 +205,27 @@ fn capture(host: &CameraIoHost<'_>, phase: u32, elapsed: f32) {
 mod tests {
     use super::*;
     use ee_base::math::types::GeTransformation;
+
+    #[test]
+    fn camu_uses_the_recording_sessions_targets_at_the_original_offsets() {
+        let session = SharedWorld::default();
+        let other = SharedWorld::default();
+        let fields = EeAppCameraFields { mZoom: 0.75, mLocked: true, ..Default::default() };
+        session.camera.set_unit(0, 11);
+        session.camera.set_unit(1, 42);
+        other.camera.set_unit(1, 57);
+        let r = camera_pose(&session, &fields, 1, 0.5);
+        assert_eq!(&r.tag.to_le_bytes(), b"CAMU");
+        assert_eq!(r.data.len(), 244);
+        assert_eq!(&r.data[..4], &1u32.to_le_bytes());
+        assert_eq!(&r.data[4..8], &0.5f32.to_le_bytes());
+        assert_eq!(&r.data[196..200], &11u32.to_le_bytes());
+        assert_eq!(&r.data[200..204], &42u32.to_le_bytes());
+        assert_eq!(&r.data[212..216], &0.75f32.to_le_bytes());
+        assert_eq!(r.data[240] & 4, 4);
+        let r = camera_pose(&other, &fields, 0, 0.5);
+        assert_eq!(&r.data[200..204], &57u32.to_le_bytes());
+    }
 
     #[test]
     fn the_floats_are_the_values_in_order() {
