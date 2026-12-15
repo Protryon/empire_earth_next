@@ -34,6 +34,29 @@ class CensusTests(unittest.TestCase):
             'EXTRA': 'ambiguous', 'LOCK': 'mutable',
         })
 
+    def test_simulation_has_no_workspace_host_dependency(self):
+        # Cargo resolves renamed and inherited dependencies. Inspect all platform
+        # declarations, including build scripts, without fetching dependencies.
+        packages = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--format-version=1', '--no-deps', '--offline'],
+            cwd=sim['ROOT'], text=True, encoding='utf-8'))['packages']
+        graph = {p['name']: p['dependencies'] for p in packages}
+        pending = [('ee_sim',)]
+        seen = set()
+        while pending:
+            path = pending.pop()
+            if path[-1] in seen:
+                continue
+            seen.add(path[-1])
+            for edge in graph[path[-1]]:
+                target = edge['name']
+                if target not in graph or edge['kind'] == 'dev':
+                    continue
+                chain = (*path, target)
+                self.assertFalse(target in {'ee_game', 'ee_render', 'ee_audio', 'ee_iced', 'ee_net'}
+                                 or target.startswith(('ee_net_', 'ee_won_')), ' -> '.join(chain))
+                pending.append(chain)
+
     def test_workspace_global_storage(self):
         # Keep the absolute limit even when the PR base predates the cleanup.
         # Remove the exception once the remaining test callers pass an owner.
