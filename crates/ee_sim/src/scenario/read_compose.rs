@@ -58,14 +58,18 @@ fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i3
 }
 
 #[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(op: super::host::ScenarioRead, difficulty: i32) -> Option<i64> {
+pub(super) fn compose<G: super::entry::ScenarioGame>(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: super::host::ScenarioRead,
+    difficulty: i32,
+) -> Option<i64> {
     use super::{entry, host::ScenarioRead, object_effects};
     let manager = |world: &crate::World| entry::current_manager_in(world).expect("live manager");
     Some(match op {
-        ScenarioRead::Object(index) => {
-            object_effects::evaluate_indexed(index as u32, entry::current_element, object_effects::evaluate::<G>)
-                .map_or(-1, i64::from)
-        }
+        ScenarioRead::Object(index) => object_effects::evaluate_indexed(index as u32, entry::current_element, |id| {
+            object_effects::evaluate::<G>(scene, id)
+        })
+        .map_or(-1, i64::from),
         ScenarioRead::ObjectFirstUnitType(index) => {
             let id = entry::current_element(Kind::Objects, index as u32 as usize);
             i64::from(first_unit_type(id, |id| {
@@ -82,7 +86,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(op: super::host::ScenarioRe
         }
         ScenarioRead::TokenObject(number, check) => {
             let id = super::world_views::read_world(|w| token_object(w.scenario(), manager(w), number, check != 0));
-            token_count(id, object_effects::evaluate::<G>).map_or(-1, |n| n as i64)
+            token_count(id, |id| object_effects::evaluate::<G>(scene, id)).map_or(-1, |n| n as i64)
         }
         ScenarioRead::TokenValue(number) => {
             let (attribute, percent, id) =
@@ -99,7 +103,9 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(op: super::host::ScenarioRe
                 .map_or(-1, i64::from)
         }
         ScenarioRead::Condition(index) => entry::current_element(Kind::Conditions, index as u32 as usize)
-            .map_or(-1, |id| i64::from(entry::ee_scenario_en_condition_evaluate::<G>(entry::elem_ptr(id), difficulty))),
+            .map_or(-1, |id| {
+                i64::from(entry::ee_scenario_en_condition_evaluate::<G>(scene, entry::elem_ptr(id), difficulty))
+            }),
         _ => return None,
     })
 }

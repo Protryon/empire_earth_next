@@ -86,10 +86,11 @@ impl MiniMapHost for MiniMapIoHost {
             return;
         }
         for d in super::map::tile_doppelgangers(tile) {
-            if player == crate::gamecpp::records::dop::viewer(d)
-                && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
-            {
-                let unit = crate::gamecpp::records::dop::unit(d);
+            let unit = ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| {
+                image.minimap_unit(tile as u64, player)
+            })
+            .flatten();
+            if let Some(unit) = unit {
                 out.push(item(unit, Dot::Building(None)));
             }
         }

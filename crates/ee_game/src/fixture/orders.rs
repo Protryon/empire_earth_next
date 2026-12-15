@@ -611,11 +611,9 @@ fn find_button(button: i64) -> Option<Point> {
 
 /// The local player's selected group (the UI's) equals `ids` (as sets).
 fn selected(ids: &[i64]) -> bool {
-    let group = host::with_read_lock(|| {
-        // SAFETY: the world's read lock is held
-        let t = crate::gamecpp::records::world_read();
+    let group = host::with_read_lock(|scope| {
         let mut group = Vec::new();
-        if let Some(g) = WorldView::global(&t).and_then(|w| w.current_player()).and_then(|p| p.selected_group()) {
+        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group()) {
             for i in 0..g.len() {
                 let h = g.unit_handle(i);
                 if h != 0 {
@@ -737,17 +735,16 @@ fn scout_target(world: &WorldView, worker: &UnitView, plan: &mut OrderPlan) {
 }
 
 /// Chooses the units, the target and the click point (the world's read lock held).
-fn choose(kind: i32, plan: &mut OrderPlan) {
-    // SAFETY: the caller holds the world's read lock
-    let t = crate::gamecpp::records::world_read();
-    let Some(world) = WorldView::global(&t) else { return };
+fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan) {
+    let t = scope.token();
+    let Some(world) = scope.view() else { return };
     let Some(player) = world.current_player() else {
         plan.refusal = Some("no-player");
         return;
     };
     let (mut citizens, mut mobile, mut others, mut ground) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for node in player_units(&player) {
-        let Some(u) = own_complex(&t, i64::from(node.id())) else { continue };
+        let Some(u) = own_complex(t, i64::from(node.id())) else { continue };
         if !is_living(&u)
             || !u.is_built()
             || !u.commandable()
@@ -786,9 +783,9 @@ fn choose(kind: i32, plan: &mut OrderPlan) {
     let (points, empty) =
         scan(if matches!(kind, EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED) { 1 } else { 0 });
     if kind == EE_FIXTURE_GATHER {
-        let Some(worker) = own_complex(&t, plan.units[0]) else { return };
+        let Some(worker) = own_complex(t, plan.units[0]) else { return };
         for (&id, at) in &points {
-            let Some(u) = unit_by_id(&t, id) else { continue };
+            let Some(u) = unit_by_id(t, id) else { continue };
             let owner = u.player();
             if owner.map(|p| p.handle()) == Some(player.handle())
                 || owner.map_or(0, |p| p.id()) != 0
@@ -815,7 +812,7 @@ fn choose(kind: i32, plan: &mut OrderPlan) {
         }
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {
-            let Some(u) = own_complex(&t, id) else { continue };
+            let Some(u) = own_complex(t, id) else { continue };
             if u.player().map(|p| p.handle()) != Some(player.handle())
                 || !u.class().is_some_and(|c| c.land_building())
                 || !u.is_built()
@@ -833,13 +830,13 @@ fn choose(kind: i32, plan: &mut OrderPlan) {
         }
         if plan.target < 0 {
             plan.refusal = Some("no-target");
-            home_building(&t, &player, plan);
+            home_building(t, &player, plan);
         } else {
             plan.damage = plan.target;
         }
     } else {
         // attack ground, move: a point in view with no unit under it, on a tile the player sees
-        let Some(first) = own_complex(&t, plan.units[0]) else { return };
+        let Some(first) = own_complex(t, plan.units[0]) else { return };
         let min: f32 = first.class().map_or(0.0, |c| c.unit_class().fields.mMinRange);
         for i in 0..empty.len() {
             let k = i.wrapping_mul(7919) % empty.len(); // spread over the view, not its first row
@@ -872,7 +869,7 @@ fn choose(kind: i32, plan: &mut OrderPlan) {
 
 fn choose_locked(kind: i32) -> OrderPlan {
     let mut plan = OrderPlan::default();
-    host::with_read_lock(|| choose(kind, &mut plan));
+    host::with_read_lock(|scope| choose(scope, kind, &mut plan));
     plan
 }
 
@@ -893,7 +890,7 @@ fn centre_and_choose(kind: i32, x: i64, y: i64) -> OrderPlan {
             break;
         }
         host::sleep_ms(50);
-        arrived = host::with_read_lock(|| camera_at(x, y)).unwrap_or(false);
+        arrived = host::with_read_lock(|_| camera_at(x, y)).unwrap_or(false);
     }
     let mut last = OrderPlan::default();
     let mut scans = 0;
@@ -907,7 +904,7 @@ fn centre_and_choose(kind: i32, x: i64, y: i64) -> OrderPlan {
         }
         scans += 1;
     }
-    let camera = host::with_read_lock(camera_text).unwrap_or_default();
+    let camera = host::with_read_lock(|_| camera_text()).unwrap_or_default();
     diag(&format!(
         "centred on {x},{y}: arrived {}; {} scans; target {} at {:.0},{:.0} ({} points); {camera}",
         i32::from(arrived),
@@ -946,12 +943,10 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             break;
         }
         host::sleep_ms(500);
-        seen = host::with_read_lock(|| {
-            // SAFETY: the world's read lock is held
-            let t = crate::gamecpp::records::world_read();
-            let unit = unit_by_id(&t, target);
-            let worker = own_complex(&t, worker_id);
-            let player = WorldView::global(&t).and_then(|w| w.current_player());
+        seen = host::with_read_lock(|scope| {
+            let unit = unit_by_id(scope.token(), target);
+            let worker = own_complex(scope.token(), worker_id);
+            let player = scope.view().and_then(|w| w.current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
                     u.resource_amount() > 0 && seen_by(&u, &p) && can_gather(&w, &u, x, y, false, false)
@@ -973,7 +968,7 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
                 break;
             }
             host::sleep_ms(100);
-            idle = host::with_read_lock(|| {
+            idle = host::with_read_lock(|_| {
                 units.iter().all(|&id| {
                     crate::gamecpp::records::read_unit(order_key(id), |world, u| {
                         Some(!is_own_complex(world, u) || u.complex.mGoalState.is_none())
@@ -983,7 +978,7 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             })
             .unwrap_or(true);
         }
-        let (wx, wy) = host::with_read_lock(|| {
+        let (wx, wy) = host::with_read_lock(|_| {
             crate::gamecpp::records::read_unit(order_key(worker_id), |world, u| {
                 is_own_complex(world, u).then_some((u.rts.mTileX as i64, u.rts.mTileY as i64))
             })
@@ -1078,7 +1073,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan) -> bool {
         if round > 0 {
             host::sleep_ms(500);
             candidates = if targeted {
-                let (points, _) = host::with_read_lock(|| scan(1)).unwrap_or_default();
+                let (points, _) = host::with_read_lock(|_| scan(1)).unwrap_or_default();
                 points.get(&plan.target).map(|p| click_order(p)).unwrap_or_default()
             } else {
                 choose_locked(kind).candidates
@@ -1089,7 +1084,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan) -> bool {
             pointer(at.0, at.1);
             let trip = ui_round_trip() && ui_round_trip();
             let over = pointer_over_view();
-            let (good, pick) = host::with_read_lock(|| {
+            let (good, pick) = host::with_read_lock(|_| {
                 let pick = picked(at, i64::from(targeted));
                 let good = if targeted { pick == plan.target } else { pick == -1 && picked(at, 1) == -1 };
                 (good, pick)
@@ -1124,7 +1119,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan) -> bool {
 }
 
 fn target_tile(id: i64) -> Option<(i64, i64)> {
-    host::with_read_lock(|| {
+    host::with_read_lock(|_| {
         crate::gamecpp::records::read_unit(order_key(id), |_, u| Some((u.rts.mTileX as i64, u.rts.mTileY as i64)))
     })
     .flatten()
@@ -1173,7 +1168,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point) -> i32 {
 
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64) {
-    host::with_write_lock(|| {
+    host::with_write_lock(|_| {
         let handle = crate::gamecpp::map::world_unit(id);
         let half = crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(handle), |world, u| {
             if !is_own_complex(world, u) {
@@ -1241,9 +1236,9 @@ fn refused(kind: i32, seq: u64, note: &str) {
 }
 
 fn run(seq: u64, kind: i32) {
-    let (mut plan, camera) = host::with_read_lock(|| {
+    let (mut plan, camera) = host::with_read_lock(|scope| {
         let mut plan = OrderPlan::default();
-        choose(kind, &mut plan);
+        choose(scope, kind, &mut plan);
         (plan, camera_text())
     })
     .unwrap_or_default();
@@ -1357,7 +1352,7 @@ pub fn pick_select(wanted: u64) -> &'static str {
         return "rejected";
     }
     std::thread::spawn(move || {
-        let found = host::with_read_lock(|| {
+        let found = host::with_read_lock(|_| {
             let (points, _) = scan(0);
             points.into_iter().find_map(|(id, at)| {
                 let matches = crate::gamecpp::records::read_unit(order_key(id), |world, u| {

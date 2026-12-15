@@ -186,6 +186,17 @@ pub(crate) struct GameOptionsM {
 }
 
 impl GameOptionsM {
+    /// Entering the editor always selects its default file. The load flag
+    /// previously changed only when a simulation world was published.
+    pub(crate) fn select_default_scenario(&mut self, published: bool, name: &[u8]) {
+        if published {
+            self.base.mLoadType = 1;
+        }
+        if let Some(map_type) = self.mMapType.as_record_mut() {
+            map_type.assign_from(&ee_base::ustring::EeUWideString::from_bytes(name));
+        }
+    }
+
     /// Session registers refer to a zero-based lobby slot.
     pub(super) fn lobby_slot_mut(&mut self, index: usize) -> (&mut EeAppOptionsPlayerFields, &mut UWideStringM) {
         let slot = &mut self.mPlayers[index];
@@ -635,6 +646,19 @@ fn class_of(object: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editor_scenario_defaults_keep_the_load_flag_until_world_publication() {
+        let mut options = GameOptionsM { mMapType: UWideStringM::new(), ..GameOptionsM::default() };
+        options.base.mLoadType = 3;
+        options.select_default_scenario(false, b"ScenDefault.scn");
+        assert_eq!(options.base.mLoadType, 3);
+        assert_eq!(options.mMapType.bytes(), b"ScenDefault.scn");
+        options.select_default_scenario(true, b"ScenDefault.scx\0ignored");
+        assert_eq!(options.base.mLoadType, 1);
+        assert_eq!(options.mMapType.bytes(), b"ScenDefault.scx");
+        crate::gamecpp::wstr::free_wide(&mut options.mMapType);
+    }
+
     #[test]
     fn editor_options_reject_invalid_one_based_player_slots() {
         let mut options = super::GameOptionsM::default();

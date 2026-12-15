@@ -204,21 +204,13 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
         EE_SCREENS_SEETX_GRAPHIC => {
             call.found(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
         }
-        EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
-            let id = ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32);
-            call.found(crate::gamecpp::records::uc_at(id as usize) as usize);
-        }
         _ => return seetx_set(op, i).unwrap_or(0),
     }
     0
 }
 
-/// Object type counts and shared effect resources.
+/// Shared effect resources.
 fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
-    if op == EE_SCREENS_SEETX_CLASS_COUNT {
-        let t = ee_sim::world::view::WorldRead::begin();
-        return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
-    }
     if (EE_SCREENS_SEETX_BEHAVIOR..=EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32).contains(&op) {
         let b = ee_data::tables::cp_behavior(i[0] as usize);
         return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {

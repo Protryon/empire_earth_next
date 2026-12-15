@@ -9,16 +9,6 @@
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
 
-/// `EEComplexUnit::DistanceSquaredToUnit` (0x...: EECPResourceCenter.cpp's): from this unit's location to the other's
-/// (its complex unit's location, else its tile), `dx * dx + dy * dy` in f32 as the original.
-pub fn distance_squared_to(from: [f32; 3], to: Result<[f32; 3], (i32, i32)>) -> f32 {
-    let (dy, dx) = match to {
-        Ok(p) => (from[1] - p[1], from[0] - p[0]),
-        Err((x, y)) => (from[1] - y as f32, from[0] - x as f32),
-    };
-    dx * dx + dy * dy
-}
-
 /// The original's `std::sort` of (key, index) pairs by the key (MSVC's, the same order of ties);
 /// the indices in their sorted order.
 pub fn sort_order(keys: &[i64]) -> Vec<u32> {
@@ -200,32 +190,6 @@ mod game {
         })
         .flatten()
     }
-
-    /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
-    pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let (from, to) = crate::cp::cp_world(|w| {
-            let units = w.units();
-            let from = crate::cp::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or([0.0; 3], |u| {
-                let m = u.physical_model.location.m;
-                [m[0][3], m[1][3], m[2][3]]
-            });
-            let to = crate::cp::unit_id_in(w, other).and_then(|id| units.get(id)).map_or(Err((0, 0)), |o| {
-                if let Some(c) = o.unit.mComplexUnit.and_then(|cid| units.get(cid)) {
-                    let m = c.physical_model.location.m;
-                    Ok([m[0][3], m[1][3], m[2][3]])
-                } else {
-                    Err((o.rts.mTileX, o.rts.mTileY))
-                }
-            });
-            (from, to)
-        });
-        distance_squared_to(from, to)
-    }
-
-    /// `EEComplexUnit::DistanceSquaredToUnit`.
-    pub fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        distance_squared_to_unit(unit, other)
-    }
 }
 
 #[cfg(test)]
@@ -400,8 +364,26 @@ mod tests {
 
     #[test]
     fn the_distance_is_squared_in_the_ground_plane() {
-        assert_eq!(distance_squared_to([1.0, 2.0, 9.0], Ok([4.0, 6.0, 0.0])), 25.0);
-        assert_eq!(distance_squared_to([1.5, 2.0, 0.0], Err((1, 3))), 1.25);
+        use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
+        use crate::world::Unit;
+        let mut world = crate::World::new();
+        let mut origin = Unit::new(true);
+        origin.physical_model.location.m[0][3] = 1.0;
+        origin.physical_model.location.m[1][3] = 2.0;
+        origin.physical_model.location.m[2][3] = 9.0;
+        let from = physical_xy(Some(&origin));
+        let mut complex = Box::new(Unit::new(true));
+        complex.physical_model.location.m[0][3] = 4.0;
+        complex.physical_model.location.m[1][3] = 6.0;
+        let (id, _) = world.units_mut().insert(complex, false);
+        let mut target = Unit::new(false);
+        target.rts.mTileX = 1;
+        target.rts.mTileY = 3;
+        assert_eq!(distance_squared_y_first([1.5, 2.0], target_xy(&world, Some(&target))), 1.25);
+        target.unit.mComplexUnit = Some(id);
+        assert_eq!(distance_squared_y_first(from, target_xy(&world, Some(&target))), 25.0);
+        assert_eq!(distance_squared_y_first(from, target_xy(&world, None)), 5.0);
+        assert_eq!(physical_xy(None), [0.0, 0.0]);
     }
 
     #[test]

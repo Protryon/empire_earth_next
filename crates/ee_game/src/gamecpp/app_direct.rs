@@ -44,9 +44,9 @@ pub(crate) fn goal_random_continent() -> u64 {
     ee_sim::astar::cm_query::random_continent(continents(), 0)
 }
 
-/// `gContinentManager.mRecord.restore_loaded()`.
-pub(crate) fn continents_restore() {
-    continents().restore_loaded();
+/// `gContinentManager.mRecord.restore_loaded(block)`.
+pub(crate) fn continents_restore(block: &[u8]) {
+    continents().restore_loaded(block);
 }
 
 /// `gContinentManager.Clear(map)`.
@@ -74,11 +74,6 @@ pub(crate) fn dump_textures_and_models(file: P) {
         manager.dump(file);
     }
     file.write_stream(&ee_render::model_cache::cache().dump_text());
-}
-
-/// `upgrade->GetUnitClass()->mUnitType`.
-pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
-    rec::stats_links(upgrade).mUnitClass.map_or(0, |id| i64::from(id.raw()))
 }
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.

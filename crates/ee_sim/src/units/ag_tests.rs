@@ -35,7 +35,6 @@ struct Mock {
     slots: Vec<Slot>,
     next: u64,
     log: Vec<String>,
-    cap: f32,
     can_attack: bool,
     can_get_to: bool,
     can_take: bool,
@@ -45,7 +44,7 @@ struct Mock {
 
 impl Mock {
     fn new() -> Self {
-        Mock { next: 1000, cap: 2.0, can_attack: true, can_get_to: true, tile: Some((1.0, 0)), ..Default::default() }
+        Mock { next: 1000, can_attack: true, can_get_to: true, tile: Some((1.0, 0)), ..Default::default() }
     }
     fn obj(&mut self) -> u64 {
         self.next += 1;
@@ -152,12 +151,6 @@ impl AgHost for Mock {
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
     }
-    fn cap_factor(&mut self) -> f32 {
-        self.cap
-    }
-    fn set_values(&mut self, g: u64, values: &[f32; 17]) {
-        self.groups.get_mut(&g).unwrap().values = *values;
-    }
     fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
@@ -263,9 +256,6 @@ impl AgHost for Mock {
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         [p[0].clamp(r.left, r.right), p[1].clamp(r.top, r.bottom)]
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        self.goals.get(&goal).map_or(-1, |g| g.kind)
-    }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         let g = self.goals[&goal];
         let c = self.goal(g);
@@ -304,17 +294,16 @@ impl AgHost for Mock {
     fn unload_destination(&mut self, _goal: u64) -> (i32, i32) {
         (10, 20)
     }
-    fn set_b1d(&mut self, goal: u64) {
-        self.say(format!("b1d {goal}"));
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
+        if !behind {
+            self.say(format!("b1d {goal}"));
+        } else if self.goals.get(&goal).is_some_and(|g| g.kind == GOAL_LOCATION) {
+            self.say(format!("path state {goal}"));
+        }
     }
-    fn clear_group_path_state(&mut self, goal: u64) {
-        self.say(format!("path state {goal}"));
-    }
-    fn gather_storage(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].storage
-    }
-    fn gather_resource(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].resource
+    fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
+        let record = self.goals.get(&goal)?;
+        (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         self.say(format!("storage {goal} {storage}"));
@@ -349,18 +338,7 @@ impl AgHost for Mock {
 
 #[test]
 fn compute_values_averages_caps_and_inverts() {
-    let mut m = Mock::new();
-    let a = m.soldier(0.0, 0.0);
-    let b = m.soldier(1.0, 0.0);
-    m.set(a, |u| {
-        (u.max_velocity, u.acceleration, u.max_angular_velocity, u.angular_acceleration) = (1.0, 2.0, 0.5, 4.0)
-    });
-    m.set(b, |u| {
-        (u.max_velocity, u.acceleration, u.max_angular_velocity, u.angular_acceleration) = (5.0, 2.0, 1.5, 0.0)
-    });
-    let g = m.group_of(&[a, b], 0, ACTION_IDLE);
-    compute_values(&mut m, g);
-    let v = m.groups[&g].values;
+    let v = compute_values(2.0, [[1.0, 2.0, 0.5, 4.0], [5.0, 2.0, 1.5, 0.0]].into_iter());
     // speed: mean 3 capped at 2 x 1 = 2; acceleration 2; turn speed: mean 1 capped at 1; turn acceleration: mean 2
     // capped at 2 x 0 = 0
     assert_eq!(&v[0..3], &[2.0, 5.0, 1.0]);
@@ -370,9 +348,7 @@ fn compute_values_averages_caps_and_inverts() {
     assert_eq!(&v[12..16], &[0.5, 0.5, 1.0, 0.0]);
     assert_eq!(v[16], 2.0);
     // an empty group: zeros, the minimums at FLT_MAX, the factor kept
-    let e = m.group_of(&[], 0, ACTION_IDLE);
-    compute_values(&mut m, e);
-    let v = m.groups[&e].values;
+    let v = compute_values(2.0, std::iter::empty());
     assert_eq!((v[0], v[2], v[5], v[8], v[11], v[16]), (0.0, FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX, 2.0));
 }
 

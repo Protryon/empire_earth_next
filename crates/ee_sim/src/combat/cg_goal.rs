@@ -99,7 +99,18 @@ pub(crate) mod game {
             self.faces_target(complex_of(self.target()), true)
         }
         fn distance_squared(&mut self) -> f32 {
-            crate::cp::place_world::ee_cp_distance_squared_to_unit(self.unit, self.target())
+            use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
+            use crate::world::goal::GoalKind;
+            read_world(|w| {
+                let target =
+                    match (self.kind == CombatGoal::Heal, crate::combat::goal_objects::goal_kind_in(w, self.goal)) {
+                        (true, Some(GoalKind::Heal(heal))) => heal.target,
+                        (false, Some(GoalKind::AttackUnit(attack))) => attack.target,
+                        _ => 0,
+                    };
+                let from = physical_xy(w.units().get_by_handle(self.unit));
+                distance_squared_y_first(from, target_xy(w, w.units().get_by_handle(target)))
+            })
         }
         fn bordering(&mut self) -> bool {
             crate::units::cu_small::reach(&mut Game::default(), self.unit, self.target(), true)

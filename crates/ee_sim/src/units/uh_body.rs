@@ -22,12 +22,9 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 pub trait UnitProperties {
     fn map_tile(&mut self, x: i64, y: i64) -> u64;
     fn tile_height(&mut self, tile: u64) -> f32;
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2];
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
-    fn unit_type_of(&mut self, unit: u64) -> u32;
-    fn complex_of_unit(&mut self, unit: u64) -> u64;
     fn resolve_unit(&mut self, unit: u32) -> u64;
     fn max_velocity(&mut self, unit: u32) -> f32;
     fn goal_state(&mut self, unit: u32) -> u64;
@@ -60,10 +57,8 @@ pub trait UnitOrders {
     fn node_makes_unit(&mut self, node: u64) -> bool;
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn town_patrol_group(&mut self, town: u64) -> u64;
+    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
-    fn patrol_goal(&mut self, id: u32) -> u64;
-    fn load_gather_goal(&mut self, id: u32) -> u64;
     fn load_goal(&mut self, id: u32) -> u64;
     fn restore_combat_readiness(&mut self, unit: u64);
     fn delete_goal(&mut self, goal: u64);
@@ -71,7 +66,6 @@ pub trait UnitOrders {
     fn load_tile(&mut self, goal: u64) -> [i32; 2];
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
     fn goal_patrol_group(&mut self, goal: u64) -> u64;
-    fn gather_resource(&mut self, goal: u64) -> u64;
     fn unit_blocks(&mut self, first: u32, other: u64) -> bool;
 }
 
@@ -95,8 +89,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
-    /// `ee_units_pg_nearest(group, x, y)`
-    fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64;
     /// `ee_units_pg_new()`
     fn pg_new(&mut self) -> u64;
     /// `ee_units_pg_add_point(group, x, y, player)`
@@ -161,13 +153,10 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
 
 /// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
 pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 || h.town_patrol_group(site) == 0 {
+    if site == 0 {
         return None;
     }
-    let group = h.town_patrol_group(site);
-    let [x, y] = h.tile_coordinates(unit);
-    let nearest = h.pg_nearest(group, x, y);
-    Some(if nearest != 0 { h.object_id(nearest) } else { NONE })
+    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
@@ -196,16 +185,6 @@ pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f3
     h.pg_add_point(group, x, y, player_id);
     h.add_patrol_group(player, group);
     h.pg_dereference(group);
-}
-
-/// `ee_units_host_unit_goal_patrol_route`: the route of the unit's current patrol goal (0: none).
-pub fn unit_goal_patrol_route<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u64 {
-    let goal = h.patrol_goal(unit);
-    if goal != 0 {
-        h.goal_patrol_group(goal)
-    } else {
-        0
-    }
 }
 
 /// `ee_units_host_goal_patrol_add_point`: the point added to a new patrol goal's route, the route registered.
@@ -315,22 +294,18 @@ fn ids_of<H: UhHost + ?Sized>(h: &mut H, units: &[u64]) -> Vec<u32> {
     units.iter().map(|&unit| h.object_id(unit)).collect()
 }
 
-/// `ee_units_host_unit_load_farm`: the farm of the unit's gather goal (none: not a farm).
-pub fn unit_load_farm<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u32 {
-    let goal = h.load_gather_goal(unit);
-    if goal == 0 {
+/// A gather goal points at a resource part. Farm orders need the complex owner's saved unit ID.
+pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
+    let Some(part) = world.units().get_by_handle(resource) else { return NONE };
+    if part
+        .unit
+        .mUnitClass
+        .and_then(|class| world.class(class))
+        .is_none_or(|class| class.fields.mUnitType != UNIT_TYPE_FARM)
+    {
         return NONE;
     }
-    let resource = h.gather_resource(goal);
-    if resource == 0 || h.unit_type_of(resource) != UNIT_TYPE_FARM {
-        return NONE;
-    }
-    let complex = h.complex_of_unit(resource);
-    if complex != 0 {
-        h.object_id(complex)
-    } else {
-        NONE
-    }
+    part.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(NONE, |unit| unit.rts.mUnitID)
 }
 
 /// `ee_units_host_farm_drop_sites`: `EEGetFarmDropSites`' sites (ids) and whether it found one.
@@ -547,9 +522,6 @@ pub(crate) mod game {
                 0,
             ) as u64
         }
-        fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
-            crate::units::patrol_group::ee_units_pg_nearest(group, (x, y))
-        }
         fn pg_new(&mut self) -> u64 {
             crate::units::patrol_group::ee_units_pg_new()
         }
@@ -587,7 +559,6 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::sort_load_units(units);
             crate::units::goal_calls::new_load(kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {

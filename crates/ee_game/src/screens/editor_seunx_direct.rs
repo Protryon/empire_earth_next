@@ -167,7 +167,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
     Some(0)
 }
 
-/// Name of a selected unit or an entry in the sorted object list.
+/// Name of a selected unit.
 pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
     match op {
@@ -175,7 +175,7 @@ pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]
             let unit = selected_unit(i[0]);
             Some(crate::screens::uit_direct::sh_unit_name_id(unit) as i32)
         }
-        _ => crate::screens::editor_sorted::seobx(op, i),
+        _ => None,
     }
 }
 

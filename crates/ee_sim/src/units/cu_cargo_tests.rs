@@ -169,14 +169,13 @@ fn garrison_and_kill_cargo_count_the_dead() {
 
 #[test]
 fn release_and_replace_cargo() {
-    let mut h = Mock::default()
-        .answer(Trace::Read(Query::CargoCount), 0, 2)
-        .sequence(Trace::Read(Query::Cargo(0)), 0, &[8, 9, 9])
-        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 2)
-        .answer(Trace::Read(Query::CargoRoom), 0, 1);
+    let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
+        Trace::Read(Query::Cargo(0)),
+        0,
+        &[8, 9, 9],
+    );
     release_cargo(&mut h, 1, 9);
-    assert!(h.log.contains(&(Trace::SetRemoveCargo, 0, 0, 0)));
-    assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 3, 0)));
+    assert!(h.log.contains(&(Trace::UnloadCargo, 9, 0, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::PeerLink(Link::Container)));
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 1)
@@ -220,7 +219,7 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::TileX), 9, 4)
-        .answer(Trace::UnitReferenceCount, 9, 2);
+        .answer(Trace::UnloadCargo, 9, 1);
     let m = [[0.0f32; 4]; 4];
     assert_eq!(unload_cargo_at(&mut h, 1, 0, &m), 9);
     assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));
@@ -230,6 +229,14 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 
 #[test]
 fn order_repair_puts_the_target_first() {
+    let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
+    order_repair(&mut h, 1, 9);
+    assert!(h.log.contains(&(Trace::ReferenceOther, 79, 0, 0)));
+    let ops = h.ops();
+    assert!(
+        ops.iter().position(|&step| step == Trace::ReferenceOther).unwrap()
+            < ops.iter().position(|&step| step == Trace::DropFinishedGoals).unwrap()
+    );
     let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
@@ -243,4 +250,30 @@ fn order_repair_puts_the_target_first() {
     add_build_target(&mut h, 1, 9);
     add_contact(&mut h, 1, 9);
     assert_eq!(h.count(Trace::ReferenceOther), 2);
+}
+
+#[test]
+fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = crate::world::UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    let transport = world.unit_classes_mut().insert(class, item);
+    let (id, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mCargo = vec![Some(id), None, Some(id)];
+    let (_, carrier) = world.units_mut().insert(unit, true);
+    assert_eq!(CargoIndex::First(passenger).resolve(&world, carrier), Some(0));
+    assert_eq!(CargoIndex::Last(passenger).resolve(&world, carrier), Some(2));
+    let found = UnloadSlot::LastMatch(passenger).resolve(&world, carrier).unwrap();
+    assert_eq!(found.index, 2);
+    assert_eq!(found.check, Some(RoomCheck { class: transport, complex: passenger }));
+    world.units_mut().remove(id).unwrap();
+    assert!(UnloadSlot::LastMatch(passenger).resolve(&world, carrier).is_none());
+    let slot = UnloadSlot::At(0).resolve(&world, carrier).unwrap();
+    assert_eq!(slot.cargo, 0);
+    assert_eq!(slot.check.unwrap().complex, 0);
 }

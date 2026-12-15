@@ -23,12 +23,28 @@ pub(super) fn refresh_town(town: u64) {
 
 use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_unit;
 
-pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> R {
-    crate::units::rec::with_unit_mut(unit, f).unwrap_or_default()
+/// Like PlayerQuery, an edit returns owned data. This lets the next phase
+/// invoke the game or resume a roster walk without retaining a world guard.
+pub(super) trait PlayerMutation: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
 }
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    LocalSelection(bool),
+    Cloak { unit: u64, change: super::player_rest::CloakChange },
+    WonderTimers { player: u64, change: super::player_rest::WonderChange },
+    Detach { player: u64, unit: u64 },
+    ResetRecord { player: u64 },
+    ResetControls { player: u64 },
+    Stance { player: u64, target: usize, stance: u32 },
+    LoadStances { player: u64, enemies: [u32; 17], send_chat: [bool; 17] },
+    OffMapReason { unit: u64, reason: i32 },
+    RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
     DepleteTree { unit: u64 },
     WonderTimer { unit: u64, add: bool },
@@ -39,15 +55,30 @@ pub(super) enum PlayerEdit {
     Sight { unit: u64, value: Option<f32> },
 }
 
-impl PlayerEdit {
-    pub(super) fn apply(self) {
-        crate::world::game_hooks::with_world_mut(|world| {
-            self.apply_in(world);
-        })
-    }
-
+impl PlayerMutation for PlayerEdit {
+    type Output = Option<()>;
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
+            Self::LocalSelection(local) => world.executing_local_selection = local,
+            Self::Cloak { unit, change } => change.apply_in(world.units_mut(), unit),
+            Self::WonderTimers { player, change } => change.update(world, player),
+            Self::Detach { player, unit } => super::player_kind::detach_in(world, player, unit),
+            Self::ResetRecord { player } => super::players::reset_record(world, player),
+            Self::ResetControls { player } => {
+                super::atc::initialize_player(world, player);
+                let starting =
+                    ee_data::tables::ee_data_world_entry(super::player_body::WORLD_STARTING_CITIZENS).mLongValue;
+                let limit = ee_data::tables::ee_data_world_entry(super::player_body::WORLD_GATHERERS_MAX).mLongValue;
+                let pl = world.player_by_handle_mut(player)?;
+                super::player::reset_fields(&mut pl.fields, starting, limit);
+                pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
+            }
+            Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
+            Self::LoadStances { player, enemies, send_chat } => {
+                super::players::load_stances(world, player, enemies, send_chat)
+            }
+            Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
+            Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
                 let c = &mut super::rec::unit_mut_in(world, unit)?.complex;
                 let value = match target {
@@ -122,6 +153,14 @@ use super::player_areas::{
 };
 use super::player_lists::{player_op, ListOp, PlayerList};
 use crate::cp::{herd_game, town_game};
+
+struct ReserveArea(AreaKind, u64);
+impl PlayerMutation for ReserveArea {
+    type Output = Option<super::player_areas::Reservation>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        super::player_areas::reserve(world, self.0, self.1)
+    }
+}
 
 impl AreaKind {
     fn list(self) -> PlayerList {
@@ -239,30 +278,10 @@ impl Areas for EeUnitsPlayerRefs {
             .unwrap_or_default()
     }
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
-        // Reserve an ID in the matching sequence and release the world fields
-        // before invoking either reentrant constructor.
-        enum Reservation {
-            Town(i32),
-            Herd { animal: i32, id: u16 },
-        }
-        let animal = match kind {
-            Town => None,
-            Herd => {
-                let Some(animal) = super::rec::with_unit_class(unit, |_, c| c.fields.mAnimalID) else {
-                    return 0;
-                };
-                Some(animal)
-            }
-        };
-        let reservation = super::rec::with_world_fields_mut(|w| {
-            if let Some(animal) = animal {
-                w.mHerdIDCounter = w.mHerdIDCounter.wrapping_add(1);
-                Reservation::Herd { animal, id: w.mHerdIDCounter }
-            } else {
-                w.mTownIDCounter = w.mTownIDCounter.wrapping_add(1);
-                Reservation::Town(w.mTownIDCounter)
-            }
-        });
+        use super::player_areas::Reservation;
+        // Validate the animal class and reserve the ID together, releasing
+        // the world before invoking either reentrant constructor.
+        let reservation = ReserveArea(kind, unit).apply();
         let player = self.player as u64;
         match reservation {
             Some(Reservation::Herd { animal, id }) => herd_game::new_herd(player, animal, id),

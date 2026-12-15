@@ -62,9 +62,13 @@ pub fn ee_astar_cm_load_regions(file: *mut c_void) -> i32 {
     result
 }
 
-/// `EEContinentRegionsPending`: a loaded block waits.
-pub fn ee_astar_cm_regions_pending() -> bool {
-    crate::world::game_hooks::with_world(|w| !w.cm_loaded_regions.is_empty())
+/// Hand a pending save block to the startup sequence once. The caller keeps
+/// the owned bytes while players and the map are prepared, without a world borrow.
+pub fn take_regions() -> Option<Vec<u8>> {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let block = std::mem::take(&mut w.cm_loaded_regions);
+        (!block.is_empty()).then_some(block)
+    })
 }
 
 #[cfg(test)]
@@ -102,6 +106,14 @@ mod tests {
             self.data.extend_from_slice(d);
             (ERROR_OK, d.len() as u32)
         }
+    }
+
+    #[test]
+    fn pending_regions_are_consumed_once() {
+        assert!(take_regions().is_none());
+        crate::world::game_hooks::with_world_mut(|w| w.cm_loaded_regions = vec![1, 2, 3]);
+        assert_eq!(take_regions(), Some(vec![1, 2, 3]));
+        assert!(take_regions().is_none());
     }
 
     #[test]

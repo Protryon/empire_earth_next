@@ -127,14 +127,6 @@ pub fn detach_player(world: &mut crate::World, address: usize) -> Option<Box<cra
     world.take_player_by_addr(address)
 }
 
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    pub fn ee_units_store_player_table(player: u64) {
-        crate::world::game_hooks::with_world_mut(|w| publish_player(w, player));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

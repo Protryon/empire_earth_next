@@ -54,6 +54,22 @@ pub const EE_CP_FAVORITE_SEA: i32 = 1;
 pub const EE_CP_FAVORITE_AIR: i32 = 2;
 pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 
+/// Retirement needs every human seat. Population scaling skips the roster
+/// when a rival has enough wonders or the game is a deathmatch.
+pub enum HumanRoster {
+    Retirement,
+    Population { player: u32, deathmatch: bool },
+}
+
+impl HumanRoster {
+    pub(super) fn needed(self, rival_has_wonders: impl FnOnce(u32) -> bool) -> bool {
+        match self {
+            Self::Retirement => true,
+            Self::Population { player, deathmatch } => !rival_has_wonders(player) && !deathmatch,
+        }
+    }
+}
+
 /// The player's world beyond the placement's.
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
@@ -64,9 +80,8 @@ pub trait PlayerHost: PlaceHost {
     fn base_population_limit(&mut self) -> i32;
     fn is_deathmatch(&mut self) -> bool;
     fn cheat_on(&mut self, cheat: i32) -> bool;
-    /// `gWorld.GetNumTeams()`, team `i`'s `mVictoryCondition->HasEnoughWonders()`, `ContainsPlayer(id)`
-    fn rival_has_wonders(&mut self, player: u32) -> bool;
-    fn human_players(&mut self) -> Vec<u64>;
+    /// None means population scaling is disabled. An empty roster still participates.
+    fn human_players(&mut self, roster: HumanRoster) -> Option<Vec<u64>>;
     fn player_population(&mut self, player: u64) -> i32;
     /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
     fn path_area_id(&mut self, t: Tile) -> u16;
@@ -84,9 +99,9 @@ pub trait PlayerHost: PlaceHost {
     fn center_set_active(&mut self, center: u64, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
-    /// class `i` for a favourite of `kind` in `epoch`: `gUnitClassTable[i] != NULL && mIsEnabled` and the favourite
-    /// screener's `Screen`; Some((mAIKind, mUnitType)) when it passes
-    fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)>;
+    /// Enabled classes passing the favourite screener, in class-table order.
+    /// Each pair is (mAIKind, mUnitType).
+    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)>;
     /// `mFavoriteTypeHistory.push_back(make_pair(type, epoch))`
     fn history_push(&mut self, unit_type: u32, epoch: i32);
     /// `EEIsEpochID(id)`
@@ -123,9 +138,8 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
         return;
     }
     let id = h.player_id();
-    let found = h.rival_has_wonders(id);
-    let cap = if !found && !deathmatch {
-        for player in h.human_players() {
+    let cap = if let Some(humans) = h.human_players(HumanRoster::Population { player: id, deathmatch }) {
+        for player in humans {
             max = max.max(h.player_population(player).min(own));
         }
         if !h.cheat_on(CP_CHEAT_POP_BAND) {
@@ -370,10 +384,7 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
 pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
     let epoch = h.epoch();
     let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-    for i in 0..h.class_count() {
-        let Some((ai_kind, unit_type)) = h.favorite_candidate(i, kind, epoch) else {
-            continue;
-        };
+    for (ai_kind, unit_type) in h.favorite_candidates(kind, epoch) {
         if let Some(list) = lines.get_mut(&ai_kind) {
             list.push(unit_type);
         } else if ai_kind != CP_AI_KIND_NONE {
@@ -518,7 +529,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }
-    let humans = h.human_players();
+    let Some(humans) = h.human_players(HumanRoster::Retirement) else { return };
     if humans.is_empty() {
         return;
     }

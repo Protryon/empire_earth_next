@@ -743,13 +743,10 @@ pub(crate) fn remove_cargo(shell: usize) {
 }
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
-    let fields = ee_sim::app::ghosts::at(index as usize)
-        .and_then(|g| r::ghost(g.to_raw()))
-        .map(|o| o.fields)
-        .unwrap_or_default();
-    let uc_ptr = fields.class_handle() as usize;
-    let unit_type = r::uc(uc_ptr).mUnitType as usize;
-    r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
+    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return false };
+    g.class.handle != 0
+        && r::with_class_at(g.class.kind as u32 as usize, |c| c.fields().get().mAngularAcceleration > 0.)
+            .unwrap_or_default()
 }
 
 // A placement edit copies the transform in, changes its orientation, then writes it back.
@@ -757,8 +754,8 @@ pub(crate) fn sh_ghost_turns(index: u32) -> bool {
 static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
 
 pub(crate) fn sh_tr_from_ghost(index: u32) {
-    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
-    let Some(t) = r::ghost(g.to_raw()).map(|o| o.transformation) else { return };
+    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return };
+    let t = g.transformation;
     *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 
@@ -829,24 +826,33 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
 }
 
 pub(crate) fn improvement_stats(unit: i64) -> Option<ee_sim::ids::StatsHandle> {
-    r::un(unit as usize).mStats
+    r::try_with_unit(unit as usize, |u| u.unit.mStats).flatten()
 }
 
 pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(improvement_stats(unit));
-    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
-    ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr)
+    let fields = r::read_unit(r::UnitKey::Handle(unit as usize), |world, u| {
+        let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        Some(world.class(upgrade.class_id()?)?.fields)
+    })?;
+    ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
 }
 
 pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i32, attr: i32) -> String {
-    let Some(stats) = stats else { return String::new() };
-    let stats = ee_sim::ids::StatsHandle::opt_raw(Some(stats));
-    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
-    let table = (!r::uc_links(uc).mImprovements.is_null()).then(|| r::improvements(uc));
-    let class = r::uc(uc);
-    ee_sim::world::unit_class_upgrade::with_upgrade(stats as u64, |up| {
-        ee_sim::units::improve::ee_units_improve_gain_records(class, table, &up.fields, up.levels(), level, attr)
+    let handle = ee_sim::ids::StatsHandle::opt_u64(stats);
+    ee_sim::world::unit_class_upgrade::with_upgrade_class(handle, |up, class| {
+        let class = class?;
+        let table = class.links.mImprovements;
+        let table = (!table.is_null()).then(|| r::ref_of(table.as_ptr()));
+        Some(ee_sim::units::improve::ee_units_improve_gain_records(
+            &class.fields,
+            table,
+            &up.fields,
+            up.levels(),
+            level,
+            attr,
+        ))
     })
+    .flatten()
     .map(|gain| format!(" + {gain}"))
     .unwrap_or_default()
 }
@@ -883,11 +889,11 @@ pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     model
 }
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
-    ee_sim::world::unit_class_upgrade::with_upgrade(stats as u64, |up| {
-        up.levels().get(kind as i32 as usize).copied().unwrap_or_default() as i64
+    r::read_unit(r::UnitKey::Handle(unit), |world, u| {
+        let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        upgrade.levels().get(kind as i32 as usize).copied()
     })
-    .unwrap_or_default()
+    .map_or(0, i64::from)
 }
 
 pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
@@ -903,8 +909,10 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
 }
 
 pub(crate) fn pt_total_cost(unit: usize) -> i64 {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
-    ee_sim::world::unit_class_upgrade::with_upgrade(stats as u64, |up| up.total_cost as i64).unwrap_or_default()
+    r::read_unit(r::UnitKey::Handle(unit), |world, u| {
+        Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64)
+    })
+    .unwrap_or_default()
 }
 
 pub(crate) fn portrait_unit_building(unit: usize) -> bool {
@@ -1134,15 +1142,14 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
     sys::preview_gate_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
 }
 
-/// Use the player's current upgrade, just like the selection portrait.
+pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
+    ee_sim::scenario::store::dialog_portrait(call.o.mMessage).is_some()
+}
+
+/// Recheck the message after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
-    let unit_type = crate::screens::uit_direct::mf_info_unit_type(call);
-    let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    let button = r::stats_links(upgrade).mButton;
-    if button.is_null() {
-        return -1;
-    }
-    crate::screens::uit_direct::mg_object_id(button.raw())
+    ee_sim::scenario::store::dialog_portrait(call.o.mMessage)
+        .map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
@@ -1471,7 +1478,7 @@ fn box_unit(call: &BoxCallHead) -> usize {
 
 /// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
 fn upgrade_name(upgrade: usize) -> Vec<u8> {
-    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.name().bytes_vec()).unwrap_or_default()
+    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u, _| u.name().bytes_vec()).unwrap_or_default()
 }
 
 pub(crate) fn sb_name_empty_fill(call: &BoxCallHead) -> bool {
@@ -1781,12 +1788,6 @@ pub(crate) fn continents_clear() {
 /// `gContinentManager.BuildRegions(gWorld.mMap)`.
 pub(crate) fn continents_build_regions() {
     crate::gamecpp::app_direct::continents_build_regions(r::g_rts().mMap as usize);
-}
-
-/// `gWorld.mGameOptions.mMapType = EEShimText(name)`.
-pub(crate) fn world_options_set_map_type(name: EeScreensShimText) {
-    let o = r::world_options_ptr(r::g_world());
-    str_direct::assign_wide_text(o + crate::gamecpp::global_objects::OPT_MAP_TYPE, name);
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.

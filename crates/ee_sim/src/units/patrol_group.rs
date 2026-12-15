@@ -11,8 +11,8 @@
 
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
-fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.patrol_groups()))
+fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
 fn with_patrol_groups_mut<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
@@ -78,7 +78,7 @@ pub fn reset_ids() {
 
 /// The counter (the saved game's copy; the tests).
 pub fn current_id() -> u32 {
-    with_patrol_groups(|pg| pg.next_id)
+    with_patrol_groups(|pg, _| pg.next_id)
 }
 
 /// `~EEPPatrolGroup` (0x1606cc): every point is detached and killed, the list emptied.
@@ -117,13 +117,17 @@ pub fn nearest(group: u64, x: i64, y: i64, host: &mut dyn PatrolGroupHost) -> u6
 }
 
 fn nearest_of(points: &[u64], x: i64, y: i64, host: &mut dyn PatrolGroupHost) -> u64 {
+    nearest_by(points, |unit| host.distance_squared_to_tile(unit, x, y))
+}
+
+fn nearest_by(points: &[u64], mut distance_to: impl FnMut(u64) -> f32) -> u64 {
     let Some(&first) = points.first() else {
         return 0;
     };
     let mut result = first;
     for &unit in &points[1..] {
-        let distance = host.distance_squared_to_tile(unit, x, y);
-        if host.distance_squared_to_tile(result, x, y) > distance {
+        let distance = distance_to(unit);
+        if distance_to(result) > distance {
             result = unit;
         }
     }
@@ -138,57 +142,64 @@ pub fn index_of(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> usize 
 }
 
 fn index_in(points: &[u64], unit: u64, host: &mut dyn PatrolGroupHost) -> usize {
-    if let Some(i) = points.iter().position(|&p| p == unit) {
+    point_index(points, unit, || {
+        let (x, y) = host.unit_tile(unit);
+        nearest_of(points, x, y, host)
+    })
+}
+
+fn point_index(points: &[u64], unit: u64, nearest: impl FnOnce() -> u64) -> usize {
+    if let Some(i) = points.iter().position(|&point| point == unit) {
         return i;
     }
-    let (x, y) = host.unit_tile(unit);
-    let near = nearest_of(points, x, y, host);
-    if near != 0 {
-        if let Some(i) = points.iter().position(|&p| p == near) {
-            return i;
+    let near = nearest();
+    points.iter().position(|&point| near != 0 && point == near).unwrap_or(points.len())
+}
+
+enum Direction {
+    Next,
+    Previous,
+}
+
+fn adjacent(points: &[u64], index: Option<usize>, direction: Direction, looped: impl FnOnce() -> bool) -> u64 {
+    let Some(&first) = points.first() else { return 0 };
+    let Some(index) = index else { return first };
+    match direction {
+        Direction::Next => {
+            if index + 1 < points.len() {
+                points[index + 1]
+            } else if looped() || points.len() == 1 {
+                first
+            } else {
+                0
+            }
+        }
+        Direction::Previous => {
+            if index > 0 {
+                points[index - 1]
+            } else if looped() {
+                points[points.len() - 1]
+            } else {
+                0
+            }
         }
     }
-    points.len()
 }
 
 /// `GetNext` (0x16085d): the point after the unit's (the first for none); the first again in a loop or a one-point
 /// patrol, else 0 past the end.
 pub fn next(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> u64 {
     let points = host.points(group);
-    if points.is_empty() {
-        return 0;
-    }
-    if unit == 0 {
-        return points[0];
-    }
-    let index = index_in(&points, unit, host);
-    if index + 1 < points.len() {
-        points[index + 1]
-    } else if host.fields(group).is_loop || points.len() == 1 {
-        points[0]
-    } else {
-        0
-    }
+    let index = (!points.is_empty() && unit != 0).then(|| index_in(&points, unit, host));
+    adjacent(&points, index, Direction::Next, || host.fields(group).is_loop)
 }
 
 /// `GetPrevious` (0x16098a): the point before the unit's (the first for none); the last in a loop, else 0 at the
 /// start.
 pub fn previous(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> u64 {
     let points = host.points(group);
-    if points.is_empty() {
-        return 0;
-    }
-    if unit == 0 {
-        return points[0];
-    }
-    let index = index_in(&points, unit, host);
-    if index > 0 {
-        points[index - 1]
-    } else if host.fields(group).is_loop {
-        points[points.len() - 1]
-    } else {
-        0
-    }
+    let index = (!points.is_empty() && unit != 0).then(|| index_in(&points, unit, host));
+    adjacent(&points, index, Direction::Previous, || host.fields(group).is_loop)
 }
 
 /// `GetLast` (0x16363e): the last point, 0 when there is none.
@@ -451,8 +462,8 @@ fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup, &mut u32) -
     })
 }
 
-fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup) -> R) -> Option<R> {
-    with_patrol_groups(|pg| pg.get_raw(group).map(f))
+fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -> R) -> Option<R> {
+    with_patrol_groups(|pg, world| pg.get_raw(group).map(|route| f(route, world)))
 }
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
@@ -489,6 +500,26 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
 }
 
 impl EeUnitsPatrolGroup {
+    pub(crate) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
+        nearest_by(&self.points, |handle| {
+            let location = units.get_by_handle(handle).map_or([0.0; 2], |unit| {
+                let m = &unit.physical_model.location.m;
+                [m[0][3], m[1][3]]
+            });
+            crate::units::u12a_small::distance_squared_to_tile(location, x, y)
+        })
+    }
+
+    fn neighbor(&self, units: &crate::world::unit::Units, unit: u64, direction: Direction) -> u64 {
+        let index = (!self.points.is_empty() && unit != 0).then(|| {
+            point_index(&self.points, unit, || {
+                let tile = units.get_by_handle(unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                self.closest(units, tile)
+            })
+        });
+        adjacent(&self.points, index, direction, || self.fields.is_loop)
+    }
+
     /// `mID`
     pub fn id(&self) -> u32 {
         self.fields.id
@@ -501,6 +532,11 @@ impl EeUnitsPatrolGroup {
     pub fn is_town_patrol(&self) -> bool {
         self.fields.is_town_patrol
     }
+    #[cfg(test)]
+    pub(super) fn for_test(points: Vec<u64>) -> Self {
+        Self { points, ..Default::default() }
+    }
+
     /// `mPatrolPoints` (unit handles)
     pub fn points(&self) -> &[u64] {
         &self.points
@@ -509,33 +545,33 @@ impl EeUnitsPatrolGroup {
 
 /// Returns `mID` of patrol group `group` (0 if none/stale).
 pub fn group_id(group: u64) -> u32 {
-    try_group(group, EeUnitsPatrolGroup::id).unwrap_or(0)
+    try_group(group, |g, _| g.id()).unwrap_or(0)
 }
 
 /// Returns `mIsTownPatrol` of patrol group `group` (false if none/stale).
 pub fn group_is_town_patrol(group: u64) -> bool {
-    try_group(group, EeUnitsPatrolGroup::is_town_patrol).unwrap_or(false)
+    try_group(group, |g, _| g.is_town_patrol()).unwrap_or(false)
 }
 
 /// Returns `mPatrolPoints.len()` of patrol group `group` (0 if none/stale).
 pub fn group_points_len(group: u64) -> usize {
-    try_group(group, |g| g.points.len()).unwrap_or(0)
+    try_group(group, |g, _| g.points.len()).unwrap_or(0)
 }
 
 /// Returns `mPatrolPoints[index]` of patrol group `group` (0 if out of range or stale).
 pub fn group_point_at(group: u64, index: usize) -> u64 {
-    try_group(group, |g| g.points.get(index).copied().unwrap_or(0)).unwrap_or(0)
+    try_group(group, |g, _| g.points.get(index).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The state's side of a host: a group's points and fields are the object's own.
 pub fn group_points(group: u64) -> Vec<u64> {
-    try_group(group, |g| g.points.clone()).unwrap_or_default()
+    try_group(group, |g, _| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
     with_group(group, |g, _| g.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
-    try_group(group, |g| g.fields).unwrap_or_default()
+    try_group(group, |g, _| g.fields).unwrap_or_default()
 }
 fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
     with_group(group, |g, next_id| {
@@ -546,7 +582,7 @@ fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
 
 /// `kUnitTypePathPoint`
 #[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: usize = 0xdf;
+const UNIT_TYPE_PATH_POINT: u16 = 0xdf;
 
 /// Unit `unit`'s arena record (`f` over it; the default for none).
 #[cfg(not(test))]
@@ -612,9 +648,14 @@ impl PatrolGroupHost for Ffi {
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
-        let class = crate::world::unit_class::class_handle_at(UNIT_TYPE_PATH_POINT).unwrap_or(0);
-        let created =
-            crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], player as i32, false) as u64;
+        let tile = [x as i32, y as i32];
+        let created = crate::units::uck_dispatch::game::create_from_slot(
+            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            tile,
+            player as i32,
+        )
+        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, player as i32, false))
+            as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit
@@ -698,19 +739,19 @@ pub fn game_insert_at(group: u64, x: f32, y: f32, player: u32, after: u64) {
 /// `GetNext(unit)` (0: past the end)
 #[cfg(not(test))]
 pub fn game_next(group: u64, unit: u64) -> u64 {
-    next(group, unit, &mut Ffi { file: 0 })
+    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Next)).unwrap_or(0)
 }
 
 /// `GetPrevious(unit)` (0: before the start)
 #[cfg(not(test))]
 pub fn game_previous(group: u64, unit: u64) -> u64 {
-    previous(group, unit, &mut Ffi { file: 0 })
+    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Previous)).unwrap_or(0)
 }
 
 /// `GetLast()` (0: none)
 #[cfg(not(test))]
 pub fn game_last(group: u64) -> u64 {
-    last(group, &mut Ffi { file: 0 })
+    try_group(group, |route, _| route.points.last().copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// `RemoveUnit(unit)` (the last point gone releases the group from its player)
@@ -749,7 +790,7 @@ pub fn ee_units_pg_new() -> u64 {
 /// `GetNearest(x, y)` of the group `group` (an integer handle) to the tile `(x, y)`: the point's unit (0: no point)
 #[cfg(not(test))]
 pub fn ee_units_pg_nearest(group: u64, (x, y): (i32, i32)) -> u64 {
-    nearest(group, i64::from(x), i64::from(y), &mut Ffi { file: 0 })
+    try_group(group, |route, world| route.closest(world.units(), [x, y])).unwrap_or(0)
 }
 /// `Select(player, flag)` of the group `group` (stops at the first point the player cannot select)
 #[cfg(not(test))]

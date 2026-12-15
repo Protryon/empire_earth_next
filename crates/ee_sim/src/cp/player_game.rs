@@ -11,7 +11,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -133,10 +133,6 @@ impl Cp {
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
     }
-    /// `EECPUnitsReflexOn(player, name)`
-    fn reflex_on(&self, name: &CStr) -> bool {
-        crate::ai::units_bind::reflex_on(self.cp_handle(), name)
-    }
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let Some(uid) = uid else { return false };
@@ -149,13 +145,22 @@ impl Cp {
             .flatten()
             .unwrap_or(false)
     }
-    /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
-    fn holds(&self, unit: u64) -> bool {
-        unit != 0
-            && read_unit(unit, |world, u| {
-                self.cp_handle().units_in(world).is_some_and(|s| s.held.contains(&(u.id() as i32)))
+    /// Resolve the published attacker and our current reflex settings together.
+    /// Naval orders can run callbacks, so a later citizen response reads afresh.
+    fn enemy_damage<R>(&self, attacker: i32, read: impl FnOnce(&crate::World, bool) -> R) -> Option<R> {
+        super::Owner::Player(self.me())
+            .read(|world, owner| {
+                let view = WorldView::from_world(world)?;
+                if attacker <= 0 || attacker as u64 >= view.num_players() {
+                    return None;
+                }
+                let other = view.player(attacker as usize)?;
+                if other.handle() == self.me() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+                    return None;
+                }
+                Some(read(world, other.player().is_human()))
             })
-            .unwrap_or(false)
+            .flatten()
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)
@@ -367,14 +372,7 @@ pub fn is_deathmatch() -> bool {
 /// # Safety
 /// `unit` is a live complex unit.
 pub fn ee_cp_pl_detach_unit(unit: u64) {
-    with_complex_mut(UnitKey::Handle(unit), |c| {
-        if !c.mIsDetachedFromAI {
-            c.mIsDetachedFromAI = true;
-        }
-        if c.mAIState != 290008 {
-            c.mAIState = 290008;
-        }
-    });
+    with_complex_mut(UnitKey::Handle(unit), ops::detach_unit);
 }
 
 /// `AddResource`: the player's, the trace's income line, the next engine's view.
@@ -629,30 +627,7 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    if let Some(state_id) = cp.units_state() {
-        let now = cp.now() as i32;
-        // These are local changes to the script's event queue. Resolve each
-        // swapped pair in order before any centre or player callback can run.
-        crate::cp::cp_world_mut(|world| {
-            let notifications: Vec<_> = swaps
-                .iter()
-                .filter_map(|&(old, new)| {
-                    let old = UnitView::from_world_handle(world, old)?;
-                    let new = UnitView::from_world_handle(world, new)?;
-                    let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == player);
-                    let new_mine = mine(new);
-                    if !new_mine && !mine(old) {
-                        return None;
-                    }
-                    let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
-                    Some((old.id() as i32, new.id() as i32, new_mine, ty))
-                })
-                .collect();
-            if let Some(state) = world.ai_units_states_mut().get_mut(state_id) {
-                state.on_swaps(notifications, now);
-            }
-        });
-    }
+    crate::ai::units_bind::on_swaps(cp.cp_handle(), swaps);
     for &(_, new) in swaps {
         let class = class_of(new, |c| c.handle()).unwrap_or(0);
         if crate::units::uc_is::is_drop_site(class) {
@@ -712,42 +687,43 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
     if building {
         cp.ctx.edit_fields(|f| f.mBuildingDamaged = true);
     }
-    // the attacker's player when it is another, not allied one
-    let enemy = || {
-        cp.world_view(|w| {
-            if attacker <= 0 || attacker as u64 >= w.num_players() {
-                return None;
-            }
-            let p = w.player(attacker as usize)?;
-            (p.handle() != player).then(|| (p.player().is_human(), p.id()))
-        })
-        .flatten()
-        .and_then(|(human, id)| cp.with_view(|me| me.enemy(id as usize) != 0).unwrap_or(false).then_some(human))
-    };
     let complex = uid.and_then(|id| read_unit(id, |w, u| u.complex_unit_handle_in(w))).unwrap_or(0);
-    if attacker > 0
-        && crate::ai::personality::naval_flee_on(cp.id())
-        && !building
-        && cp.reflex_on(c"naval_flee")
-        && complex != 0
-        && enemy().is_some()
-    {
-        let last = read_unit(complex, |w, u| w.units().handle_of_opt(u.last_attacker_id())).unwrap_or(0);
-        crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.cp_handle(), unit, last);
+    if attacker > 0 && crate::ai::personality::naval_flee_on(cp.id()) && !building && complex != 0 {
+        let last = cp
+            .enemy_damage(attacker, |world, _| {
+                if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
+                    return None;
+                }
+                Some(
+                    UnitView::from_world_handle(world, complex)
+                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id())),
+                )
+            })
+            .flatten();
+        if let Some(last) = last {
+            crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.cp_handle(), unit, last);
+        }
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
         cp.ctx.edit_fields(|f| f.mCitizenDamaged = true);
         if !cp.next_state().is_null() && cp.trace_on() {
             crate::ai::next_game::ee_ai_next_trace_hit(cp.cp_handle(), attacker, unit);
         }
-        if attacker > 0
-            && category == ops::CATEGORY_LAND_CITIZEN
-            && enemy()
-                .is_some_and(|human| human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()))
-            && cp.reflex_on(c"danger")
-            && (!cp.holds(complex) || cp.reflex_on(c"held"))
-        {
-            crate::ai::next_game::reflex::ee_ai_next_note_danger(cp.cp_handle(), unit, attacker as u32);
+        if attacker > 0 && category == ops::CATEGORY_LAND_CITIZEN {
+            let response = cp.enemy_damage(attacker, |world, human| {
+                let id = UnitView::from_world_handle(world, complex).map(|u| u.id() as i32);
+                (human, cp.cp_handle().danger_response(world, id))
+            });
+            if let Some((human, Some(militia))) = response {
+                if human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()) {
+                    crate::ai::next_game::reflex::ee_ai_next_note_danger(
+                        cp.cp_handle(),
+                        unit,
+                        attacker as u32,
+                        militia,
+                    );
+                }
+            }
         }
     }
 }
@@ -1049,17 +1025,18 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
     let s = cp.scope(cpev::EPOCH_REACHED);
     s.i(epoch as i64);
     let real = cp.is_epoch(epoch as i64);
-    if real && !cp.loading() && cp.has_tree() {
+    if real {
         super::cp_world_mut(|w| {
-            let tree = w.player_by_handle(player).and_then(|p| p.objects.mTechnologies).expect("the player's tree");
+            if WorldView::from_world(w).is_some_and(|view| view.loading_saved_game()) {
+                return;
+            }
+            let Some(tree) = w.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else { return };
             let tech = w.tech_mut();
             let epoch = tech.tree_fields(tree).mCurrentEpoch;
             if let Some(node) = tech.tree_get(tree, epoch) {
                 tech.fields_mut(node).mCurrentSOL = 0;
             }
         });
-    }
-    if real {
         enter_epoch(&cp, epoch);
     }
 }
@@ -1581,85 +1558,103 @@ fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
 // ---------------------------------------------------------------------------------------------------------------
 // The favourite screener and the hero count
 
-/// `EEAIFOFavoriteUnitScreener(player, kind, epoch, 0).Screen(class)` for an enabled class `class`.
-pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, epoch: i64) -> bool {
-    let cp = Cp { ctx: ctx.clone() };
-    let Some((facts, technology)) = with_class_view(class, |c| {
-        let f = &c.unit_class().fields;
-        let facts = FavoriteClass {
-            epoch: f.mEpoch,
-            max_velocity: f.mMaxVelocity,
-            attack: f.mAttack,
-            category: f.mCategory,
-            domains: f.mDomains,
-            ai_kind: f.mAIKind,
-            calamity_powers: f.mHasCalamityPowers,
-            conversion_rate: f.mConversionRate,
-            priest: false,
-            ammo_type: f.mAmmoType,
-            medic: f.mIsMedic,
-            transport: false,
-            family: f.mFamily,
-            flies_over: false,
-            unit_type: f.mUnitType,
-        };
-        (facts, c.technology())
-    }) else {
-        return false;
-    };
-    let epoch = if (0..i64::from(crate::tech::tech_ids::ee_tech_epoch_count() as i32)).contains(&epoch) {
-        epoch as i32
-    } else {
-        0
-    };
-    if !ops::screen_class(&facts, epoch, 0) {
-        return false;
+/// `EEAIFOFavoriteUnitScreener`: resolve the player's class and builder
+/// technologies in slot order. Only the subsequent obsolescence walks and
+/// the recorded count of existing builders need to re-enter the game.
+pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i32) -> Vec<(i32, i32)> {
+    struct Candidate {
+        kind: i32,
+        unit_type: i32,
+        node: crate::ids::TechNodeId,
+        scenario_obsolete: bool,
+        first: i32,
+        builder: Option<(crate::ids::TechNodeId, bool)>,
+        eligible: bool,
     }
-    let d = ops::domain(&facts);
-    let allowed = match d {
-        ops::Domain::Air => domain_kind == super::events::EE_CP_FAVORITE_AIR,
-        ops::Domain::Sea => domain_kind == super::events::EE_CP_FAVORITE_SEA,
-        ops::Domain::Space => domain_kind == super::events::EE_CP_FAVORITE_SPACE,
-        ops::Domain::Land => domain_kind == super::events::EE_CP_FAVORITE_LAND,
-    };
-    if !allowed {
-        return false;
-    }
-    // the class's node live, its builder's node live or the builder present
-    let node_live = |id: i64| -> Option<(bool, i64)> {
-        let (scen, first, node) = cp
-            .with_view(|p| {
-                let n = p.tech_tree()?.node(id)?;
-                let scen = n.fields().mScenEditorObsoleted;
-                Some((scen, n.unit_class(0), n.node_id()))
-            })
-            .flatten()?;
-        let obsolete = crate::tech::tree_objects::is_obsolete(node);
-        Some((!obsolete && !scen, first))
-    };
-    let Some((true, first)) = node_live(technology) else { return false };
-    let Some(builder_tech) =
-        world_read(|t| (first >= 0).then(|| ClassView::by_index(t, first as usize)).flatten().map(|b| b.technology()))
-    else {
-        return false;
-    };
-    let Some((builder_live, _)) = node_live(builder_tech) else { return false };
-    if !builder_live && count_own(&cp, first as i32) <= 0 {
-        return false;
-    }
-    let facts = FavoriteClass {
-        priest: d != ops::Domain::Land && crate::units::uc_is::is_priest(class),
-        transport: crate::units::uc_is::is_transport(class),
-        flies_over: d == ops::Domain::Land && crate::units::cls_dispatch::class_flies_over(class),
-        ..facts
-    };
-    super::cp_world(|w| {
-        ops::is_favorite(&facts, d, |set| {
-            let set = set as i32 as usize;
-            (!crate::app::unit_sets::is_empty_in(w, set))
-                .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
+
+    let epoch = if (0..crate::tech::tech_ids::epoch_count()).contains(&epoch) { epoch } else { 0 };
+    let candidates = super::Owner::Player(ctx.player)
+        .read(|w, player| {
+            let mut candidates = Vec::new();
+            let Some(tree) = player.objects.mTechnologies else { return candidates };
+            let tech = w.tech();
+            for (_, class) in w.classes() {
+                let f = &class.fields;
+                if !f.mIsEnabled {
+                    continue;
+                }
+                let facts = FavoriteClass {
+                    epoch: f.mEpoch,
+                    max_velocity: f.mMaxVelocity,
+                    attack: f.mAttack,
+                    category: f.mCategory,
+                    domains: f.mDomains,
+                    ai_kind: f.mAIKind,
+                    calamity_powers: f.mHasCalamityPowers,
+                    conversion_rate: f.mConversionRate,
+                    priest: f.is_priest(),
+                    ammo_type: f.mAmmoType,
+                    medic: f.mIsMedic,
+                    transport: f.is_transport(),
+                    family: f.mFamily,
+                    flies_over: crate::units::cls_dispatch::flies_over(f.mCategory as usize, f.mDomains),
+                    unit_type: f.mUnitType,
+                };
+                if !ops::screen_class(&facts, epoch, 0) {
+                    continue;
+                }
+                let domain = ops::domain(&facts);
+                let kind = match domain {
+                    ops::Domain::Air => super::events::EE_CP_FAVORITE_AIR,
+                    ops::Domain::Sea => super::events::EE_CP_FAVORITE_SEA,
+                    ops::Domain::Space => super::events::EE_CP_FAVORITE_SPACE,
+                    ops::Domain::Land => super::events::EE_CP_FAVORITE_LAND,
+                };
+                if domain_kind != kind {
+                    continue;
+                }
+                let Some(node) = tech.tree_get(tree, f.mTechnology as i32) else { continue };
+                let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
+                let builder = usize::try_from(first)
+                    .ok()
+                    .and_then(|index| w.unit_classes().at(index))
+                    .and_then(|b| tech.tree_get(tree, b.fields.mTechnology as i32))
+                    .map(|id| (id, tech.fields(id).mScenEditorObsoleted));
+                let eligible = ops::is_favorite(&facts, domain, |set| {
+                    let set = set as i32 as usize;
+                    (!crate::app::unit_sets::is_empty_in(w, set))
+                        .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
+                });
+                candidates.push(Candidate {
+                    kind: f.mAIKind as i32,
+                    unit_type: f.mUnitType as i32,
+                    node,
+                    scenario_obsolete: tech.fields(node).mScenEditorObsoleted,
+                    first,
+                    builder,
+                    eligible,
+                });
+            }
+            candidates
         })
-    })
+        .unwrap_or_default();
+
+    let cp = Cp { ctx: ctx.clone() };
+    candidates
+        .into_iter()
+        .filter_map(|c| {
+            // Even a class excluded by its unit set still performs the original
+            // technology walks and, if applicable, the PLCE count.
+            if crate::tech::tree_objects::is_obsolete(c.node) || c.scenario_obsolete {
+                return None;
+            }
+            let (builder, obsolete) = c.builder?;
+            if (crate::tech::tree_objects::is_obsolete(builder) || obsolete) && count_own(&cp, c.first) <= 0 {
+                return None;
+            }
+            c.eligible.then_some((c.kind, c.unit_type))
+        })
+        .collect()
 }
 
 /// `EECPCountOwn` with its PLCE scope.

@@ -114,7 +114,7 @@ pub(crate) fn restore_loaded_contacts(
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::{DopEdit, RecordEdit};
+    use crate::units::dop_records::{observe, Appearance, RecordEdit};
     use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut};
     use crate::units::{dm_body::game::Game, dm_dop, rec};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
@@ -148,45 +148,41 @@ pub(crate) mod game {
     }
 
     pub(crate) fn load(dop: u64, mut file: CppFile, major: i64, minor: i64) -> i64 {
-        let result = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
+        let (result, linked) = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
         if result != 0 {
             return result;
         }
-        let mut fields = with_doppelganger(dop, |d| d.complex).unwrap_or_default();
+        let Some(mut fields) = linked.complex else { return 0 };
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
         with_doppelganger_mut(dop, |d| d.complex = fields);
         i64::from(status)
     }
-    pub(crate) fn save(dop: u64, mut file: CppFile) -> i64 {
-        let result = dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64);
-        if result != 0 {
-            return result;
+    pub fn save(dop: u64, mut file: CppFile) -> i64 {
+        match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
+            Err(status) => return status,
+            Ok(false) => return 0,
+            Ok(true) => {}
         }
-        let fields = with_doppelganger(dop, |d| d.complex).unwrap_or_default();
+        let fields = with_doppelganger(dop, |d| d.object.complex).unwrap_or_default();
         ee_data::value_codecs::transform_save(&fields.mTransformation, file);
         let media = rec::with_graphic_fields(fields.mModel.raw() as u64, |g| g.mMediaIndex as i32).unwrap_or(0);
         i64::from(write_tail(&mut file, &fields, media))
     }
 
-    pub(crate) fn initialize_copy(dop: u64, other: u64, player: u64) {
-        dm_dop::initialize_copy(&mut Game::default(), dop, other, player);
-        RecordEdit::CopyView(other).commit(dop);
-    }
-
-    fn tile(unit: u64) -> [i32; 2] {
-        rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
+        if dm_dop::initialize_copy(&mut Game::default(), dop, other, player) {
+            RecordEdit::CopyView(other).commit(dop);
+        }
     }
 
     pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64) {
         let complex = rec::complex_handle(unit);
-        dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile);
+        if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
+            return;
+        }
         // Publish the amount before the model lookup, which can re-enter the game.
-        let resource = rec::with_unit_class(unit, |_, c| {
-            c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32
-        })
-        .unwrap_or(false);
-        RecordEdit::PackAmount { source: unit, resource }.commit(dop);
+        RecordEdit::PackAmount(unit).commit(dop);
         let model = if complex != 0 && crate::units::cu_fwd_view::is_foundation(complex) != 0 {
             crate::units::uu_body::player_class_graphic(
                 &mut crate::units::uu_body::game::host(),
@@ -197,26 +193,21 @@ pub(crate) mod game {
             crate::units::host_fwd::unit_model(unit) as usize
         };
         let model = GraphicObjectHandle::from_raw(model);
-        if complex != 0 {
-            RecordEdit::SeenComplex { source: complex, model }.commit(dop);
+        let appearance = if complex != 0 {
+            Appearance::Complex(complex)
         } else {
-            let (scale, half) = rec::with_unit_class(unit, |_, c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5))
-                .unwrap_or_default();
-            with_doppelganger_mut(dop, |d| {
-                d.complex.mModel = model;
-                place_simple(&mut d.complex, scale);
-            });
-            let pos = tile_center(tile(unit), half, crate::terrain::ground::mesh_z);
-            RecordEdit::Doppelganger(DopEdit::Position(pos)).commit(dop);
+            let (tile, scale, half) = rec::with_unit_and_class(unit, |_, u, c| {
+                let (scale, half) = c.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
+                ([u.rts.mTileX, u.rts.mTileY], scale, half)
+            })
+            .unwrap_or_default();
+            let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
+            Appearance::Simple { scale, position }
+        };
+        let graphic = crate::world::game_hooks::with_world_mut(|w| observe(w, dop, unit, model, appearance));
+        if let Some(graphic) = graphic {
+            crate::units::upgrade_media::object_media(graphic.raw(), true);
         }
-        let [x, y] = tile(unit);
-        let handle = with_doppelganger_mut(dop, |d| {
-            d.complex.mTileX = x;
-            d.complex.mTileY = y;
-            d.complex.mModel.raw()
-        })
-        .unwrap_or(0);
-        crate::units::upgrade_media::object_media(handle, true);
     }
 }
 

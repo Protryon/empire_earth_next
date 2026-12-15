@@ -14,7 +14,7 @@ use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_units, with_units_mut};
+use crate::units::rec::{with_unit, with_units_mut};
 use crate::units::uc_body::UnitEdit;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -32,19 +32,14 @@ fn with_unit_id_mut<R>(
     })
 }
 
-/// `mReferenceCount` of a unit (arena holder count).
-pub(crate) fn reference_count(unit: u64) -> u32 {
-    with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
-}
-
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref(unit: u64) {
-    with_unit_id_mut(unit, |units, id| units.add_holder(id));
+    unit_reference(unit);
 }
 
-/// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
-pub fn unit_reference(unit: u64) {
-    add_unit_ref(unit);
+/// Retain the unit and return the same arena generation the holder protects.
+pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
+    with_unit_id_mut(unit, |units, id| units.add_holder(id).map(|_| id)).flatten()
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -86,13 +81,12 @@ pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
 }
 
-/// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
+/// `mUnitClass->FindAction(key)`
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script =
-        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript.raw() as u64))
-            .flatten()
-            .unwrap_or(0);
-    crate::units::script::ee_units_script_find(script, key)
+    crate::units::host_fwd::with_unit_and_class(unit, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, key))
+    })
+    .unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -173,7 +167,7 @@ fn with_player_objects<R>(
     player: u64,
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
-    crate::units::rec::with_player_ref(player, |p| f(&p.objects))
+    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
@@ -204,17 +198,7 @@ pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
-    crate::units::rec::with_unit_class(unit, |_, cls| transport_handle(cls)).unwrap_or(0)
-}
-
-fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
-    let category = cls.fields.mCategory;
-    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-        cls.as_handle()
-    } else {
-        0
-    }
+    crate::units::rec::with_unit_class(unit, |_, cls| crate::units::cu_cargo::transport_handle(cls)).unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
@@ -258,11 +242,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         );
     }
     fn set_off_map_reason(&mut self, other: u64, reason: i64) {
-        let _ = crate::units::player_lists::with_player_lists_mut(owner(other), |l| {
-            if let Some(info) = l.off_map_find(other) {
-                info.mReason = reason as i32;
-            }
-        });
+        crate::units::player_lists::set_off_map_reason(other, reason as i32);
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))
@@ -521,18 +501,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_class(&mut self, unit: u64) -> u64 {
         transport_class(unit)
     }
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool {
-        let (transport, complex_a) = crate::world::game_hooks::with_world(|w| {
-            let units = w.units();
-            let transport = units
-                .get_by_handle(unit)
-                .and_then(|u| u.unit.mUnitClass)
-                .and_then(|id| w.class(id))
-                .map_or(0, transport_handle);
-            let complex = units.get_by_handle(cargo).and_then(|u| u.unit.mComplexUnit);
-            (transport, units.handle_of_opt(complex))
-        });
-        crate::units::ucn_noted::ee_units_ucn_has_room(transport, unit, complex_a)
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
+        crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
     fn disband_effect(&mut self, unit: u64) {
         // kGraphicEffectDisbandUnitEmitter, kept by its unit
@@ -544,9 +514,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
-    }
-    fn unit_reference_count(&mut self, _unit: u64, cargo: u64) -> u32 {
-        reference_count(cargo)
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight_here(unit, true);
@@ -652,16 +619,8 @@ impl Relocation for LiveUnit {
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
         use crate::units::{cu_view, rec};
-        const AIR: u8 = 1;
         let unit = self.0;
-        rec::with_unit_mut(unit, |u| set_moved_coordinates(u, to));
-        if to.0 != crate::units::eu_body::OFF_MAP
-            && rec::with_unit_class(unit, |_, c| {
-                let k = &c.fields;
-                k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.0
-            })
-            .unwrap_or(false)
-        {
+        if crate::units::cu_records::Change::MoveCoordinates(to).commit(unit) {
             crate::units::hidden::ee_units_update_hidden(unit);
         }
         let has_map = rec::with_unit_and_class(unit, |w, _, _| {
@@ -702,14 +661,7 @@ impl Relocation for LiveUnit {
 
 impl LiveUnit {
     pub(super) fn selected(&self) -> bool {
-        let (complex, selected_group) = crate::units::host_fwd::with_world_unit(self.0, |w, u| {
-            let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
-            let group =
-                u.rts.mPlayer.and_then(|pid| w.player(pid)).map_or(null_mut(), |p| p.objects.mSelectedGroup.cast());
-            (complex, group)
-        })
-        .unwrap_or((0, null_mut()));
-        crate::units::group_host::ee_units_group_contains(selected_group, p(complex))
+        crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::cu_view::current_player()

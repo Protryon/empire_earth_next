@@ -342,8 +342,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mUnitImprovementsAllowed = true;
     wf(w).mCheatsEnabled = true;
     wf(w).mTeamsLocked = false;
-    wf(w).mTownIDCounter = 0;
-    wf(w).mHerdIDCounter = 0;
     wf(w).mClearing = false;
     wf(w).mStartTime = 0;
     wf(w).mLagStatus = 0;
@@ -355,7 +353,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
     wf(w).mCollisionDetectionFlags = 15;
-    wf(w).mExecutingLocalSelection = false;
     super::stats_history::with(|s| s.reset());
 }
 
@@ -646,14 +643,16 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     let pl = player(w, id);
     world_mark_out(w, id);
     remove_from_teams(w, id);
-    if !options(w).mIsScenarioGame || won == true {
-        prts(pl).mSeesAll = true;
-    }
-    // the statistics' end time (`mSavedGroups.mEndTime = gPhysics->mGameTime`: its record at its address)
-    let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
-    let t = ee_sim::world::WorldRead::begin();
-    let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
-    super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
+    let reveal = !options(w).mIsScenarioGame || won;
+    let now =
+        if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
+    ee_sim::units::player::with_player_mut(pl as u64, |player| {
+        if reveal {
+            player.rts.mSeesAll = true;
+        }
+        player.statistics.mEndTime = now;
+    })
+    .expect("live departing player");
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -787,8 +786,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mInCinematic = false;
     wf(w).mSavedGameSpeed = 0.0;
     wf(w).mMaxPlayers = sf(st).mNumPlayersMade;
-    wf(w).mTownIDCounter = sf(st).mTownIDCounter;
-    wf(w).mHerdIDCounter = sf(st).mHerdIDCounter as u16;
+    // New games stage zeros. A loaded state must not overwrite the running
+    // game's counters until this point, after the old world has been cleared.
+    let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
+    crate::sim_world::with_world_mut(|world| world.area_ids = ids);
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
@@ -815,7 +816,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct::continents_clear(map(w));
     // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
     // below)
-    let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
+    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
@@ -911,8 +912,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::minimap::ee_gamecpp_minimap_redraw();
     super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
-    if saved_regions {
-        super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+    if let Some(block) = saved_regions {
+        super::app_direct::continents_restore(&block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
         super::app_direct::continents_build_regions(map(w));
     }
@@ -1091,17 +1092,12 @@ fn world_create_players(w: P, st: P) {
             super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut k: i64 = 0;
-        while k < crate::tech_tree::objects::class_count() {
-            let upgrade = ee_sim::units::player_upgrades::at(pl as u64, k as usize) as P;
-            if upgrade == 0 {
-                k += 1;
-                continue;
-            }
-            let unit_type = super::app_direct::upgrade_unit_type(upgrade);
+        let mut start = 0;
+        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
             let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
-            k += 1;
+            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
+            start = index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);
@@ -1536,20 +1532,19 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    #[cfg(not(test))]
-    pub(crate) fn scenario_host() -> ee_sim::scenario::round::EeScenarioRoundHost<crate::gamecpp::scenario_host::Game> {
-        let m = crate::gamecpp::records::g_fields().mScenarioManager;
-        ee_sim::scenario::entry::round_host(ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager"))
-    }
     pub fn apply_pending() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::apply_pending(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::apply_pending(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::end_cinematic(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::end_cinematic(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }

@@ -94,17 +94,12 @@ fn handle_message(message: u32, parameter1: usize, parameter2: usize) {
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(),
         MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => {
-            crate::gamecpp::world_write_lock(true);
+            let _scope = crate::sim_world::WorldScope::write();
             let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
-                // `gUnitClassTable[parameter2]`
-                // SAFETY: the pre-loader's read of the class table (the classes live for the game)
-                let token = crate::gamecpp::records::world_read();
-                let class = ee_sim::world::ClassView::by_index(&token, parameter2 as isize as usize)
-                    .map_or(0, |c| c.handle() as P);
-                drop(token);
-                if class != 0 {
-                    let unit_type = crate::gamecpp::records::uc(class).mUnitType as i64;
+                if let Some(unit_type) =
+                    crate::gamecpp::records::with_class_at(parameter2 as isize as usize, |c| c.unit_type() as i64)
+                {
                     if message == MESSAGE_LOAD_CLASS {
                         player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
                         player_media(
@@ -122,10 +117,9 @@ fn handle_message(message: u32, parameter1: usize, parameter2: usize) {
                     }
                 }
             }
-            crate::gamecpp::world_write_lock(false);
         }
         MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => {
-            crate::gamecpp::world_write_lock(true);
+            let _scope = crate::sim_world::WorldScope::write();
             let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
@@ -140,7 +134,6 @@ fn handle_message(message: u32, parameter1: usize, parameter2: usize) {
                     );
                 }
             }
-            crate::gamecpp::world_write_lock(false);
         }
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = worker() {
@@ -172,7 +165,7 @@ fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
     if !skip_game_media {
         crate::gamecpp::with_world_read_lock(crate::gamecpp::startup::ee_gamecpp_startup_load_media);
     }
-    crate::gamecpp::world_write_lock(true);
+    let scope = crate::sim_world::WorldScope::write();
     let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
@@ -181,17 +174,16 @@ fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
     let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
     let created =
         crate::gamecpp::state::ee_gamecpp_state_create(state, options.0 as *mut c_void, error.0 as *mut c_void);
-    crate::gamecpp::world_write_lock(false);
+    drop(scope);
     if created {
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
             crate::gamecpp::scenario_host::graphics_post(0x504, 0);
             crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(globals::get!(gGraphics));
-            crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK);
+            let _scope = crate::sim_world::WorldScope::write();
             crate::gamecpp::world::clear_g_world();
             crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));
-            crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_UNLOCK);
         }
         crate::screens::ui_objects::ui_set_load_progress(0.6);
         crate::screens::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
@@ -202,12 +194,12 @@ fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
         );
         crate::screens::ui_objects::ui_resume_graphics();
     }
-    crate::gamecpp::world_write_lock(true);
+    let scope = crate::sim_world::WorldScope::write();
     crate::gamecpp::state::ee_gamecpp_state_reset(state);
     if saved {
         crate::gamecpp::records::g_fields().mLoadingSavedGame = false;
     }
-    crate::gamecpp::world_write_lock(false);
+    drop(scope);
     if created {
         let net = crate::gamecpp::net::global();
         if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {

@@ -16,7 +16,6 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     const DURATION: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_DURATION as u32;
     const LOOPING: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_LOOPING as u32;
     const CINEMATIC: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CINEMATIC as u32;
-    let class = || (p[0] != 0).then(|| crate::gamecpp::records::uc(p[0]));
     // the node's `mData` (a copy)
     let node = || crate::tech_tree::objects::nd(crate::tech_tree::objects::live(p[0]));
     let trigger = || {
@@ -27,9 +26,6 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     let calamity = || crate::gamecpp::calamity_objects::calamity_class_fields(p[0] as u64);
     let graphic = || ee_render::gfx::effect_reads::GraphicEffect(p[0]).fields();
     Some(match op {
-        EE_SCREENS_SEETX_CLASS_SELECTABLE => class().is_some_and(|c| c.mIsScenarioSelectable) as i32,
-        EE_SCREENS_SEETX_CLASS_TYPE => class().map_or(0, |c| c.mUnitType as i32),
-        EE_SCREENS_SEETX_CLASS_DOMAINS => class().map_or(0, |c| c.mDomains as i32),
         EE_SCREENS_SEETX_NODE_UNIT_CLASS => node().mUnitClass as i32,
         EE_SCREENS_SEETX_NODE_NAME_ID => node().mNameID as i32,
         EE_SCREENS_SEETX_NODE_ID => node().mID as i32,
@@ -198,8 +194,6 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         // the unit class table (`gUnitClassTable[i0]`'s presence and record)
         EE_SCREENS_SEETX_CLASS_EXISTS => (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32,
         EE_SCREENS_SEETX_CLASS_NAME_ID => class(i[0]).map_or(0, |c| c.mNameStringID as i32),
-        EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).map_or(0, |c| c.mCategory as i32),
-        EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).map_or(0, |c| c.mIsScenarioSelectable as i32),
         // the database tree (`gTechTree`, Rust's): node i0, its data's editor flags; the epochs
         EE_SCREENS_SEETX_TECH_NODE => call.found(handle_of(tech(i[0]))),
         EE_SCREENS_SEETX_TECH_SHOWN => nd(tech(i[0]).expect("the database tree's node")).mShowInEditor as i32,
@@ -439,11 +433,6 @@ pub fn ee_screens_trgx_tech_less(a: i32, b: i32) -> bool {
     trgx::tech_less(&mut live(), a, b)
 }
 
-/// `EESETSOUnitTypeNameLess`'s comparison ([`unit_type_less`]).
-pub fn ee_screens_trgx_unit_type_less(a: u32, b: u32) -> bool {
-    trgx::unit_type_less(&mut live(), a, b)
-}
-
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).
 pub fn ee_screens_trgx_trigger_jump(kind: u32, selection: u32) {
     trgx::trigger_jump(&mut live(), kind, selection);
@@ -455,15 +444,9 @@ mod record_tests {
     use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 
     #[test]
-    fn record_statements_read_the_class_and_the_trigger_entries() {
-        let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mDomains = 0x81;
-        class.fields.mIsScenarioSelectable = true;
-        let c = class.as_handle() as usize;
+    fn record_statements_read_the_trigger_entries() {
         let wrapper = EeScenarioTConditionWrapper { mIsNot: true, ..Default::default() };
         let entry = EeScenarioTEffectWrapper { mDelay: 0xffff_fffe, ..Default::default() };
-        assert_eq!(record(EE_SCREENS_SEETX_CLASS_DOMAINS, [c, 0, 0]), Some(0x81), "an unsigned char");
-        assert_eq!(record(EE_SCREENS_SEETX_CLASS_SELECTABLE, [c, 0, 0]), Some(1));
         let w = ee_sim::scenario::store::insert_cond_entry(wrapper);
         assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
         let e = ee_sim::scenario::store::insert_eff_entry(entry);
@@ -474,6 +457,6 @@ mod record_tests {
         );
         ee_sim::scenario::store::remove_cond_entry(w);
         ee_sim::scenario::store::remove_eff_entry(e);
-        assert_eq!(record(u32::MAX, [c, 0, 0]), None);
+        assert_eq!(record(u32::MAX, [0; 3]), None);
     }
 }

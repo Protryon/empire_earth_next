@@ -6,7 +6,7 @@
 //! selection (`mActiveGroup`, an `EESelectedGroup`) is the one these members change; `mSelectedGroup` is the network
 //! selection.
 
-use crate::units::group_obj::{self as go, GroupHost, G};
+use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 
 /// The C++ the selection's bodies call beyond the groups'.
 pub trait SelectionHost: GroupHost {
@@ -97,7 +97,7 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
 /// `SelectUnit(id, flag, new_group)`: a selectable unit selected (a path point always; a living unit the player may
 /// see, playing its sound for the local player's own; else a visible resource other than a farm); never a volcano.
 pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool, new_group: bool) {
-    let unit = h.world_unit(id);
+    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
     update_selection(h, player, 0, true);
     if new_group {
         let g = active(h, player);
@@ -131,11 +131,12 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
 /// `AddUnitToSelectedGroup(id, flag)`: selected, a new selection when adding (flag) a unit of another player than
 /// the player's or the selection's.
 pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
-    let unit = h.world_unit(id);
-    if unit == 0 {
+    let Some(owner) = h.inspect(|_, records| {
+        let unit = records.member_by_id(id as u32);
+        (unit != 0).then(|| records.snapshot(unit).player)
+    }) else {
         return;
-    }
-    let owner = h.unit(unit).player;
+    };
     let owner_id = h.player_id(owner);
     let new_group = flag && {
         let first = go::first_unit(active(h, player));
@@ -159,9 +160,13 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         if unit == 0 {
             continue;
         }
-        let complex = h.unit(unit).complex;
-        let c = h.unit(complex);
-        if !go::contains(g, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+        let (complex, add) = h.inspect(|world, records| {
+            let complex = records.snapshot(unit).complex;
+            let c = records.snapshot(complex);
+            let selected = world.groups().get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
+            (complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT)
+        });
+        if add {
             go::add(h, g, complex);
             last = complex;
         } else if toggle {
@@ -211,7 +216,7 @@ pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
 
 /// `RemoveUnitFromSelectedGroup(id)`.
 pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
-    let unit = h.world_unit(id);
+    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
     if unit != 0 {
         deselect_unit(h, player, unit);
     }
@@ -237,11 +242,6 @@ pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64)
 
 /// The player calls of `RefreshUpgrades` beyond the selection's.
 pub trait UpgradesHost: SelectionHost {
-    /// `EEUnitClassCount()` and the player's `GetUpgrade(i)` (0 for none)
-    fn class_count(&mut self) -> u64;
-    fn upgrade(&mut self, player: u64, class: u64) -> u64;
-    /// the upgrade's `mFlightTime`, `mMaxHitPoints`, `mAreaEffectTemplates[0]` and its class's unit type
-    fn upgrade_values(&mut self, upgrade: u64) -> (i32, i32, i32, i64);
     /// the upgrade's `Init()`
     fn init_upgrade(&mut self, upgrade: u64);
     /// a complex unit's `mFlightTime`
@@ -262,24 +262,38 @@ fn rescale(value: i32, old: i32, new: i32) -> i32 {
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
 /// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
-    for class in 0..h.class_count() {
-        let upgrade = h.upgrade(player, class);
-        if upgrade == 0 {
-            continue;
+    // The table length is fixed on entry. Re-resolve all subsequent upgrade links
+    // after each initialization and its unit callbacks.
+    let mut next = 0;
+    let mut limit = None;
+    while let Some((upgrade, (old_flight, old_hit_points, old_kind, _))) = h.inspect(|_, records| {
+        let count = *limit.get_or_insert_with(|| records.class_count());
+        let upgrades = records.player_upgrades(player);
+        while next < count {
+            let upgrade = upgrades.get(next as i32 as usize).copied().unwrap_or(0);
+            next += 1;
+            if upgrade != 0 {
+                return Some((upgrade, records.upgrade_values(upgrade)));
+            }
         }
-        let (old_flight, old_hit_points, old_kind, _) = h.upgrade_values(upgrade);
+        None
+    }) {
         h.init_upgrade(upgrade);
-        let (flight, hit_points, kind, unit_type) = h.upgrade_values(upgrade);
+        let (flight, hit_points, kind, unit_type) = h.inspect(|_, records| records.upgrade_values(upgrade));
         if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
             continue;
         }
         for unit in h.player_units(player) {
-            let u = h.unit(unit);
-            if u.unit_type != unit_type {
+            let Some((u, built)) = h.inspect(|_, records| {
+                let u = records.snapshot(unit);
+                if u.unit_type != unit_type {
+                    return None;
+                }
+                Some((u, u.complex != 0 && records.snapshot(u.complex).built))
+            }) else {
                 continue;
-            }
+            };
             let complex = u.complex;
-            let built = complex != 0 && h.unit(complex).built;
             if old_hit_points != hit_points && (complex == 0 || built) {
                 let v = rescale(u.hit_points as i32, old_hit_points, hit_points);
                 if v > 0 {

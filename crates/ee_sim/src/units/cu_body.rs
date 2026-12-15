@@ -116,10 +116,6 @@ pub trait UnitProperties {
     fn location_x(&mut self, unit: u64) -> f32;
     fn location_y(&mut self, unit: u64) -> f32;
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
-    fn goal_is_build(&mut self, unit: u64) -> bool;
-    fn goal_kind(&mut self, unit: u64) -> u8;
-    fn behavior(&mut self, unit: u64) -> u64;
-    fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -130,7 +126,6 @@ pub trait UnitProperties {
     fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn held_sort(&mut self, unit: u64);
     fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
     fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
@@ -208,11 +203,10 @@ pub trait UnitServices {
     fn scenario_game(&mut self, unit: u64) -> bool;
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool;
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
@@ -308,8 +302,6 @@ pub trait UnitActions {
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
@@ -323,12 +315,9 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn waypoint_count(&mut self, unit: u64) -> usize;
-    fn copy_waypoints(&mut self, unit: u64, other: u64);
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
-    fn build_goal_target(&mut self, unit: u64) -> u64;
-    fn cast_calamity_type(&mut self, unit: u64) -> i32;
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
@@ -427,35 +416,37 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
 
     #[cfg(not(test))]
+    fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
+        crate::units::step::UnitStep::live(unit, |step| step.begin_copy(source))
+    }
+
+    #[cfg(test)]
+    fn begin_copy(&mut self, _unit: u64, _source: u64) -> Option<u64> {
+        panic!("unexpected complex unit copy")
+    }
+
+    fn copy_movement(&mut self, handles: [u64; 2]) -> crate::units::cu_life::PassengerTransfer {
+        #[cfg(not(test))]
+        {
+            crate::units::step::UnitStep::live(handles[0], |step| step.copy_movement(handles[1]))
+        }
+        #[cfg(test)]
+        {
+            self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
+            Default::default()
+        }
+    }
+
+    #[cfg(not(test))]
     fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
         if handles[0] == handles[1] || handles.contains(&0) {
             return;
         }
-        crate::units::rec::with_units_mut(|units| {
-            if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
-                step.apply(&mut dst.complex, &src.complex);
-            }
-        });
+        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
-
-    #[cfg(not(test))]
-    fn upgrade_limits(&mut self, handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        crate::world::unit_class_upgrade::with_upgrade(handle, |u| crate::units::cu_life::UpgradeLimits {
-            hit_points: u.fields.mMaxHitPoints,
-            power: u.fields.mPower,
-            flight_time: u.fields.mFlightTime,
-            reload_time: u.fields.mReloadTime,
-        })
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn upgrade_limits(&mut self, _handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        Default::default()
-    }
 
     /// The random draw has completed. Borrow the class and upgrade together,
     /// then release the world before calling the land-building predicate.
@@ -477,27 +468,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(test)]
     fn reset_defaults(&mut self, _unit: u64, _has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
-    fn initial_properties(&mut self, unit: u64, class: u64) -> crate::units::cu_life::InitialProperties {
-        let read = |class: &crate::world::UnitClass| crate::units::cu_life::InitialProperties {
-            cargo_room: class.fields.mTransportCapacity,
-            collision_radius: class.fields.mInnerCollisionSphere,
-            category: class.fields.mCategory,
-            deletable: class.fields.mIsDeletable,
-        };
-        if class == 0 {
-            crate::units::rec::with_unit_class(unit, |_, cls| read(cls))
-        } else {
-            crate::units::rec::with_class_ref(class, read)
-        }
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn initial_properties(&mut self, _unit: u64, _class: u64) -> crate::units::cu_life::InitialProperties {
         Default::default()
     }
 
@@ -717,20 +687,40 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         };
         self.record(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]);
     }
+}
 
-    /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)`.
-    #[cfg(not(test))]
-    fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool;
+/// A policy covers only members of its unit set. A farm must also be built.
+/// Copy the amount before paying, since the refund can reenter the simulation.
+#[derive(Clone, Copy)]
+struct Insurance;
+
+impl Insurance {
+    const POWER: i32 = crate::tech_consts::EECivPowerID::kCivPowerInsurance as i32;
+
+    fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
+        (query(Query::InUnitSet(power.mUnitSet as u32)) != 0
+            && (query(Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM || query(Query::Built) != 0))
+            .then_some(power.mAmount)
+    }
+}
+
+impl RecordQuery for Insurance {
+    type Value = Option<f32>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = world.civ_tables.power(Self::POWER)?;
+        Self::coverage(power, |q| q.get(world, unit))
+    }
+
     #[cfg(test)]
-    fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
-        self.record(
-            crate::units::cu_records::Trace::GetInsurance,
-            unit,
-            0,
-            std::ptr::from_mut(out) as usize as i64,
-            0,
-            &mut [0.0; 4],
-        ) != 0
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        if read(crate::units::cu_records::Trace::GetInsurance, 0, 0) == 0 {
+            return None;
+        }
+        Self::coverage(&Default::default(), |q| q.recorded(peer, &mut read))
     }
 }
 
@@ -794,18 +784,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             }
         }
     }
-    // the insurance power's record (units round 14: the body's, was a C++ scratch static)
-    let mut power = crate::tech::civ::EeTechCivPower::default();
-    if refund
-        && killed
-        && !suppress
-        && h.has_insurance(unit)
-        && h.get_insurance(unit, &mut power)
-        && h.read_record(unit, Query::InUnitSet(power.mUnitSet as u32)) != 0
-        && (h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM
-            || h.read_record(unit, Query::Built) != 0)
-    {
-        h.pay_insurance(unit, power.mAmount);
+    if refund && killed && !suppress && h.has_insurance(unit) {
+        if let Some(amount) = h.read_record(unit, Insurance) {
+            h.pay_insurance(unit, amount);
+        }
     }
     let attacker = h.read_record(unit, Query::LastAttacker) as u64;
     if attacker != 0 {
@@ -1391,13 +1373,6 @@ pub mod game {
             } else {
                 crate::units::uu_ffi::square_ring(x, y, size, size, true)
             };
-        }
-
-        fn get_insurance(&mut self, _unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
-            const KCIV_POWER_INSURANCE: i32 = 45;
-            let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
-            *out = found.unwrap_or_default();
-            found.is_some()
         }
     }
 

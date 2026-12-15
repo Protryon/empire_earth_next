@@ -43,8 +43,8 @@ fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 
 /// A building image's unit's id.
 fn image_unit_id(d: ee_sim::ids::DoppelgangerId) -> u32 {
-    // SAFETY: the unit's record
-    crate::gamecpp::records::un_rts_mut(crate::gamecpp::records::dop::unit(d)).mUnitID
+    ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| image.unit().expect("live image unit").rts.mUnitID)
+        .expect("live tile image")
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
@@ -64,14 +64,9 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
-            let d = dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64) as P;
+            dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64, t as u64);
             #[cfg(test)]
-            let d: P = {
-                let _ = (major, minor);
-                0
-            };
-            // the loaded doppelganger crosses the manager's integer answer as its id (`to_raw`)
-            ee_sim::units::obj_fields::set_doppelganger_tile(d as u64, t as u64);
+            let _ = (major, minor);
         }
     }
     result
@@ -93,8 +88,8 @@ pub fn tile_save(t: P, file: P, players: u32) -> i32 {
         let kept: Vec<ee_sim::ids::DoppelgangerId> = images(t)
             .into_iter()
             .filter(|&d| {
-                crate::gamecpp::records::dop::is_valid(d)
-                    && (crate::gamecpp::records::dop::tile(d) == 0 || crate::gamecpp::records::dop::tile(d) == t as P)
+                ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| image.saved_on(t as u64))
+                    .unwrap_or(false)
             })
             .collect();
         result = CppFile(file as *mut c_void).write_i32(kept.len() as u32 as i32) as i32;

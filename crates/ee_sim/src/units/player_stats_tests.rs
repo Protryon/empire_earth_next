@@ -169,3 +169,19 @@ fn tribute_separates_sent_and_received_resources_and_wraps() {
     }
     assert_eq!(totals, [11, 0, 0, 0, 13, 12, 0, 0, 0, 2]);
 }
+
+#[test]
+fn recording_tribute_keeps_resource_totals_even_when_series_updates_are_suppressed() {
+    let mut player = crate::world::Player::new();
+    let transfer = Tribute { resource: 3, amount: 30 };
+    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 111, EE_UNITS_STATS_LOADING);
+    assert_eq!(player.saved.mTributes[6], 30);
+    assert_eq!(player.stats_store.last(0x12), 0);
+    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 142, 0);
+    assert_eq!(player.saved.mTributes[6], 60);
+    assert_eq!(player.stats_store.last(0x12), 30);
+    SeriesChange::Set(10).record(&mut player, 0x11, 200, 0);
+    SeriesChange::Raise(2).record(&mut player, 0x11, 201, 0);
+    SeriesChange::Lower(5).record(&mut player, 0x11, 202, 0);
+    assert_eq!(player.stats_store.last(0x11), 7);
+}

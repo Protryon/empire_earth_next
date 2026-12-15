@@ -270,8 +270,7 @@ pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(u: P) {
-    // SAFETY: the callers hand live units
-    ee_sim::units::cu_fwd_view::unit_reference(u as u64)
+    ee_sim::units::cu_fwd_view::unit_reference(u as u64);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
@@ -1056,16 +1055,6 @@ pub(crate) fn complex_cast(u: P) -> P {
 /// `unit->GetUnitClass()`'s record.
 pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
     records::uc(records::unit_class(unit))
-}
-
-/// `cx->mPhysicalModel.frame`.
-pub(crate) fn physical_frame(cx: P) -> u32 {
-    records::with_unit(cx, |u| u.physical_model.frame)
-}
-
-/// `cx->mPhysicalModel.scale`.
-pub(crate) fn physical_scale(cx: P) -> f32 {
-    records::with_unit(cx, |u| u.physical_model.scale)
 }
 
 /// `group->GetUnit(i)`.

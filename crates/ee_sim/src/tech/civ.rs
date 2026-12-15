@@ -15,7 +15,7 @@
 
 #![allow(non_snake_case)]
 
-use ee_data::generated::rules_gen::{CivAttribute, CivPowerRule, K_CIV_STAT_POWER};
+use ee_data::generated::rules_gen::{CivAttribute, CivBuilderRules, CivPowerRule, K_CIV_STAT_POWER};
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
 use std::sync::RwLockReadGuard;
@@ -177,11 +177,6 @@ pub struct CivTables {
 /// Runs `f` with shared read access to the world-owned civilization tables.
 pub fn with_tables<R>(f: impl FnOnce(&CivTables) -> R) -> R {
     crate::world::game_hooks::with_world(|w| f(&w.civ_tables))
-}
-
-/// Runs `f` with exclusive mutable access to the world-owned civilization tables (the loads).
-pub fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.civ_tables))
 }
 
 // ------------------------------------------------------------------------------------------------ the rules
@@ -367,7 +362,7 @@ impl CivTables {
     /// `EECivilizationManager::Load` over the table's bytes (a count, then 600-byte records): the categories with
     /// an index, their texts' ids and levels, then the special powers' category (`powers_cost`: civbuilder.yaml's
     /// powers_cost as the C++ resolves it, dbworld's value by default). The load's result.
-    pub fn load(&mut self, bytes: &[u8], rules: &Rules, powers_cost: i32) -> i32 {
+    fn load(&mut self, bytes: &[u8], b: &CivBuilderRules, powers_cost: i32) -> i32 {
         let mut r = Reader::new(bytes);
         let mut last_database_id = 0i32;
         let mut last_index = 0i32;
@@ -376,7 +371,6 @@ impl CivTables {
             Err(e) => return e,
         };
         let mut result = CIV_OK;
-        let b = &rules.civ_builder;
         for i in 0..count {
             let mut entry = EeTechCivCategory::default();
             result = r.record(&mut entry);
@@ -673,17 +667,25 @@ pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool
 
 /// The three independently loaded civilization databases.
 pub enum CivDatabase {
-    Categories { powers_cost: i32 },
+    Categories { powers_cost: i32, builder: Box<CivBuilderRules> },
     Premade,
     Powers,
 }
 
+impl CivDatabase {
+    /// Copy only the builder rules so that the rules lock is released
+    /// before looking up the powers already loaded in the destination.
+    pub fn categories(powers_cost: i32) -> Self {
+        Self::Categories { powers_cost, builder: Box::new(rules().civ_builder.clone()) }
+    }
+}
+
 /// The file read and the cost query finish before we mutate the loaded tables.
 pub fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
-    with_tables_mut(|tables| match source {
-        CivDatabase::Categories { powers_cost } => tables.load(bytes, &rules(), powers_cost),
-        CivDatabase::Premade => tables.load_premade(bytes),
-        CivDatabase::Powers => tables.load_powers(bytes),
+    crate::world::game_hooks::with_world_mut(|world| match source {
+        CivDatabase::Categories { powers_cost, builder } => world.civ_tables.load(bytes, &builder, powers_cost),
+        CivDatabase::Premade => world.civ_tables.load_premade(bytes),
+        CivDatabase::Powers => world.civ_tables.load_powers(bytes),
     })
 }
 
@@ -691,16 +693,6 @@ pub fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
 #[cfg(test)]
 pub fn ee_tech_civ_category_count() -> u32 {
     with_tables(CivTables::category_count)
-}
-
-/// `GetCategory`: a copy of the record, None past the categories.
-pub fn ee_tech_civ_category(category: u32) -> Option<EeTechCivCategory> {
-    with_tables(|t| t.category(category).copied())
-}
-
-/// `GetExtraCost`
-pub fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
-    ee_tech_civ_category(upgrade >> LEVEL_BITS).map_or(0, |category| category.mCost)
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
@@ -713,7 +705,6 @@ pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCi
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct UpgradeInfo {
     pub name_id: i32,
-    pub unit_set: i32,
     pub step: i32,
     pub level: EeTechCivLevel,
 }
@@ -721,17 +712,29 @@ pub(crate) struct UpgradeInfo {
 impl CivTables {
     pub(super) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
         let row = self.category(category)?;
-        Some(UpgradeInfo {
-            name_id: row.mNameID,
-            unit_set: row.mUnitSet,
-            step: row.mCost,
-            level: self.category_level(category, index)?,
-        })
+        Some(UpgradeInfo { name_id: row.mNameID, step: row.mCost, level: self.category_level(category, index)? })
     }
 }
 
 pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
     with_tables(|t| t.upgrade_info(category, index))
+}
+
+/// Snapshot the category and its ordered set before any class callbacks.
+/// A known category with no set still applies successfully to zero classes.
+pub struct UpgradeTargets {
+    pub value: f32,
+    pub unit_types: Vec<u32>,
+}
+
+pub fn upgrade_targets(upgrade: EeTechCivUpgrade) -> Option<UpgradeTargets> {
+    crate::world::game_hooks::with_world(|world| {
+        let tables = &world.civ_tables;
+        let category = tables.category(upgrade >> LEVEL_BITS)?;
+        let level = tables.lookup_level(upgrade)?;
+        let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
+        Some(UpgradeTargets { value: level.mValue, unit_types })
+    })
 }
 
 /// `GetCategoryLevel`: false for an unknown category.

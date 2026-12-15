@@ -6,6 +6,7 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
+    saved: std::rc::Rc<std::cell::RefCell<EeUnitsPlayerSaved>>,
     other_stance: u32,
     save_vis: bool,
     viewed_other: bool,
@@ -61,7 +62,10 @@ impl Diplomacy for World {
     fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
     }
-    fn store_stance(&mut self) {
+    fn store_stance(&mut self, target: usize, stance: u32) {
+        if let Some(slot) = self.saved.borrow_mut().mEnemies.get_mut(target) {
+            *slot = stance;
+        }
         self.log.push("store".into());
     }
     fn set_sharer(&mut self, other: u64, add: bool) {
@@ -103,6 +107,7 @@ impl Records {
     fn run(&mut self, w: &mut World, body: impl FnOnce(&mut Player<World>)) {
         let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.saved)));
         let fields = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.fields)));
+        w.saved = saved.clone();
         let mut p = Player {
             h: w,
             backing: crate::units::player::PlayerBacking::Test {
@@ -118,7 +123,7 @@ impl Records {
 }
 
 fn world(other_stance: u32) -> World {
-    World { other_stance, save_vis: true, viewed_other: false, current: 0, log: Vec::new() }
+    World { saved: Default::default(), other_stance, save_vis: true, viewed_other: false, current: 0, log: Vec::new() }
 }
 
 #[test]

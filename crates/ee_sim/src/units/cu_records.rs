@@ -25,7 +25,6 @@ pub enum ClassField {
     AirTrafficType,
     HasDeathSpawn,
     HasRemains,
-    Behavior,
     IsProjectile,
     GarrisonCapacity,
     TileSize,
@@ -57,7 +56,6 @@ impl ClassField {
             Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
             Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
             Self::HasRemains => i64::from(cls.links.mRemainsClass.is_some()),
-            Self::Behavior => crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64,
             Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
@@ -103,10 +101,11 @@ pub enum Query {
     Hostile(u64),
     Friend(u64),
     HasComputer,
-    HasHuman,
+    InSpace,
     ComplexDisabled,
     ComplexProtected,
     IsHuman,
+    Selected,
     TownCount,
     TownAt(usize),
     SamePlayer(u64),
@@ -153,7 +152,7 @@ pub enum Query {
     CargoCount,
     TileX,
     TileY,
-    HasGoalState,
+    IdleOffMap,
     Disabled,
     HasCloakTime,
     CloakTime,
@@ -176,7 +175,8 @@ pub enum Query {
     Planet,
     Technology(usize),
     Cargo(usize),
-    CargoId(usize),
+    Passenger(i64),
+    PassengerIndex(i64),
     BuildTarget(usize),
     Held(usize),
     HeldByUnit(usize),
@@ -205,13 +205,12 @@ pub trait RecordQuery: Copy {
         crate::world::game_hooks::with_world(|world| self.resolve(world, unit))
     }
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> Self::Value;
+    fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum FloatField {
     Scale,
-    ClassScale(u64),
     InnerSphere,
     CruiseAltitude,
     ComplexScale,
@@ -226,17 +225,11 @@ pub enum FloatField {
 impl RecordQuery for FloatField {
     type Value = f32;
     fn resolve(self, world: &World, unit: u64) -> f32 {
-        if let Self::ClassScale(class) = self {
-            if class != 0 {
-                return world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mScale);
-            }
-        }
         let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
         let class = || world.class(u.unit.mUnitClass?);
         let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| &s.fields);
         match self {
             Self::Scale => stats().map_or(0.0, |s| s.mScale),
-            Self::ClassScale(_) => class().map_or(0.0, |c| c.fields.mScale),
             Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
             Self::CruiseAltitude => class().map_or(0.0, |c| c.fields.mCruiseAltitude),
             Self::ComplexScale => {
@@ -252,11 +245,9 @@ impl RecordQuery for FloatField {
     }
 
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> f32 {
-        let (field, key) = match self {
-            Self::ClassScale(class) => (Self::ClassScale(0), class),
-            _ => (self, peer.unwrap_or(0)),
-        };
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> f32 {
+        let field = self;
+        let key = peer.unwrap_or(0);
         let trace = if peer.is_some() { Trace::PeerFloat(field) } else { Trace::ReadFloat(field) };
         f32::from_bits(read(trace, key, 0) as u32)
     }
@@ -265,7 +256,7 @@ impl RecordQuery for FloatField {
 impl RecordQuery for Query {
     type Value = i64;
     #[cfg(test)]
-    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> i64 {
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> i64 {
         let (key, a, b) = self.trace(peer);
         read(key, a, b)
     }
@@ -327,6 +318,20 @@ impl Query {
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
                     .map_or(0, |cls| cls.as_handle() as i64)
             }
+            Self::InSpace => {
+                let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
+                let (x, y) = source().map_or((0, 0), |u| {
+                    let m = &u.physical_model.location.m;
+                    (tile(m[0][3]), tile(m[1][3]))
+                });
+                // The published map may differ from the active map during load.
+                return i64::from(
+                    crate::world::WorldView::from_world(world)
+                        .and_then(|w| w.map())
+                        .and_then(|map| map.tile(x, y))
+                        .is_some_and(|t| t.terrain_type() == 12),
+                );
+            }
             Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
@@ -344,7 +349,7 @@ impl Query {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
-                Self::FindHeld(_) => -1,
+                Self::FindHeld(_) | Self::PassengerIndex(_) => -1,
                 _ => 0,
             };
         };
@@ -388,6 +393,7 @@ impl Query {
             | Self::Class(_)
             | Self::SelectedClass(..)
             | Self::LookupClass(_)
+            | Self::InSpace
             | Self::AtcCargoRoom(..) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
@@ -406,8 +412,11 @@ impl Query {
                 complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
             ),
             Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
-            Self::HasHuman => i64::from(registered().is_some_and(|p| !p.objects.mHumanPlayer.is_null())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
+            Self::Selected => {
+                let selected = owner().and_then(|p| world.groups().get_raw(p.objects.mSelectedGroup.raw() as u64));
+                i64::from(selected.is_some_and(|group| group.units.contains(&units.handle_of_opt(x.unit.mComplexUnit))))
+            }
             Self::TownCount => lists().map_or(0, |l| {
                 use crate::units::player_lists::PlayerList;
                 i64::from(l[PlayerList::Towns].len() as u32)
@@ -466,7 +475,14 @@ impl Query {
             Self::CargoCount => cx.mCargo.len() as i64,
             Self::TileX => i64::from(x.rts.mTileX),
             Self::TileY => i64::from(x.rts.mTileY),
-            Self::HasGoalState => i64::from(cx.mGoalState.is_some()),
+            Self::IdleOffMap => i64::from(cx.mGoalState.is_some_and(|id| {
+                // A stale state still requires going idle. Only a live cast
+                // of this technology continues off map.
+                !world.goals().get(id).is_some_and(|g| {
+                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology()==0x77c)
+                })
+            })),
             Self::Disabled => i64::from(cx.mIsDisabled),
             Self::HasCloakTime => i64::from(cx.mCloaked > 0),
             Self::CloakTime => i64::from(cx.mCloaked),
@@ -493,9 +509,8 @@ impl Query {
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
             Self::Technology(index) => i64::from(cx.mBuildQueue[index].mTechnology),
             Self::Cargo(index) => linked(cx.mCargo[index]),
-            Self::CargoId(index) => {
-                cx.mCargo[index].and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID))
-            }
+            Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
+            Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
             Self::Held(index) => linked(cx.mHeldUnits[index]),
             Self::HeldByUnit(index) => i64::from(
@@ -525,7 +540,7 @@ pub enum Link {
     HomeBase,
     LastAttacker,
     Container,
-    AppendHeld,
+    HoldByGrowth,
     AppendCargo,
     CargoAt(usize),
     AppendTarget,
@@ -533,6 +548,21 @@ pub enum Link {
 }
 
 pub enum Change {
+    InitializeClass(u64),
+    /// Mark the new coordinates and decide whether the hidden-unit update
+    /// must run before resolving the map tile.
+    MoveCoordinates((i64, i64)),
+    ReleaseExiting(u64),
+    /// Remove the slot, credit its weight and return whether a reference
+    /// besides the transport remains before notifying the selected player.
+    UnloadCargo {
+        cargo: u64,
+        index: usize,
+    },
+    RestoreBehavior,
+    ResetLinks {
+        has_class: bool,
+    },
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -589,7 +619,6 @@ pub enum Field {
     NewTurrets(usize),
     ResetTurret(usize),
     RemoveHeld(usize),
-    RemoveCargo(usize),
     RemoveTarget(usize),
     RemoveProduction(usize),
     PrependProduction(EeUnitsProductionEntry),
@@ -599,6 +628,15 @@ pub enum Field {
     RemoveContact(u64),
 }
 
+/// Match the first passenger in cargo order. A vacant or stale link has
+/// the same zero ID and null handle as the individual cargo reads.
+fn passenger(units: &crate::world::unit::Units, carrier: &crate::world::Unit, saved: i64) -> Option<(usize, u64)> {
+    carrier.complex.mCargo.iter().enumerate().find_map(|(i, &link)| {
+        let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID));
+        (candidate == saved).then(|| (i, units.handle_of_opt(link)))
+    })
+}
+
 impl Change {
     #[cfg(not(test))]
     pub(super) fn commit(self, unit: u64) -> bool {
@@ -606,10 +644,87 @@ impl Change {
     }
 
     pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
-        let Some(id) = rec::unit_id_in(world, handle) else { return false };
+        let retained = |cargo| {
+            rec::unit_id_in(world, cargo).and_then(|id| world.units().holders(id)).is_some_and(|count| count > 1)
+        };
+        let Some(id) = rec::unit_id_in(world, handle) else {
+            return matches!(self, Self::UnloadCargo { cargo, .. } if retained(cargo));
+        };
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::MoveCoordinates(to) => {
+                const AIR: u8 = 1;
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                crate::units::eu_body::set_moved_coordinates(unit, to);
+                let class = unit.unit.mUnitClass;
+                return to.0 != crate::units::eu_body::OFF_MAP
+                    && class.and_then(|id| world.class(id)).is_some_and(|c| {
+                        let k = &c.fields;
+                        k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.
+                    });
+            }
+            Self::ReleaseExiting(plane) => {
+                let units = world.units_mut();
+                let Some(airport) = units.get(id) else {
+                    return false;
+                };
+                let exiting = airport.complex.mExitingUnitID;
+                if airport.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                    return false;
+                }
+                if passenger(units, airport, i64::from(exiting as u32)).map_or(0, |(_, handle)| handle) != plane {
+                    return false;
+                }
+                units.get_mut(id).expect("live airport").complex.mExitingUnitID = -1;
+                return true;
+            }
+            Self::UnloadCargo { cargo, index } => {
+                let keep = retained(cargo);
+                let weight = Query::Class(ClassField::Weight).get(world, cargo) as i32;
+                if let Some(unit) = world.units_mut().get_mut(id) {
+                    let cx = &mut unit.complex;
+                    cx.mCargo.remove(index);
+                    cx.mCargoRoom = cx.mCargoRoom.wrapping_add(weight);
+                }
+                return keep;
+            }
+            Self::RestoreBehavior | Self::ResetLinks { .. } => {
+                let Some(unit) = world.units().get(id) else {
+                    return false;
+                };
+                let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).and_then(|cls| cls.links.mBehavior);
+                let available = |id: &crate::ids::BehaviorId| {
+                    crate::world::unit_fields::behavior_id_from_index(id.index()).is_some()
+                };
+                let behavior = if let Self::ResetLinks { has_class } = self {
+                    crate::units::cu_life::reset_behavior(has_class, class, available)
+                } else {
+                    let human = Query::IsHuman.get(world, handle) != 0;
+                    crate::units::cu_life::inherited_behavior(unit.complex.mBehavior, human, class, available)
+                };
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                unit.complex.mBehavior = behavior;
+                if matches!(self, Self::ResetLinks { .. }) {
+                    crate::units::cu_life::reset_links(&mut unit.complex);
+                }
+            }
+            Self::InitializeClass(handle) => {
+                let class = if handle == 0 {
+                    world.units().get(id).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id))
+                } else {
+                    world.unit_classes().by_handle(handle)
+                };
+                let props = class.map(crate::units::cu_life::InitialProperties::read).unwrap_or_default();
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                props.install(unit);
+            }
             Self::HeroesInProduction(value) => {
                 if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
                     if let Some(player) = world.player_mut(pid) {
@@ -633,7 +748,18 @@ impl Change {
                     Link::HomeBase => cx.mHomeBase = link,
                     Link::LastAttacker => cx.mLastAttacker = link,
                     Link::Container => cx.mContainer = link,
-                    Link::AppendHeld => cx.mHeldUnits.push(link),
+                    Link::HoldByGrowth => {
+                        // A held unit can refer back to the holder. Detach the
+                        // list to allow shared access to every growth value.
+                        let mut held = std::mem::take(&mut cx.mHeldUnits);
+                        held.push(link);
+                        let growth = |item: Option<crate::ids::UnitId>| {
+                            item.and_then(|i| world.units().get(i)).map_or(0.0, |u| u.complex.mGrowth)
+                        };
+                        crate::units::msvc_sort::sort_by(&mut held, |x, y| growth(*x) < growth(*y));
+                        world.units_mut().get_mut(id).expect("holder remains live during sort").complex.mHeldUnits =
+                            held;
+                    }
                     Link::AppendCargo => cx.mCargo.push(link),
                     Link::CargoAt(index) => cx.mCargo[index] = link,
                     Link::AppendTarget => cx.mCitizenBuildQueue.push(link),
@@ -718,9 +844,6 @@ impl Field {
             Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
-            }
-            Self::RemoveCargo(value) => {
-                cx.mCargo.remove(value);
             }
             Self::RemoveTarget(value) => {
                 cx.mCitizenBuildQueue.remove(value);
@@ -902,6 +1025,7 @@ mod recording {
         TileDestination,
         MoveToLocation,
         CommandType,
+        ScriptAction,
         UnitTile,
         GoalQueueCount,
         HoldPeer,
@@ -960,9 +1084,8 @@ mod recording {
         LocationY,
         GoalKindOf,
         GoalIsBuild,
-        GoalKind,
-        Behavior,
-        SetBehavior,
+        RestoreBehavior,
+        ResetLinks,
         InReach,
         PatrolReference,
         CloakedEnemy,
@@ -973,7 +1096,6 @@ mod recording {
         UnitDisabledUnprotected,
         IsTransport,
         IsAirBase,
-        HeldSort,
         TileTerrain,
         TileLevel,
         ComplexUnit,
@@ -1002,7 +1124,7 @@ mod recording {
         DisbandEffect,
         TeleportInEffect,
         ReferenceUnit,
-        UnitReferenceCount,
+        UnloadCargo,
         SightOnHere,
         PartSightOff,
         PartSightOn,
@@ -1034,8 +1156,6 @@ mod recording {
         PostUnloadTechnology,
         PostLoadTechnology,
         ContinentCategory,
-        BehaviorIs,
-        BehaviorTable,
         ContinentById,
         FanaticismCost,
         ReloadRange,
@@ -1054,7 +1174,6 @@ mod recording {
         AttackTargetIsThis,
         GroundGoalOf,
         BuildGoalTarget,
-        CastCalamityType,
         GatherGoal,
         FindGatherSpot,
         SetUnloadTransport,
@@ -1103,6 +1222,9 @@ mod recording {
         Link(Link),
         PeerLink(Link),
         PreviousNext,
+        InitializeClass,
+        MoveCoordinates,
+        ReleaseExiting,
         HeroesInProduction,
         Stop,
         SetSound,
@@ -1152,7 +1274,6 @@ mod recording {
         SetNewTurrets,
         SetResetTurret,
         SetRemoveHeld,
-        SetRemoveCargo,
         SetRemoveTarget,
         SetRemoveProduction,
         SetPrependProduction,
@@ -1299,9 +1420,13 @@ mod recording {
                     b = value as i64;
                     Query::Cargo(0)
                 }
-                Query::CargoId(value) => {
-                    b = value as i64;
-                    Query::CargoId(0)
+                Query::Passenger(value) => {
+                    b = value;
+                    Query::Passenger(0)
+                }
+                Query::PassengerIndex(value) => {
+                    b = value;
+                    Query::PassengerIndex(0)
                 }
                 Query::BuildTarget(value) => {
                     b = value as i64;
@@ -1327,6 +1452,12 @@ mod recording {
     impl Change {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64, i64) {
             let (key, a, b, c) = match self {
+                Self::UnloadCargo { cargo, index } => (Trace::UnloadCargo, cargo, index as i64, 0),
+                Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
+                Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
+                Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
+                Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
+                Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
                 Self::Stop => (Trace::Stop, 0, 0, 0),
@@ -1382,7 +1513,6 @@ mod recording {
                     Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
                     Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
                     Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
-                    Field::RemoveCargo(x) => (Trace::SetRemoveCargo, 0, x as i64, 0),
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
                     Field::PrependProduction(x) => {
@@ -1418,6 +1548,144 @@ mod tests {
         assert!(!remove().apply(&mut world, 0));
         assert!(remove().apply(&mut world, source));
         assert!(!remove().apply(&mut world, source));
+    }
+
+    #[test]
+    fn passenger_lookup_and_clearance_use_the_first_matching_unsigned_id() {
+        let mut world = World::new();
+        let mut passenger = Box::new(Unit::new(true));
+        passenger.rts.mUnitID = u32::MAX - 1;
+        let (pid, plane) = world.units_mut().insert(passenger, true);
+        let mut other = Box::new(Unit::new(true));
+        other.rts.mUnitID = u32::MAX - 1;
+        let (other_id, other) = world.units_mut().insert(other, true);
+        let mut airport = Box::new(Unit::new(true));
+        airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.complex.mCargo = vec![None, Some(pid), Some(other_id)];
+        airport.complex.mExitingUnitID = -2;
+        let (id, carrier) = world.units_mut().insert(airport, true);
+        assert_eq!(Query::PassengerIndex(0).get(&world, carrier), 0);
+        assert_eq!(Query::PassengerIndex(-2).get(&world, carrier), -1);
+        let saved = i64::from(u32::MAX - 1);
+        assert_eq!(Query::PassengerIndex(saved).get(&world, carrier), 1);
+        assert_eq!(Query::Passenger(saved).get(&world, carrier) as u64, plane);
+        assert!(!Change::ReleaseExiting(other).apply(&mut world, carrier));
+        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -2);
+        assert!(Change::ReleaseExiting(plane).apply(&mut world, carrier));
+        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -1);
+    }
+
+    #[test]
+    fn unload_credits_live_weight_and_checks_holders_before_release() {
+        let mut w = World::new();
+        let class = crate::ids::ClassId::new(1);
+        let mut item = crate::world::UnitClass::new();
+        item.fields.mWeight = 2;
+        w.unit_classes_mut().insert(class, item);
+        let mut cargo = Box::new(Unit::new(true));
+        cargo.unit.mUnitClass = Some(class);
+        let (pid, peer) = w.units_mut().insert(cargo, true);
+        let mut transport = Box::new(Unit::new(true));
+        transport.complex.mCargoRoom = 1;
+        transport.complex.mCargo = vec![Some(pid), None, Some(pid)];
+        let (id, holder) = w.units_mut().insert(transport, true);
+        let unload = |index| Change::UnloadCargo { cargo: peer, index };
+        w.units_mut().set_holders(pid, 2);
+        assert!(unload(2).apply(&mut w, holder));
+        let cx = &w.units().get(id).unwrap().complex;
+        assert_eq!(cx.mCargo, [Some(pid), None]);
+        assert_eq!(cx.mCargoRoom, 3);
+        w.units_mut().set_holders(pid, 1);
+        w.units_mut().get_mut(id).unwrap().complex.mCargoRoom = i32::MAX;
+        assert!(!unload(0).apply(&mut w, holder));
+        let cx = &w.units().get(id).unwrap().complex;
+        assert_eq!(cx.mCargo, [None]);
+        assert_eq!(cx.mCargoRoom, i32::MIN + 1);
+    }
+
+    #[test]
+    fn hidden_check_sees_new_coordinates_without_replacing_the_old_tile() {
+        let mut w = World::new();
+        let class = crate::ids::ClassId::new(1);
+        let mut item = crate::world::UnitClass::new();
+        item.fields.mIsObstacle = true;
+        item.fields.mIsProjectile = false;
+        item.fields.mDomains = 0;
+        item.fields.mMaxVelocity = 0.;
+        w.unit_classes_mut().insert(class, item);
+        let mut u = Box::new(Unit::new(true));
+        u.unit.mUnitClass = Some(class);
+        let old = crate::ids::TilePos::new(4, 5);
+        u.rts.mTile = Some(old);
+        let (id, handle) = w.units_mut().insert(u, true);
+        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, handle));
+        let u = w.units().get(id).unwrap();
+        assert_eq!((u.rts.mTileX, u.rts.mTileY, u.rts.mTile), (9, 8, Some(old)));
+        assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, handle));
+    }
+
+    #[test]
+    fn selection_follows_the_complex_member_and_the_live_group_generation() {
+        let mut w = World::new();
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut p = Box::new(Player::new());
+        let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let group = w.groups_mut().alloc(Default::default());
+        w.groups_mut().get_mut(group).unwrap().units.push(member);
+        p.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        w.set_player(pid, p);
+        let mut source = Box::new(Unit::new(true));
+        source.rts.mPlayer = Some(pid);
+        source.unit.mComplexUnit = Some(cid);
+        let (_, handle) = w.units_mut().insert(source, true);
+        assert_eq!(Query::Selected.get(&w, handle), 1);
+        w.groups_mut().remove(group);
+        let replacement = w.groups_mut().alloc(Default::default());
+        w.groups_mut().get_mut(replacement).unwrap().units.push(member);
+        assert_eq!(Query::Selected.get(&w, handle), 0);
+    }
+
+    #[test]
+    fn holding_sorts_by_live_growth_including_self_and_missing_links() {
+        let mut w = World::new();
+        let (id, holder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (pid, peer) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        w.units_mut().get_mut(id).unwrap().complex.mGrowth = 3.;
+        w.units_mut().get_mut(pid).unwrap().complex.mGrowth = 2.;
+        for target in [holder, 0, peer] {
+            Change::Link(Link::HoldByGrowth, target).apply(&mut w, holder);
+        }
+        assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [None, Some(pid), Some(id)]);
+    }
+
+    #[test]
+    fn initializing_a_unit_uses_the_selected_class_and_falls_back_to_its_own_class() {
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(1);
+        let mut own = crate::world::UnitClass::new();
+        own.fields.mScale = 1.5;
+        own.fields.mIsDeletable = true;
+        world.unit_classes_mut().insert(id, own);
+        let mut other = crate::world::UnitClass::new();
+        other.fields.mScale = 2.0;
+        other.fields.mTransportCapacity = 6;
+        other.fields.mInnerCollisionSphere = 2.25;
+        other.fields.mCategory = 6;
+        other.fields.mIsDeletable = false;
+        let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), other);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        let (uid, source) = world.units_mut().insert(unit, true);
+        Change::InitializeClass(selected).apply(&mut world, source);
+        let unit = world.units().get(uid).unwrap();
+        assert_eq!(unit.physical_model.scale, 2.0);
+        assert!(unit.complex.mIsCitizen);
+        assert!(!unit.complex.mIsDeletable);
+        assert_eq!((unit.complex.mCargoRoom, unit.complex.mCollisionRadius), (6, 2.25));
+        Change::InitializeClass(0).apply(&mut world, source);
+        let unit = world.units().get(uid).unwrap();
+        assert_eq!(unit.physical_model.scale, 1.5);
+        assert!(unit.complex.mIsDeletable);
     }
 
     #[test]
@@ -1467,7 +1735,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert_eq!(Query::HasHuman.get(&world, a), 0);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);

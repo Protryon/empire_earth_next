@@ -266,18 +266,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8 {
         self.record(Trace::GoalKindOf, unit, goal, 0, 0, &mut [0.0; 4]) as u8
     }
-    fn goal_is_build(&mut self, unit: u64) -> bool {
-        self.record(Trace::GoalIsBuild, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn goal_kind(&mut self, unit: u64) -> u8 {
-        self.record(Trace::GoalKind, unit, 0, 0, 0, &mut [0.0; 4]) as u8
-    }
-    fn behavior(&mut self, unit: u64) -> u64 {
-        self.record(Trace::Behavior, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn set_behavior(&mut self, unit: u64, behavior: u64) {
-        self.record(Trace::SetBehavior, unit, behavior, 0, 0, &mut [0.0; 4]);
-    }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::InReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
@@ -307,9 +295,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
         self.record(Trace::IsAirBase, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn held_sort(&mut self, unit: u64) {
-        self.record(Trace::HeldSort, unit, 0, 0, 0, &mut [0.0; 4]);
     }
     fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32 {
         self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32
@@ -563,8 +548,8 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn transport_class(&mut self, unit: u64) -> u64 {
         self.record(Trace::TransportClass, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool {
-        self.record(Trace::TransportHasRoom, unit, cargo, 0, 0, &mut [0.0; 4]) != 0
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
+        self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
     fn disband_effect(&mut self, unit: u64) {
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -574,9 +559,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32 {
-        self.record(Trace::UnitReferenceCount, unit, cargo, 0, 0, &mut [0.0; 4]) as u32
     }
     fn sight_on_here(&mut self, unit: u64) {
         self.record(Trace::SightOnHere, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -869,12 +851,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8 {
         self.record(Trace::ContinentCategory, unit, continent, 0, 0, &mut [0.0; 4]) as u8
     }
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
-        self.record(Trace::BehaviorIs, unit, 0, behavior, 0, &mut [0.0; 4]) != 0
-    }
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64 {
-        self.record(Trace::BehaviorTable, unit, 0, behavior, 0, &mut [0.0; 4]) as u64
-    }
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64 {
         self.record(Trace::ContinentById, unit, 0, i64::from(continent), 0, &mut [0.0; 4]) as u64
     }
@@ -917,9 +893,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn waypoint_count(&mut self, unit: u64) -> usize {
         self.record(Trace::WaypointCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
     }
-    fn copy_waypoints(&mut self, unit: u64, other: u64) {
-        self.record(Trace::CopyWaypoints, unit, other, 0, 0, &mut [0.0; 4]);
-    }
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::AttackGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
     }
@@ -928,12 +901,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::GroundGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        self.record(Trace::BuildGoalTarget, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        self.record(Trace::CastCalamityType, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4]) as u64

@@ -281,19 +281,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, unit_position_in).unwrap_or_default()
-}
-
-fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32; 3] {
-    if let Some(cid) = u.unit.mComplexUnit {
-        w.units().get(cid).map_or([0.0; 3], |cu| {
-            let m = &cu.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-    } else {
-        let h = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
-    }
+    with_world_unit(unit, super::uu_cases::unit_position_in).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -366,33 +354,7 @@ pub(crate) fn graphic_effect(index: u32) -> u64 {
     crate::world::game_hooks::shared().graphic_effects.get(index) as u64
 }
 
-/// `uc_rest::last_linked` only follows next-part links. A stale id resolves
-/// to a null handle and ends the walk just like a missing link.
-pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::world::Unit) -> &'a crate::world::Unit {
-    while let Some(next) = part.complex.mNextPart.and_then(|id| world.units().get(id)) {
-        part = next;
-    }
-    part
-}
-
-/// Spot 13 is the carrier of the last part, spot 14 the last part itself.
-pub(super) fn gate_position_in(world: &crate::World, unit: &crate::world::Unit, carrier: bool) -> [f32; 3] {
-    let mut head = unit;
-    while let Some(id) = head.complex.mPreviousPart {
-        let Some(previous) = world.units().get(id) else {
-            // OutermostCarrier returns its original unit on a stale link.
-            head = unit;
-            break;
-        };
-        head = previous;
-    }
-    let last = linked_tail_in(world, head);
-    if carrier {
-        last.complex.mPreviousPart.and_then(|id| world.units().get(id)).map_or([0.; 3], |u| unit_position_in(world, u))
-    } else {
-        unit_position_in(world, last)
-    }
-}
+pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
 const POWER_INSURANCE: i32 = 45;
@@ -506,11 +468,6 @@ pub(super) fn node_kind(unit: u64) -> i32 {
     .unwrap_or(-1)
 }
 
-/// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
-fn behavior(i: i64) -> usize {
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
-}
-
 /// `GetGoal()`: the unit's `mGoalState`
 fn state(unit: u64) -> u64 {
     with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
@@ -607,29 +564,35 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 
 /// Placement reads the player's upgrade for the class's actual unit type.
 /// Missing classes fall back to sound slot zero but never supply a scale.
-#[derive(Default)]
 pub(super) struct PlacementUpgrade {
-    pub(super) scale: f32,
-    creation_sound: u64,
+    pub(super) origin: Option<[i64; 2]>,
+    creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(player: i64, unit_type: i32) -> Option<PlacementUpgrade> {
+pub(super) fn placement_upgrade(player: i64, unit_type: i32, center: Option<[f32; 2]>) -> PlacementUpgrade {
     crate::world::game_hooks::with_world(|world| {
-        let handle = crate::world::WorldView::from_world(world)?.player(player as usize)?.handle();
+        let view = crate::world::WorldView::from_world(world);
+        let player = view.as_ref().and_then(|w| w.player(player as usize));
         let class = world.unit_classes().at(unit_type as usize);
         let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
-        let upgrade =
-            world.player_by_handle(handle).and_then(|p| p.objects.upgrades.get(slot)).and_then(|&id| world.upgrade(id));
-        Some(upgrade.map_or_else(PlacementUpgrade::default, |u| PlacementUpgrade {
-            scale: if class.is_some() { u.fields.mScale } else { 0.0 },
-            creation_sound: u.links.mCreationSound.raw() as u64,
-        }))
+        let upgrade = player
+            .as_ref()
+            .and_then(|p| world.player_by_handle(p.handle()))
+            .and_then(|p| p.objects.upgrades.get(slot))
+            .and_then(|&id| world.upgrade(id));
+        let origin = center.and_then(|point| {
+            let map = view?.map()?;
+            let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
+            crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
+        });
+        let creation_sound = player.map(|_| upgrade.map_or(0, |u| u.links.mCreationSound.raw() as u64));
+        PlacementUpgrade { origin, creation_sound }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
     fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
-        placement_upgrade(player, unit_type).expect("live player").creation_sound
+        placement_upgrade(player, unit_type, None).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
@@ -1051,13 +1014,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
         crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
     }
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
-        let beh = with_unit(unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_handle(beh) as usize == self::behavior(behavior)
-    }
-    fn behavior_table(&mut self, _unit: u64, behavior: i64) -> u64 {
-        self::behavior(behavior) as u64
-    }
     fn continent_by_id(&mut self, _unit: u64, continent: u16) -> u64 {
         continent_by_id(continent)
     }
@@ -1098,16 +1054,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn waypoint_count(&mut self, unit: u64) -> usize {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
-    fn copy_waypoints(&mut self, unit: u64, other: u64) {
-        if unit != other {
-            crate::units::rec::with_units_mut(|units| {
-                let Some(src) = units.get_by_handle(other).and_then(|u| u.waypoints.clone()) else { return };
-                if let Some(dest) = units.get_by_handle_mut(unit) {
-                    dest.waypoints = Some(src);
-                }
-            });
-        }
-    }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackUnit)
     }
@@ -1116,13 +1062,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackGround)
-    }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
-            as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity))
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         goal_cast(state(unit), K::kGoalGather)

@@ -7,7 +7,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::units::cls_condition::{AttackGoal, MapCheck, Member, Owner};
+use crate::units::cls_condition::{MapCheck, Member, Owner};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
@@ -42,6 +42,39 @@ pub struct Motion {
     pub collisions: f32,
 }
 
+/// The player flags and response range belong to the same owner. A computer
+/// handle without a loaded brain has range zero, not the default AI range.
+#[derive(Default, Clone, Copy)]
+pub struct OwnerState {
+    pub flags: Owner,
+    pub range: f32,
+}
+
+impl OwnerState {
+    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
+        let Some(id) = crate::units::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer) else {
+            return Self::default();
+        };
+        let Some(player) = world.player_by_handle(world.player_handle(id)) else { return Self::default() };
+        let flags = Owner {
+            computer: !player.objects.mComputerPlayer.is_null(),
+            human: !player.objects.mHumanPlayer.is_null(),
+        };
+        Self { flags, range: player.computer().map_or(0., |c| c.fields.mMaxAttackResponseRange) }
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct ReadOwner;
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for ReadOwner {
+    type Value = OwnerState;
+    fn resolve(self, world: &crate::World, unit: u64) -> OwnerState {
+        OwnerState::read(world, unit)
+    }
+}
+
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
     /// Read the current behavior once per decision. No attached behavior means no permissions.
@@ -67,16 +100,10 @@ pub trait UaiHost {
     fn notice_foreign(&mut self, unit: u64, target: u64);
     fn restart_search(&mut self, unit: u64);
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
-    fn has_computer(&mut self, unit: u64) -> bool;
-    fn has_human(&mut self, unit: u64) -> bool;
-    fn disabled(&mut self, target: u64) -> bool;
-    fn protected(&mut self, target: u64) -> bool;
-    fn same_player(&mut self, unit: u64, target: u64) -> bool;
-    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool;
-    fn cp_response_range(&mut self, unit: u64) -> Option<f32>;
+    fn owner_state(&mut self, unit: u64) -> OwnerState;
     fn default_response_range(&mut self) -> f32;
     fn valid_tile(&mut self, x: u32, y: u32) -> bool;
-    fn space_tile(&mut self, x: u32, y: u32) -> bool;
+    fn in_space(&mut self, unit: u64) -> bool;
     fn stray(&mut self, unit: u64) -> bool;
 
     fn random(&mut self, low: f32, high: f32) -> f32;
@@ -89,10 +116,6 @@ pub trait UaiHost {
     fn pop_build_target(&mut self, unit: u64) -> u64;
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64;
     fn start_action(&mut self, unit: u64, action: i32);
-    fn attack_goal(&mut self, unit: u64) -> u64;
-    fn attack_target(&mut self, goal: u64) -> u64;
-    fn on_map(&mut self, target: u64) -> bool;
-    fn convert_attack(&mut self, goal: u64) -> bool;
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
     fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
@@ -218,27 +241,26 @@ pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, 
 }
 
 pub(super) fn response_range<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
-    if h.has_computer(unit) {
-        h.cp_response_range(unit).unwrap_or_default()
+    let player = h.owner_state(unit);
+    if player.flags.computer {
+        player.range
     } else {
         h.default_response_range()
     }
 }
 
 pub(super) fn owner<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Owner {
-    Owner { computer: h.has_computer(unit), human: h.has_human(unit) }
+    h.owner_state(unit).flags
 }
 
 pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck) -> bool {
-    if matches!(test, MapCheck::Stray) {
-        return h.stray(unit);
-    }
-    let l = h.uai_location(unit);
-    let (x, y) = (floor_unsigned(l[0]), floor_unsigned(l[1]));
-    if matches!(test, MapCheck::OffMap) {
-        !h.valid_tile(x, y)
-    } else {
-        h.space_tile(x, y)
+    match test {
+        MapCheck::Stray => h.stray(unit),
+        MapCheck::Space => h.in_space(unit),
+        MapCheck::OffMap => {
+            let [x, y, _] = h.uai_location(unit);
+            !h.valid_tile(floor_unsigned(x), floor_unsigned(y))
+        }
     }
 }
 
@@ -256,18 +278,6 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> boo
     h.set_goal(unit, goal, false);
     h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
     true
-}
-
-pub(super) fn attack_goal_info<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Option<AttackGoal> {
-    let goal = h.attack_goal(unit);
-    if goal == 0 {
-        None
-    } else {
-        let t = h.attack_target(goal);
-        let valid = t != 0 && (!h.on_map(t) || !h.disabled(t) || h.protected(t));
-        let friendly = t != 0 && (h.same_player(unit, t) || h.friendly_stance(unit, t));
-        Some(AttackGoal { valid, conversion: h.convert_attack(goal), friendly })
-    }
 }
 
 pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, member: Member) -> bool {
