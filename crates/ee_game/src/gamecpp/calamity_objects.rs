@@ -500,34 +500,6 @@ pub fn calamity_load_classes(env: &ee_sim::world::environment::Environment, file
     result
 }
 
-/// A capture record (EESimCaptureRecord: the payload's bytes, committed whole; TEST ONLY).
-struct Record(u32, Vec<u8>);
-
-impl Record {
-    fn new(tag: &[u8; 4]) -> Record {
-        Record(u32::from_le_bytes(*tag), Vec::new())
-    }
-    fn i32(mut self, v: i32) -> Record {
-        self.1.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn u32(mut self, v: u32) -> Record {
-        self.1.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn f32(mut self, v: f32) -> Record {
-        self.1.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn commit(self) {
-        ee_sim::app::capture::commit(self.0, &self.1);
-    }
-}
-
-fn capture_active() -> bool {
-    ee_sim::app::capture::ee_app_capture_active()
-}
-
 impl CalamityClass for GameClass {
     fn snapshot(&self) -> cc::ClassSnapshot {
         cc::ClassSnapshot::read(self.handle as u64, klass(self.handle))
@@ -590,14 +562,14 @@ pub fn calamity_restore(env: &ee_sim::world::environment::Environment, major: u3
 fn calamity_add(env: &ee_sim::world::environment::Environment, c: P) {
     let index = &env.calamities;
     let started = cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
-    if capture_active() {
+    if index.recording.active() {
         // TEST ONLY (ee/EETechCapture.h)
-        Record::new(b"CALS")
-            .i32(klass(class_of(c)).mClassEnum as i32)
-            .u32(cal(c).mPlayerNumber as u32)
-            .f32(cal(c).mTimeAlive)
-            .u32(started as u32)
-            .commit();
+        let mut r = cap::Record::default();
+        r.i32(klass(class_of(c)).mClassEnum as i32);
+        r.u32(cal(c).mPlayerNumber as u32);
+        r.f32(cal(c).mTimeAlive);
+        r.u32(started as u32);
+        r.commit_to(&index.recording, u32::from_le_bytes(*b"CALS"));
     }
     if started {
         active_push(index, c);
@@ -634,17 +606,17 @@ pub fn calamity_update_all(env: &ee_sim::world::environment::Environment, elapse
         let before = cal(c).mTimeAlive;
         let update =
             cap::ee_gamecpp_capture_calamity_update(env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
-        if capture_active() {
+        if index.recording.active() {
             // TEST ONLY (ee/EETechCapture.h)
-            Record::new(b"CALU")
-                .i32(klass(class_of(c)).mClassEnum as i32)
-                .u32(cal(c).mPlayerNumber as u32)
-                .f32(before)
-                .f32(elapsed)
-                .f32(cal(c).mTimeAlive)
-                .f32(klass(class_of(c)).mLifeTime)
-                .i32(update as i32)
-                .commit();
+            let mut r = cap::Record::default();
+            r.i32(klass(class_of(c)).mClassEnum as i32);
+            r.u32(cal(c).mPlayerNumber as u32);
+            r.f32(before);
+            r.f32(elapsed);
+            r.f32(cal(c).mTimeAlive);
+            r.f32(klass(class_of(c)).mLifeTime);
+            r.i32(update as i32);
+            r.commit_to(&index.recording, u32::from_le_bytes(*b"CALU"));
         }
         cap::ee_gamecpp_capture_calamity_aged(index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
         if update == 7 {
