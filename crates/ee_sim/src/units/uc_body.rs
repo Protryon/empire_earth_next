@@ -443,6 +443,44 @@ pub struct PlacementWorld {
     pub player: u64,
 }
 
+/// The passenger count is fixed after the timer capture. The occupants are
+/// resolved again after each heal, which can run other gameplay callbacks.
+pub struct GarrisonScan {
+    pub(super) carrier: u64,
+    slots: Option<core::ops::Range<u32>>,
+}
+
+impl GarrisonScan {
+    pub(super) fn new(carrier: u64) -> Self {
+        Self { carrier, slots: None }
+    }
+
+    pub(super) fn remaining(&mut self, count: u32) -> &mut core::ops::Range<u32> {
+        self.slots.get_or_insert(0..count)
+    }
+
+    pub(super) fn finished(&self) -> bool {
+        self.slots.as_ref().is_some_and(|r| r.is_empty())
+    }
+
+    pub(super) fn next_in(&mut self, w: &crate::World, unit: u64) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        let u = crate::units::rec::unit_in(w, unit)?;
+        let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        self.remaining(u.complex.mCargo.len() as u32).find_map(|index| {
+            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some((
+                target.as_handle(),
+                crate::combat::EeCombatHealIn {
+                    hit_points: target.unit.mHitPoints,
+                    healing: healer_stats.fields.mHealingPoints,
+                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                },
+            ))
+        })
+    }
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
@@ -1436,21 +1474,11 @@ pub trait UcHost {
         panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
-    /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
-    fn healing_input(&mut self, unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        crate::units::rec::with_world_unit(unit, |w, _, u| {
-            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
-            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-            Some((
-                target.as_handle(),
-                crate::combat::EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
-                },
-            ))
-        })?
+    /// Skip empty slots together, returning one capture before any hit-point update.
+    fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        crate::units::player_units::UnitQuery::Unit(scan.carrier)
+            .read(|world, unit| scan.next_in(world, unit))
+            .flatten()
     }
 
     /// Read one animation state from the current graphic, including both sound cues.
