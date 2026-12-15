@@ -27,7 +27,7 @@ impl CivFixture {
     pub(crate) fn empty() -> Self {
         crate::world::game_hooks::with_world_mut(|world| Self {
             saved: std::mem::take(&mut world.tech_mut().civ),
-            saved_sets: std::mem::take(&mut world.unit_sets),
+            saved_sets: std::mem::take(&mut world.unit_classes_mut().unit_sets),
             _thread: std::marker::PhantomData,
         })
     }
@@ -37,7 +37,7 @@ impl Drop for CivFixture {
     fn drop(&mut self) {
         crate::world::game_hooks::with_world_mut(|world| {
             std::mem::swap(&mut world.tech_mut().civ, &mut self.saved);
-            std::mem::swap(&mut world.unit_sets, &mut self.saved_sets);
+            std::mem::swap(&mut world.unit_classes_mut().unit_sets, &mut self.saved_sets);
         });
     }
 }

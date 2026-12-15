@@ -29,8 +29,11 @@ pub struct ScenarioUnitCatalog {
     registered: Vec<ClassId>,
 }
 
-impl ScenarioUnitCatalog {
-    fn collect(table: &crate::world::UnitClassTable) -> Self {
+struct EditorClasses;
+impl crate::world::unit_class::ClassQuery for EditorClasses {
+    type Output = ScenarioUnitCatalog;
+
+    fn read(self, table: &crate::world::UnitClassTable) -> ScenarioUnitCatalog {
         let mut slots = vec![None; table.len()];
         for (id, class) in table.iter() {
             let f = &class.fields;
@@ -42,9 +45,11 @@ impl ScenarioUnitCatalog {
                     .then_some(ScenarioUnitType { unit_type: f.mUnitType as i32, domains: f.mDomains }),
             });
         }
-        Self { slots, registered: table.sorted_types().to_vec() }
+        ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }
     }
+}
 
+impl ScenarioUnitCatalog {
     pub fn class_name(&self, slot: i32) -> Option<i32> {
         self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
     }
@@ -69,7 +74,8 @@ impl ScenarioUnitCatalog {
 
     /// No World borrow remains when the editor asks for localized resources.
     pub fn snapshot() -> Self {
-        crate::world::game_hooks::with_world(|world| Self::collect(world.unit_classes()))
+        use crate::world::unit_class::ClassQuery;
+        EditorClasses.query()
     }
 }
 
