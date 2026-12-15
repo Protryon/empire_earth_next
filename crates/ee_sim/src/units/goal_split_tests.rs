@@ -10,6 +10,8 @@ struct Mock {
     positions: BTreeMap<u64, [f32; 3]>,
     deposits: Vec<(u64, u64)>,
     float_answer: f32,
+    load: Option<Deposit>,
+    rate: GatherTime,
 }
 
 impl Mock {
@@ -60,8 +62,13 @@ impl GoalSplitHost for Mock {
     fn deposit_load(&mut self, unit: u64, container: u64) {
         self.deposits.push((unit, container));
     }
-    fn resource_index(&mut self, unit: u64) -> i64 {
-        unit as i64 % 7
+    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
+        assert_eq!((unit, container), (2, 9));
+        self.load
+    }
+    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+        assert_eq!((unit, resource), (2, 9));
+        self.rate
     }
 }
 
@@ -177,8 +184,11 @@ fn contact_range_hands_the_squared_distance() {
         fn deposit_load(&mut self, unit: u64, container: u64) {
             self.0.deposit_load(unit, container)
         }
-        fn resource_index(&mut self, unit: u64) -> i64 {
-            self.0.resource_index(unit)
+        fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
+            self.0.deposit(unit, container)
+        }
+        fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+            self.0.gather_time(unit, resource)
         }
     }
     let mut s = Spy(h, 0.0);
@@ -273,13 +283,23 @@ fn the_garrison_upgrade() {
 
 #[test]
 fn a_deposit_needs_a_load_the_container_takes() {
-    let mut h = Mock::default().with_read(2, UnitRead::ResourceAmount, 5).with_read(2, UnitRead::ResourceType, 3);
-    split(&mut h, GoalOp::Deposit, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log[0].3[0], 3);
-    assert!(h.deposits.is_empty());
-    let mut h = h.answer(GoalOp::CanTake, 2, 1);
-    split(&mut h, GoalOp::Deposit, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.deposits, [(2, 9)]);
+    let mut world = crate::World::new();
+    let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.unit.mResourceType = 3;
+    let (id, source) = world.units_mut().insert(carrier, false);
+    let (dest, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for (amount, kind, allowed) in [(0, 1, false), (-1, 3, false), (5, 4, false), (5, 1, true), (5, 3, true)] {
+        world.units_mut().get_mut(id).unwrap().unit.mResourceAmount = amount;
+        world.units_mut().get_mut(dest).unwrap().unit.mResourceType = kind;
+        let mut h = Mock { load: Deposit::read(&world, source, container), ..Default::default() };
+        split(&mut h, GoalOp::Deposit, 2, 9, &mut EeUnitsGoalIo::default());
+        if allowed {
+            assert_eq!(h.deposits, [(2, 9)])
+        } else {
+            assert!(h.deposits.is_empty())
+        }
+    }
+    assert!(Deposit::read(&world, source, 0).is_none());
 }
 
 #[test]
@@ -388,16 +408,28 @@ fn the_hunt_and_the_gathering() {
     split(&mut h, GoalOp::TakeOne, 9, 2, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::DepleteOne, 9, 0, [0; 4]), (GoalOp::CreditGatherer, 2, 9, [0; 4])]);
     // the work timer: the variant's factor for all but stone
-    let mut h = Mock { float_answer: 1.5, ..Default::default() }.answer(GoalOp::GatherTime, 2, 3);
+    let mut h = Mock { float_answer: 1.5, rate: GatherTime { ticks: 3, stone: false }, ..Default::default() };
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log.last().unwrap(), &(GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0]));
-    assert_eq!(h.log[0].3[0], 2);
-    let mut h = Mock { float_answer: 1.5, ..Default::default() }.answer(GoalOp::GatherTime, 2, 3).with_read(
-        9,
-        UnitRead::ResourceType,
-        4,
-    );
+    assert_eq!(h.ops(), [GoalOp::WorkTimeFactor, GoalOp::SetWorkTimer]);
+    assert_eq!(h.log[1], (GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0]));
+    h.log.clear();
+    h.rate.stone = true;
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.ops(), [GoalOp::GatherTime, GoalOp::SetWorkTimer]);
-    assert_eq!(h.log[1].3[0], 3);
+    assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [3, 0, 0, 0])]);
+}
+
+#[test]
+fn a_resource_without_a_rate_still_controls_variant_scaling() {
+    let mut world = crate::World::new();
+    let mut resource = Box::new(crate::world::Unit::new(false));
+    resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    resource.unit.mResourceType = RESOURCE_STONE as u32;
+    let (id, handle) = world.units_mut().insert(resource, false);
+    let stone = GatherTime::read(&world, 0, handle);
+    assert!(stone.stone);
+    assert_eq!(stone.ticks, 0);
+    world.units_mut().get_mut(id).unwrap().unit.mResourceType = u32::MAX;
+    let unknown = GatherTime::read(&world, 0, handle);
+    assert!(!unknown.stone);
+    assert_eq!(unknown.ticks, 0);
 }

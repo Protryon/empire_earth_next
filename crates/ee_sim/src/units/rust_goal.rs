@@ -365,8 +365,6 @@ pub enum GoalOp {
     ClassTechnology,
     /// node `a`'s `GetIsAvailable()`
     NodeAvailable,
-    /// `b->CanTake(a, i[0])`
-    CanTake,
     /// `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
     ReplaceUnit,
     /// node `a`'s `mData->mID`
@@ -443,8 +441,6 @@ pub enum GoalOp {
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
     CreditGatherer,
-    /// `a->mStats->mGatherTimes[i[0]]`
-    GatherTime,
     /// the game variant's `mWorkTimeFactor` into `f[0]`
     WorkTimeFactor,
     /// `a->SetWorkTimer(i[0])`
