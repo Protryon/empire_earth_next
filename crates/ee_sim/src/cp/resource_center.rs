@@ -54,12 +54,8 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> b
     if main_unit(h, c) != 0 || i.player != h.player_handle() || i.drop_site == 0 || i.unit_type == CP_TYPE_GRANARY {
         return false;
     }
-    for u in units(h, c) {
-        if h.distance_to_unit(unit, u) < area as f32 {
-            return true;
-        }
-    }
-    false
+    let ids = h.center_units(c);
+    h.within_drop_distance(unit, &ids, area as f32)
 }
 
 /// `GetMinEffectRadius`: the smallest area effect template radius of the class's upgrade (0: none).

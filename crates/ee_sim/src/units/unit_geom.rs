@@ -32,6 +32,23 @@ pub fn position(u: &UnitView) -> [f32; 3] {
     tile_position(x, y, u.tile().map_or(0.0, |t| t.height()))
 }
 
+/// Placement and combat compare the physical origin with the target's
+/// complex unit or its tile corner. Unresolved handles contribute zero.
+pub(crate) fn physical_xy(unit: Option<&crate::world::Unit>) -> [f32; 2] {
+    unit.map_or([0.0; 2], |unit| {
+        let m = &unit.physical_model.location.m;
+        [m[0][3], m[1][3]]
+    })
+}
+
+pub(crate) fn target_xy(world: &crate::World, target: Option<&crate::world::Unit>) -> [f32; 2] {
+    let Some(unit) = target else { return [0.0; 2] };
+    match unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
+        Some(complex) => physical_xy(Some(complex)),
+        None => [unit.rts.mTileX as f32, unit.rts.mTileY as f32],
+    }
+}
+
 /// `complex->DistanceSquaredToUnit(other)`: to the other's complex unit's location, else to its tile's corner.
 pub fn distance_squared_to_unit(world: &crate::World, complex: &UnitView, other: &UnitView) -> f32 {
     let l = complex.location();
