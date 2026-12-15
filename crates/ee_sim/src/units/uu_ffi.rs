@@ -31,7 +31,7 @@ pub(crate) fn square_ring(
     square: bool,
 ) -> Vec<Tile> {
     let n = match recording {
-        Some(source) => Note::for_recording(if square { 20 } else { 19 }, source),
+        Some(source) => Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(source))),
         None => Note::begin(if square { 20 } else { 19 }),
     };
     n.i(x.into()).i(y.into()).i(width.into());
@@ -51,7 +51,7 @@ pub(crate) fn square_ring_tiles(
     radius: i32,
 ) -> Vec<Tile> {
     let n = match recording {
-        Some(source) => Note::for_recording(33, source),
+        Some(source) => Note::for_session(33, Some(Session::borrowed(source))),
         None => Note::begin(33),
     };
     n.i(x.into()).i(y.into()).i(radius.into());
@@ -70,7 +70,7 @@ pub fn tiles_in_radius(
     tiles: &mut Vec<Tile>,
 ) {
     let n = match recording {
-        Some(source) => Note::for_recording(35, source),
+        Some(source) => Note::for_session(35, Some(Session::borrowed(source))),
         None => Note::begin(35),
     };
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
@@ -103,7 +103,7 @@ pub fn move_in_direction(
     direction: i32,
     distance: i32,
 ) -> [f32; 2] {
-    let n = Note::for_recording(31, recording);
+    let n = Note::for_session(31, Some(Session::borrowed(recording)));
     n.f(x).f(y).i(direction.into()).i(distance.into());
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
@@ -120,7 +120,7 @@ pub(super) fn tile_direction(
     (x2, y2): (i32, i32),
 ) -> i32 {
     let n = match recording {
-        Some(source) => Note::for_recording(14, source),
+        Some(source) => Note::for_session(14, Some(Session::borrowed(source))),
         None => Note::begin(14),
     };
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
@@ -173,7 +173,7 @@ pub fn block_ring(
     square: bool,
 ) {
     let n = match recording {
-        Some(source) => Note::for_recording(if square { 22 } else { 21 }, source),
+        Some(source) => Note::for_session(if square { 22 } else { 21 }, Some(Session::borrowed(source))),
         None => Note::begin(if square { 22 } else { 21 }),
     };
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
@@ -199,7 +199,7 @@ pub(crate) fn ring_corners(
     square: bool,
 ) -> Vec<Tile> {
     let n = match recording {
-        Some(source) => Note::for_recording(if square { 25 } else { 24 }, source),
+        Some(source) => Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(source))),
         None => Note::begin(if square { 25 } else { 24 }),
     };
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
@@ -255,7 +255,7 @@ pub fn units_in_rectangle(
     bottom: f32,
     units: &mut Vec<u64>,
 ) -> i32 {
-    let n = Note::for_recording(38, recording);
+    let n = Note::for_session(38, Some(Session::borrowed(recording)));
     n.f(left).f(top).f(right).f(bottom).us(units);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
@@ -312,7 +312,7 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
 /// The note can call into diagnostics, so open it after releasing the records.
-fn recorded_actor(unit: u64) -> (uu::UuView, Session) {
+fn recorded_actor(unit: u64) -> (uu::UuView, Session<'static>) {
     super::uu_cases::read_records(|reader| (uu::UuView(uu::unit_record(reader.0, unit)), Session::from_world(reader.0)))
 }
 
@@ -383,7 +383,7 @@ pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ig
 
 /// A tile handle can belong to the editor map even while an RTS map is active.
 /// Capture the chain before any host checks. Preserve null nodes in the list.
-fn standing_tile(world: &crate::World, handle: u64) -> (uu::TileOccupancy, Session) {
+fn standing_tile(world: &crate::World, handle: u64) -> (uu::TileOccupancy, Session<'static>) {
     let tile = world
         .map_for_tile(handle)
         .and_then(|map| map.tile_by_array_index(map.array_index_of_handle(handle)? as usize))
@@ -444,7 +444,7 @@ fn recorded_id(record: &uu::UuView) -> i64 {
 }
 
 /// Only the actor and tile are sampled up front. Terrain checks may re-enter the game.
-pub(super) fn stand_check(recording: Session, [x, y]: Tile, unit: u64, record: uu::UuView, tile: u64) -> bool {
+pub(super) fn stand_check(recording: Session<'static>, [x, y]: Tile, unit: u64, record: uu::UuView, tile: u64) -> bool {
     let n = Note::for_session(8, Some(recording));
     n.i(x.into()).i(y.into()).i(recorded_id(&record));
     let r = uu::stand_on_tile(&mut Game, [x, y], unit, record, tile);
@@ -584,7 +584,7 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 
 /// `EETurnAway` (32).
 pub fn ee_units_uu_turn_away(shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: i32) -> i32 {
-    let n = Note::for_recording(32, &shared.recording);
+    let n = Note::for_session(32, Some(Session::borrowed(&shared.recording)));
     n.i(direction.into()).i(spread.into());
     let r = uu::turn_away(&shared.random, direction, spread);
     n.i(r.into());
