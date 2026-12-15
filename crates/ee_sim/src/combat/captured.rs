@@ -510,7 +510,7 @@ pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<
                 input.players_present = 1;
                 input.attacker_human = i32::from(human(p, players[0]));
                 input.target_human = i32::from(human(q, players[1]));
-                input.factor = crate::combat::damage_table::damage_factor_in(w, class.fields.mFamily as i32, kind);
+                input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
             }
         }
         Some(input)

@@ -208,9 +208,10 @@ pub(crate) struct PublishedWorld {
 impl PublishedWorld {
     #[inline]
     pub fn capture() -> Self {
-        let token = world_read();
-        let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
-        Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer)
+        crate::sim_world::WorldScope::with_current(|scope| {
+            let Some(view) = scope.view() else { return Self::default() };
+            Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer)
+        })
     }
 
     fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {

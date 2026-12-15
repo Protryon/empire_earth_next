@@ -1464,12 +1464,6 @@ pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(session);
-    crate::tech_tree::objects::tree_walk(
-        crate::tech_tree::objects::global_tree(),
-        ee_sim::tech::nodes::EeTechTreeOp::BuildUnitClassInfo,
-        0,
-        0,
-    );
     super::new_ui_manager();
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {

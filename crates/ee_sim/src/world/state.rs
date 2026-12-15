@@ -174,8 +174,6 @@ pub struct World {
     // ---- Wave 5 Lane 2: loaded DB/script lookup tables (outlive a game; preserved across `World::clear`) ----
     /// Database unit sets (`gUnitSetManager`; moved from `app::unit_sets::TABLE`).
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
-    /// Combat damage multiplier tables (`gDamageTable` and difficulty twins; moved from `combat::damage_table::TABLES`).
-    pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -255,7 +253,6 @@ impl Default for World {
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
             scenario_ev_text: Vec::new(),
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
-            damage_tables: None,
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }

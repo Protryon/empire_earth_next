@@ -342,8 +342,7 @@ fn new_target_ignored_passes_the_argument() {
 #[test]
 fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
-        let mut m = Mock::default();
-        m.candidate = Candidate { enemy, disabled, ..Default::default() };
+        let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
         let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
         assert_eq!(t.check_target(5, false).enemy, expected);
         assert_eq!(m.candidate_reads, 1);

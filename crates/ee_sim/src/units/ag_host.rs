@@ -505,20 +505,25 @@ fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
-#[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     GameGroups.inspect(|world, _| {
         let Some(target) = world.unit_classes().by_handle(class) else { return false };
         let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-        let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
-        stats.upgrade().fields.mAttack > 0.0
-            && !target.fields.mIsFlare
-            && crate::combat::damage_table::damage_factor_in(
-                world,
-                target.fields.mFamily as i32,
-                uclass.unit_class().fields.mAmmoType,
-            ) > 0.0
+        can_attack_class_in(world, u, target)
     })
+}
+
+/// Shared attack test for the simulation and the cursor, with the attack and
+/// target classes resolved under the caller's existing world borrow.
+pub fn can_attack_class_in(
+    world: &crate::World,
+    u: crate::world::UnitView<'_>,
+    target: &crate::world::UnitClass,
+) -> bool {
+    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
+    stats.upgrade().fields.mAttack > 0.0
+        && !target.fields.mIsFlare
+        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
 }
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then

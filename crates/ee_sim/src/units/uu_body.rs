@@ -1630,7 +1630,7 @@ pub mod game {
             if update_tiles {
                 crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
             } else {
-                crate::units::host_fwd::set_unit_transform(unit, *matrix);
+                crate::units::uc_body::EditTarget::Direct(unit).set_transform(*matrix);
             }
         }
 

@@ -1208,13 +1208,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn set_combat(&mut self, _player: u64, state: i64) {
         self.log.push(format!("body set_combat 0x0 {} 0", state));
     }
-    fn tech_set_index(&mut self, _player: u64, id: u32) {
-        self.log.push(format!("body tech_set_index 0x0 {} 0", id));
-    }
-    fn tech_set_player(&mut self, _player: u64) {
+    fn bind_tree_and_reset_economy(&mut self, _player: u64) {
         self.log.push("body tech_set_player 0x0 0 0".to_owned());
-    }
-    fn reset_economy(&mut self, _player: u64) {
         self.log.push("body bb44_clear 0x0 0 0".to_owned());
     }
     fn last_unit(&mut self, _player: u64) -> u64 {

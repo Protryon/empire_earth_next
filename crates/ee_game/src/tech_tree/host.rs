@@ -178,9 +178,6 @@ impl TechGame for Game {
     fn needs_unit_media(&self, node: TechNodeId) -> bool {
         load::ee_gamecpp_tech_needs_unit_media(node, true)
     }
-    fn class_type(&self, class: i32) -> Option<i32> {
-        crate::gamecpp::records::with_class_at(class as usize, |class| class.unit_type() as i32)
-    }
     fn media(&self, player: P, kind: Media, id: i32, load: bool) {
         media(player, kind, id, load)
     }

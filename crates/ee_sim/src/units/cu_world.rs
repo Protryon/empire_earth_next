@@ -490,6 +490,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
 
 mod area_collect;
 
+#[cfg(test)]
 fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
     use ee_base::math::types::Ge2DPoint;
     let s = &mut S { h, unit };
@@ -512,9 +513,13 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
-pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(area) = collection(h, unit) {
-        area.run();
+pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    use crate::units::player_units::UnitQuery;
+    let records = crate::world::game_hooks::area_records();
+    let source =
+        UnitQuery::Unit(unit).read(|world, source| area_collect::Collection::read(world, source, &records)).flatten();
+    if let Some((area, count)) = source {
+        area.run(&records, count);
     }
 }
 

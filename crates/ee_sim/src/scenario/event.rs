@@ -1174,6 +1174,11 @@ impl Drop for EventSuppression {
 }
 
 impl EvTable {
+    #[cfg(test)]
+    pub(crate) fn from_records(events: Vec<EeScenarioEvent>, effects: Vec<EeScenarioEvEffect>) -> Self {
+        Self { events, effects, ..Default::default() }
+    }
+
     pub(crate) fn suppress(&self) -> EventSuppression {
         // The simulation serializes research. This flag carries no other data.
         EventSuppression { gate: self.suppressed.clone(), previous: self.suppressed.swap(true, Ordering::Relaxed) }
@@ -1233,7 +1238,12 @@ impl EvTable {
         usize::try_from(id).ok().and_then(|i| self.events.get(i))
     }
 
-    fn event_step(&self, id: i32, index: Option<usize>, missing_key: Option<u32>) -> (usize, Option<EventStep>) {
+    pub(crate) fn event_step(
+        &self,
+        id: i32,
+        index: Option<usize>,
+        missing_key: Option<u32>,
+    ) -> (usize, Option<EventStep>) {
         let row = self.event_by_id(id);
         let count = row.map_or(0, |event| event.mNumEffects as usize);
         let Some(index) = index else { return (count, None) };

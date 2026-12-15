@@ -959,13 +959,20 @@ pub(crate) fn uh_point(x: f32, y: f32) -> bool {
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
-fn can_attack_class(cx: usize, target_class: usize) -> bool {
-    let target = r::uc(target_class);
-    let stats = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(cx).mStats));
-    let own_uc = r::uc(r::unit_class(cx));
-    stats.mAttack > 0.0
-        && !target.mIsFlare
-        && ee_sim::combat::damage_table::ee_combat_damage_factor(target.mFamily as i32, own_uc.mAmmoType as i32) > 0.0
+fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>) -> bool {
+    let selected = crate::gamecpp::message::group_unit(ctx.group as usize, index as i32);
+    r::read_unit(r::UnitKey::Handle(selected), |world, unit| {
+        let units = world.units();
+        let mut attacker = units.get(unit.unit.mComplexUnit?)?;
+        if let Some(index) = cargo {
+            attacker = units.get(attacker.complex.mCargo.get(index as usize).copied().flatten()?)?;
+        }
+        let target = units.get_by_handle(ctx.target as usize as u64)?;
+        let class = world.class(target.unit.mUnitClass?)?;
+        let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
+        Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
+    })
+    .unwrap_or(false)
 }
 
 /// Copy the two cursor properties while the target's graphic object is live.
@@ -1043,21 +1050,11 @@ pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
 }
 
 pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool {
-    let grp = ctx.group as usize;
-    // SAFETY: live selected group and target unit
-    let u = { crate::gamecpp::message::group_unit(grp, index as i32) };
-    let cx = r::complex_of(u);
-    let tc = r::unit_class(ctx.target as usize);
-    can_attack_class(cx, tc)
+    can_attack_class(ctx, index, None)
 }
 
 pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> bool {
-    let grp = ctx.group as usize;
-    let u = crate::gamecpp::message::group_unit(grp, index as i32);
-    let cx = r::complex_of(u);
-    let cargo_u = r::unit_handle_opt(r::cx(cx).mCargo[cargo as usize]);
-    let tc = r::unit_class(ctx.target as usize);
-    can_attack_class(cargo_u, tc)
+    can_attack_class(ctx, index, Some(cargo))
 }
 
 // ---- Batch 2: MainGame shims (mf_*, mff_*, md_*, mfb_*, gate/mouse/bitmap)
