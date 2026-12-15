@@ -30,6 +30,7 @@ struct World {
     buckets: BTreeMap<(u32, usize), u64>,
     ghosts: Vec<u64>,
     after: Vec<Pending>,
+    ghost_cleanup_at: Option<usize>,
     parts: Vec<(bool, WorldPart)>,
     debug: Vec<String>,
     links: Vec<(u64, u64)>,
@@ -193,8 +194,8 @@ impl WorldHost for World {
             is_complex: complex,
         }
     }
-    fn dereference(&mut self, u: u64) {
-        *self.refs.entry(u).or_default() -= 1;
+    fn after_load_ghosts(&mut self) {
+        assert!(self.ghost_cleanup_at.replace(self.after.len()).is_none());
     }
     fn player_count(&self) -> u32 {
         self.players.len() as u32
@@ -286,21 +287,21 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
     let pending = &l.after;
-    assert_eq!(pending.len(), 7);
+    assert_eq!(pending.len(), 6);
     assert_eq!(pending[0], Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
     assert_eq!(pending[1], Pending::Forests(vec![(1200, vec![(1, 2), (1, 3)]), (3400, vec![(8, -1)])]));
     assert_eq!(pending[2], Pending::AiSchedule(1, 4500));
     assert_eq!(pending[3], Pending::TileOrder(vec![(1, vec![5, 2]), (3, vec![2, u32::MAX, 9])]));
     assert_eq!(pending[4], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
-    assert_eq!(pending[5], Pending::Ghosts);
-    assert_eq!(pending[6], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
+    assert_eq!(l.ghost_cleanup_at, Some(5));
+    assert_eq!(pending[5], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let found = ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
     assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
     let found = ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
     assert!(ghost_find(42).is_none());
-    restore(&mut l, &Pending::Ghosts);
+    crate::world::game_hooks::with_world_mut(clear_ghost_records);
     assert!(ghost_find(40).is_none());
 }
 
@@ -441,4 +442,19 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert!(u.complex.mIsBuilt);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
+}
+
+#[test]
+fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
+    let mut world = crate::World::new();
+    let ghost = EeUnitsWorldGhost { id: 42, ..Default::default() };
+    world.world_save_ghosts.records.push(ghost);
+    world.world_save_ghosts.made.extend([12, 34]);
+    assert_eq!(take_ghost_references(&mut world), [12, 34]);
+    assert_eq!(world.world_save_ghosts.records, [ghost]);
+    // Any new references made by the destructors belong to a subsequent batch.
+    world.world_save_ghosts.made.push(56);
+    clear_ghost_records(&mut world);
+    assert!(world.world_save_ghosts.records.is_empty());
+    assert_eq!(take_ghost_references(&mut world), [56]);
 }

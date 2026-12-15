@@ -571,7 +571,12 @@ const WIND_DRIFT: f32 = 0.005;
 enum Fixup {
     Cpp(extern "C" fn(usize), usize),
     Rust(Box<dyn FnOnce() + Send>),
-    World(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
+    World(WorldFixup),
+}
+
+enum WorldFixup {
+    Apply(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
+    ReleaseGhosts,
 }
 
 /// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
@@ -604,7 +609,16 @@ pub(crate) fn after_load_sim(phase: ee_sim::world::game_hooks::LoadPhase, fixup:
 /// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn after_load_world_rust(fixup: Box<dyn FnOnce(&mut ee_sim::World) + Send>) {
-    queue_fixup(false, Fixup::World(fixup));
+    queue_fixup(false, Fixup::World(WorldFixup::Apply(fixup)));
+}
+
+/// Schedule the two parts together, in the regular first-tick batch. Unit
+/// destruction between the borrows can itself run simulation code.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn after_load_ghosts() {
+    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+    lists.0.push(Fixup::World(WorldFixup::ReleaseGhosts));
+    lists.0.push(Fixup::World(WorldFixup::Apply(Box::new(ee_sim::units::world_save::clear_ghost_records))));
 }
 
 /// Run both batches in order. Restoring the active list updates the tick's
@@ -622,7 +636,18 @@ fn run_after_load() {
             match fixup {
                 Fixup::Cpp(run, data) => run(data),
                 Fixup::Rust(f) => f(),
-                Fixup::World(f) => crate::sim_world::with_world_mut(f),
+                Fixup::World(task) => {
+                    let release = crate::sim_world::with_world_mut(|world| match task {
+                        WorldFixup::Apply(f) => {
+                            f(world);
+                            Vec::new()
+                        }
+                        WorldFixup::ReleaseGhosts => ee_sim::units::world_save::take_ghost_references(world),
+                    });
+                    for unit in release {
+                        crate::gamecpp::unit_dereference(unit);
+                    }
+                }
             }
         }
     }
