@@ -15,6 +15,9 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
+    fn free_camera(&mut self) -> bool {
+        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
+    }
     fn update_interface(&mut self) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
     }
@@ -83,6 +86,9 @@ impl UiHost for Replay {
 }
 
 impl UiQueue for Replay {
+    fn free_camera(&mut self) -> bool {
+        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0) != 0
+    }
     fn update_interface(&mut self) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
     }

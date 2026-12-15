@@ -121,7 +121,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
     // Dropping the previous group's trigger pages can call back into the registry.
     let previous = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].replace(group.clone());
     if let Some(TabObj::Units(t)) = previous.as_ref().and_then(|old| old.obj.get()) {
-        crate::sim_world::shared().editor.hover.unregister(&t.under_mouse);
+        t.session.editor.hover.unregister(&t.under_mouse);
     }
     drop(previous);
 
@@ -129,7 +129,9 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
         TAB_MAP => TabObj::Map(ee_screens_semp_new(form, index)),
         TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, index)),
         TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, index)),
-        TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index)),
+        TAB_UNITS => {
+            TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, index, crate::sim_world::shared()))
+        }
         TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, index))),
         TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, index)),
         TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, index)),
@@ -139,7 +141,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
     let _ = group.obj.set(obj);
     if let Some(TabObj::Units(t)) = group.obj.get() {
         // The constructor can reenter and replace or remove this group.
-        let shared = crate::sim_world::shared();
+        let shared = &t.session;
         let groups = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
         if groups[idx].as_ref().is_some_and(|current| Arc::ptr_eq(current, &group)) {
             shared.editor.hover.register(&t.under_mouse);
@@ -157,7 +159,7 @@ pub(crate) fn remove(g: usize) {
         Some(TabObj::Elevation(t)) => t.canvas.cancel(),
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
-            crate::sim_world::shared().editor.hover.unregister(&t.under_mouse);
+            t.session.editor.hover.unregister(&t.under_mouse);
             ee_screens_seun_free(t)
         }
         _ => {}

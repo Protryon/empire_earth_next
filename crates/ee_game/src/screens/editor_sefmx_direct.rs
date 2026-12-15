@@ -316,7 +316,14 @@ mod sys {
 /// The unit tab's host ops and statements answered in Rust (were `ee_screenscpp_seunx` cases: `EE_SCREENS_SEUN_OP_*`
 /// with p0 the tab's control, `EE_SCREENS_SEUNX_*` with p0 the made object's out slot, p1 the object, p2 a second
 /// one); None for the C++ host's.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
+pub(crate) fn seunx(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    out: &mut usize,
+) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
     let mut slot = |v: usize| *out = v;
@@ -337,7 +344,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(),
         EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
-        EE_SCREENS_SEUNX_CLEAR_FOLLOWING => crate::sim_world::shared().camera.set_following(false),
+        EE_SCREENS_SEUNX_CLEAR_FOLLOWING => session.camera.set_following(false),
         EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
         EE_SCREENS_SEUNX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
         EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
@@ -356,7 +363,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
         EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
-        _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f, out),
+        _ => return crate::screens::editor_seunx_direct::seunx(session, op, p, i, f, out),
     }
     Some(0)
 }

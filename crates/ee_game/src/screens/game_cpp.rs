@@ -2018,7 +2018,6 @@ shims! {
     fn ug_file_scenario_at(file: usize) -> u64 = ui15a_direct::ug_file_scenario_at;
     fn ug_post_load(a: bool, b: bool) = ui15a_direct::ug_post_load;
     fn ug_delete_file(file: usize) = fs_direct::spec_delete;
-    fn ug_free_camera() -> bool = uit_globals::ug_free_camera;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
     fn ug_wait_preload() = cpp_direct::ug_wait_preload;
     fn ug_world_clear() = cpp_direct::ug_world_clear;
