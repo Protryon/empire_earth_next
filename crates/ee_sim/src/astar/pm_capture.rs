@@ -7,10 +7,12 @@
 //! length and done flag). An Update that leaves nothing and finds nothing queued writes no record.
 //!
 //! The record reads only the manager's queues and the objects, so it is the same over any implementation of them.
-//! Each simulation world keeps a stack of scopes. Manager calls open theirs in `pm::call`. The two bounded
+//! Each caller keeps its own scope. Manager calls open theirs in `pm::call`. The two bounded
 //! searches open theirs through `bounded`. Only the outermost records.
 
-use crate::astar::world_view::{read_world, write_world};
+use crate::app::capture::Recording;
+use crate::astar::world_view::read_world;
+use std::sync::{atomic::Ordering, Arc};
 
 use crate::app::capture_record::Record;
 use crate::astar::pm::*;
@@ -46,27 +48,31 @@ impl Entry {
     }
 }
 
-/// One open scope.
-#[derive(Debug)]
+/// Only the outer manager operation owns a record. Nested callbacks
+/// receive no record, even when the queues become temporarily available.
+struct ActivePath(Arc<Recording>);
+
+impl Drop for ActivePath {
+    fn drop(&mut self) {
+        self.0.path_query.store(false, Ordering::Release);
+    }
+}
+
 pub(crate) struct Scope {
-    on: bool,
+    active: Option<ActivePath>,
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
 }
 
-fn with_top(f: impl FnOnce(&mut Record)) {
-    write_world(|world| {
-        if let Some(top) = world.path_scopes.last_mut() {
-            if top.on {
-                f(&mut top.rec);
+impl Drop for Scope {
+    fn drop(&mut self) {
+        for e in &self.before {
+            if e.request != 0 {
+                request::dereference(e.request);
             }
         }
-    });
-}
-
-fn top_on() -> bool {
-    read_world(|world| world.path_scopes.last().is_some_and(|t| t.on))
+    }
 }
 
 use crate::astar::request;
@@ -141,32 +147,27 @@ fn write_request(rec: &mut Record, request: u64) {
     rec.u32(u32::from(r.r.done));
 }
 
-fn open(m: &PathManager, kind: u32) -> bool {
-    let record = read_world(|world| {
-        (world.path_scopes.is_empty() && world.shared.recording.active())
-            .then(|| Record::for_recording(TAG, world.shared.recording.clone()))
-    });
-    let on = record.is_some();
-    let mut scope = Scope { on, kind, rec: record.unwrap_or_default(), before: Vec::new() };
-    if on {
-        scope.rec.u32(kind);
-        scope.before = entries(m);
-        for e in &scope.before {
-            if e.request != 0 {
-                // read after the call, whoever else let go of it
-                request::reference(e.request);
-            }
+fn open(m: &PathManager, recording: &Arc<Recording>, kind: u32) -> Option<Scope> {
+    if !recording.active() || recording.path_query.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let active = ActivePath(recording.clone());
+    let mut rec = Record::for_recording(TAG, recording.clone());
+    rec.u32(kind);
+    let before = entries(m);
+    for e in &before {
+        if e.request != 0 {
+            // Read after the call, whoever else let go of it.
+            request::reference(e.request);
         }
     }
-    write_world(|world| world.path_scopes.push(scope));
-    on
+    Some(Scope { active: Some(active), kind, rec, before })
 }
 
-fn close(m: &PathManager, host: &mut dyn PathHost) {
-    let Some(mut s) = write_world(|world| world.path_scopes.pop()) else { return };
-    if !s.on {
-        return;
-    }
+fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
+    // As with the old stack pop, callbacks resolving the results can
+    // initiate a new outer operation.
+    drop(s.active.take());
     let after = entries(m);
     let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
     if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
@@ -189,20 +190,11 @@ fn close(m: &PathManager, host: &mut dyn PathHost) {
         }
         s.rec.commit();
     }
-    for e in &s.before {
-        if e.request != 0 {
-            request::dereference(e.request);
-        }
-    }
 }
 
-/// The scope of the manager's call `c` with its inputs; false (no scope opened, none to close) for a call the
-/// record does not cover.
-pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) -> bool {
+/// Begin the outer call's record before yielding to its implementation.
+pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) -> Option<Scope> {
     use PathCall as C;
-    if !host.recording() {
-        return false;
-    }
     let kind = match c {
         C::Update => KIND_UPDATE,
         C::Reset => KIND_RESET,
@@ -217,16 +209,14 @@ pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) 
         C::PathGoal { .. } => KIND_GET_PATH_GOAL,
         C::RequestPath { .. } => KIND_PATH,
         C::RequestUnitPath { .. } => KIND_UNIT_PATH,
-        _ => return false,
+        _ => return None,
     };
-    if !open(m, kind) {
-        return true;
-    }
+    let mut scope = open(m, &host.recording, kind)?;
     let tile = |r: &mut Record, t: (i32, i32)| {
         r.i32(t.0);
         r.i32(t.1);
     };
-    let mut rec = write_world(|world| std::mem::take(&mut world.path_scopes.last_mut().expect("open").rec));
+    let rec = &mut scope.rec;
     match *c {
         C::RequestPendingPaths => {
             rec.u32(m.pending.len() as u32);
@@ -246,17 +236,17 @@ pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) 
             rec.u32(unit_id(unit));
             rec.u32(u32::from(auto_paths));
         }
-        C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => write_request(&mut rec, request),
+        C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => write_request(rec, request),
         C::CompletePath { unit } => {
             let id = unit_id(unit);
             rec.u32(id);
-            write_unit(&mut rec, host, id);
+            write_unit(rec, host, id);
         }
         C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id(unit)),
         C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
             rec.u32(player as u32);
-            tile(&mut rec, from);
-            tile(&mut rec, to);
+            tile(rec, from);
+            tile(rec, to);
             rec.i32(i64::from(flags.player) as i32);
             for b in flags.flags {
                 rec.u32(u32::from(b));
@@ -269,61 +259,52 @@ pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) 
         C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
             let id = unit_id(unit);
             rec.u32(id);
-            tile(&mut rec, from);
-            tile(&mut rec, to);
+            tile(rec, from);
+            tile(rec, to);
             rec.u32(u32::from(unlimited));
             rec.i32(revs as i32);
             rec.u32(u32::from(graph));
             rec.u32(u32::from(modifier != 0));
             rec.u32(u32::from(arg8));
-            write_unit(&mut rec, host, id);
+            write_unit(rec, host, id);
         }
         _ => {}
     }
-    write_world(|world| world.path_scopes.last_mut().expect("open").rec = rec);
-    true
+    Some(scope)
 }
 
-/// The end of the scope `open_call` opened: the call's results, then the queues.
-pub(crate) fn close_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall, reply: &PathReply) {
+pub(crate) fn close_call(mut scope: Scope, m: &PathManager, host: &mut dyn PathHost, c: &PathCall, reply: &PathReply) {
+    let r = &mut scope.rec;
     match (c, *reply) {
-        (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => {
-            with_top(|r| r.u32(u32::from(f)))
-        }
-        (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => with_top(|r| {
+        (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
+        (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
             let (x, y) = goal.unwrap_or((0, 0));
             r.u32(u32::from(goal.is_none()));
             r.i32(x);
             r.i32(y);
-        }),
-        (PathCall::RequestPath { .. }, PathReply::Request(request)) if top_on() => {
-            let mut rec = write_world(|world| std::mem::take(&mut world.path_scopes.last_mut().expect("open").rec));
-            write_request(&mut rec, request);
-            write_world(|world| world.path_scopes.last_mut().expect("open").rec = rec);
         }
+        (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(r, request),
         _ => {}
     }
-    close(m, host);
+    close(scope, m, host);
 }
 
-/// A nested bounded search opens a suppressed scope, which still needs
-/// closing. A disabled session or unavailable manager opens none.
+/// Keep the scope local while the manager remains available to callbacks.
 #[cfg(not(test))]
-pub(super) fn bounded<R>(host: &mut dyn PathHost, kind: u32, search: impl FnOnce(&mut dyn PathHost, bool) -> R) -> R {
-    let Some(capture) = host.recording().then(|| with_manager(|m, _| open(m, kind))).flatten() else {
-        return search(host, false);
+pub(super) fn bounded<R>(
+    host: &mut PathServices,
+    kind: u32,
+    search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
+) -> R {
+    if !host.recording.active() {
+        return search(host, None);
+    }
+    let Some(mut scope) = with_manager(|m, _| open(m, &host.recording, kind)).flatten() else {
+        return search(host, None);
     };
-    let result = search(host, capture);
-    with_manager(|m, host| close(m, host));
+    let result = search(host, Some(&mut scope.rec));
+    with_manager(|m, host| close(scope, m, host));
     result
-}
-
-pub(super) fn capture_words(words: &[u32]) {
-    with_top(|r| {
-        for &word in words {
-            r.u32(word);
-        }
-    });
 }
 
 #[cfg(test)]
@@ -344,20 +325,30 @@ mod tests {
     }
 
     #[test]
-    fn a_scope_without_the_capture_records_nothing_and_nests() {
+    fn manager_callbacks_are_suppressed_only_for_their_own_recording() {
+        use crate::app::capture::{
+            record_bytes,
+            tests::{recorded, recorded_as},
+        };
         let m = PathManager::default();
-        let mut host = PathServices { recording: Default::default(), closest_tile: |_, _| unreachable!() };
-        assert!(!open(&m, KIND_UPDATE));
-        assert!(!open(&m, KIND_RESET), "an inner scope is off");
-        assert!(!top_on());
-        capture_words(&[1]);
-        close(&m, &mut host);
-        close(&m, &mut host);
-        assert!(read_world(|world| world.path_scopes.is_empty()));
-        assert!(!open_call(&m, &mut host, &PathCall::Clear), "Clear has no record");
-        open(&m, 3);
-        assert!(!open_call(&m, &mut host, &PathCall::ApplyRunning), "the loaded game's put back opens none");
-        assert_eq!(read_world(|world| world.path_scopes.len()), 1, "and leaves the C++ scope open");
-        close(&m, &mut host);
+        let mut inner = Vec::new();
+        let bytes = recorded(|owner| {
+            let mut services = PathServices { recording: owner.clone(), closest_tile: |_, _| unreachable!() };
+            assert!(open_call(&m, &mut services, &PathCall::Clear).is_none());
+            let scope = open_call(&m, &mut services, &PathCall::Reset).unwrap();
+            assert!(open_call(&m, &mut services, &PathCall::Reset).is_none());
+            inner = recorded_as("path", |other| {
+                let mut nested = PathServices { recording: other.clone(), closest_tile: |_, _| unreachable!() };
+                let own = open_call(&m, &mut nested, &PathCall::Reset).unwrap();
+                close_call(own, &m, &mut nested, &PathCall::Reset, &PathReply::Done);
+            });
+            assert!(open(&m, owner, KIND_UPDATE).is_none());
+            close_call(scope, &m, &mut services, &PathCall::Reset, &PathReply::Done);
+            drop(open(&m, owner, 3).unwrap());
+            assert!(open(&m, owner, 4).is_some());
+        });
+        let payload = [KIND_RESET, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        assert_eq!(bytes, record_bytes(TAG, &payload));
+        assert_eq!(inner, bytes);
     }
 }
