@@ -309,11 +309,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
-        crate::units::player_lists::with_player_town(
-            crate::units::player_units::Roster::Slot(player as usize),
-            town as u32 as usize,
-            |t| (t.hull_center.x, t.hull_center.y),
-        )
+        crate::scenario::world_views::read_world(|w| {
+            let t =
+                crate::units::player_lists::town_area_in(w, self.scene.player(player as usize)?, town as u32 as usize)?;
+            Some((t.hull_center.x, t.hull_center.y))
+        })
         .unwrap_or_default()
     }
 
@@ -489,7 +489,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 .map(|[x, y]| (x, y))
                 .collect();
         }
-        crate::scenario::object_reads::tiles(op)
+        crate::scenario::object_reads::tiles(self.scene, op)
     }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         crate::scenario::entry::area_state(index)
