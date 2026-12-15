@@ -327,10 +327,10 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
     fn keep_strongest(&mut self, unit: u64) {
         use crate::units::cu_records::{Change, Field};
-        let kept =
-            crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
-                .expect("live effect owner")
-                .replace_affecting();
+        let kept = crate::tech::area_effect::UnitEffectList::Affecting
+            .live(unit)
+            .expect("live effect owner")
+            .replace_affecting();
         crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
     }
     fn release_container(&mut self, unit: u64) {

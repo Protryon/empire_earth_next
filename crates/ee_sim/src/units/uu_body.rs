@@ -530,7 +530,6 @@ pub trait UbHost {
     /// Read the next list link and its complex unit together. Only handles leave the read.
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
     fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
-    fn mark_area_effects(&mut self, unit: u64);
     fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
     fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
@@ -983,7 +982,7 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
 /// has released the world. Saved games restore their unit health separately.
 pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
     if let Some(ratio) = h.raise_max_hp(upgrade, factor) {
-        each_complex_of(h, player, true, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
+        each_complex_of(h, player, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
     }
 }
 
@@ -994,21 +993,40 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
     }
 }
 
-/// `EEPlayer::SuggestRecomputeAllAreaEffects()`'s walk (was `EEForEachUnitOf(player, EEPSuggestRecomputeAllAreaEffects,
-/// false)`; units round 19): every complex unit of the player has its area effects marked for recomputation.
-pub fn recompute_area_effects<H: UbHost + ?Sized>(h: &mut H, player: u64) {
-    each_complex_of(h, player, false, &mut |h, unit| {
-        h.mark_area_effects(unit);
-    });
+/// Mark the live roster only. No host callbacks run during this walk, so the
+/// same arena supplies the next link, complex part and effect table.
+pub fn recompute_area_effects(player: u64) {
+    use super::player::PlayerQuery;
+    if player != 0 {
+        GeneratedEffects.query(player);
+    }
+}
+
+pub(crate) struct GeneratedEffects;
+impl super::player::PlayerQuery for GeneratedEffects {
+    type Output = ();
+    fn read(self, world: &crate::World, player: u64) {
+        let Some(owner) = world.player_by_handle(player) else { return };
+        let units = world.units();
+        let mut current = units.get_by_handle(owner.objects.mFirstUnit.raw() as u64);
+        while let Some(unit) = current {
+            if let Some(part) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) {
+                for effect in part.complex.mAreaEffects.items() {
+                    world.shared.areas.mark_dirty(effect.raw());
+                }
+            }
+            current = unit.rts.mNext.and_then(|id| units.get(id));
+        }
+    }
 }
 
 fn complex_in(w: &crate::World, unit: u64) -> u64 {
     w.units().handle_of_opt(w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit))
 }
 
-/// Both functors' plain-unit operation is empty. Resolve the *following* link only
+/// The hit-point update also visits pending units. Resolve the following link only
 /// after the current complex-unit callback, which may have changed the list.
-fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, apply: &mut dyn FnMut(&mut H, u64)) {
+fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, apply: &mut dyn FnMut(&mut H, u64)) {
     if player == 0 {
         return;
     }
@@ -1019,14 +1037,12 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
         }
         previous = unit;
     }
-    if pending {
-        let mut index = 0;
-        while let Some(complex) = h.pending_complex(player, index) {
-            if complex != 0 {
-                apply(h, complex);
-            }
-            index += 1;
+    let mut index = 0;
+    while let Some(complex) = h.pending_complex(player, index) {
+        if complex != 0 {
+            apply(h, complex);
         }
+        index += 1;
     }
 }
 
@@ -1656,10 +1672,6 @@ pub mod game {
 
         fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
             crate::units::player_units::UnitQuery::Pending { player, index }.read(complex_in)
-        }
-
-        fn mark_area_effects(&mut self, unit: u64) {
-            crate::tech::area_records::AreaRecords::mark_generated_dirty(unit);
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
