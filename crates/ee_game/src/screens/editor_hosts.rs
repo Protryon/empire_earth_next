@@ -204,10 +204,6 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
         EE_SCREENS_SEETX_GRAPHIC => {
             call.found(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
         }
-        EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
-            let id = ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32);
-            call.found(crate::gamecpp::records::uc_at(id as usize) as usize);
-        }
         _ => return seetx_set(op, i).unwrap_or(0),
     }
     0
