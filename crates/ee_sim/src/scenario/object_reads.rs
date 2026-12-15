@@ -93,11 +93,11 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
             list
         }
         TileQuery::Town(a, b) => {
+            let Some(player) = scene.player(a as usize) else { return Vec::new() };
             let points = scene
                 .owner()
                 .inspect(|w| {
-                    let area =
-                        crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
+                    let area = crate::units::player_lists::town_area_in(w, player, b as u32 as usize)?;
                     Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
                 })
                 .unwrap_or_default();
