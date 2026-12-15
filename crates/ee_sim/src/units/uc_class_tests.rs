@@ -36,18 +36,13 @@ fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
     for i in 0..3 {
         set(&mut r, offset_of!(D, mAttributes) + i * 4, i as i32 + 1);
     }
-    let input = r.fill_input(
-        true,
-        Some(77),
-        Some(9),
-        |tech| {
-            assert!(tech <= 2);
-            tech == 2
-        },
-        66,
-    );
+    let input = r.fill_input(true, Some(77), Some(9), |tech| {
+        assert!(tech <= 2);
+        tech == 2
+    });
     assert!(input.has_tech_node && input.has_animal && input.has_calamity_powers);
-    assert_eq!((input.animal_id, input.tech_epoch, input.ai_script), (77, 9, 66));
+    assert_eq!((input.animal_id, input.tech_epoch), (77, 9));
+    assert!(!input.has_patrol_action);
 }
 
 #[test]
