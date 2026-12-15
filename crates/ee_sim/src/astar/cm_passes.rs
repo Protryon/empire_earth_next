@@ -605,9 +605,9 @@ impl Cm {
 // ---- the path sectors and sub sectors
 
 /// `ComputeCenterPoint(true)` of a sub sector's tiles (`U2DComputeCenterPoint`).
-fn center_point(s: u64) -> EeHullPoint {
+fn center_point(tiles: &crate::astar::ffi::EeSparseArray) -> EeHullPoint {
     let mut points: Vec<EePoint> = Vec::new();
-    objects::with_sub(s, |_, tiles| tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points));
+    tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
     let n = points.len() as i32;
     let mut center = EeHullPoint::default();
     if points.is_empty() {
@@ -714,24 +714,24 @@ impl Cm {
         let last = self.rec().last_sub_sector_id as usize;
         self.resize(EeAStarCmTable::PathSubSectors, last + 1);
         for (&sid, &s) in &subs {
-            let loc = center_point(s);
-            let path_area_id = objects::with_sub(s, |sr, _| {
-                sr.location = loc;
-                sr.path_area_id
+            let (loc, path_area_id) = objects::with_sub(s, |sr, tiles| {
+                sr.location = center_point(tiles);
+                (sr.location, sr.path_area_id)
             })
-            .unwrap_or(0);
+            .unwrap_or_default();
             self.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
             let a = self.at(EeAStarCmTable::PathAreas, path_area_id as usize);
-            if a != 0 {
-                let sector = self.rec().sector_at(loc.x, loc.y);
-                if sector != 0 {
-                    if let (Some(sec_id), Some(area_id)) =
-                        (objects::with_sector(sector, |sr| sr.id), objects::with_path_area(a, |ar| ar.id))
-                    {
-                        objects::with_path_area(a, |ar| ar.add_sector_id(sec_id));
-                        objects::with_sector(sector, |sr| sr.add_path_area_id(area_id));
-                    }
-                }
+            if a == 0 {
+                continue;
+            }
+            let sector = self.rec().sector_at(loc.x, loc.y);
+            let Some(sec_id) = objects::with_sector(sector, |sr| sr.id) else { continue };
+            let area_id = objects::with_path_area(a, |ar| {
+                ar.add_sector_id(sec_id);
+                ar.id
+            });
+            if let Some(id) = area_id {
+                objects::with_sector(sector, |sr| sr.add_path_area_id(id));
             }
         }
         self.link_sub_sector_grid(&fill);
@@ -1339,17 +1339,18 @@ pub fn rebuild(map: u64) -> bool {
     fill.init(p.size, p.size);
     let mut row = Vec::new();
     for &id in tiles.keys() {
-        // the C++'s `theSector`: the loops' bounds are read from it at every test, and a fill makes it the filled
-        // tile's sector
-        let mut s = cm.at(EeAStarCmTable::PathSectors, id as usize);
-        let mut x = objects::with_sector(s, |sec| sec.bounds.right).unwrap_or(0);
-        while x >= objects::with_sector(s, |sec| sec.bounds.left).unwrap_or(0) {
+        // A fill can switch the active sector. Its immutable rectangle
+        // governs both subsequent loop tests until the next switch.
+        let mut bounds = sector_rect(cm.at(EeAStarCmTable::PathSectors, id as usize));
+        let mut x = bounds.right;
+        while x >= bounds.left {
             p.row(x as i32, &mut row);
-            let mut y = objects::with_sector(s, |sec| sec.bounds.bottom).unwrap_or(0);
-            while y >= objects::with_sector(s, |sec| sec.bounds.top).unwrap_or(0) {
+            let mut y = bounds.bottom;
+            while y >= bounds.top {
                 if fill.id(x as i32, y as i32) == 0 && row.get(y as usize).is_some_and(Option::is_some) {
-                    s = cm.rec().sector_at(x, y);
-                    fill.state().sector.sector_bounds = sector_rect(s);
+                    let s = cm.rec().sector_at(x, y);
+                    bounds = sector_rect(s);
+                    fill.state().sector.sector_bounds = bounds;
                     fill.run(x as i32, y as i32, p.size, p.size);
                     cm.sub_sector_create(&mut fill, s, &mut new_subs);
                 }
@@ -1363,9 +1364,8 @@ pub fn rebuild(map: u64) -> bool {
         cm.resize(EeAStarCmTable::PathSubSectors, last + 1);
     }
     for (&sid, &s) in &new_subs {
-        let loc = center_point(s);
-        objects::with_sub(s, |sr, _| {
-            sr.location = loc;
+        objects::with_sub(s, |sr, tiles| {
+            sr.location = center_point(tiles);
             sr.is_stale = true;
         });
         cm.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
@@ -1385,7 +1385,8 @@ pub fn rebuild(map: u64) -> bool {
         })
         .unwrap_or_default();
         let a = cm.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, loc.x, loc.y);
-        if let Some(area_id) = objects::with_path_area(a, |ar| ar.id) {
+        let area_id = objects::with_path_area(a, |ar| ar.id);
+        if let Some(area_id) = area_id {
             let sector = cm.rec().sector_at(loc.x, loc.y);
             if let Some(sec_id) = objects::with_sector(sector, |sr| {
                 sr.add_path_area_id(area_id);
@@ -1393,9 +1394,13 @@ pub fn rebuild(map: u64) -> bool {
             }) {
                 objects::with_path_area(a, |ar| ar.add_sector_id(sec_id));
             }
-            objects::with_sub(s, |sr, _| sr.path_area_id = area_id);
         }
-        objects::with_sub(s, |sr, _| sr.is_stale = false);
+        objects::with_sub(s, |sr, _| {
+            if let Some(id) = area_id {
+                sr.path_area_id = id;
+            }
+            sr.is_stale = false;
+        });
     }
     let rec = cm.rec_mut();
     rec.state = 0;
@@ -1438,6 +1443,14 @@ impl Cm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subsector_center_breaks_distance_ties_in_sparse_column_order() {
+        let mut tiles = crate::astar::ffi::EeSparseArray::default();
+        assert_eq!(center_point(&tiles), EeHullPoint::default());
+        tiles.set.create(&[EePoint { x: 2, y: 1 }, EePoint { x: 4, y: 1 }]);
+        assert_eq!(center_point(&tiles), EeHullPoint::new(4, 1));
+    }
 
     #[test]
     fn filled_areas_keep_id_order_for_serials_and_continent_lists() {
