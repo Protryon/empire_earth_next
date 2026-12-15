@@ -566,17 +566,26 @@ impl EeUnitsPlayerEventList {
 /// Runs `body` on player `p`'s event list taken out of the World: the body runs host calls that take the World
 /// themselves, so the list cannot stay borrowed from it. The World keeps a placeholder meanwhile; an add on `p` made
 /// during the body (a host call's) is queued on it and made once the list is back, so none is lost. None for no
-/// such player, or when `p`'s list is already out (a nested list operation, which the original never made).
-fn with_list_out<R>(p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList) -> R) -> Option<R> {
-    let mut list = crate::units::player::with_player_mut(p, |pl| {
-        if pl.events.deferred.is_some() || pl.events.alerts.is_none() {
-            return None;
+/// such player or no list. Only an add succeeds while the list is already out.
+fn with_list_out(p: u64, add: Option<DeferredAdd>, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
+    // Check for reentry and take the list in one borrow. A missing list is distinct
+    // from a successful deferred add, for which the caller must not process it again.
+    enum Access {
+        Queued,
+        Owned(EeUnitsPlayerEventList),
+    }
+    let access = crate::units::player::with_player_mut(p, |pl| {
+        if let Some(queue) = pl.events.deferred.as_mut() {
+            queue.push(add?);
+            return Some(Access::Queued);
         }
+        pl.events.alerts.as_ref()?;
         let list = std::mem::take(&mut pl.events);
         pl.events.deferred = Some(Vec::new());
-        Some(list)
+        Some(Access::Owned(list))
     })??;
-    let r = body(&mut list);
+    let Access::Owned(mut list) = access else { return Some(()) };
+    body(&mut list);
     let deferred = crate::units::player::with_player_mut(p, |pl| {
         let deferred = pl.events.deferred.take();
         pl.events = list;
@@ -587,42 +596,31 @@ fn with_list_out<R>(p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList) -> R)
     for add in deferred {
         add_event(p, add);
     }
-    Some(r)
+    Some(())
 }
 
-/// An add on player `p`'s list: made now, or queued when the list is out of the World ([`with_list_out`]).
 fn add_event(p: u64, add: DeferredAdd) -> Option<()> {
-    let queued = crate::units::player::with_player_mut(p, |pl| match pl.events.deferred.as_mut() {
-        Some(queue) => {
-            queue.push(add);
-            true
-        }
-        None => false,
-    })?;
-    if queued {
-        return Some(());
-    }
     let DeferredAdd { tile, from, kind, player, text, force } = add;
-    with_list_out(p, |list| list.process(player, |events, h| events.add(h, tile, from, kind, text, force)))
+    with_list_out(p, Some(add), |list| list.process(player, |events, h| events.add(h, tile, from, kind, text, force)))
 }
 
 pub(crate) fn clear(p: u64, owned: bool) -> Option<()> {
-    with_list_out(p, |list| list.process(if owned { p } else { 0 }, |events, h| events.clear(h)))
+    with_list_out(p, None, |list| list.process(if owned { p } else { 0 }, |events, h| events.clear(h)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn show(p: u64, show: bool) {
-    with_list_out(p, |list| list.process(p, |events, h| events.show(h, show)));
+    with_list_out(p, None, |list| list.process(p, |events, h| events.show(h, show)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn repair(p: u64) {
-    with_list_out(p, |list| list.process(p, |events, h| events.repair(h)));
+    with_list_out(p, None, |list| list.process(p, |events, h| events.repair(h)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn tick(p: u64, elapsed: f32) {
-    with_list_out(p, |list| list.process(p, |events, h| events.tick(h, elapsed)));
+    with_list_out(p, None, |list| list.process(p, |events, h| events.tick(h, elapsed)));
 }
 
 /// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;

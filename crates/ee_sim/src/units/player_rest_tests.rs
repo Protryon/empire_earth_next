@@ -200,18 +200,22 @@ impl RestHost for World {
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
-    fn finish_goal(&mut self, unit: u64) -> u64 {
+    fn finish_goal(&mut self, _: u64, unit: u64) -> GoalFinish {
         self.observe(Detached, unit, 0, 0);
         if self.detached {
             self.observe(SetDetached, unit, 0, 0);
         }
         self.observe(Goals0Size, unit, 0, 0);
         if self.goals > 1 {
-            return 0;
+            return GoalFinish::Done;
         }
         self.observe(BuildQueueSize, unit, 0, 0);
         self.observe(ActiveGroup, unit, 0, 0);
-        self.active_group
+        if self.active_group == 0 {
+            GoalFinish::Done
+        } else {
+            GoalFinish::Leave(self.active_group)
+        }
     }
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
@@ -226,16 +230,21 @@ impl RestHost for World {
     fn refresh_town(&mut self, town: u64) {
         self.observe(TownRefresh, town, 0, 0);
     }
-    fn game_time(&mut self) -> u32 {
-        self.observe(GameTime, 0, 0, 0);
-        self.game_time
+    fn change_wonders(&mut self, player: u64, change: WonderChange) {
+        for wonder in self.list_all(player, PlayerList::Wonders) {
+            let time = match change {
+                WonderChange::Restart => {
+                    self.observe(GameTime, 0, 0, 0);
+                    self.game_time
+                }
+                WonderChange::Delay(amount) => self.wonder_start(wonder).wrapping_add(amount as u32),
+            };
+            self.observe(SetCloaked, wonder, time as i64, 0);
+        }
     }
     fn wonder_start(&mut self, wonder: u64) -> u32 {
         self.observe(Cloaked, wonder, 0, 0);
         self.wonder_start
-    }
-    fn set_wonder_start(&mut self, wonder: u64, time: u32) {
-        self.observe(SetCloaked, wonder, time as i64, 0);
     }
     fn remove_from_tile(&mut self, unit: u64) {
         self.observe(RemoveFromTile, unit, 0, 0);
@@ -487,7 +496,7 @@ fn lists_and_groups() {
     unit_removed(&mut w, 9);
     assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);
     let mut w = World { detached: true, goals: 1, active_group: 40, ..Default::default() };
-    unit_goal_done(&mut w, 9);
+    unit_goal_done(&mut w, 1, 9);
     assert!(w.calls.contains(&(SetDetached, 9, 0, 0)));
     assert!(w.calls.contains(&(GroupRemove, 40, 9, 0)));
 }
@@ -500,6 +509,35 @@ fn class_media_load_and_unload() {
     unload_all_class_media(&mut w, 1);
     assert!(w.list.is_empty());
     assert!(w.calls.contains(&(ClassUnloadMedia, 0, 2, 0)));
+}
+
+#[test]
+fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
+    let mut w = crate::World::new();
+    let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    let c = &mut w.units_mut().get_mut(id).unwrap().complex;
+    c.mIsCloakable = true;
+    c.mIsCloaked = true;
+    c.mCamouflageTimer = 73;
+    c.mU32C = 88;
+    camouflage_timer(w.units_mut(), unit, Some(0));
+    let c = &w.units().get(id).unwrap().complex;
+    assert_eq!((c.mIsCloakable, c.mIsCloaked, c.mCamouflageTimer, c.mU32C), (true, true, 0, 88));
+    camouflage_timer(w.units_mut(), unit, None);
+    let c = &w.units().get(id).unwrap().complex;
+    assert_eq!((c.mIsCloakable, c.mIsCloaked, c.mCamouflageTimer, c.mU32C), (false, false, 0, 0));
+}
+
+#[test]
+fn delay_visits_repeated_wonders_and_wraps_time() {
+    let mut world = crate::World::new();
+    let (id, wonder) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    let mut p = Box::new(crate::world::Player::new());
+    p.lists = Some(Box::default());
+    p.lists.as_mut().unwrap()[PlayerList::Wonders].extend([wonder, 0, wonder]);
+    let player = world.register_unplaced_player(p);
+    WonderChange::Delay(-1).update(&mut world, player);
+    assert_eq!(world.units().get(id).unwrap().complex.mCloaked, u32::MAX - 1);
 }
 
 #[test]

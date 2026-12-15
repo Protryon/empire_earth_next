@@ -14,6 +14,8 @@
 
 use crate::app::teams_ffi::TeamChange;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: u64 = 5;

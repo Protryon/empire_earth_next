@@ -1125,28 +1125,33 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         self.answer("has_camouflage") != 0
     }
-    fn camouflage_set(&mut self, _player: u64) -> u64 {
+    fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body camouflage_set 0x0 0 0".to_owned());
-        self.answer("camouflage_set") as u64
-    }
-    fn camouflage_target(&mut self, _: u64, _: u64, unit: u64, on: bool) -> Option<u64> {
-        let complex = self.complex_of(unit);
-        if complex == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
-            return None;
+        if self.answer("camouflage_set") == 0 {
+            return;
         }
-        Some(complex)
-    }
-    fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
-        self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
-    }
-    fn cloakable_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
-    }
-    fn cloaked_off(&mut self, unit: u64) {
-        self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
-    }
-    fn clear_u32c(&mut self, unit: u64) {
-        self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+        let mut previous = 0;
+        loop {
+            previous = self.next_player_unit(player, previous);
+            if previous == 0 {
+                break;
+            }
+            let unit = self.complex_of(previous);
+            if unit == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
+                continue;
+            }
+            let timer = if on {
+                self.world_long(crate::units::player_body::WORLD_CAMOUFLAGE_TIMING) as u32
+            } else {
+                self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
+                self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
+                0
+            };
+            self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
+            if !on {
+                self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+            }
+        }
     }
     fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
         self.log.push(format!("body tile_x {:#x} 0 0", unit));
