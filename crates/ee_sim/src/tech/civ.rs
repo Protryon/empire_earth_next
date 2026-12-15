@@ -567,6 +567,12 @@ impl CivTables {
         Some(((category as u32) << LEVEL_BITS) | (attribute.level as u32 & LEVEL_MASK))
     }
 
+    /// Match an encoded display name using the file checksum's character count.
+    pub fn match_file(&self, file: &[u8], name: &[u8], characters: u32, upgrades: &[u32]) -> (bool, i32) {
+        let chars = if name.is_empty() { Vec::new() } else { character_bytes(name, characters) };
+        self.matches_premade(file, &chars, upgrades)
+    }
+
     /// `MatchesPremadeCivilization`: the premade civilization of a file (its name id, 0 when the file is none), and
     /// whether the checksum (the name's characters' first bytes, the legacy ids, their count) matches it.
     /// `name_characters`: the name's characters' first bytes as the C++ `UWideString::operator[]` reads them.
@@ -753,7 +759,7 @@ impl LevelEffect {
 pub struct UpgradePlan {
     pub(super) index: u32,
     pub(super) targets: Option<UpgradeTargets>,
-    pub capture: Option<super::capture_rec::CivilizationCapture>,
+    pub capture: Option<super::capture_rec::CivilizationFiles>,
 }
 
 impl UpgradePlan {
@@ -772,7 +778,11 @@ impl UpgradePlan {
             Self {
                 index: upgrade & LEVEL_MASK,
                 targets,
-                capture: super::capture_rec::CivilizationCapture::begin(world),
+                capture: world
+                    .shared
+                    .recording
+                    .active()
+                    .then(|| super::capture_rec::CivilizationFiles::from_world(world)),
             }
         })
     }
@@ -829,8 +839,7 @@ pub fn ee_tech_civ_matches_premade(
     upgrades: &[EeTechCivUpgrade],
     name_id: &mut i32,
 ) -> bool {
-    let characters = if name.is_empty() { Vec::new() } else { character_bytes(name, characters) };
-    let (matches, id) = catalog().matches_premade(file, &characters, upgrades);
+    let (matches, id) = catalog().match_file(file, name, characters, upgrades);
     *name_id = id;
     matches
 }

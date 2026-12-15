@@ -303,20 +303,17 @@ pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
 pub(crate) fn civl_capture(
     name: EeScreensShimText,
     user: bool,
-    result: i64,
+    result: i32,
     out_name: usize,
-    upgrades: EeScreensShimText,
+    upgrades: &[u32],
+    owner: &ee_sim::app::capture::Recording,
 ) {
+    if !owner.active() {
+        return;
+    }
     let civ_name = if out_name == 0 { Vec::new() } else { crate::gamecpp::wstr::bytes(out_name) };
-    crate::screens::civ_capture::load(
-        &mut Ffi,
-        raw_bytes(&name),
-        user,
-        result as i32,
-        &civ_name,
-        &upgrades_of(raw_bytes(&upgrades)),
-        &mut ee_sim::app::capture::commit,
-    )
+    let payload = super::civ_capture::load(&mut Ffi, raw_bytes(&name), user, result, &civ_name, upgrades);
+    owner.commit(u32::from_le_bytes(*b"CVLD"), &payload);
 }
 
 /// A shim text's bytes.
@@ -354,7 +351,8 @@ pub(crate) fn pdcs_upgrades_clear() {
 pub(crate) fn pdcs_load(file: EeScreensShimText) -> u32 {
     let mut list = std::mem::take(&mut *pdcs_upgrades());
     let name = crate::screens::str_direct::pdcs_name_at();
-    let result = load_civilization(&mut Ffi, raw_bytes(&file), false, name, &mut list);
+    let result =
+        load_civilization(&mut Ffi, super::civ_host::Host::default().files(), raw_bytes(&file), false, name, &mut list);
     *pdcs_upgrades() = list;
     result as u32
 }
@@ -375,7 +373,7 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
 
 /// `EELoadCivilization(*ctx->mFile, EEGetCivilizationDirectory(user), ctx->mName, ctx->mUpgrades)`.
 pub(crate) fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 {
-    load_civilization(&mut Ffi, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
+    load_civilization(&mut Ffi, &ctx.files, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's

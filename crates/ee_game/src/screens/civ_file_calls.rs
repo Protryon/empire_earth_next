@@ -9,6 +9,7 @@ use crate::screens::game_cpp::Cpp;
 /// One application of a civilization file. The load owns the name and upgrades,
 /// and lends them to each synchronous host call.
 pub(crate) struct CivFileContext {
+    pub files: ee_sim::tech::capture_rec::CivilizationFiles,
     pub player: usize,
     pub name: WStr,
     pub upgrades: Vec<u32>,
@@ -16,8 +17,8 @@ pub(crate) struct CivFileContext {
 }
 
 impl CivFileContext {
-    pub(crate) fn new(player: usize, file: &[u8]) -> Self {
-        Self { player, name: WStr::new(), upgrades: Vec::new(), file: file.to_vec() }
+    pub(crate) fn new(player: usize, file: &[u8], files: ee_sim::tech::capture_rec::CivilizationFiles) -> Self {
+        Self { files, player, name: WStr::new(), upgrades: Vec::new(), file: file.to_vec() }
     }
 }
 
@@ -72,7 +73,11 @@ mod tests {
 
     #[test]
     fn state_owns_the_loaded_name_and_upgrades_after_the_context_drops() {
-        let mut ctx = CivFileContext::new(7, b"Rome.civ");
+        let mut ctx = CivFileContext::new(
+            7,
+            b"Rome.civ",
+            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
+        );
         assert_eq!(ctx.file, b"Rome.civ");
         crate::gamecpp::wstr::assign(ctx.name.0, b"Rome");
         ctx.upgrades = vec![0x20003, 0x30001];
@@ -85,7 +90,11 @@ mod tests {
     #[test]
     fn a_free_buy_raises_the_maximum_by_the_cost() {
         let mut fake = Fake::default();
-        let mut ctx = CivFileContext::new(7, b"Rome.civ");
+        let mut ctx = CivFileContext::new(
+            7,
+            b"Rome.civ",
+            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
+        );
         fake.answer("civf_civ_cost", &[30]).answer("civf_civ_max_points", &[100]);
         Application { c: &mut fake, ctx: &mut ctx }.buy_free(0x20003);
         assert_eq!(
@@ -98,7 +107,11 @@ mod tests {
     #[test]
     fn the_load_and_the_reset_are_the_contexts() {
         let mut fake = Fake::default();
-        let mut ctx = CivFileContext::new(7, b"Rome.civ");
+        let mut ctx = CivFileContext::new(
+            7,
+            b"Rome.civ",
+            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
+        );
         fake.answer("civf_load", &[3]);
         let mut app = Application { c: &mut fake, ctx: &mut ctx };
         assert_eq!(app.load(true), 3);

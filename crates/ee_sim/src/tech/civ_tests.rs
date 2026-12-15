@@ -852,9 +852,10 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
         ..Default::default()
     }];
     with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
+    let tables = catalog();
     // the game's file: the premade name's string, then the reset and the buys
     let mut h = files(vec![(0, vec![3, 4])]);
-    assert_eq!(apply_file(&mut h, b"Rome"), 0);
+    assert_eq!(apply_file(&mut h, b"Rome", &tables), 0);
     assert_eq!(
         h.log,
         vec![
@@ -870,16 +871,16 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     );
     // the user's file after the game's failed (what the first load read is kept)
     let mut h = files(vec![(5, vec![9]), (0, vec![3])]);
-    assert_eq!(apply_file(&mut h, b"Mine"), 0);
+    assert_eq!(apply_file(&mut h, b"Mine", &tables), 0);
     assert_eq!(h.log[1], Step::Load(true));
     assert!(h.log.ends_with(&[Step::Buy(9), Step::Buy(3), Step::Finish]));
     // neither: nothing changes
     let mut h = files(vec![(5, vec![]), (6, vec![])]);
-    assert_eq!(apply_file(&mut h, b"None"), 6);
+    assert_eq!(apply_file(&mut h, b"None", &tables), 6);
     assert_eq!(h.log.len(), 2);
     // a game file that is not premade: no string
     let mut h = files(vec![(0, vec![])]);
-    apply_file(&mut h, b"Other");
+    apply_file(&mut h, b"Other", &tables);
     assert!(!h.log.iter().any(|l| matches!(l, Step::Name(_))));
 }
 

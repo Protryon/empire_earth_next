@@ -145,7 +145,20 @@ impl ShimArg for &mut CursorRead<'_> {}
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
-plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeScreensShimText<'_>);
+plain_args!(
+    u8,
+    u32,
+    i32,
+    u64,
+    i64,
+    usize,
+    isize,
+    f32,
+    bool,
+    EeScreensShimText<'_>,
+    &[u32],
+    &ee_sim::app::capture::Recording
+);
 
 impl ShimArg for &mut Vec<u8> {
     #[cfg(test)]
@@ -1992,10 +2005,6 @@ shims! {
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
     fn ug_custom_civs() -> bool = uit_direct::ug_custom_civs;
-    // EEAEManager.cpp's Load and running state (area_effect_running.rs)
-    // EEAreaEffectTemplate.cpp's (area_effect_lists.rs)
-    // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
-    fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
@@ -2039,7 +2048,7 @@ shims! {
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
     fn civl_close(spec: usize) = civ_direct2::civl_close;
     fn civl_delete(spec: usize) = civ_direct2::civl_delete;
-    fn civl_capture(name: EeScreensShimText, user: bool, result: i64, out_name: usize, upgrades: EeScreensShimText) = civ_direct2::civl_capture;
+    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     // the settings form's display questions (display_modes.rs, UI lane round 12)
     fn disp_rasterizer_count() -> usize = es_direct::disp_rasterizer_count;
     fn disp_rasterizer_index(r: usize) -> u64 = es_direct::disp_rasterizer_index;
