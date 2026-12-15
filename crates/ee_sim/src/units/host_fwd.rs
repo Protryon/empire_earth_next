@@ -573,11 +573,12 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
     });
     crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, amount);
     let traced = crate::units::player::with_player(player, |pl| {
-        (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())
+        (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session()))
+            .then(|| (pl.raw_id(), pl.ai_session().clone()))
     })
     .flatten();
-    if let Some(pid) = traced {
-        if crate::ai::personality::experiment(u64::from(pid), "deposits") {
+    if let Some((pid, session)) = traced {
+        if session.switches().experiment(u64::from(pid), "deposits") {
             let (b_id, b_cls, a_id, now) =
                 super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
                     let unit = target.unit();

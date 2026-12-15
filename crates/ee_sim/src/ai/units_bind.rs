@@ -2673,18 +2673,17 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
-fn test_spawn_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EE_AI_TEST_SPAWN").is_ok_and(|v| v.starts_with('1')))
-}
-
 /// TEST ONLY (EE_AI_TEST_SPAWN=1): `ai.test_town(player)` -> x, y of the player's first town centre or capitol
 /// (fog ignored); off: nil
 fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     let Some(g) = input.game() else { return 0 };
-    if !test_spawn_on() || !is_int(l, 1) || l.to_integer(1) < 0 || l.to_integer(1) as u64 >= g.world.num_players() {
+    if !g.me.player().ai_session().inputs().test_spawn
+        || !is_int(l, 1)
+        || l.to_integer(1) < 0
+        || l.to_integer(1) as u64 >= g.world.num_players()
+    {
         return 0;
     }
     let Some(p) = g.world.player(l.to_integer(1) as usize) else { return 0 };
@@ -3011,18 +3010,24 @@ pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
 pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
-    let Some((bytes, held, events, memory, trades)) = crate::cp::Owner::Player(me.0)
+    let Some((bytes, held, events, memory, trades, check)) = crate::cp::Owner::Player(me.0)
         .read(|world, player| {
             let s = player.computer()?.objects.units_state(world)?;
-            Some((s.save(), s.held.len(), s.events.len(), s.memory.len(), s.trades.len()))
+            Some((
+                s.save(),
+                s.held.len(),
+                s.events.len(),
+                s.memory.len(),
+                s.trades.len(),
+                player.ai_session().inputs().save_check,
+            ))
         })
         .flatten()
     else {
         return;
     };
     out.extend_from_slice(&bytes);
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
+    if !check {
         return;
     }
     let mut copy = UnitsState::default();
