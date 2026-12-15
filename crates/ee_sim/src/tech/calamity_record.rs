@@ -143,20 +143,23 @@ impl CastOrder {
     /// CALC records successful creation even if the subsequent Start failed.
     /// Start emits its own CALT and CALS records before CALC.
     pub fn execute(self) -> bool {
-        Self::execute_from(|_| self)
+        Self::execute_from(|_| Some(self))
     }
 
     /// Build projectile orders under the same borrow used to resolve IDs.
-    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Self) -> bool {
+    /// A failed chance roll produces no order and therefore no capture record.
+    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Option<Self>) -> bool {
         let Some(env) = crate::world::game_hooks::environment() else { return false };
         if !env.calamities.loaded() {
             return false;
         }
-        let (order, cast) = crate::scenario::world_views::read_world(|world| {
-            let order = order(world);
+        let Some((order, cast)) = crate::scenario::world_views::read_world(|world| {
+            let order = order(world)?;
             let cast = env.calamities.prepare(world, order);
-            (order, cast)
-        });
+            Some((order, cast))
+        }) else {
+            return false;
+        };
         let ok = cast.is_some();
         if let Some((row, cast)) = cast {
             row.start(cast);
