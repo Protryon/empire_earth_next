@@ -443,7 +443,7 @@ fn judge_move(t: &WorldRead, s: &mut OrderState) {
 
 /// The physics thread (DrainInput), under the world's write lock: `phase` 0 before the message executes, 1 after;
 /// `local`: the message came from the local player.
-pub fn message(msg: u64, kind_type: u64, local: bool, phase: i32) {
+pub fn message(t: &WorldRead, msg: u64, kind_type: u64, local: bool, phase: i32) {
     let mut s = order();
     if !s.armed || !local {
         return;
@@ -454,8 +454,6 @@ pub fn message(msg: u64, kind_type: u64, local: bool, phase: i32) {
         }
         return;
     }
-    // SAFETY: the world's write lock is held by the physics thread
-    let t = crate::gamecpp::records::world_read();
     let value = |k: i64, as_type: i64| Call::new(Op::MessageValue).h(msg).i(&[k, as_type]).run();
     if phase == 0 {
         s.before = true;
@@ -472,7 +470,7 @@ pub fn message(msg: u64, kind_type: u64, local: bool, phase: i32) {
             }
             _ => {}
         }
-        let target = if s.target >= 0 { unit_by_id(&t, s.target) } else { None };
+        let target = if s.target >= 0 { unit_by_id(t, s.target) } else { None };
         if s.kind == EE_FIXTURE_GATHER && target.is_some_and(|u| u.resource_amount() <= 0) {
             s.note = "no-resource".into();
         }
@@ -505,11 +503,11 @@ pub fn message(msg: u64, kind_type: u64, local: bool, phase: i32) {
         return;
     }
     match s.kind {
-        EE_FIXTURE_GATHER => judge_gather(&t, &mut s),
-        EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED => judge_repair(&t, &mut s),
-        EE_FIXTURE_PATROL => judge_patrol(&t, &mut s),
-        EE_FIXTURE_ATTACK_GROUND => judge_attack_ground(&t, &mut s),
-        _ => judge_move(&t, &mut s),
+        EE_FIXTURE_GATHER => judge_gather(t, &mut s),
+        EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED => judge_repair(t, &mut s),
+        EE_FIXTURE_PATROL => judge_patrol(t, &mut s),
+        EE_FIXTURE_ATTACK_GROUND => judge_attack_ground(t, &mut s),
+        _ => judge_move(t, &mut s),
     }
     s.route = 0; // never used after this
     s.armed = false;
