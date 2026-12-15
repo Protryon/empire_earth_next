@@ -109,14 +109,46 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
     crate::units::rec::with_unit_mut(unit, f);
 }
 
-impl GroupHost for GameGroups {
-    fn unit(&mut self, unit: u64) -> GroupUnit {
-        crate::world::game_hooks::with_world(|w| {
-            UnitView::from_world_handle(w, unit).map_or_else(GroupUnit::default, |v| unit_of(w, &v))
-        })
+impl go::GroupRecords for crate::World {
+    fn snapshot(&self, unit: u64) -> GroupUnit {
+        UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
-    fn next_validation(&mut self, pending: &[u64], start: usize) -> Option<(usize, go::Validation)> {
-        crate::world::game_hooks::with_world(|world| go::next_validation_in(world, pending, start))
+
+    fn next_validation(
+        &self,
+        _: &crate::world::group::Groups,
+        pending: &[u64],
+        start: usize,
+    ) -> Option<(usize, go::Validation)> {
+        go::next_validation_in(self, pending, start)
+    }
+
+    fn class_count(&self) -> u64 {
+        u64::from(self.unit_classes().len() as u32)
+    }
+
+    fn player_upgrades(&self, player: u64) -> &[u64] {
+        self.player_by_handle(player).map_or(&[], |p| p.objects.upgrades.as_slice())
+    }
+
+    fn current_selection(&self) -> Option<(u64, u64)> {
+        let p = WorldView::from_world(self)?.current_player()?;
+        Some((p.handle(), p.selected_group_handle()))
+    }
+
+    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64) {
+        let Some(upgrade) = self.upgrade(upgrade) else { return (0, 0, 0, 0) };
+        let f = &upgrade.fields;
+        let unit_type =
+            upgrade.class_id().and_then(|id| self.class(id)).map_or(0, |c| c.fields.mUnitType as u32 as i32 as i64);
+        (f.mFlightTime, f.mMaxHitPoints, f.mAreaEffectTemplates[0], unit_type)
+    }
+}
+
+impl GroupHost for GameGroups {
+    type Records = crate::World;
+    fn inspect<R>(&self, read: impl FnOnce(&crate::world::group::Groups, &Self::Records) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(world.groups(), world))
     }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
@@ -250,12 +282,6 @@ impl GroupHost for GameGroups {
         if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
             ui.saved_group(i64::from(index));
         }
-    }
-    fn current_selection(&mut self) -> Option<(u64, u64)> {
-        read(|t| {
-            let p = WorldView::global(t)?.current_player()?;
-            Some((p.handle(), p.selected_group_handle()))
-        })
     }
     fn player_group_slots(&mut self, player: u64) -> go::PlayerGroupSlots {
         crate::units::player::with_player(player, |pl| go::PlayerGroupSlots {
@@ -438,24 +464,6 @@ impl crate::units::selection::SelectionHost for GameGroups {
 }
 
 impl crate::units::selection::UpgradesHost for GameGroups {
-    fn class_count(&mut self) -> u64 {
-        u64::from(crate::world::unit_class::class_table_len() as u32)
-    }
-    fn upgrade(&mut self, player: u64, class: u64) -> u64 {
-        // GetUpgrade(class) (player_upgrades.rs: the vector read in place)
-        crate::units::player_upgrades::at(player, class as i64 as i32 as usize)
-    }
-    fn upgrade_values(&mut self, upgrade: u64) -> (i32, i32, i32, i64) {
-        // SAFETY: a live upgrade
-        read(|t| match crate::units::rec::stats_view(t, upgrade) {
-            Some(s) => {
-                let f = &s.upgrade().fields;
-                let unit_type = s.class().map_or(0, |c| c.unit_type() as u32 as i32 as i64);
-                (f.mFlightTime, f.mMaxHitPoints, f.mAreaEffectTemplates[0], unit_type)
-            }
-            None => (0, 0, 0, 0),
-        })
-    }
     fn init_upgrade(&mut self, upgrade: u64) {
         crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), upgrade);
     }

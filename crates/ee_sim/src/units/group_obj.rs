@@ -231,29 +231,38 @@ impl PlayerGroupSlots {
     }
 }
 
-/// Host operations used by the group bodies.
-pub trait GroupHost {
-    fn unit(&mut self, unit: u64) -> GroupUnit;
-    /// Stop at the next callback. When resuming a removal only the first
-    /// group's prefix has already been checked.
-    fn next_validation(&mut self, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
+/// Only immutable data can be inspected together. Release all records before
+/// changing membership, dispatching commands or refreshing an upgrade.
+pub trait GroupRecords {
+    fn snapshot(&self, unit: u64) -> GroupUnit;
+    fn class_count(&self) -> u64;
+    fn player_upgrades(&self, player: u64) -> &[u64];
+    fn current_selection(&self) -> Option<(u64, u64)>;
+    fn upgrade_values(&self, upgrade: u64) -> (i32, i32, i32, i64);
+    fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
-            let g = handle as G;
-            let (kind, player, slot) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.index));
-            let mut index = if offset == 0 { start } else { 0 };
-            while let Some(unit) = member_at(g, index) {
-                if !keep_member(kind, player, &self.unit(unit)) {
-                    return Some((offset, Validation::removal(kind, slot, (index, unit))));
+            let group = groups.get_raw(handle).expect("live group handle");
+            let first = if offset == 0 { start } else { 0 };
+            for (index, &unit) in group.units.iter().enumerate().skip(first) {
+                if !keep_member(group.kind, group.player, &self.snapshot(unit)) {
+                    return Some((offset, Validation::removal(group.kind, group.index, (index, unit))));
                 }
-                index += 1;
             }
-            if let Some(action) = with_group_ref(g, Validation::after_members) {
+            if let Some(action) = Validation::after_members(group) {
                 return Some((offset, action));
             }
         }
         None
     }
+}
 
+/// Host operations used by the group bodies.
+pub trait GroupHost {
+    type Records: GroupRecords;
+    fn inspect<R>(&self, read: impl FnOnce(&Groups, &Self::Records) -> R) -> R;
+    fn unit(&mut self, unit: u64) -> GroupUnit {
+        self.inspect(|_, records| records.snapshot(unit))
+    }
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// the unit's `mActiveGroup` pointer, stored (no reference counted)
@@ -303,10 +312,8 @@ pub trait GroupHost {
     /// `if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup(index)`
     fn post_saved_group(&mut self, index: i32);
     fn current_player(&mut self) -> u64 {
-        self.current_selection().map_or(0, |(player, _)| player)
+        self.inspect(|_, records| records.current_selection().map_or(0, |(player, _)| player))
     }
-    /// Current player and that player's selected group.
-    fn current_selection(&mut self) -> Option<(u64, u64)>;
     fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots;
     /// the player's `mGroups[index]` (0 past them)
     fn player_group(&mut self, player: u64, index: i64) -> u64;
@@ -640,12 +647,11 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
 
 /// `UpdateKindFlags()`.
 pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
-    with_group(g, |gr| gr.kind_flags = 0);
-    for i in 0..len(g) {
-        let u = unit_at(g, i);
-        let flags = h.unit(u).kind_flags as i32;
-        with_group(g, |gr| gr.kind_flags |= flags);
-    }
+    let flags = h.inspect(|groups, records| {
+        let group = groups.get_raw(raw_of(g)).expect("live group handle");
+        group.units.iter().fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
+    });
+    with_group(g, |gr| gr.kind_flags = flags);
 }
 
 /// Release the first matching unit. Losing the last of a type recomputes the kind flags.
@@ -769,26 +775,29 @@ pub fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
 /// others'; untouched when none is on the map.
 pub fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
-    let mut first = false;
-    for i in 0..len(g) {
-        let u = h.unit(unit_at(g, i));
-        let (x, y) = (u.location[0], u.location[1]);
-        if !u.has_tile || u.tile_x == UNIT_GONE {
-            continue;
+    h.inspect(|groups, records| {
+        let Some(group) = groups.get_raw(raw_of(g)) else { return };
+        let mut first = false;
+        for &handle in &group.units {
+            let u = records.snapshot(handle);
+            let (x, y) = (u.location[0], u.location[1]);
+            if !u.has_tile || u.tile_x == UNIT_GONE {
+                continue;
+            }
+            if first {
+                out[1] = if out[1] < x { out[1] } else { x };
+                out[2] = if out[2] > x { out[2] } else { x };
+                out[3] = if out[3] < y { out[3] } else { y };
+                out[0] = if out[0] > y { out[0] } else { y };
+            } else {
+                first = true;
+                out[0] = y;
+                out[2] = x;
+                out[3] = y;
+                out[1] = x;
+            }
         }
-        if first {
-            out[1] = if out[1] < x { out[1] } else { x };
-            out[2] = if out[2] > x { out[2] } else { x };
-            out[3] = if out[3] < y { out[3] } else { y };
-            out[0] = if out[0] > y { out[0] } else { y };
-        } else {
-            first = true;
-            out[0] = y;
-            out[2] = x;
-            out[3] = y;
-            out[1] = x;
-        }
-    }
+    });
 }
 
 /// `GetFlags()`: the terrain flags every unit shares (from the last unit).
@@ -805,20 +814,31 @@ pub fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
 pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u64 {
-    units(g).into_iter().find(|&u| h.unit(u).category == category).unwrap_or(0)
+    h.inspect(|groups, records| {
+        let group = groups.get_raw(raw_of(g))?;
+        group.units.iter().copied().find(|&u| records.snapshot(u).category == category)
+    })
+    .unwrap_or(0)
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
 pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
-    if (with_group_ref(g, |gr| gr.kind_flags as u32) & flags) == 0 {
-        return 0;
-    }
-    units(g).into_iter().find(|&u| (h.unit(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
+    h.inspect(|groups, records| {
+        let group = groups.get_raw(raw_of(g)).expect("live group handle");
+        if group.kind_flags as u32 & flags == 0 {
+            return 0;
+        }
+        group.units.iter().copied().find(|&u| (records.snapshot(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
+    })
 }
 
 /// `CountUnitsOfKind(category)`.
 pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
-    units(g).into_iter().filter(|&u| h.unit(u).category == category).count() as i32
+    h.inspect(|groups, records| {
+        groups
+            .get_raw(raw_of(g))
+            .map_or(0, |group| group.units.iter().filter(|&&u| records.snapshot(u).category == category).count() as i32)
+    })
 }
 
 /// `CopyGroup(other)`: the other group's units (references moved), type counts and kind flags.
@@ -948,7 +968,8 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64, i64),
     if cluster.units.is_empty() {
         return;
     }
-    let ids: Vec<i32> = cluster.units.iter().rev().map(|&u| h.unit(u).id as i32).collect();
+    let ids: Vec<i32> =
+        h.inspect(|_, records| cluster.units.iter().rev().map(|&u| records.snapshot(u).id as i32).collect());
     let player = with_group(g, |gr| gr.player);
     let player_id = h.player_id(player);
     let path = h.path_request(player_id, from, to, &cluster.flags);
@@ -1234,7 +1255,10 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
 
 fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
     while !pending.is_empty() {
-        let Some((offset, mut action)) = h.next_validation(pending, 0) else { break };
+        let Some((offset, mut action)) = h.inspect(|groups, records| records.next_validation(groups, pending, 0))
+        else {
+            break;
+        };
         let group = pending[offset];
         let g = group as G;
         pending = &pending[offset + 1..];
@@ -1246,7 +1270,10 @@ fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
                     button = button.or(refresh);
                     // Removal can re-enter and shift a new unit into this slot.
                     // Complete the saved-group refresh before touching another group.
-                    let Some((_, next)) = h.next_validation(&[group], index) else { break };
+                    let Some((_, next)) = h.inspect(|groups, records| records.next_validation(groups, &[group], index))
+                    else {
+                        break;
+                    };
                     action = next;
                 }
                 Validation::Move { selection } => {
@@ -1334,8 +1361,12 @@ pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: boo
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
 pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
-    let Some(members) = with_group_ref(g, |gr| gr.needs_sort.then(|| gr.units.clone())) else { return };
-    let mut keyed: Vec<(u64, GroupUnit)> = members.into_iter().map(|u| (u, h.unit(u))).collect();
+    let Some(mut keyed) = h.inspect(|groups, records| {
+        let group = groups.get_raw(raw_of(g)).expect("live group handle");
+        group.needs_sort.then(|| group.units.iter().map(|&u| (u, records.snapshot(u))).collect::<Vec<_>>())
+    }) else {
+        return;
+    };
     msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1));
     with_group(g, |gr| {
         gr.units = keyed.into_iter().map(|(u, _)| u).collect();
@@ -1392,30 +1423,39 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    let Some((player, selected)) = h.current_selection() else { return };
-    if g as u64 != selected {
+    let Some((player, building)) = h.inspect(|groups, records| {
+        let (player, selected) = records.current_selection()?;
+        if g as u64 != selected {
+            return None;
+        }
+        let building = groups.get_raw(selected).and_then(|group| {
+            group.units.iter().find_map(|&unit| {
+                let u = records.snapshot(unit);
+                if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
+                    return None;
+                }
+                let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
+                Some((u.unit_type, u.ae_scale, template))
+            })
+        });
+        Some((player, building))
+    }) else {
         return;
-    }
-    let mut found = None;
-    for unit in units(g) {
-        let u = h.unit(unit);
-        if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
-            continue;
-        }
-        if let Some(&template) = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0) {
-            found = Some((u.unit_type, u.ae_scale * h.area_effect_radius(template)));
-            break;
-        }
-    }
+    };
+    let found = building.map(|(kind, scale, template)| (kind, scale * h.area_effect_radius(template)));
     if let Some((unit_type, radius)) = found {
         let mut areas = Vec::new();
         let mut continents = Vec::new();
         for other in h.player_units(player) {
-            let info = h.unit(other);
-            if info.unit_type != unit_type {
+            let Some(c) = h.inspect(|_, records| {
+                let info = records.snapshot(other);
+                if info.unit_type != unit_type {
+                    return None;
+                }
+                Some(if info.complex == other { info } else { records.snapshot(info.complex) })
+            }) else {
                 continue;
-            }
-            let c = if info.complex == other { info } else { h.unit(info.complex) };
+            };
             if !c.built {
                 continue;
             }
@@ -1559,9 +1599,11 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     if sort == 0 {
         sort_units(h, selection);
     }
-    let from = units(selection);
-    let ids: Vec<u32> = from[..count.min(from.len())].iter().map(|&u| h.unit(u).id).collect();
-    let player = with_group(selection, |gr| gr.player);
+    let (player, ids) = h.inspect(|groups, records| {
+        let group = groups.get_raw(raw_of(selection)).expect("live group handle");
+        let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
+        (group.player, ids)
+    });
     let taken = h.fill_members(player, &ids, slot);
     for k in taken {
         let unit = unit_at(selection, k as usize);
@@ -1574,7 +1616,15 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     }
     h.compute_values(g as u64);
     if sort == 1 {
-        let mut keyed: Vec<(u64, GroupUnit)> = units(g).into_iter().map(|u| (u, h.unit(u))).collect();
+        let mut keyed: Vec<(u64, GroupUnit)> = h.inspect(|groups, records| {
+            groups
+                .get_raw(raw_of(g))
+                .expect("live group handle")
+                .units
+                .iter()
+                .map(|&u| (u, records.snapshot(u)))
+                .collect()
+        });
         msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
         with_group(g, |gr| gr.units = keyed.into_iter().map(|(u, _)| u).collect());
     }
