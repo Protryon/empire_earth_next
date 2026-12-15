@@ -62,7 +62,8 @@ fn target_flags(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> u3
     flags
 }
 
-pub(crate) struct Cast {
+#[must_use]
+pub struct Cast {
     owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     class: ClassSnapshot,
     caster: u64,
@@ -233,27 +234,26 @@ impl CalamityHost for Cast {
     }
 }
 
-pub fn check([handle, caster, target]: [u64; 3], at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
-    #[cfg(not(any(test, feature = "test-world")))]
-    if !crate::world::game_hooks::is_installed() {
-        return 1;
+impl Cast {
+    /// Resolve the class alongside the caster and target. No map or unit
+    /// callbacks run until the caller releases its borrow and calls check.
+    pub fn prepare(world: &World, [handle, caster, target]: [u64; 3]) -> Option<Self> {
+        let class = world.shared.environment.calamities.class(ClassKey::Handle(handle))?;
+        Some(Self::read(world, class, caster, target, true))
     }
-    let Some((mut host, outermost, recording)) = read_world(|w| {
-        let db = &w.shared.environment.calamities;
-        let class = db.class(ClassKey::Handle(handle))?;
-        let outermost = db.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-        Some((Cast::read(w, class, caster, target, true), outermost, w.shared.recording.clone()))
-    }) else {
-        return 1;
-    };
-    let args = EeCalamityCast { x, y, check, has_caster: caster != 0, ..host.class.cast };
-    let result = can_cast_at(&mut host, &args);
-    if outermost && recording.active() {
-        let r = host.capture_record(at, &args, result);
-        recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
+
+    pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
+        let outermost = self.owner.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
+        let args = EeCalamityCast { x, y, check, has_caster: self.caster != 0, ..self.class.cast };
+        let result = can_cast_at(&mut self, &args);
+        let recording = &self.owner.recording;
+        if outermost && recording.active() {
+            let r = self.capture_record(at, &args, result);
+            recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
+        }
+        self.owner.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
+        result
     }
-    host.owner.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
-    result
 }
 
 #[cfg(test)]

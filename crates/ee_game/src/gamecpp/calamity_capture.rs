@@ -700,24 +700,29 @@ pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Cal
                 for (t, &target) in targets.iter().enumerate() {
                     let (x, y) = (px as u32, py as u32);
                     let at = Ge3DPoint::new(x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, 0.0);
-                    let unit = crate::gamecpp::records::complex_of(caster);
-                    let cast = |unit: P, check: bool, target: P| {
-                        ee_sim::tech::calamity_cast_world::check(
-                            [kl as u64, unit as u64, target as u64],
-                            &[at.x, at.y, at.z],
-                            [x, y],
-                            check,
-                        )
+                    use crate::gamecpp::records::{read_unit, UnitKey};
+                    use ee_sim::tech::calamity_cast_world::Cast;
+                    // Keep the original caster for repeat checks. A global
+                    // nature check explicitly passes no caster or target.
+                    let cast = |unit: Option<P>, check: bool, target: P| {
+                        let (unit, request) = read_unit(UnitKey::Handle(caster), |world, source| {
+                            let unit =
+                                unit.unwrap_or_else(|| world.units().handle_of_opt(source.unit.mComplexUnit) as P);
+                            Some((unit, Cast::prepare(world, [kl as u64, unit as u64, target as u64])))
+                        })
+                        .unwrap_or_default();
+                        let result = request.map_or(1, |cast| cast.check(&[at.x, at.y, at.z], [x, y], check));
+                        (unit, result)
                     };
-                    let result = cast(unit, true, target);
+                    let (unit, result) = cast(None, true, target);
                     can_cast_record(&db.recording, kl, unit, at, x, y, true, target, result);
                     if t == 1 && i < 2 {
-                        let result = cast(unit, false, target);
+                        let (_, result) = cast(Some(unit), false, target);
                         can_cast_record(&db.recording, kl, unit, at, x, y, false, target, result);
                     }
                     // nature's cast (no caster): only the classes cast at no location or unit read no caster
                     if t == 0 && cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) == 1 {
-                        let result = cast(0, true, 0);
+                        let (_, result) = cast(Some(0), true, 0);
                         can_cast_record(&db.recording, kl, 0, at, x, y, true, 0, result);
                     }
                 }
@@ -946,7 +951,7 @@ pub fn ee_gamecpp_capture_cast_calamities(env: &ee_sim::world::environment::Envi
             }
             // SAFETY: the live player's record
             let player = crate::gamecpp::records::pl_rts_mut(pl).mPlayerID;
-            let cid = unit_id(caster) as u32;
+
             use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
             let target = match kind {
                 3 => CastTarget::Unit(unit_id(target) as u32),
@@ -957,7 +962,13 @@ pub fn ee_gamecpp_capture_cast_calamities(env: &ee_sim::world::environment::Envi
                 1 => CastTarget::Global,
                 _ => continue,
             };
-            CastOrder { class: row, caster: cid, player, target }.execute();
+            use crate::gamecpp::records::{read_unit, UnitKey};
+            let pending = read_unit(UnitKey::Handle(caster), |world, unit| {
+                CastOrder { class: row, caster: unit.rts.mUnitID, player, target }.prepare(world)
+            });
+            if let Some(cast) = pending {
+                cast.execute();
+            }
         }
     }
 }

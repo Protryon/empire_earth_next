@@ -168,10 +168,13 @@ impl Shot {
     }
     pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
-        CastOrder::execute_from(|w| {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
-            roll.succeeds(chance).then(|| {
+        let pending = read_world(|w| {
+            CastOrder::prepare_from(w, || {
+                let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+                let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
+                if !roll.succeeds(chance) {
+                    return None;
+                }
                 let source = crate::units::rec::unit_in(w, self.unit);
                 let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
                 let goal = source
@@ -180,9 +183,12 @@ impl Shot {
                     .and_then(|cx| cx.complex.mGoalState);
                 let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
                 let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
-                CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+                Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) })
             })
         });
+        if let Some(order) = pending {
+            order.execute();
+        }
     }
     pub(super) fn start_action(&self, action: i32) {
         cu_body::start_action(&mut cu_body::game::Game::default(), self.unit, i64::from(action));

@@ -366,9 +366,11 @@ fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_
     let row = |handle| Some(LoadedClass::new(Resource { handle, db: Arc::downgrade(db), log: log.clone() }));
     db.replace_classes(vec![row(31), None, row(11)]);
     let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
-    let (class, cast) = db.prepare(&world, order).unwrap();
-    let owner = world.shared.environment.clone();
-    let worker = thread::spawn(move || class.start(&owner, cast));
+    assert!(CastOrder::prepare_from(&world, || None).is_none());
+    let denied = CastOrder { class: 1, ..order }.prepare(&world).expect("loaded database");
+    assert!(!denied.execute());
+    let cast = order.prepare(&world).expect("live class");
+    let worker = thread::spawn(move || assert!(cast.execute()));
     let worker_id = worker.thread().id();
     worker.join().unwrap();
     assert_eq!(*log.lock().unwrap(), [(11, worker_id)]);
@@ -376,6 +378,7 @@ fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_
     db.clear_active();
     let shutdown_thread = thread::current().id();
     assert_eq!(db.unload(), 3);
+    assert!(CastOrder::prepare_from(&world, || panic!("no roll after unload")).is_none());
     assert_eq!(db.unload(), 0);
     assert_eq!(*log.lock().unwrap(), [(11, worker_id), (31, shutdown_thread), (11, shutdown_thread)]);
 }
