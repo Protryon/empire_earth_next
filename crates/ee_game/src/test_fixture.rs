@@ -344,14 +344,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     use EeSimDriverSim as O;
 
     let r = match op {
-        O::MiniMapSnapshot => {
-            if ee_sim::app::capture::ee_app_capture_active() {
-                crate::rts::minimap::with_map(|map| {
-                    crate::app::world_capture::ee_app_capture_minimap_snapshot(&map.layers);
-                });
-            }
-            0
-        }
         O::DmCxCommand => rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
             ee_sim::units::script::registered_command(world, unit.complex.mCommand)
         })
@@ -833,7 +825,6 @@ mod tests {
         let zeros = [0i64; 6];
         let fzeros = [0.0f32; 4];
         for op in [
-            EeSimDriverSim::MiniMapSnapshot,
             EeSimDriverSim::DmCxAffectingUnitId,
             EeSimDriverSim::DmCxAeCount,
             EeSimDriverSim::DmCxWpCount,
