@@ -626,7 +626,7 @@ impl Driver {
             // the formation, combat and other sweeps of the simulation capture, every five game minutes
             if capture && time >= ticks.next_sweep_ms {
                 ticks.next_sweep_ms += 300000;
-                self.game.capture_five_minutes();
+                self.game.capture_five_minutes(world);
                 if !ticks.message_sweep_done {
                     ticks.message_sweep_done = true;
                     self.game.capture_messages();

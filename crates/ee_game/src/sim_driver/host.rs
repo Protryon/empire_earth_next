@@ -71,7 +71,7 @@ pub trait Game: Send + Sync {
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_active(&self) -> bool;
-    fn capture_five_minutes(&self);
+    fn capture_five_minutes(&self, world: Option<ee_sim::world::WorldView<'_>>);
     fn capture_messages(&self);
     fn cast_calamities(&self, n: i32);
     fn capture_minute(&self);
@@ -202,8 +202,8 @@ impl Game for CppGame {
             );
         });
     }
-    fn capture_five_minutes(&self) {
-        super::sim_host::capture_five_minutes()
+    fn capture_five_minutes(&self, world: Option<ee_sim::world::WorldView<'_>>) {
+        super::sim_host::capture_five_minutes(world)
     }
     fn capture_messages(&self) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()

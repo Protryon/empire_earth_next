@@ -472,7 +472,7 @@ fn class_projectile(class: usize) -> usize {
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
-fn combat_capture_sweep() {
+fn combat_capture_sweep(view: ee_sim::world::WorldView<'_>) {
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         tick_ms: physics_record().mTickTimeMs as i32,
         tick_seconds: physics_record().mTickSeconds,
@@ -480,7 +480,7 @@ fn combat_capture_sweep() {
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
         host: combat_host,
     };
-    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep);
+    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep, view);
 }
 
 /// A player's living, armed units on the map in its list order (`priests`: priests kept; `missiles`: missiles and
@@ -699,9 +699,11 @@ pub fn sight_capture_sweep() {
     }
 }
 
-pub(super) fn capture_five_minutes() {
+pub(super) fn capture_five_minutes(view: Option<ee_sim::world::WorldView<'_>>) {
     ee_sim::formations::units::capture_sweep();
-    combat_capture_sweep();
+    if let Some(view) = view {
+        combat_capture_sweep(view);
+    }
     tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
     calamity_capture::ee_gamecpp_capture_calamity_sweep();
     // Read trade rates in resource order for the decision sweep.

@@ -19,7 +19,7 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::view::{MapView, WorldView};
+use ee_sim::world::view::WorldView;
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
 use ee_sim::terrain::ground::SlopeAxis;
@@ -67,9 +67,10 @@ use ee_sim::terrain::ground::is_edge_tile;
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
-    // SAFETY: as above
-    let t = crate::gamecpp::records::world_read();
-    { MapView::of(&t, m as u64) }.and_then(|v| v.tile(x as u32 as i64, y as u32 as i64)).map_or(0, |k| k.handle() as P)
+    if m == 0 {
+        return 0;
+    }
+    crate::rts::map::map(m).tile(i64::from(x as u32), i64::from(y as u32)).map_or(0, |tile| tile.as_handle() as P)
 }
 
 /// Look the tile up by coordinates on each editor operation. Neither a raw
@@ -115,9 +116,10 @@ pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
 
 /// The tile `t`'s `GetVisibility(player)`.
 pub(crate) fn tile_visibility(t: P, player: usize) -> u32 {
-    // SAFETY: a live tile
-    let r = crate::gamecpp::records::world_read();
-    { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
+    if t == 0 {
+        return 0;
+    }
+    tile_ref(t).visibility(player)
 }
 
 /// Snapshot before processing a unit, which can itself update the tile list.
