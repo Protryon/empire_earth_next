@@ -512,8 +512,9 @@ fn player_tree(player: i32) -> usize {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
 pub(crate) fn civh_research(player: i32, kind: i64) {
-    if let Some(id) = crate::tech_tree::objects::tree_id(player_tree(player)) {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, id).research(kind as i32, None);
+    let tree = player_tree(player);
+    if crate::tech_tree::objects::tree_id(tree).is_some() {
+        crate::tech_tree::host::Game.tree(tree).research(kind as i32, None);
     }
 }
 
@@ -530,16 +531,22 @@ pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
 /// `node->ResearchNode(NULL)`.
 pub(crate) fn civh_node_research(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).research_node_now(node);
+    let walk = ee_sim::tech::store::with(|_, world| {
+        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    });
+    if let Some(walk) = walk {
+        walk.research_node_now(node);
     }
 }
 
 /// `node->SetObsolete(true, false)`.
 pub(crate) fn civh_node_set_obsolete(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).set_obsolete(node, true);
+    let walk = ee_sim::tech::store::with(|_, world| {
+        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    });
+    if let Some(walk) = walk {
+        walk.set_obsolete(node, true);
     }
 }
 

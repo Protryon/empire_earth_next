@@ -130,7 +130,7 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
 pub struct Game;
 impl Game {
     pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
-        ee_sim::tech::nodes::TreeWalk::new(self, ob::live_tree(tree))
+        store::with(|_, world| ee_sim::tech::nodes::TreeWalk::new(self, world, ob::live_tree(tree)))
     }
 }
 
