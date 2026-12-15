@@ -205,7 +205,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let round = crate::scenario::round::EeScenarioRoundHost::<()>::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
-        Some(w),
+        w.into(),
     );
     assert_eq!(round.world().game_speed(), 1.5);
     assert_eq!(round.world().num_players(), 2);

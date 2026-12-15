@@ -1282,7 +1282,10 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     {
         let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty, view);
+        let random = object(p).shared.random.clone();
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
+            manager, difficulty, view, &random,
+        );
     }
     let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
