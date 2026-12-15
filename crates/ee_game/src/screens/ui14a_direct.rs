@@ -957,7 +957,9 @@ pub(crate) fn mm_tile_exists(x: i64, y: i64) -> bool {
 
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)
 
+use crate::screens::game_actions::Ga;
 use crate::screens::game_actions_ffi as gaf;
+use crate::screens::hud_views::ScreenWorld;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
@@ -970,21 +972,35 @@ pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: 
         |a| gaf::ee_screens_ga_build_wall(a, start_x, start_y, end_x, end_y),
     );
 }
+impl FormCallHead {
+    /// The action uses this form invocation's token, even when placement
+    /// or scrolling reenters the form while its action slot is detached.
+    fn run_action<R>(
+        &self,
+        slot: fn(&mut MfO) -> &mut GameAction,
+        run: impl FnOnce(&mut Ga<'_, ScreenWorld<'_>>) -> R,
+    ) -> Option<R> {
+        dispatch_action(form(self), slot, |fields| {
+            let mut world = ScreenWorld::new(&self.token);
+            run(&mut Ga::new(fields, &mut world))
+        })
+    }
+}
 pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32) {
-    dispatch_action(form(rec), |o| &mut o.mBuild, |a| gaf::ee_screens_ga_build(a, x, y));
+    rec.run_action(|o| &mut o.mBuild, |a| a.build(x, y));
 }
 pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> i64 {
-    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_check(a, x, y)).unwrap_or_default() as i64
+    rec.run_action(|o| &mut o.mCalamity, |a| a.check((x, y))).unwrap_or_default() as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec));
-    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_cast(a, x, y));
+    let at = crate::screens::uit_direct::sh_form_mouse(form(rec));
+    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at));
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
     let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
-    dispatch_action(form(rec), |o| &mut o.mScroll, |a| gaf::ee_screens_ga_scroll_update(a, p.x, p.y));
+    rec.run_action(|o| &mut o.mScroll, |a| a.scroll_update((p.x, p.y)));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
 /// gestures cannot overwrite the coordinates of a previously posted action.
