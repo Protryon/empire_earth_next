@@ -100,8 +100,11 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 
 /// Update the complex fields of this exact record. This does not follow
 /// the mComplexUnit link to a different part of a multi-part unit.
-pub(crate) fn write_complex(unit: u64, edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    with_unit_mut(unit, |u| edit(&mut u.complex));
+pub(crate) fn write_complex(
+    unit: u64,
+    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
+) -> bool {
+    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read

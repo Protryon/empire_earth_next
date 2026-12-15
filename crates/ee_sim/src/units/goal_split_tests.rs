@@ -386,7 +386,7 @@ fn the_hunt_and_the_gathering() {
     assert_eq!(&h.ops()[1..], [GoalOp::FindAction, GoalOp::SetAttackGoal, GoalOp::BeginAction, GoalOp::ActionChanged]);
     let mut h = Mock::default();
     split(&mut h, GoalOp::TakeOne, 9, 2, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log[2], (GoalOp::SetLastResource, 2, 9, [0; 4]));
+    assert_eq!(h.log, [(GoalOp::DepleteOne, 9, 0, [0; 4]), (GoalOp::CreditGatherer, 2, 9, [0; 4])]);
     // the work timer: the variant's factor for all but stone
     let mut h = Mock { float_answer: 1.5, ..Default::default() }.answer(GoalOp::GatherTime, 2, 3);
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
