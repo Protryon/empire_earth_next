@@ -361,7 +361,7 @@ pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mu
     // SAFETY: the UI thread holds the world's read or write lock over the cursor's update
     let t = crate::gamecpp::records::world_read();
     let EeScreensCursorRead { player, group, first, target } = *read;
-    let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);
+    let unit = |h: *mut c_void| ee_sim::world::UnitView::of(&t, h as u64);
     let selected = || {
         let g = GroupView::of(&t, group as u64)?;
         unit(g.unit_handle(a as usize) as *mut c_void)

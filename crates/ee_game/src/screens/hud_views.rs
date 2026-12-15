@@ -167,7 +167,7 @@ fn group(t: &WorldRead) -> Option<GroupView<'_>> {
 
 /// The unit `handle` (resolved via `Units` arena when registered, falling back to `UnitView::of` for synthetic tests).
 fn unit(t: &WorldRead, handle: i64) -> Option<UnitView<'_>> {
-    if let Some(u) = crate::gamecpp::records::arena_unit_view(t, handle as u64) {
+    if let Some(u) = ee_sim::world::UnitView::of(t, handle as u64) {
         return Some(u);
     }
     // SAFETY: synthetic non-arena unit handles in tests

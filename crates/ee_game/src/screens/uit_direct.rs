@@ -133,7 +133,7 @@ pub(crate) fn token() -> WorldRead {
 /// The unit `unit`'s view handed to `f` (`default` for 0).
 pub(crate) fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     let t = token();
-    match crate::gamecpp::records::arena_unit_view(&t, unit as u64) {
+    match ee_sim::world::UnitView::of(&t, unit as u64) {
         Some(u) => f(&u),
         None => default,
     }
@@ -142,7 +142,7 @@ pub(crate) fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>
 /// The unit's complex unit's view (`unit->mComplexUnit`) handed to `f`.
 fn with_complex<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     let t = token();
-    match crate::gamecpp::records::arena_unit_view(&t, unit as u64).and_then(|u| u.complex_unit()) {
+    match ee_sim::world::UnitView::of(&t, unit as u64).and_then(|u| u.complex_unit()) {
         Some(c) => f(&c),
         None => default,
     }

@@ -79,7 +79,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = crate::gamecpp::records::world_read();
     let world = WorldView::global(&token)?;
-    let unit = || crate::gamecpp::records::arena_unit_view(&token, p as u64);
+    let unit = || ee_sim::world::UnitView::of(&token, p as u64);
     // AsComplex: the object itself (i1 set) or its unit's complex unit
     let complex = || if i[1] != 0 { unit() } else { unit().and_then(|u| u.complex_unit()) };
     let class = || unit().and_then(|u| u.class());

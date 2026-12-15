@@ -348,15 +348,9 @@ pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
     (handle != 0).then(|| with_units(|units| unit_id_in(units, handle))).flatten()
 }
 
-/// Safe `UnitView` lookup for any unit registered in the `Units` arena.
-pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Option<ee_sim::world::UnitView<'t>> {
-    let id = arena_unit_id(handle)?;
-    ee_sim::world::UnitView::of_id(t, id)
-}
-
 /// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
 pub fn try_with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> Option<R> {
-    with_units(|units| unit_id_in(units, u as u64).and_then(|id| units.get(id)).map(f))
+    read_unit(UnitKey::Handle(u), |_, unit| Some(f(unit)))
 }
 
 /// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
@@ -403,10 +397,8 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
 
 /// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
 pub fn complex_of(u: P) -> P {
-    if u == 0 {
-        return 0;
-    }
-    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| units.handle_of_opt(unit.unit.mComplexUnit) as P))
+    read_unit(UnitKey::Handle(u), |world, unit| world.units().handle_of(unit.unit.mComplexUnit?).map(|h| h as P))
+        .unwrap_or(0)
 }
 
 /// `u->mComplexUnit` as an opaque pointer (`null` when `u == 0` or not a complex unit).
@@ -498,7 +490,7 @@ pub fn unit_complex_class(unit: P) -> P {
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
 pub fn unit_next(u: P) -> P {
-    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| units.handle_of_opt(unit.rts.mNext) as P))
+    read_unit(UnitKey::Handle(u), |world, unit| world.units().handle_of(unit.rts.mNext?).map(|h| h as P)).unwrap_or(0)
 }
 
 /// The following unit in the world's x-sorted chain.

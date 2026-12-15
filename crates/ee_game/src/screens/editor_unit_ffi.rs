@@ -116,9 +116,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
         }
         EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT => {
             let t = WorldRead::begin();
-            let id = crate::gamecpp::records::arena_unit_view(&t, p[2] as u64)
-                .and_then(|u| u.player())
-                .map_or(0, |pl| pl.id() as i32);
+            let id =
+                ee_sim::world::UnitView::of(&t, p[2] as u64).and_then(|u| u.player()).map_or(0, |pl| pl.id() as i32);
             crate::screens::placement_ffi::ee_screens_gate_initialize(&gate(), id);
             0
         }

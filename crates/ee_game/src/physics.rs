@@ -34,9 +34,8 @@ use ee_base::time::{ee_time_get, EeTimeOfDay};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 
 use crate::gamecpp as gc;
-use crate::gamecpp::message::{group_len, group_unit};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::world::view::{PlayerView, UnitView, WorldView};
+use ee_sim::world::view::{PlayerView, WorldView};
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
@@ -461,17 +460,16 @@ fn player_shift_mode(pl: P) -> bool {
     player_view(pl, |v| v.player().fields.mShiftMode)
 }
 
-/// `f` over the live unit `u`'s view.
-fn unit_view<R>(u: P, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-    // SAFETY: as view
-    let token = crate::gamecpp::records::world_read();
-    // SAFETY: a live unit of the world
-    f({ UnitView::of(&token, u as u64) }.expect("a unit"))
-}
-
-/// A complex unit's `GetPlayer()`, `mIsCitizen`; a unit's `mUnitID`.
-fn unit_id(u: P) -> i64 {
-    unit_view(u, |v| v.id() as u32 as i64)
+/// Snapshot the ordered members before borrowing the unit arena. The dump
+/// writer and player callbacks must run outside both borrows.
+fn group_unit_ids(group: P) -> Vec<u32> {
+    let members = ee_sim::units::group_obj::units(crate::gamecpp::message::group(group));
+    if members.is_empty() {
+        return Vec::new();
+    }
+    crate::gamecpp::records::with_units(|units| {
+        members.into_iter().map(|handle| units.get_by_handle(handle).expect("live group member").rts.mUnitID).collect()
+    })
 }
 
 /// `gWorld.mGameOptions`' plain members (the world's options record).
@@ -944,13 +942,13 @@ fn dump_out_of_synch(p: P, flags: u32) {
         let group = active_group(player);
         if group != 0 {
             put(file, "\n");
-            let count = group_len(group);
+            let ids = group_unit_ids(group);
+            let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n", count as i32),
             );
-            for j in 0..count {
-                let id = unit_id(group_unit(group, j as i32)) as u32;
+            for (j, id) in ids.into_iter().enumerate() {
                 put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id));
             }
         }
@@ -966,13 +964,13 @@ fn dump_out_of_synch(p: P, flags: u32) {
         );
         for (j, group) in running_groups.into_iter().enumerate() {
             put(file, "\n");
-            let count = group_len(group);
+            let ids = group_unit_ids(group);
+            let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as i32, count as i32),
             );
-            for m in 0..count {
-                let id = unit_id(group_unit(group, m as i32)) as u32;
+            for (m, id) in ids.into_iter().enumerate() {
                 put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
@@ -1070,10 +1068,8 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
         if flags & 0x200 != 0 {
             let group = active_group(player);
             if group != 0 {
-                let count = group_len(group);
-                for j in 0..count {
-                    let id = unit_id(group_unit(group, j as i32)) as u32;
-                    let player_id = player_id(player) as u32;
+                let player_id = player_id(player) as u32;
+                for id in group_unit_ids(group) {
                     sum = sum.wrapping_add(id.wrapping_mul(player_id));
                 }
             }
@@ -1589,7 +1585,10 @@ fn swap_unit(old: P, new: P) {
         old as u64,
         new as u64,
     );
-    scenario_replace_unit(unit_id(old) as i32, unit_id(new) as i32);
+    let [old_id, new_id] = crate::gamecpp::records::with_units(|units| {
+        [old, new].map(|handle| units.get_by_handle(handle as u64).expect("live swap unit").rts.mUnitID as i32)
+    });
+    scenario_replace_unit(old_id, new_id);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
 

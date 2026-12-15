@@ -1197,11 +1197,11 @@ pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead) -> f32 {
-    // SAFETY: a read of the live target's tile
-    let t = crate::gamecpp::records::world_read();
-    crate::gamecpp::records::arena_unit_view(&t, ctx.target as u64)
-        .and_then(|u| u.tile())
-        .map_or(0.0, |tile| tile.height())
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    read_unit(UnitKey::Handle(ctx.target as usize), |world, unit| {
+        Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height())
+    })
+    .unwrap_or(0.0)
 }
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.

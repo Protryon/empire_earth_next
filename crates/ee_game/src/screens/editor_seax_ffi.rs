@@ -103,7 +103,7 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID | EE_SCREENS_SEAX_ATC_REMOVE => {
             let atc = {
                 let t = WorldRead::begin();
-                let Some(unit) = crate::gamecpp::records::arena_unit_view(&t, p as u64) else { return Some(0) };
+                let Some(unit) = ee_sim::world::UnitView::of(&t, p as u64) else { return Some(0) };
                 let Some(player) = unit.player() else { return Some(0) };
                 if op == EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID {
                     return Some(player.id() as i32 as isize);
