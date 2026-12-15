@@ -570,10 +570,7 @@ pub mod game {
             created.result == 0
         }
         fn warn(&mut self, unit: u64, target: u64) {
-            let pos = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-            if let (Some((x, y)), Some(from)) = (rec::with_unit(target, pos), rec::with_unit(unit, pos)) {
-                host_fwd::add_event(rec::unit_player_handle(target), x, y, from, 1, -1);
-            }
+            crate::units::player_events::UnitAlert::Conversion(unit).post(target);
         }
         fn too_soon(&self, unit: u64, class: u64) -> bool {
             let now = crate::units::cu_view::game_time() as u32;

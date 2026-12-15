@@ -1087,11 +1087,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         is_space_map()
     }
     fn add_event(&mut self, unit: u64, event: i32) {
-        let (player, tx, ty) = with_world_unit(unit, |w, u| {
-            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.rts.mTileX, u.rts.mTileY)
-        })
-        .unwrap_or_default();
-        add_event(player, tx, ty, NO_SOURCE, 2, event);
+        crate::units::player_events::UnitAlert::Text(event).post(unit);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue(unit, index);

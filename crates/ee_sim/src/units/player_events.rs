@@ -478,6 +478,49 @@ pub struct DeferredAdd {
     force: bool,
 }
 
+/// Alerts whose destination is the current owner and tile of a unit.
+pub(super) enum UnitAlert {
+    Text(i32),
+    Attack(u64),
+    Conversion(u64),
+}
+
+impl UnitAlert {
+    fn prepare(self, world: &crate::World, unit: &crate::world::Unit) -> Option<DeferredAdd> {
+        let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
+        let tile = coords(unit);
+        let (from, kind, text) = match self {
+            Self::Text(text) => ((-10000, -10000), 2, text),
+            // Conversion warnings use the converter's actual tile, even
+            // when a coordinate is negative.
+            Self::Conversion(converter) => (coords(world.units().get_by_handle(converter)?), 1, -1),
+            Self::Attack(attacker) => {
+                if i64::from(tile.0) == crate::units::eu_body::OFF_MAP {
+                    return None;
+                }
+                let other = world.units().get_by_handle(attacker);
+                let owner = other
+                    .filter(|o| o.rts.mTileNode.is_some())
+                    .and_then(|o| world.units().get(o.unit.mComplexUnit?))
+                    .and_then(|cx| world.units().get(cx.complex.mOwner?));
+                let source = owner.and_then(|o| world.units().get(o.complex.mContainer?)).or(owner).or(other);
+                (crate::units::eu_hit::event_origin(tile, source.map(coords)), 1, -1)
+            }
+        };
+        let player = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+        Some(DeferredAdd { tile, from, kind, player, text, force: false })
+    }
+
+    /// Delivery may change sight or enqueue another alert. Release the
+    /// source records first, then use the normal deferred event path.
+    #[cfg(not(test))]
+    pub(super) fn post(self, unit: u64) {
+        if let Some(add) = crate::units::rec::with_world_unit(unit, |w, u| self.prepare(w, u)).flatten() {
+            add_event(add.player, add);
+        }
+    }
+}
+
 struct LiveEvents<'a> {
     player: u64,
     alerts: &'a mut dyn PlayerAlerts,

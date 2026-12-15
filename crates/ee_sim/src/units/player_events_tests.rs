@@ -314,3 +314,42 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
     world.take_player(id);
     assert!(!allied_sight(&world, a, b));
 }
+
+#[test]
+fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
+    use crate::world::{Player, Unit};
+    let mut w = crate::World::new();
+    let player = Box::new(Player::new());
+    let handle = player.as_handle();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    w.set_player(slot, player);
+    let mut victim = Unit::new(false);
+    victim.rts.mPlayer = Some(slot);
+    victim.rts.mTileX = 7;
+    victim.rts.mTileY = 8;
+    let mut source = Box::new(Unit::new(true));
+    source.rts.mTileX = -5;
+    source.rts.mTileY = 6;
+    let (id, attacker) = w.units_mut().insert(source, false);
+    let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
+    assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
+    let damage = UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap();
+    assert_eq!((damage.tile, damage.from), ((7, 8), (7, 8)));
+    assert_eq!(UnitAlert::Conversion(attacker).prepare(&w, &victim).unwrap().from, (-5, 6));
+    let mut container = Box::new(Unit::new(true));
+    container.rts.mTileX = 21;
+    container.rts.mTileY = 22;
+    let carrier = w.units_mut().insert(container, false).0;
+    let owner = w.units_mut().insert(Box::new(Unit::new(true)), false).0;
+    w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
+    let u = w.units_mut().get_mut(id).unwrap();
+    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mOwner = Some(owner);
+    assert_eq!(UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap().from, (21, 22));
+    victim.rts.mTileX = -10000;
+    assert!(UnitAlert::Attack(attacker).prepare(&w, &victim).is_none());
+    assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_some());
+    w.units_mut().remove(id);
+    assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_none());
+}
