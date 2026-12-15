@@ -1084,6 +1084,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
 
 /// Resolve and load a single row. Keep its owning table available for the
 /// scenario's post-load kind check, since media loading may reenter play.
+#[cfg(not(test))]
 pub(crate) fn load_graphic_effect(
     index: u32,
 ) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
