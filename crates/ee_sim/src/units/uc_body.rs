@@ -97,7 +97,6 @@ pub enum UnitEdit {
     Color(ee_base::math::types::GeColor),
     Collidable(bool),
     Hideable(bool),
-    Planet(u16),
     Command(Option<crate::ids::ActionHandle>),
     FireEffect(u32),
     AddGeneratedEffect(crate::ids::AreaEffectHandle),
@@ -330,7 +329,6 @@ impl UnitEdit {
             Self::Color(_) => {}
             Self::Collidable(v) => c.mIsCollidable = i32::from(v),
             Self::Hideable(v) => c.mCanBeHidden = v,
-            Self::Planet(id) => c.mPlanetID = id,
             Self::Command(action) => c.mCommand = action,
             Self::AddGeneratedEffect(effect) => c.mAreaEffects.items.push(effect),
             Self::ClearReleasedEffects(kind) => kind.get_mut(c).clear(),
@@ -1116,9 +1114,7 @@ pub trait UcHost {
     fn set_land_planet(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game, unit);
-            self.edit_unit(unit, UnitEdit::Planet(planet));
+            crate::units::uu_cloak::game::set_land_planet(unit);
         }
         #[cfg(test)]
         panic!("unexpected planet assignment for unit {unit}");

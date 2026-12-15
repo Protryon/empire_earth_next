@@ -215,8 +215,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle> {
         crate::ids::ActionHandle::from_u64(find_action(unit, action))
     }
-    fn land_continent(&mut self, unit: u64) -> u16 {
-        crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game, unit)
+    fn set_land_planet(&mut self, unit: u64) {
+        crate::units::uu_cloak::game::set_land_planet(unit);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
