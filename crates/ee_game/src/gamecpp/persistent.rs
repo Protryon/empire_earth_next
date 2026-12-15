@@ -370,7 +370,6 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
-    use super::weather::{ee_gamecpp_env_load, ee_gamecpp_env_save};
     use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
     if p.is_null() {
         return 0;
@@ -389,8 +388,8 @@ fn persistent_io(
         PS_TAG_SCENARIO => ee_scenario_en_manager_load(object(p), file, major, minor),
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
-        PS_TAG_ENVIRONMENT if save => ee_gamecpp_env_save(object(p), file),
-        PS_TAG_ENVIRONMENT => ee_gamecpp_env_load(object(p), file),
+        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
+        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file as P)),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
         PS_TAG_WORLD if save => {

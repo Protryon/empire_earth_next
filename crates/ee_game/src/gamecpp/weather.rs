@@ -719,8 +719,7 @@ fn update_wind(m: P) {
 
 /// `Load`: the storms (each a new unknown storm loaded), the state, the wind, the timing and the colours; the first
 /// read error.
-pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
-    let (m, f) = (manager as P, Pf(file as P));
+pub(super) fn load(m: P, f: Pf) -> i32 {
     let mut count: u32 = 0;
     let mut r = f.read_ulong(&mut count);
     if r != 0 {
@@ -791,8 +790,7 @@ pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
 }
 
 /// `Save`: as `Load`; the first write error.
-pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> i32 {
-    let (m, f) = (manager as P, Pf(file as P));
+pub(super) fn save(m: P, f: Pf) -> i32 {
     let storms = owner(m).expect("live weather manager").storm_handles(m);
     let count = storms.len() as u32;
     let mut r = f.write_ulong(count);
@@ -882,7 +880,7 @@ mod tests {
         }
         assert_eq!(data.write_ulong(0x1234), 0);
         super::super::cpp_file_rewind(file.0);
-        assert_ne!(ee_gamecpp_env_load(manager as *mut c_void, file.0 as *mut c_void), 0);
+        assert_ne!(load(manager, data), 0);
         let staged = env.storm_handles(manager);
         assert_eq!(staged.len(), 1);
         assert_eq!(sm(staged[0]).pending_effect, 0x1234);
