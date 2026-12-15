@@ -376,8 +376,8 @@ pub trait WorldHost: QueryHost {
     fn model_offset(&mut self, target: u64) -> Option<[f32; 3]> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(target);
-            let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
+            let model = crate::units::host_fwd::unit_model_state(target);
+            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.map(|_| part.default_point)
         }
         #[cfg(test)]

@@ -60,18 +60,13 @@ pub(crate) fn model_parts(obj: u64) -> i32 {
     model.assets.graphics.turret_count(model.handle) as i32
 }
 
-/// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
-fn model_of(obj: u64) -> u64 {
-    crate::units::host_fwd::unit_model(obj)
-}
-
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
 pub fn has_swim_animation(obj: u64) -> bool {
     if !Game.can_move_on_terrain(obj, 1) {
         return false;
     }
-    let model = model_of(obj);
-    crate::units::rec::with_graphic_fields(model, |g| g.mFrameCounts[2] > 1).unwrap_or(false)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
 }
 
 /// `kTerrainDeepWater`
@@ -360,8 +355,8 @@ impl PmHost for Game {
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = model_of(obj);
-        crate::units::rec::with_graphic_fields(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
+        let model = crate::units::host_fwd::unit_model_state(obj);
+        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
