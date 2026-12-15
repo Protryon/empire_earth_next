@@ -4,6 +4,8 @@
 //! The game resolves the owning upgrade again after host callbacks. No
 //! world borrow crosses a database lock, sleep, or call into another host.
 
+#[cfg(not(test))]
+use crate::world::game_hooks::SharedWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 
 /// Mixed media lists contain graphics, sound samples and graphic effects.
@@ -13,14 +15,24 @@ pub(crate) fn object_media(handle: usize, load: bool) -> i32 {
     if handle == 0 {
         return 0;
     }
-    if let Some(graphic) = crate::world::game_hooks::shared().graphics.lookup(handle) {
-        return graphic.load_media(load);
+    crate::world::game_hooks::shared().object_media(handle, load)
+}
+
+#[cfg(not(test))]
+impl SharedWorld {
+    pub(crate) fn object_media(&self, handle: usize, load: bool) -> i32 {
+        if handle == 0 {
+            return 0;
+        }
+        if let Some(graphic) = self.graphics.lookup(handle) {
+            return graphic.load_media(load);
+        }
+        if let Some(result) = self.sounds.try_load(handle, load) {
+            return result;
+        }
+        self.graphic_effects.load(&self.graphics, handle, load, false);
+        0
     }
-    if let Some(result) = crate::units::audio::try_load(handle, load) {
-        return result;
-    }
-    crate::world::effects::load_media(handle, load);
-    0
 }
 
 impl ButtonHandle {
@@ -519,10 +531,10 @@ pub mod game {
     use std::sync::atomic::Ordering;
 
     impl Media {
-        fn apply(self, object: u64, load: bool) -> i32 {
+        fn apply(self, assets: &SharedWorld, object: u64, load: bool) -> i32 {
             match self {
-                Self::Model => object_media(object as usize, load),
-                Self::Sound => crate::units::audio::load_media(object as usize, load),
+                Self::Model => assets.object_media(object as usize, load),
+                Self::Sound => assets.sounds.load_media(object as usize, load),
                 Self::Button => ButtonHandle::from_raw(object as usize).load_media(load),
             }
         }
@@ -558,6 +570,7 @@ pub mod game {
     }
 
     pub(super) struct Game {
+        assets: std::sync::Arc<SharedWorld>,
         upgrade: StatsHandle,
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
@@ -586,7 +599,14 @@ pub mod game {
         fn read(self, world: &crate::World, player: u64) -> Self::Output {
             let (player, upgrade) = self.resolve(world, player)?;
             let opening = RefreshMedia(upgrade).read(world, player)?;
-            Some(Game { upgrade, player, locks: world.upgrade_locks.clone(), guard: None, opening: Some(opening) })
+            Some(Game {
+                assets: world.shared.clone(),
+                upgrade,
+                player,
+                locks: world.upgrade_locks.clone(),
+                guard: None,
+                opening: Some(opening),
+            })
         }
     }
 
@@ -621,7 +641,7 @@ pub mod game {
             self.snapshot().is_some_and(|s| s.loading_buttons)
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
-            let result = kind.apply(object, true);
+            let result = kind.apply(&self.assets, object, true);
             if kind == Media::Sound {
                 result
             } else {
@@ -629,21 +649,21 @@ pub mod game {
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
-            kind.apply(object, false);
+            kind.apply(&self.assets, object, false);
         }
         fn templates(&mut self, load: bool) {
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                crate::world::game_hooks::area_records().template_media(t as u32, load);
+                self.assets.areas.template_media(t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
             let assets =
                 crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.query(self.player);
             if let Some(assets) = assets {
-                assets.apply(self.player, load);
+                assets.apply(&self.assets, self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {

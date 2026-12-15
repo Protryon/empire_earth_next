@@ -161,14 +161,6 @@ impl Sounds {
 }
 
 #[cfg(not(test))]
-pub fn try_load(handle: usize, load: bool) -> Option<i32> {
-    crate::world::game_hooks::shared().sounds.try_load(handle, load)
-}
-#[cfg(not(test))]
-pub fn load_media(handle: usize, load: bool) -> i32 {
-    try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
-}
-#[cfg(not(test))]
 pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
     crate::world::game_hooks::shared().sounds.one_shot(handle, params)
 }
