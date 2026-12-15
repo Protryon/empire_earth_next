@@ -24,6 +24,12 @@ fn owned_world() -> WorldStore {
     // Install the renderer's cache before the world and AI share their session.
     let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
     world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
+    if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
+        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file));
+        if let Err(error) = result {
+            eprintln!("Could not open simulation capture {path:?}: {error}");
+        }
+    }
     WorldStore::new(WorldAccess::new(world))
 }
 
@@ -416,9 +422,6 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     }
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut World)) {
         self.update(caller, f);
-    }
-    fn recording(&self) -> std::sync::Arc<ee_sim::app::capture::Recording> {
-        self.world.lock().recording()
     }
 }
 

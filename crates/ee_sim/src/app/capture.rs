@@ -6,20 +6,13 @@
 //! sweeps, formations and path scopes). Across host callbacks carry an active
 //! recording or a bound `capture_record::Record`, never a World or stream guard.
 //!
-//! Remaining migration boundaries are the driver controls below and callers
-//! without a World argument. These include the legacy Record constructor,
-//! technology and economy hosts, placement callbacks, geometry, combat,
-//! scenario and unit probes. They still acquire a session from game_hooks.
-//! Pass the caller's recording through those interfaces as owners become
-//! available. Re-borrowing World here would break callbacks inside world reads.
+//! The game supplies the output file. Standalone worlds start with capture disabled.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::thread::{current, ThreadId};
-
-use crate::world::game_hooks::recording;
 
 #[derive(Default)]
 struct Filters {
@@ -72,26 +65,22 @@ pub enum AreaTick {
 pub struct Recording {
     pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
-    stream: OnceLock<Option<Mutex<CaptureStream<BufWriter<File>>>>>,
+    stream: OnceLock<Mutex<CaptureStream<BufWriter<File>>>>,
 }
 
 impl std::fmt::Debug for Recording {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Recording").field("opened", &matches!(self.stream.get(), Some(Some(_)))).finish()
+        f.debug_struct("Recording").field("opened", &self.active()).finish()
     }
 }
 
 impl Recording {
-    fn stream(&self) -> Option<&Mutex<CaptureStream<BufWriter<File>>>> {
+    /// Attach the game-provided writer once, before running the session.
+    /// A second attachment cannot redirect an existing session's records.
+    pub fn attach(&self, file: File) -> std::io::Result<()> {
         self.stream
-            .get_or_init(|| {
-                let path = std::env::var_os("EE_SIM_CAPTURE")?;
-                if path.is_empty() {
-                    return None;
-                }
-                File::create(path).ok().map(|file| Mutex::new(CaptureStream::new(BufWriter::new(file))))
-            })
-            .as_ref()
+            .set(Mutex::new(CaptureStream::new(BufWriter::new(file))))
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "capture already attached"))
     }
 }
 
@@ -127,7 +116,7 @@ impl<W> CaptureStream<W> {
 
 impl Recording {
     fn with_stream<R>(&self, f: impl FnOnce(&mut CaptureStream<BufWriter<File>>) -> R) -> Option<R> {
-        let mut stream = self.stream()?.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stream = self.stream.get()?.lock().unwrap_or_else(|e| e.into_inner());
         Some(f(&mut stream))
     }
 
@@ -182,7 +171,7 @@ impl Recording {
     }
 
     pub fn active(&self) -> bool {
-        self.stream().is_some()
+        self.stream.get().is_some()
     }
 
     pub fn keeps(&self, tag: u32) -> bool {
@@ -204,16 +193,6 @@ impl Recording {
     }
 }
 
-/// Compatibility boundary for entry points without a World parameter. Acquire
-/// once before callbacks. Inactive probes never lock the stream or retain an Arc.
-pub(crate) fn active_recording() -> Option<Arc<Recording>> {
-    recording().filter(|owner| owner.active())
-}
-
-pub fn ee_app_capture_active() -> bool {
-    active_recording().is_some()
-}
-
 impl Recording {
     pub fn only(&self, tags: &[u32]) {
         self.with_stream(|s| s.filters.set_only(current().id(), tags));
@@ -228,25 +207,10 @@ impl Recording {
         self.with_stream(|s| s.filters.held = on);
     }
 }
-pub fn ee_app_capture_keeps(tag: u32) -> bool {
-    recording().is_some_and(|owner| owner.keeps(tag))
-}
-
-pub fn commit(tag: u32, payload: &[u8]) {
-    if let Some(owner) = recording() {
-        owner.commit(tag, payload);
-    }
-}
-
-pub fn ee_app_capture_flush() {
-    if let Some(owner) = recording() {
-        owner.flush();
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::sync::Arc;
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
     pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
@@ -260,14 +224,30 @@ pub(crate) mod tests {
     fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
         let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
-        let writer = BufWriter::new(File::create_new(&path).unwrap());
-        assert!(owner.stream.set(Some(Mutex::new(CaptureStream::new(writer)))).is_ok());
+        owner.attach(File::create_new(&path).unwrap()).unwrap();
         run(&owner);
         owner.flush();
         drop(owner);
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         bytes
+    }
+
+    #[test]
+    fn interleaved_worlds_do_not_redirect_or_share_capture() {
+        let a = crate::World::new();
+        let b = crate::World::new();
+        assert!(!a.shared.recording.active() && !b.shared.recording.active());
+        let first = recorded_on("one", a.shared.recording.clone(), |one| {
+            one.commit(1, b"before");
+            b.shared.recording.commit(2, b"disabled");
+            let second = recorded_on("two", b.shared.recording.clone(), |two| {
+                one.commit(1, b"after");
+                two.commit(2, b"other");
+            });
+            assert_eq!(second, record_bytes(2, b"other"));
+        });
+        assert_eq!(first, [record_bytes(1, b"before"), record_bytes(1, b"after")].concat());
     }
 
     #[test]
@@ -398,7 +378,7 @@ pub(crate) mod tests {
 
     #[test]
     fn area_templates_are_independent_of_civilizations_and_other_streams() {
-        let disabled = Recording { stream: OnceLock::from(None), ..Default::default() };
+        let disabled = Recording::default();
         assert_eq!(disabled.begin_area_tick(), AreaTick::Inactive);
         for _ in 0..2 {
             let bytes = recorded(|owner| {
@@ -474,7 +454,7 @@ pub(crate) mod tests {
     fn effect_sweep_filters_are_local_to_the_recording_and_end_after_the_sweep() {
         let tags = [*b"EFSW", *b"EFST", *b"EFMU"].map(u32::from_le_bytes);
         let other = u32::from_le_bytes(*b"NMDC");
-        let disabled = Recording { stream: OnceLock::from(None), ..Default::default() };
+        let disabled = Recording::default();
         disabled.only(&tags);
         disabled.exclusive(true);
         disabled.commit(tags[0], b"ignored");
