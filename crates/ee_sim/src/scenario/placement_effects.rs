@@ -488,9 +488,7 @@ mod live {
         let scene = host.scene;
         let initial = scene.owner().inspect(|world| {
             let uid = views::unit_id_in(world, unit)?;
-            if world.units().get(uid)?.rts.mTileNode.is_none() {
-                return None;
-            }
+            world.units().get(uid)?.rts.mTileNode?;
             Some(views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle))
         });
         if let Some(complex) = initial {
