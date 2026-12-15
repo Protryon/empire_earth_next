@@ -65,7 +65,8 @@ pub trait GatherWorldHost: WorldHost {
     /// Check available tiles and the worker's mining limit after tile callbacks.
     fn open_spot(&mut self, worker: u64, resource: u64, space: GatherSpace) -> bool;
     /// `EEAIRandomShuffle` of the units
-    fn shuffle_units(&mut self, units: &mut [u64]);
+    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream);
+    fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>);
     /// `complex->DistanceSquaredToUnit(other)`
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// `EEGetResourceSpots(resource, tiles)`
@@ -200,7 +201,7 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
     if resource == 0 {
         resource = search(h, &rejected);
     }
-    let player = h.build_unit(unit).player;
+    let (player, random) = h.gather_owner(unit);
     let mut done = false;
     while !done && resource != 0 {
         if h.mine_full(player, resource) {
@@ -214,7 +215,7 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
         }
     }
     if !done && !rejected.is_empty() {
-        h.shuffle_units(&mut rejected);
+        h.shuffle_units(&mut rejected, &random);
         let goal = h.new_gather(rejected[0], target, false);
         h.set_goal(unit, goal, 0, 0);
         h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
@@ -332,7 +333,10 @@ mod tests {
         fn open_spot(&mut self, _worker: u64, _resource: u64, space: GatherSpace) -> bool {
             space.available(self.users as u32, 3)
         }
-        fn shuffle_units(&mut self, units: &mut [u64]) {
+        fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
+            (crate::units::build::BuildHost::build_unit(self, unit).player, Default::default())
+        }
+        fn shuffle_units(&mut self, units: &mut [u64], _: &ee_base::random::RandomStream) {
             units.reverse();
         }
         fn squared_distance_to_unit(&mut self, _c: u64, _o: u64) -> f32 {

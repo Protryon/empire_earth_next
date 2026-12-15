@@ -221,14 +221,6 @@ impl UuHost for Game {
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
         super::step::UnitStep::live(unit, |step| step.farm_candidate(player, free_only))
     }
-    fn random_long(&mut self, min: i32, max: i32) -> i32 {
-        // SAFETY: the physics' generator
-        crate::units::uc_view::physics_random_range(min, max)
-    }
-    fn random_float(&mut self, min: f32, max: f32) -> f32 {
-        // SAFETY: the physics' generator
-        crate::units::uc_view::physics_generate() * (max - min) + min
-    }
     fn location(&mut self, complex: u64) -> GeTransformation {
         GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
     }
