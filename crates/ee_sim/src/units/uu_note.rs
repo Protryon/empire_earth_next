@@ -48,19 +48,27 @@ impl Utilities {
     }
 }
 
-pub(crate) struct Session {
-    owner: Arc<Recording>,
+pub(crate) struct Session<'a> {
+    owner: Output<'a>,
     stream: Option<NoteStream<128>>,
 }
 
-impl Session {
+impl Session<'static> {
     pub(crate) fn from_world(world: &crate::World) -> Self {
         let owner = &world.shared.recording;
         #[cfg(test)]
         let active = world.unit_diagnostics.utility_host.active;
         #[cfg(not(test))]
         let active = owner.active();
-        Self { owner: owner.clone(), stream: active.then(|| owner.utilities.stream()) }
+        Self { owner: Output::Owned(owner.clone()), stream: active.then(|| owner.utilities.stream()) }
+    }
+}
+
+impl<'a> Session<'a> {
+    /// Pure geometry can run before registration, on a standalone recording,
+    /// or inside an existing world borrow.
+    pub(crate) fn borrowed(source: &'a Recording) -> Self {
+        Self { owner: Output::Borrowed(source), stream: source.active().then(|| source.utilities.stream()) }
     }
 }
 
@@ -112,28 +120,17 @@ pub(crate) struct Note<'a> {
 }
 
 impl Note<'static> {
+    /// Only used by live gameplay operations whose host requires the active world.
+    /// Pure geometry with a caller-owned recorder uses a borrowed session.
     pub(crate) fn begin(kind: u32) -> Self {
-        #[cfg(not(any(test, feature = "test-world")))]
-        if !crate::world::game_hooks::is_installed() {
-            return Self::for_session(kind, None);
-        }
         Self::for_session(kind, Some(super::uu_cases::read_records(|view| Session::from_world(view.0))))
-    }
-
-    pub(crate) fn for_session(kind: u32, session: Option<Session>) -> Self {
-        Self::open(kind, session.and_then(|s| Some((s.stream?, Output::Owned(s.owner)))))
     }
 }
 
 impl<'a> Note<'a> {
-    /// Geometry can be recorded without any registered world.
-    pub(crate) fn for_recording(kind: u32, recording: &'a Recording) -> Self {
-        Self::open(kind, recording.active().then(|| (recording.utilities.stream(), Output::Borrowed(recording))))
-    }
-
-    fn open(kind: u32, source: Option<(NoteStream<128>, Output<'a>)>) -> Self {
+    pub(crate) fn for_session(kind: u32, session: Option<Session<'a>>) -> Self {
         let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = source.and_then(|(stream, owner)| stream.enter(record).map(|scope| (scope, owner)));
+        let scope = session.and_then(|s| Some((s.stream?.enter(record)?, s.owner)));
         let note = Note { on: record && scope.is_some(), scope };
         note.i(i64::from(kind));
         note
@@ -372,7 +369,7 @@ mod tests {
         let world = crate::World::new();
         let recording = &world.shared.recording;
         assert!(Arc::ptr_eq(&recording.clock, &world.shared.clock));
-        assert!(!Note::for_recording(31, recording).on());
+        assert!(!Note::for_session(31, Some(Session::borrowed(recording))).on());
         assert!(recording.utilities.existing().is_none());
     }
 
