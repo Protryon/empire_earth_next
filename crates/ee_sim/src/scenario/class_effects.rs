@@ -164,26 +164,37 @@ fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) ->
     ]
 }
 
-/// Sight is removed via the complex owner but restored on the original
-/// list node. Follow next only after the removal callback has returned.
-fn change_sight(
-    mut node: u64,
-    mut matching_owner: impl FnMut(u64) -> Option<u64>,
-    mut next: impl FnMut(u64) -> u64,
-    mut sight: impl FnMut(u64, bool),
-    update: impl FnOnce(),
-) {
-    let mut units = Vec::new();
-    while node != 0 {
-        if let Some(owner) = matching_owner(node) {
-            sight(owner, false);
-            units.push(node);
+/// The value is computed before any removal callbacks run. Keep only the
+/// list handles that need their sight reinstated after the upgrade changes.
+struct PendingSight {
+    value: f32,
+    nodes: Vec<u64>,
+}
+
+impl PendingSight {
+    /// Sight is removed via the complex owner but restored on the original
+    /// list node. Follow next only after the removal callback has returned.
+    fn remove(
+        value: f32,
+        mut node: u64,
+        mut matching_owner: impl FnMut(u64) -> Option<u64>,
+        mut next: impl FnMut(u64) -> u64,
+        mut sight: impl FnMut(u64, bool),
+    ) -> Self {
+        let mut units = Vec::new();
+        while node != 0 {
+            if let Some(owner) = matching_owner(node) {
+                sight(owner, false);
+                units.push(node);
+            }
+            node = next(node);
         }
-        node = next(node);
+        Self { value, nodes: units }
     }
-    update();
-    for unit in units {
-        sight(unit, true)
+    fn restore(self, mut sight: impl FnMut(u64, bool)) {
+        for unit in self.nodes {
+            sight(unit, true)
+        }
     }
 }
 
@@ -191,7 +202,7 @@ fn change_sight(
 mod live {
     use super::*;
     use crate::scenario::world_views::{with_read, write_world, ScenarioContext};
-    use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class, with_upgrade_mut};
+    use crate::world::unit_class_upgrade::{with_upgrade_and_classes_mut, with_upgrade_class};
     use crate::world::view::{PlayerView, UnitView};
 
     struct Target {
@@ -212,16 +223,15 @@ mod live {
         fn unit_type(&self) -> Option<u32> {
             with_upgrade_class(self.upgrade, |_, c| c.map(|c| c.fields.mUnitType)).flatten()
         }
-        fn update_sight(&self, change: AttributeChange) {
-            let Some((class, result)) = with_upgrade_class(self.upgrade, |u, c| {
+        fn remove_sight(&self, change: AttributeChange) -> Option<PendingSight> {
+            let (class, result) = with_upgrade_class(self.upgrade, |u, c| {
                 let a = adjustment(change);
                 let base = c.map_or(0., |c| c.fields.mLineOfSight);
                 (c.map_or(0, crate::world::UnitClass::as_handle), a.scalar(base, u.fields.mLineOfSight))
-            }) else {
-                return;
-            };
+            })?;
             let first = with_read(|t| PlayerView::of(t, self.player)?.first_unit().map(|u| u.handle())).unwrap_or(0);
-            change_sight(
+            Some(PendingSight::remove(
+                result,
                 first,
                 |node| {
                     with_read(|t| {
@@ -232,10 +242,7 @@ mod live {
                 },
                 |node| with_read(|t| UnitView::of(t, node)?.next().map(|u| u.handle())).unwrap_or(0),
                 crate::units::unit_calls::game::sight_here,
-                || {
-                    with_upgrade_mut(self.upgrade, |u| u.fields.mLineOfSight = result);
-                },
-            );
+            ))
         }
     }
 
@@ -245,14 +252,25 @@ mod live {
             if target.upgrade == 0 {
                 return false;
             }
-            if change.attribute == LINE_OF_SIGHT_PLUS {
-                target.update_sight(change);
-                return true;
-            }
+            let sight = if change.attribute == LINE_OF_SIGHT_PLUS {
+                let Some(prepared) = target.remove_sight(change) else {
+                    return true;
+                };
+                Some(prepared)
+            } else {
+                None
+            };
             let updated = with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
-                apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+                if let Some(pending) = &sight {
+                    u.fields.mLineOfSight = pending.value;
+                } else {
+                    apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+                }
                 (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
             });
+            if let Some(pending) = sight {
+                pending.restore(crate::units::unit_calls::game::sight_here);
+            }
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
                 let (ty, active) = updated.unwrap_or_default();
                 if let Some(animal) = ee_data::db_tables::find_animal_id(ty as i32) {
@@ -335,7 +353,8 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let value = std::cell::Cell::new(3.);
         let c = change(LINE_OF_SIGHT_PLUS, false, 9);
-        change_sight(
+        let pending = PendingSight::remove(
+            adjustment(c).scalar(3., value.get()),
             100,
             |unit| match unit {
                 100 => Some(500),
@@ -344,8 +363,10 @@ mod tests {
             },
             |unit| if unit == 103 { 0 } else { unit + 1 },
             |unit, on| log.borrow_mut().push((unit, on, value.get())),
-            || value.set(adjustment(c).scalar(3., value.get())),
         );
+        assert_eq!(*log.borrow(), [(500, false, 3.), (103, false, 3.)]);
+        value.set(pending.value);
+        pending.restore(|unit, on| log.borrow_mut().push((unit, on, value.get())));
         assert_eq!(log.into_inner(), [(500, false, 3.), (103, false, 3.), (100, true, 12.), (103, true, 12.)]);
     }
 
