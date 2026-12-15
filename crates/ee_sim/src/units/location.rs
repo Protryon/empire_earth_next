@@ -448,7 +448,15 @@ pub fn save(goal: u64, host: &mut dyn LocationHost) -> i32 {
 /// 0.15, yaw and facing from 0.26, auto waypoint from 0.135, group movement from 0.173, the group path state from
 /// 0.282); a field not read keeps its value; the first failing status.
 pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn LocationHost) -> i32 {
-    let mut x = get(goal);
+    load_state(get(goal), goal, (major, minor), host)
+}
+
+pub(super) fn load_state(
+    mut x: EeUnitsLocationGoal,
+    goal: u64,
+    (major, minor): (u32, u32),
+    host: &mut dyn LocationHost,
+) -> i32 {
     let old = major == 0;
     // the fields each version has, in the file's order
     let forced = !(old && minor <= 14);
