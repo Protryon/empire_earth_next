@@ -347,8 +347,9 @@ pub(crate) fn gate_plan(index: i32, technology: i32) -> super::ucb_gate::GatePla
     super::ucb_gate::GatePlan { player, class }
 }
 #[cfg(not(test))]
-pub(super) struct GateResearch {
-    pub editor: bool,
+pub(super) enum GateResearch {
+    BeforePlacement,
+    AfterPlacement,
 }
 
 #[cfg(not(test))]
@@ -356,7 +357,10 @@ impl super::player::PlayerQuery for GateResearch {
     // No node is returned if placement must run first. It may update the tree.
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if self.editor && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active()) {
+        if matches!(self, Self::BeforePlacement)
+            && world.shared.editor.in_editor()
+            && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
+        {
             return None;
         }
         let owner = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));

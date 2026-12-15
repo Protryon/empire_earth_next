@@ -240,7 +240,7 @@ fn completed_granaries_replant_with_the_part_id() {
         .answer(Trace::PartOwner, 1, 60)
         .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
         .answer(Trace::Read(Query::UnitId), 0, 0x8000_0001);
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
+    set_built_with(&mut h, 1, true, true, |h, order| h.replanted.push((order.id, h.log.len())));
     let buttons = h.ops().iter().position(|&op| op == Trace::PartLoadButtons).unwrap();
     assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
     assert_eq!(h.log[buttons - 1].0, Trace::Read(Query::UnitId));
@@ -256,8 +256,13 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
         .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 2, UNIT_TYPE_GRANARY_IMPROVED)
         .sequence(Trace::Read(Query::UnitId), 0, &[444, 555]);
     let mut sent = Vec::new();
-    set_built_with(&mut h, 1, true, true, |h, id| {
-        sent.push((id, h.count(Trace::PartUnitCompleted), h.count(Trace::PartLoadButtons), h.count(Trace::SetPaid)));
+    set_built_with(&mut h, 1, true, true, |h, order| {
+        sent.push((
+            order.id,
+            h.count(Trace::PartUnitCompleted),
+            h.count(Trace::PartLoadButtons),
+            h.count(Trace::SetPaid),
+        ));
     });
     assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
     assert!(h.replanted.is_empty());
@@ -270,7 +275,7 @@ fn set_built_walks_the_parts() {
         2,
         0x34,
     );
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
+    set_built_with(&mut h, 1, true, true, |h, order| h.replanted.push((order.id, h.log.len())));
     assert!(h.log.contains(&(Trace::PartUnitCompleted, 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
     assert_eq!(h.count(Trace::PartLoadButtons), 2);
