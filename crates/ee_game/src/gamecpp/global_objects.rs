@@ -220,10 +220,6 @@ fn with_world_record<R>(apply: impl FnOnce(&mut WorldM) -> R) -> R {
     apply(super::records::at_head_mut::<WorldM>(super::records::g_world(), 0))
 }
 
-pub fn world_units_first() -> usize {
-    ee_sim::world::game_hooks::world_units_first() as usize
-}
-
 /// Access one options record while its owner is live. The callback must
 /// finish the local edit before calling back into the world.
 pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {

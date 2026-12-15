@@ -345,20 +345,6 @@ pub fn is_installed() -> bool {
     hooks().is_some()
 }
 
-/// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
-pub fn world_units_first() -> u64 {
-    if is_installed() {
-        crate::units::uu_cases::chain_first()
-    } else {
-        0
-    }
-}
-
-/// Whether the link is the sentinel preceding the first unit.
-pub fn is_world_units_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
 pub fn physics_generate() -> f32 {
     hooks().map_or(0.0, |h| (h.physics_generate)())

@@ -436,7 +436,8 @@ fn world_clear(w: P) {
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
 pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
-    let mut u = super::records::world_units_first();
+    let mut u = super::records::read_unit(super::records::UnitKey::FirstPlaced, |_, unit| Some(unit.as_handle() as P))
+        .unwrap_or_default();
     while u != 0 {
         ee_sim::units::unit_calls::game::sight_here(u as u64, on);
         u = tile_next(u);
@@ -1221,25 +1222,27 @@ pub fn ee_gamecpp_world_queue_born() {
 pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
-    let mut u = super::records::world_units_first();
-    while u != 0 {
-        let active = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
-            let cx = world.units().get(unit.unit.mComplexUnit?)?;
-            if cx.complex.mPreviousPart.is_some()
-                || cx.rts.mTileX == -10000
-                || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
-                || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
-            {
-                return None;
-            }
-            Some((cx.as_handle() as P, cx.rts.mUnitID))
-        });
+    fn candidate(world: &ee_sim::World, unit: &ee_sim::world::Unit) -> Option<(P, u32)> {
+        let cx = world.units().get(unit.unit.mComplexUnit?)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((cx.as_handle() as P, cx.rts.mUnitID))
+    }
+    let mut key = super::records::UnitKey::FirstPlaced;
+    while let Some((u, active)) =
+        super::records::read_unit(key, |world, unit| Some((unit.as_handle() as P, candidate(world, unit))))
+    {
         if let Some((cx, id)) = active {
             ee_sim::app::active_ffi::ee_app_active_start(id);
             crate::gamecpp::unit_reference(cx);
             crate::gamecpp::unit_reference(cx);
         }
-        u = tile_next(u);
+        key = super::records::UnitKey::Handle(tile_next(u));
     }
 }
 

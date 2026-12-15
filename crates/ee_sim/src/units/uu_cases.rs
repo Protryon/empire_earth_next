@@ -17,10 +17,6 @@ pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
 
-pub(crate) fn chain_first() -> u64 {
-    read_records(|v| super::placement::first_in(v.0.units()) as u64)
-}
-
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
     read_records(|v| v.0.sight_updates_enabled)

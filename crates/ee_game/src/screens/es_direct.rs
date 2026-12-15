@@ -811,7 +811,7 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    records::world_units_first()
+    records::read_unit(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize)).unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices
