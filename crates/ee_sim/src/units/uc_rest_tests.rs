@@ -55,15 +55,21 @@ impl UcRestRust for Mock {
         self.rest.height_at = Some(self.log.len());
         4.5
     }
-    fn target_category(&mut self, _: u64) -> u32 {
-        11
+    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> ElevationSite {
+        let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
+        ElevationSite {
+            category: self.class_profile(class).category as u32,
+            target_category: 11,
+            launcher: (7, 6.),
+            high_bonus: 1.5,
+            ..Default::default()
+        }
     }
-    fn elevation_launcher(&mut self, _: u32) -> bool {
+    fn elevation_launcher(&mut self, unit: u64, _: u32) -> bool {
+        if self.rest.applies {
+            self.rest.launcher_reads.push(unit);
+        }
         self.rest.applies
-    }
-    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
-        self.rest.launcher_reads.push(unit);
-        (7, 6.)
     }
     fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
         (attacker, target) == (7, 11)
@@ -71,9 +77,6 @@ impl UcRestRust for Mock {
     fn elevation_value(&mut self, row: i64) -> f32 {
         self.rest.elevation_rows.push(row);
         row as f32
-    }
-    fn ground_bonus(&mut self, _: u64) -> f32 {
-        1.5
     }
     fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
         self.rest.captures.push(*input);
@@ -541,4 +544,43 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     table.insert(ClassId::new(0), zero);
     expected[0].1 = Some(42);
     assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
+}
+
+#[test]
+fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
+    let mut world = crate::World::new();
+    let mut class = |i, category| {
+        let mut record = crate::world::UnitClass::new();
+        record.fields.mCategory = category;
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(i), record)
+    };
+    let missile = class(1, 17);
+    class(2, 7);
+    class(3, 11);
+    let mut shot = Box::new(crate::world::Unit::new(true));
+    shot.complex.mLauncherClass = Some(crate::ids::ClassId::new(2));
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.saved.mHighGroundBonus = 0.25;
+    world.set_player(owner, player);
+    shot.rts.mPlayer = Some(owner);
+    shot.complex.mHeight = 6.;
+    shot.physical_model.location.m[2][3] = 18.;
+    let (_, unit) = world.units_mut().insert(shot, false);
+    let mut defender = Box::new(crate::world::Unit::new(true));
+    defender.unit.mUnitClass = Some(crate::ids::ClassId::new(3));
+    defender.physical_model.location.m[2][3] = -2.;
+    let (_, target) = world.units_mut().insert(defender, false);
+    assert_eq!(
+        ElevationSite::read(&world, missile.into(), unit, target),
+        ElevationSite {
+            category: 17,
+            target_category: 11,
+            launcher: (7, 6.),
+            own_z: 18.,
+            target_z: -2.,
+            high_bonus: 0.25
+        }
+    );
+    assert_eq!(ElevationSite::read(&world, 0u64.into(), 0, 0), ElevationSite::default());
 }
