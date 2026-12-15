@@ -210,8 +210,11 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 let t0 = [io.i[0] as i32, io.i[1] as i32];
                 let t1 = [io.i[2] as i32, io.i[3] as i32];
                 let t2 = [io.i[4] as i32, io.i[5] as i32];
-                let cargo = rec::with_unit(a, |u| u.complex.mCargo[0]).map_or(0, rec::unit_handle);
-                let ok = crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t0, t1, t2);
+                let (cargo, class) = rec::with_unit_and_class(a, |world, u, class| {
+                    (world.units().handle_of_opt(u.complex.mCargo[0]), class.map_or(0, |c| c.as_handle()))
+                })
+                .unwrap_or_default();
+                let ok = crate::units::ucn_noted::ee_units_ucn_can_unload_near(class, a, cargo, t0, t1, t2);
                 i64::from(ok)
             }
             GoalOp::UnloadAt => {

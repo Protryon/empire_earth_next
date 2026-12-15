@@ -43,23 +43,66 @@ fn zero_holders(w: &mut crate::World, unit: u64) -> Option<crate::ids::UnitId> {
     Some(id)
 }
 
-fn construct(h: &mut impl Lifecycle, unit: u64, complex: bool) {
-    h.records(|w| {
+fn prepare_complex(record: &mut crate::world::unit::Unit) {
+    record.waypoints = Some(Box::default());
+    crate::world::unit_arrays::clear(&mut record.complex);
+}
+
+fn construct(h: &mut impl Lifecycle, id: crate::ids::UnitId, complex: bool) {
+    let unit = h.records(|w| {
+        let record = w.units_mut().get_mut(id).expect("new unit");
+        if complex {
+            prepare_complex(record);
+        }
+        let unit = record.as_handle();
         UnitEdit::ObjectKind(if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT }).apply_in(w, unit);
         if complex {
             UnitEdit::ClearDisabledReason.apply_in(w, unit)
         }
+        unit
     });
     h.rts_reset(unit);
-    reset(h, unit);
+    h.records(|w| {
+        reset_in(w, unit);
+        if !complex {
+            zero_holders(w, unit);
+        }
+    });
     if complex {
-        h.reset_complex(unit)
+        h.reset_complex(unit);
+        h.records(|w| zero_holders(w, unit));
     }
-    h.records(|w| zero_holders(w, unit));
 }
-fn destroy(h: &mut impl Lifecycle, unit: u64) {
-    h.records(|w| UnitEdit::ObjectKind(EE_OBJECT_UNIT).apply_in(w, unit));
+
+/// Final store removal and unlinking must operate on the same generation.
+/// Return the entry to let its owned fields drop outside the world borrow.
+fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::unit::UnitEntry> {
+    let unit = w.units().handle_of(id)?;
+    w.with_unit_store_ctx(|store, _| store.remove_stored_unit(unit));
+    unlink_unit(w.units_mut(), id)
+}
+
+fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
+    let Some(unit) = h.records(|w| {
+        let record = w.units_mut().get_mut(id)?;
+        record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        Some(record.as_handle())
+    }) else {
+        return;
+    };
     h.free_node(unit);
+    let detached = h.records(|w| {
+        let Some(record) = w.units_mut().get_mut(id) else { return Ok(None) };
+        record.rts.mObjectKind.mValue = 0;
+        if record.rts.mIsValid {
+            return Err(());
+        }
+        Ok(detach(w, id))
+    });
+    if detached.is_err() {
+        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
+        drop(h.records(|w| detach(w, id)));
+    }
 }
 pub(super) fn clear(h: &mut impl Lifecycle, unit: u64) {
     reset(h, unit);
@@ -176,47 +219,40 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
-    let (id, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, pooled));
-    #[cfg(not(test))]
-    construct(&mut game::Game, handle, false);
+    #[cfg(test)]
     if complex {
-        crate::units::rec::with_units_mut(|arena| {
-            let record = arena.get_mut(id).expect("new complex unit");
-            record.waypoints = Some(Box::default());
-            crate::world::unit_arrays::clear(&mut record.complex);
-        });
-        #[cfg(not(test))]
-        construct(&mut game::Game, handle, true);
+        prepare_complex(&mut unit);
     }
+    let (id, handle) = rec::with_units_mut(|arena| arena.insert(unit, pooled));
+    #[cfg(not(test))]
+    {
+        construct(&mut game::Game, id, false);
+        if complex {
+            construct(&mut game::Game, id, true);
+        }
+    }
+    #[cfg(test)]
+    let _ = id;
     handle
 }
 
-/// Final base destruction is shared by plain and complex units. Keep the
-/// original generation visible until verification and store removal finish.
+/// Keep the original generation visible through the last FreeNode callback.
 pub(super) fn retire_unit(id: crate::ids::UnitId) {
-    use crate::units::rec::with_units_mut;
     #[cfg(not(test))]
-    let unit = crate::units::rec::unit_handle(Some(id));
-    #[cfg(not(test))]
+    destroy(&mut game::Game, id);
+    #[cfg(test)]
     {
-        if unit == 0 {
-            return;
+        let valid = rec::with_units_mut(|units| {
+            units.get_mut(id).is_some_and(|u| {
+                u.rts.mObjectKind.mValue = 0;
+                u.rts.mIsValid
+            })
+        });
+        if valid {
+            ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
         }
-        destroy(&mut game::Game, unit);
+        drop(rec::with_units_mut(|units| unlink_unit(units, id)));
     }
-    let Some(valid) = with_units_mut(|units| {
-        let record = units.get_mut(id)?;
-        record.rts.mObjectKind.mValue = 0;
-        Some(record.rts.mIsValid)
-    }) else {
-        return;
-    };
-    if valid {
-        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-    }
-    #[cfg(not(test))]
-    crate::units::us_fill::game::ee_units_store_remove_object(unit);
-    drop(with_units_mut(|units| unlink_unit(units, id)));
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
