@@ -981,12 +981,12 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(roster.read(&w, 0), 1);
     w.player_by_handle_mut(observer).unwrap().saved.mGameResult = 1;
     assert_eq!(ActivePopulation(&[0, player, observer]).read(&w, 0), 2);
-    assert_eq!(CountPopulation.read(&w, player).units, 7);
+    assert_eq!(Population::scan(&w, player).units, 7);
     let mut gaia = Box::new(crate::world::Player::new());
     gaia.saved.mPopulationCount = 15;
     let gaia = w.register_unplaced_player(gaia);
     w.player_by_handle_mut(observer).unwrap().saved.mPopulationCount = 22;
-    RecountRoster(&[player, 0, observer]).update(&mut w);
+    RecountRoster(&[player, 0, observer]).apply_in(&mut w);
     assert_eq!(w.player_by_handle(gaia).unwrap().saved.mPopulationCount, 15);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
@@ -997,8 +997,8 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     w.unit_classes_mut().insert(fortress, cls);
     w.units_mut().get_mut(first).unwrap().unit.mUnitClass = Some(fortress);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = Some(first);
-    assert_eq!(CountPopulation.read(&w, player).units, 0);
-    RecountRoster(&[player]).update(&mut w);
+    assert_eq!(Population::scan(&w, player).units, 0);
+    RecountRoster(&[player]).apply_in(&mut w);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     let mut lists = Box::<super::super::player_lists::EeUnitsPlayerLists>::default();
     lists[super::super::player_lists::PlayerList::Pending].push(tail);
@@ -1011,7 +1011,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(total(&w, true, false), 7);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = None;
     w.units_mut().get_mut(second).unwrap().unit.mHitPoints = 0;
-    assert_eq!(CountPopulation.read(&w, player).units, 0);
+    assert_eq!(Population::scan(&w, player).units, 0);
 }
 
 #[test]
@@ -1036,7 +1036,6 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
 
 #[test]
 fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
-    use super::super::player::PlayerQuery;
     use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
@@ -1065,11 +1064,16 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     p.objects.mTechnologies = Some(tree);
     let player = w.register_unplaced_player(p);
-    assert_eq!(CountHeroes.read(&w, player), HeroCounts { living: 1, in_production: 2, teleporters: 1 });
+    let recount = |w: &mut crate::World| {
+        RecountHeroes(player).apply_in(w);
+        let fields = &w.player_by_handle(player).unwrap().fields;
+        (fields.mNumHeroes, fields.mNumHeroesInProduction, fields.mNumTeleporters)
+    };
+    assert_eq!(recount(&mut w), (1, 2, 1));
     w.player_by_handle_mut(player).unwrap().objects.mTechnologies = None;
-    assert_eq!(CountHeroes.read(&w, player).in_production, 0);
+    assert_eq!(recount(&mut w), (1, 0, 1));
     w.units_mut().get_mut(unit).unwrap().unit.mHitPoints = 0;
-    assert_eq!(CountHeroes.read(&w, player), HeroCounts::default());
+    assert_eq!(recount(&mut w), (0, 0, 0));
 }
 
 #[test]
