@@ -1,5 +1,23 @@
 //! Shared AI checksum arithmetic and diagnostic details, over the same World borrow.
 
+/// The unit checksum, then the physics counters, sampled before player synchronization.
+pub(super) struct TraceHash {
+    pub time: u32,
+    pub units: [u32; 3],
+    pub seed: u32,
+    pub inputs: i32,
+}
+
+impl TraceHash {
+    pub(super) fn line(&self, checksum: u32) -> String {
+        let Self { time, units: [tick, count, units], seed, inputs } = self;
+        format!(
+            "EE-AI {time} p0 sim hash pt={tick} units={count}/{units:08x} rng={seed:08x} inputs={inputs} \
+             ai={checksum:08x} | f=0 w=0 s=0 g=0 i=0\n"
+        )
+    }
+}
+
 pub(super) fn sync_state_in(
     w: &crate::World,
     players: impl Iterator<Item = u64>,
@@ -83,4 +101,13 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     assert_eq!(sync_state_in(&world, slots.into_iter(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");
+}
+
+#[test]
+fn trace_preserves_counter_order_and_checksum_widths() {
+    let hash = TraceHash { time: 30000, units: [607, 13, 0x9abcd], seed: 0xfedcba98, inputs: -3 };
+    assert_eq!(
+        hash.line(0x3a),
+        "EE-AI 30000 p0 sim hash pt=607 units=13/0009abcd rng=fedcba98 inputs=-3 ai=0000003a | f=0 w=0 s=0 g=0 i=0\n"
+    );
 }
