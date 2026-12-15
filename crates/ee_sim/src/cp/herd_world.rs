@@ -138,9 +138,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
         let f = &k.unit_class().fields;
         r.attack = f.mAttack;
         r.ammo_type = f.mAmmoType;
-        r.family = f.mFamily;
         r.animal_id = f.mAnimalID;
-        r.can_be_attacked = !f.mIsFlare;
     }
     r.disabled = c.mIsDisabled;
     r.initialized = stats.is_some_and(|s| s.fields.mIsInitialized);
@@ -448,8 +446,14 @@ pub mod game {
             let class = crate::units::rec::unit_class_handle(u);
             crate::units::cls_move_host::ee_units_mv_flee(class, u);
         }
-        fn damage_factor(&mut self, source: i32, target: i32) -> f32 {
-            crate::combat::damage_table::ee_combat_damage_factor(source, target)
+        fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
+            crate::cp::read_unit(unit, |w, u| {
+                u.class_in(w).is_some_and(|c| {
+                    let fields = &c.unit_class().fields;
+                    !fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.0
+                })
+            })
+            .unwrap_or(false)
         }
         fn clear_attacker(&mut self, u: u64) {
             let attacker = UnitKey::Handle(u).detach(|u| u.complex.mLastAttacker.take());

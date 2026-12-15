@@ -325,7 +325,7 @@ trait ConversionHost: UcHost {
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
 }
 
-/// Missing ammunition skips the damage table, including its world access.
+/// Missing ammunition skips the damage table.
 fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
     if ammo < 0 {
         0.
@@ -806,8 +806,20 @@ pub mod game {
             // The class and player queries may call other simulation bodies. Keep
             // their order and never hold a mutable world borrow across them.
             crate::world::RecordRead::scope(|t| {
-                let p = rec::unit_view(t, priest);
-                let u = rec::unit_view(t, target);
+                let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
+                let (p, u, pc, tc) = query.inspect_target(|ctx| {
+                    let world = ctx.world;
+                    let p = rec::unit_view_in(t, world, priest);
+                    let u = rec::unit_view_in(t, world, target);
+                    let pc = p.as_ref().and_then(|v| v.class_in(world));
+                    let tc = u.as_ref().and_then(|v| v.class_in(world));
+                    if let (Some(source), Some(dest)) = (&pc, &tc) {
+                        i.damage = conversion_damage(source.unit_class().fields.mAmmoType, |ammo| {
+                            world.unit_classes().damage_factor(dest.family() as i32, ammo)
+                        });
+                    }
+                    (p, u, pc, tc)
+                });
                 if let Some(p) = &p {
                     [i.priest_x, i.priest_y, i.priest_z] = p.location();
                 }
@@ -815,8 +827,6 @@ pub mod game {
                     [i.target_x, i.target_y, i.target_z] = u.location();
                 }
                 let (Some(p), Some(u)) = (p, u) else { return };
-                let pc = p.class();
-                let tc = u.class();
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
                 i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
@@ -849,11 +859,6 @@ pub mod game {
                     let cat = c.category();
                     i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
                     i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
-                    if let Some(pc) = &pc {
-                        i.damage = conversion_damage(pc.unit_class().fields.mAmmoType, |ammo| {
-                            crate::combat::damage_table::ee_combat_damage_factor(c.family() as i32, ammo)
-                        });
-                    }
                 }
                 i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
                 i.power = p.power() as i32;

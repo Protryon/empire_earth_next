@@ -139,7 +139,8 @@ impl GoalHost for World {
     fn ammo_type(&mut self, u: u64) -> i32 {
         self.unit(u).ammo
     }
-    fn can_be_attacked(&mut self, u: u64) -> bool {
+    fn can_damage(&mut self, u: u64, ammo: i32) -> bool {
+        assert_eq!(ammo, 0);
         self.unit(u).attackable
     }
 }
@@ -262,6 +263,8 @@ fn suits_an_enemy_target() {
     w.unit(ATTACKER).player = 0x9000;
     w.unit(ATTACKER).ammo = 0;
     assert!(!suits(&mut w, goal, ATTACKER), "cannot be attacked");
+    w.unit(TARGET).attackable = true;
+    assert!(suits(&mut w, goal, ATTACKER));
     goal_drop(goal);
     assert!(!suits(&mut w, goal, ATTACKER), "no target");
 }

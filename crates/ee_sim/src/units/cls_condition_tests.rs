@@ -282,15 +282,15 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as i32
     }
-    fn can_be_attacked(&mut self, class: u64) -> bool {
+    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
         let key = (Trace::CanBeAttacked, 0, class, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
-    fn damage_factor(&mut self, family: u32, ammo: i32) -> f32 {
+        if self.answers.get(&key).copied().unwrap_or_default() == 0 {
+            return false;
+        }
         let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
         self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default()
+        self.floats.get(&key).copied().unwrap_or_default() != 0.0
     }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
         let key = (Trace::HitDistance, unit, target, 0);

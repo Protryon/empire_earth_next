@@ -323,8 +323,7 @@ pub trait CondHost {
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn move_freely(&mut self, unit: u64) -> bool;
     fn conversion_cost(&mut self, unit: u64) -> i32;
-    fn can_be_attacked(&mut self, class: u64) -> bool;
-    fn damage_factor(&mut self, family: u32, ammo: i32) -> f32;
+    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
@@ -866,12 +865,6 @@ fn naval_building<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
     i32::from(flag)
 }
 
-/// Whether the attacker's class can be hurt by the ammunition (`CanBeAttacked() && EEDamageFactor(family, ammo)`
-/// is not 0).
-fn can_damage<H: CondHost + ?Sized>(h: &mut H, class: u64, family: u32, ammo: i32) -> bool {
-    h.can_be_attacked(class) && h.damage_factor(family, ammo) != 0.0
-}
-
 fn queued<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     h.trigger_state(unit, Focus::Orders).location_queued
 }
@@ -921,7 +914,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             } else {
                 let a = rec(h, attacker);
                 let ammo = rec(h, u).class().mAmmoType as i32;
-                can_damage(h, a.0.class_obj, a.class().mFamily as u32, ammo)
+                h.can_damage(a.0.class_obj, a.class().mFamily as u32, ammo)
             }
         }
         TRIGGER_CAN_FLEE => h.unit_behavior(u).mCanFlee && !queued(h, u),
@@ -1099,9 +1092,7 @@ fn idle_or_defenseless<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>)
         let own = rec(h, u);
         let ammo = t.class().mAmmoType as i32;
         let family = own.class().mFamily as u32;
-        if h.can_be_attacked(own.0.class_obj) {
-            return h.damage_factor(family, ammo) == 0.0;
-        }
+        return !h.can_damage(own.0.class_obj, family, ammo);
     }
     true
 }
@@ -1117,7 +1108,7 @@ fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) ->
     }
     let a = rec(h, attacker);
     let ammo = rec(h, u).class().mAmmoType as i32;
-    if !can_damage(h, a.0.class_obj, a.class().mFamily as u32, ammo) {
+    if !h.can_damage(a.0.class_obj, a.class().mFamily as u32, ammo) {
         return false;
     }
     if let Some(g) = g {
@@ -1132,7 +1123,7 @@ fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) ->
         if t.0.stats_attack != 0.0 {
             let own = rec(h, u);
             let ammo = t.class().mAmmoType as i32;
-            if can_damage(h, own.0.class_obj, own.class().mFamily as u32, ammo) {
+            if h.can_damage(own.0.class_obj, own.class().mFamily as u32, ammo) {
                 return false;
             }
         }

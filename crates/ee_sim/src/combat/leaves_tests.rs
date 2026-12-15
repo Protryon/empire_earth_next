@@ -308,7 +308,7 @@ fn lead_position_falls_back_when_no_root_is_ahead() {
 }
 
 fn class(category: i32, unit_type: u32) -> EeCombatTargetableIn {
-    EeCombatTargetableIn { category, unit_type, family: 1, can_be_attacked: 1, ..Default::default() }
+    EeCombatTargetableIn { category, unit_type, anti_air_damage: 1.0, can_be_attacked: 1, ..Default::default() }
 }
 
 #[test]
@@ -330,11 +330,14 @@ fn targetable_excludes_shots_storms_and_markers() {
     assert!(!targetable(&i));
     // anti-air ammunition: a flare class never; else by the damage table (a row past any table: factor 0)
     i.ammo_type = AMMO_ANTI_AIR;
-    i.family = 100_000;
     i.can_be_attacked = 0;
     assert!(!targetable(&i));
     i.can_be_attacked = 1;
+    assert!(targetable(&i));
+    i.anti_air_damage = 0.0;
     assert!(!targetable(&i));
+    i.anti_air_damage = f32::NAN;
+    assert!(targetable(&i), "the original rejection test is <= 0");
 }
 
 #[test]

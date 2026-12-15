@@ -151,8 +151,12 @@ pub trait GoalHost {
     fn path_attempts(&mut self, goal: u64) -> i32 {
         crate::units::goal_obj::goal_path_attempts(goal)
     }
-    fn can_be_attacked(&mut self, unit: u64) -> bool {
-        query(unit, |w, u| Some(!u.class_in(w)?.unit_class().fields.mIsFlare))
+    fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
+        query(unit, |w, u| {
+            let class = u.class_in(w)?;
+            let fields = &class.unit_class().fields;
+            Some(!fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.0)
+        })
     }
     fn heal_environment(&mut self) -> (bool, i32) {
         read_world(|w| {
