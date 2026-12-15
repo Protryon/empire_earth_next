@@ -891,14 +891,17 @@ pub fn plan_wall(
     pieces: &mut Vec<u64>,
 ) {
     let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
-    let n = Note::begin(74);
-    n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
+    let (wall, session) = super::uu_cases::read_records(|reader| {
+        (uu_world::WallClass::read(reader, class), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(74, Some(session));
+    n.f(start_x).f(start_y).f(end_x).f(end_y).i(wall.record_type()).pl(player).i(i64::from(foundation));
     n.i(i64::from(skip_player_checks)).us(pieces);
     uu_world::plan_wall(
         &mut Game,
         [start_x, start_y],
         [end_x, end_y],
-        class,
+        wall,
         player,
         placement,
         skip_player_checks,
@@ -909,9 +912,15 @@ pub fn plan_wall(
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
 pub fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corners: i32) {
-    let n = Note::begin(76);
-    n.u(complex).i(corner.into()).i(raised_corners.into());
-    uu_world::shape_wall(&mut Game, complex, corner);
+    let (transform, id, session) = super::uu_cases::read_records(|reader| {
+        let actor = UnitView::from_world_handle(reader.0, complex);
+        let id = actor.as_ref().map_or(-2, |u| i64::from(u.id()));
+        let transform = GeTransformation { m: actor.map(|u| u.transform_in(reader.0)).unwrap_or_default() };
+        (transform, id, Session::from_world(reader.0))
+    });
+    let n = Note::for_session(76, Some(session));
+    n.i(id).i(corner.into()).i(raised_corners.into());
+    uu_world::shape_wall(&mut Game, complex, corner, transform);
     if n.on() {
         n.m(&with_unit(complex, |u| u.transform()));
     }
@@ -994,9 +1003,12 @@ pub fn doppler_pitch_unnoted(volume: f32, velocity: f32, location: &[[f32; 4]; 4
 
 /// `EEEditorCanPlace` (72).
 pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-    let n = Note::begin(72);
+    let (site, session) = super::uu_cases::read_records(|reader| {
+        (uu_world::EditorSite::read(reader, unit_type, [x, y]), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(72, Some(session));
     n.pl(player).i(unit_type.into()).p(at).i(x.into()).i(y.into());
-    let r = uu_world::editor_can_place(&mut Game, player, unit_type, at, x, y);
+    let r = uu_world::editor_can_place(&mut Game, player, at, site);
     n.b(r);
     r
 }

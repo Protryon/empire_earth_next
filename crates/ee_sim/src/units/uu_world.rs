@@ -737,8 +737,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
-pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32) {
-    let mut m = h.location(complex);
+pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32, mut m: GeTransformation) {
     let piece = wall_piece(corner);
     if piece.turns != 0 {
         m.set_orientation(RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
@@ -747,22 +746,42 @@ pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32) {
     h.set_transformation(complex, &m);
 }
 
+pub(super) struct WallClass {
+    handle: u64,
+    unit_type: u32,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl WallClass {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, handle: u64) -> Self {
+        let unit_type = UuClassView(reader.class_record_for(handle).fields, handle).unit_type();
+        Self { handle, unit_type, capture: reader.capture() }
+    }
+
+    pub(super) fn record_type(&self) -> i64 {
+        if self.handle == 0 {
+            -2
+        } else {
+            i64::from(self.unit_type)
+        }
+    }
+}
+
 /// `EEPlanWall` (0x23ebb2): the wall of `class` from `start` to `end` for the player: a new piece on every tile of
 /// the line (extended to the walls it joins) that it can afford (as a foundation) and place; the player's existing
 /// pieces on the others reshaped, and those with three neighbours made junctions. The new pieces are appended.
 #[allow(clippy::too_many_arguments)]
-pub fn plan_wall<H: UuWorld + ?Sized>(
+pub(super) fn plan_wall<H: UuWorld + ?Sized>(
     h: &mut H,
     start: [f32; 2],
     end: [f32; 2],
-    class: u64,
+    wall: WallClass,
     player: u64,
     mut placement: WallPlacement<'_>,
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
-    let (unit_type, capture) =
-        h.read_placement(|r| (UuClassView(r.class_record_for(class).fields, class).unit_type(), r.capture()));
+    let WallClass { handle: class, unit_type, capture } = wall;
     let line =
         wall_line(h, &capture, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
     let mut tiles = Vec::new();
@@ -786,7 +805,8 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
                 let p = view(h, piece);
                 let complex = p.0.complex;
                 if complex != 0 {
-                    shape_wall(h, complex, corners[i]);
+                    let transform = h.location(complex);
+                    shape_wall(h, complex, corners[i], transform);
                 }
                 let pc = p.class();
                 if p.hit_points() > 0
@@ -806,23 +826,29 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
 
 // ---- the scenario editor's placement ----
 
+pub(super) struct EditorSite {
+    position: Tile,
+    unit_type: i32,
+    class: crate::units::uu::EeUnitsUuClass,
+    map: u64,
+    tile: u64,
+}
+
+impl EditorSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
+        let map = reader.map_handle();
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        let tile = reader.tile_handle(map, position);
+        Self { position, unit_type, class, map, tile }
+    }
+}
+
 /// `EEEditorCanPlace` (0x24f4f2): whether the scenario editor (free camera) may place a unit of the type at the tile:
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub fn editor_can_place<H: UuWorld + ?Sized>(
-    h: &mut H,
-    player: u64,
-    unit_type: i32,
-    at: [f32; 3],
-    x: i32,
-    y: i32,
-) -> bool {
-    let (map, c, tile) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let c = reader.class_at(unit_type as usize).unwrap_or_default();
-        (map, c, reader.tile_handle(map, [x, y]))
-    });
+pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: EditorSite) -> bool {
+    let EditorSite { position: [x, y], unit_type, class: c, map, tile } = site;
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
     let mut edges = false;
