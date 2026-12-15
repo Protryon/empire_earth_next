@@ -140,10 +140,8 @@ pub struct EeWorldFields {
     pub mUB30: [i32; 10],
     /// 2
     pub mUB58: i32,
-    /// "HerdIDCounter"
-    pub mHerdIDCounter: u16,
-    /// "TownIDCounter"
-    pub mTownIDCounter: i32,
+    /// Preserve the header offsets after moving both area sequences into World.
+    pub mReservedAreaIds: [u32; 2],
     pub mSavedGameSpeed: f32,
     /// "TheTimeOfDay"
     pub mTimeOfDay: f32,
@@ -383,8 +381,7 @@ impl Default for EeWorldFields {
             mCalamityHelper: core::ptr::null_mut(),
             mUB30: [0; 10],
             mUB58: 0,
-            mHerdIDCounter: 0,
-            mTownIDCounter: 0,
+            mReservedAreaIds: [0; 2],
             mSavedGameSpeed: 0.0,
             mTimeOfDay: 0.0,
             mWindYaw: 0.0,
@@ -430,6 +427,7 @@ mod tests {
         assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mLock), 17 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::offset_of!(EeWorldFields, mUB30), 6 * std::mem::size_of::<usize>());
         let l = std::mem::size_of::<i32>();
+        assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), 6 * std::mem::size_of::<usize>() + 13 * l);
         assert_eq!(std::mem::offset_of!(EeWorldFields, mUB58), 6 * std::mem::size_of::<usize>() + 10 * l);
     }
 }

@@ -77,9 +77,10 @@ pub fn helper_new(h: P) {
 }
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
-pub fn helper_from_world(h: P) {
-    let world = teams::all();
+pub fn helper_from_world(h: P) -> ee_sim::units::player_areas::AreaIds {
+    let (world, ids) = teams::save_snapshot();
     helper(h, |t| *t = world);
+    ids
 }
 
 /// Restore's `ioState.mTeams = mTeams`.
