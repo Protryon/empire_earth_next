@@ -105,11 +105,6 @@ pub(crate) fn is_available(node: TechNodeId) -> bool {
     to::is_available(node)
 }
 
-/// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
-pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
-    to::is_obsolete(node)
-}
-
 /// The virtual `GetCost`: an epoch's or a node's.
 pub fn ee_gamecpp_tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
     store::with(|_, world| ee_sim::tech::pricing::PreparedCost::in_world(world, node, unit_class))
@@ -160,14 +155,6 @@ pub(crate) fn class_at(i: i64) -> P {
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P) -> i64 {
     crate::gamecpp::records::try_with_class(class, |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
-}
-
-/// Class `i`'s `mTechnology` (`kTechNone` without the class).
-pub(crate) fn class_technology(i: i64) -> i64 {
-    usize::try_from(i)
-        .ok()
-        .and_then(|index| crate::gamecpp::records::with_class_at(index, |class| class.technology()))
-        .unwrap_or(100000)
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).
