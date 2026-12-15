@@ -299,8 +299,9 @@ impl UnitRotation {
 }
 
 /// The unit tab (`EESEUnit`).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UnitTab {
+    pub(super) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Shared directly with the simulation while this tab is attached.
     pub(super) under_mouse: Arc<AtomicI32>,
     /// Owning form for model updates even while the active editor changes.
@@ -399,9 +400,22 @@ impl UnitTab {
         form: usize,
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
+        session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> UnitTab {
-        let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
-        u.set_under_mouse(-1);
+        let mut u = UnitTab {
+            form,
+            model,
+            shell,
+            session,
+            under_mouse: Arc::new(AtomicI32::new(-1)),
+            mouse_click: 0,
+            lasso: 0,
+            place_unit: 0,
+            place_gate: 0,
+            place_wall: 0,
+            move_unit: 0,
+            rotate_units: 0,
+        };
         // The model owns the first seventeen logical slots, through the rotation arrow.
         // The two gestures retain their logical slots for the replay adapter.
         let view = h.unit_view();
@@ -940,7 +954,9 @@ mod tests {
 
     fn tab(r: &mut Rec) -> UnitTab {
         let mut index = 55;
-        let u = UnitTab::new(r, 1, 2, &mut index, Default::default());
+        let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
+        let u = UnitTab::new(r, 1, 2, &mut index, Default::default(), session.clone());
+        assert!(Arc::ptr_eq(&u.session, &session));
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));
         assert_eq!(index, 97);

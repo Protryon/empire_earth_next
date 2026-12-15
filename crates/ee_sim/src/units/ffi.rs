@@ -76,7 +76,9 @@ pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
 }
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.
-pub fn ee_units_world_clearing(on: bool) {
+/// Return the same session for teardown operations that must run without
+/// borrowing the unit arena, including clearing placement ghosts.
+pub fn ee_units_world_clearing(on: bool) -> std::sync::Arc<crate::world::game_hooks::SharedWorld> {
     crate::world::game_hooks::with_world_mut(|w| {
         if !on {
             // All outgoing unit callbacks, including the active queues' final
@@ -84,7 +86,8 @@ pub fn ee_units_world_clearing(on: bool) {
             w.patrol_groups_mut().reset_ids();
         }
         w.unit_ids.clearing = on;
-    });
+        w.shared.clone()
+    })
 }
 
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
@@ -570,12 +573,13 @@ mod tests {
         ee_units_register(id, old);
         ee_units_register(id, new); // a loaded unit takes the id while the old one lives
         assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        ee_units_world_clearing(true);
+        let outgoing = ee_units_world_clearing(true);
         assert_eq!(UnitLookup::Live.resolve(id), old as usize);
         ee_units_register(id, new); // the same unit again: nothing new shadowed
         assert!(!ee_units_unregister(id, old)); // the old one freed: the entry stays the new one's
         assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        ee_units_world_clearing(false);
+        let current = ee_units_world_clearing(false);
+        assert!(std::sync::Arc::ptr_eq(&outgoing, &current));
         assert!(ee_units_unregister(id, new));
         assert_eq!(UnitLookup::Live.resolve(id), 0);
     }
