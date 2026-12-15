@@ -269,15 +269,6 @@ pub struct Physical {
     pub frame: u32,
 }
 
-/// Reads a complex unit's physical model within an already-held `Units` borrow, if registered.
-pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, id: ee_sim::ids::UnitId) -> Option<Physical> {
-    units.get(id).map(|u| Physical {
-        location: u.physical_model.location,
-        scale: u.physical_model.scale,
-        frame: u.physical_model.frame,
-    })
-}
-
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
     Physical { location: GeTransformation { m: c.transform() }, scale: c.model_scale(), frame: c.model_frame() as u32 }
