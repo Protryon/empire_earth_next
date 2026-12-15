@@ -136,9 +136,6 @@ pub mod game {
             clear_player(w, player);
         });
     }
-    pub fn ee_units_store_player_table(player: u64) {
-        crate::world::game_hooks::with_world_mut(|w| publish_player(w, player));
-    }
 }
 
 #[cfg(test)]

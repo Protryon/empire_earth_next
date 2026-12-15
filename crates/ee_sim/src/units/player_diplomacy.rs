@@ -35,7 +35,7 @@ pub trait Diplomacy {
     fn sight(&mut self, player: u64, on: bool, land_only: bool);
     fn set_sharer(&mut self, other: u64, add: bool);
     fn reset_wonders(&mut self, other: u64);
-    fn store_stance(&mut self);
+    fn store_stance(&mut self, target: usize, stance: u32);
     fn viewing(&self, other: u64) -> bool;
     fn clear_view(&mut self);
     fn refresh_local(&mut self, other: u64);
@@ -139,8 +139,8 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
             self.resolve(other),
         );
     }
-    fn store_stance(&mut self) {
-        super::us_fill::game::ee_units_store_player_table(self.resolve(0));
+    fn store_stance(&mut self, target: usize, stance: u32) {
+        super::player_native::PlayerEdit::Stance { player: self.resolve(0), target, stance }.apply();
     }
     fn viewing(&self, other: u64) -> bool {
         self.read(ViewedOwner) == Some(self.resolve(other))
@@ -171,12 +171,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.saved_ref(|s| s.mEnemies.get(id).copied().unwrap_or(0))
     }
     fn set_stance(&mut self, id: usize, stance: u32) {
-        self.saved_mut(|s| {
-            if let Some(slot) = s.mEnemies.get_mut(id) {
-                *slot = stance;
-            }
-        });
-        self.h.diplomacy().store_stance();
+        self.h.diplomacy().store_stance(id, stance);
     }
     fn enemy_sight_powers(&mut self) -> u32 {
         self.wonders(|w| w.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT as _).count() as u32)

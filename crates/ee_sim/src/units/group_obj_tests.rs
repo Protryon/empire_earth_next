@@ -939,21 +939,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn clear_statistics(&mut self, _player: u64) {
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-    }
-    fn copy_statistics_name(&mut self, _player: u64) {
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-    }
-    fn store_player_table(&mut self, _player: u64) {
-        self.log.push("body store_table 0x0 0 0".to_owned());
-    }
     fn unit_class_count(&mut self) -> usize {
         self.log.push("body class_count 0x0 0 0".to_owned());
         self.answer("class_count") as usize
-    }
-    fn upgrades_resize(&mut self, _player: u64, size: usize) {
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn create_upgrade(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body upgrade_new 0x0 {} 0", index));
@@ -976,12 +964,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn tech_null(&mut self, _player: u64) {
         self.log.push("body tech_null 0x0 0 0".to_owned());
     }
-    fn initialize_air_traffic(&mut self, _player: u64) {
+    fn reset_controls(&mut self, _player: u64) {
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
             let control = self.answer("atc_new") as u64;
             self.log.push(format!("body atc_set {:#x} {} 0", control, index));
         }
+        let starting_citizens = self.world_long(crate::units::player_body::WORLD_STARTING_CITIZENS);
+        let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
+        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
+        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn atc_delete(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body atc_delete 0x0 {} 0", index));
@@ -994,9 +986,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn world_long(&mut self, row: u32) -> i32 {
         self.log.push(format!("body world_long 0x0 {} 0", row));
         self.answer("world_long") as i32
-    }
-    fn healed_clear(&mut self, _player: u64) {
-        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn graphic_effect(&mut self, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
@@ -1248,12 +1237,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn reset_record(&mut self, _: u64) {
         self.log.push("record".to_string());
+        self.log.push("body stats_clear 0x0 0 0".to_owned());
+        self.log.push("body stats_name 0x0 0 0".to_owned());
+        self.log.push("body store_table 0x0 0 0".to_owned());
+        let size = self.unit_class_count();
+        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn reset_trade_and_buildings(&mut self, _: u64) {
         self.log.push("record trade and buildings".to_string());
-    }
-    fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
-        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
     }
     fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {
