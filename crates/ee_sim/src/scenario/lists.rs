@@ -101,6 +101,17 @@ pub trait Lists {
     fn create(&mut self, list: ScenarioElementKind) -> Element;
     fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element);
     fn destroy(&mut self, list: ScenarioElementKind, element: Element);
+    /// DeleteVectorContents deletes elements in list order.
+    fn delete_all(&mut self, list: ScenarioElementKind) {
+        let n = self.count(list);
+        for i in 0..n {
+            let e = self.at(list, i);
+            self.destroy(list, e);
+        }
+        for i in (0..n).rev() {
+            self.erase(list, i);
+        }
+    }
     fn name(&mut self, list: ScenarioElementKind, element: Element) -> Vec<u8>;
     fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]);
     fn id(&mut self, list: ScenarioElementKind, element: Element) -> u32;
@@ -766,6 +777,9 @@ impl LiveLists {
 
 #[cfg(not(test))]
 impl Lists for LiveLists {
+    fn delete_all(&mut self, list: ScenarioElementKind) {
+        super::store::with_mut(|store| store.delete_list(self.manager, list));
+    }
     fn count(&mut self, list: ScenarioElementKind) -> usize {
         super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
     }
@@ -887,18 +901,6 @@ impl Lists for LiveLists {
 const CONDITION_ALWAYS_TRUE: u32 = 0;
 const EFFECT_NONE: u32 = 0;
 
-/// `DeleteVectorContents(list)`: every element deleted, then the list emptied.
-fn delete_all<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) {
-    let n = l.count(list);
-    for i in 0..n {
-        let e = l.at(list, i);
-        l.destroy(list, e);
-    }
-    for i in (0..n).rev() {
-        l.erase(list, i);
-    }
-}
-
 /// A new element of `list` named by string `name` (an object through `SetName`), pushed.
 fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize) -> Element {
     let e = l.create(list);
@@ -911,19 +913,19 @@ fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize)
 /// Nothing, the objects only None, the areas only Off Map (anchor -10000) and Previous Location (anchor -1), each
 /// list emptied (its elements deleted) just before its built-ins are made.
 pub fn reset<L: Lists + ?Sized>(l: &mut L) {
-    delete_all(l, ScenarioElementKind::Triggers);
-    delete_all(l, ScenarioElementKind::Conditions);
+    l.delete_all(ScenarioElementKind::Triggers);
+    l.delete_all(ScenarioElementKind::Conditions);
     let c = builtin(l, ScenarioElementKind::Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE);
     l.with_condition(c, &mut |f| f.mType = CONDITION_ALWAYS_TRUE);
     l.push(ScenarioElementKind::Conditions, c);
-    delete_all(l, ScenarioElementKind::Effects);
+    l.delete_all(ScenarioElementKind::Effects);
     let e = builtin(l, ScenarioElementKind::Effects, EE_SCENARIO_STRING_DO_NOTHING);
     l.with_effect(e, &mut |f| f.mType = EFFECT_NONE);
     l.push(ScenarioElementKind::Effects, e);
-    delete_all(l, ScenarioElementKind::Objects);
+    l.delete_all(ScenarioElementKind::Objects);
     let o = builtin(l, ScenarioElementKind::Objects, EE_SCENARIO_STRING_NONE);
     l.push(ScenarioElementKind::Objects, o);
-    delete_all(l, ScenarioElementKind::Areas);
+    l.delete_all(ScenarioElementKind::Areas);
     for (name, anchor) in [(EE_SCENARIO_STRING_OFF_MAP, -10000), (EE_SCENARIO_STRING_PREVIOUS_LOCATION, -1)] {
         let a = builtin(l, ScenarioElementKind::Areas, name);
         l.set_anchor(a, anchor, anchor);

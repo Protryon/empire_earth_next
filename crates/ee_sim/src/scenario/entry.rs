@@ -481,11 +481,7 @@ pub mod game {
     }
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
         fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
-            let ids = store::with_manager_mut(self.manager, |mgr| std::mem::take(mgr.lists.list_mut(kind)))
-                .unwrap_or_default();
-            for id in ids {
-                store::remove_element(id);
-            }
+            store::with_mut(|store| store.delete_list(self.manager, kind));
         }
         fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
             store::with_manager(self.manager, |m| {
