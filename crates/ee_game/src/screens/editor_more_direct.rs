@@ -284,15 +284,15 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             unit_gate(p[1]).set(|g| g.wall_type = wt as i32);
         }
         EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
-            let mut call = crate::screens::hud_direct::FormCallHead::default();
-            call.o.mForm = super::ui_objects::main_game_form();
-            if op == EE_SCREENS_SEUNX_GATE_UPDATE {
-                call.o.mGate = Some(unit_gate(p[1]));
-                crate::screens::main_form_ffi::ee_screens_gate_update(&mut call, f[0], f[1]);
-            } else {
-                call.o.mWall = Some(unit_wall(p[1]));
-                crate::screens::main_form_ffi::ee_screens_wall_update(&mut call, f[0], f[1]);
-            }
+            super::ui14a_direct::with_form_call(super::ui_objects::main_game_form(), |call| {
+                if op == EE_SCREENS_SEUNX_GATE_UPDATE {
+                    call.o.mGate = Some(unit_gate(p[1]));
+                    crate::screens::main_form_ffi::ee_screens_gate_update(call, f[0], f[1]);
+                } else {
+                    call.o.mWall = Some(unit_wall(p[1]));
+                    crate::screens::main_form_ffi::ee_screens_wall_update(call, f[0], f[1]);
+                }
+            });
         }
         _ => return None,
     }

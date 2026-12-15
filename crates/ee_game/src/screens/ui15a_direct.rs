@@ -415,8 +415,9 @@ pub(crate) fn world_move_player_to_editor() {
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit() -> usize {
     let group = super::main_form_fields::main_group_key(super::ui_objects::main_game_form() as usize);
-    super::main_group::selected_unit(&mut super::main_group_ffi::Panel { group, token: &super::hud_views::token() })
-        as usize
+    crate::sim_world::WorldScope::with_current(|scope| {
+        super::main_group::selected_unit(&mut super::main_group_ffi::Panel { group, scope })
+    }) as usize
 }
 
 /// The group selected after posting takes the menu's initial reference.
