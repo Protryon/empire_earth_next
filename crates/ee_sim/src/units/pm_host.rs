@@ -378,7 +378,7 @@ impl PmHost for Game {
         crate::units::rec::with_graphic_fields(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
-        crate::units::rec::unit_tile_handle(obj)
+        crate::units::rec::TileSource::Unit(obj).handle()
     }
     fn goal_kind(&mut self, obj: u64) -> u8 {
         active_goal(obj).map_or(0, |(_, kind)| kind)

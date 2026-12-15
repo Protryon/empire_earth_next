@@ -132,7 +132,7 @@ pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
 
 fn get(goal: u64) -> Gather {
     use crate::units::rust_goal::BodySnapshot;
-    match BodySnapshot::read(goal) {
+    match crate::units::goal_obj::GoalOrder::read(goal).body {
         BodySnapshot::Gather(state) => state,
         _ => Gather::empty(),
     }
@@ -914,6 +914,7 @@ fn suits(unit: u64, host: &mut dyn GatherHost) -> bool {
 /// take their snapshot when resolving the kind. Step and serialization,
 /// for example, must still read the live state after their callbacks.
 pub(super) enum GatherRead {
+    Clone,
     Evaluate,
     Fields,
     Work,
@@ -925,6 +926,7 @@ pub(super) enum GatherRead {
 impl GatherRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
         Some(match action {
+            GoalAction::Clone => Self::Clone,
             GoalAction::Evaluate => Self::Evaluate,
             GoalAction::GatherFields => Self::Fields,
             GoalAction::Work => Self::Work,
@@ -938,6 +940,12 @@ impl GatherRead {
     pub(super) fn run(self, g: Gather, targets: (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn GatherHost) -> i64 {
         let (unit, event) = targets;
         match self {
+            Self::Clone => {
+                let copy = host.new_goal(GOAL_GATHER, event != 0);
+                create(copy, g.resource.object(), g.storage.object(), host);
+                Edit::CopyMotion(g).apply(copy);
+                return copy as i64;
+            }
             Self::Evaluate => return i64::from(evaluate_state(g, unit, event as i64, host)),
             Self::Fields => {
                 io.i[0] = g.storage.object() as i64;
@@ -969,13 +977,6 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::NewGather => create(goal, a, b, host),
         GoalAction::GatherNewEmpty => put(goal, Gather::empty()),
         GoalAction::Destroy => destroy(goal, host),
-        GoalAction::Clone => {
-            let g = get(goal);
-            let copy = host.new_goal(GOAL_GATHER, b != 0);
-            create(copy, g.resource.object(), g.storage.object(), host);
-            Edit::CopyMotion(g).apply(copy);
-            return copy as i64;
-        }
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),

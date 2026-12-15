@@ -597,9 +597,8 @@ pub trait UcHost {
     fn animation_paused(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type() as i32))
-            .unwrap_or_default()
+    fn unit_terrain(&mut self, unit: u64) -> Option<i32> {
+        crate::units::rec::TileSource::Unit(unit).read(|tile| tile.terrain_type())
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
@@ -1134,7 +1133,7 @@ pub trait UcHost {
         panic!("unexpected edge read at {x},{y}")
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
-        crate::units::rec::unit_tile_handle(unit)
+        crate::units::rec::TileSource::Unit(unit).handle()
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()

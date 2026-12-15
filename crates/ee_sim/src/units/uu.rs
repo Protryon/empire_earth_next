@@ -358,8 +358,83 @@ pub struct PublishedMap {
     pub size: i32,
 }
 
+/// Only immutable data needed during a placement walk. The virtual movement,
+/// pathing and graphics calls stay on UuHost, outside the walk.
+pub trait PlacementReader {
+    fn map_handle(&mut self) -> u64;
+    fn occupants(&mut self, map: u64, at: Tile) -> Vec<u64>;
+    fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
+    fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool;
+    fn record(&mut self, obj: u64) -> UuView {
+        UuView(self.placed(obj, None).0)
+    }
+    fn id(&mut self, obj: u64) -> u32 {
+        self.record(obj).id()
+    }
+}
+
+impl PlacementReader for &crate::World {
+    fn map_handle(&mut self) -> u64 {
+        crate::units::rec::MapSource::Published.select(self).map_or(0, |map| map.as_handle())
+    }
+    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
+        // A published map can differ from the active editor map. Match
+        // the original GetTile handle check before walking the tile.
+        let Some(tile) =
+            crate::units::rec::MapSource::Active(map).select(self).and_then(|m| m.tile(x.into(), y.into()))
+        else {
+            return Vec::new();
+        };
+        crate::world::TileView::from_tile(tile).units_in(self).map(|u| u.map_or(0, |u| u.handle())).collect()
+    }
+    fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        inspect_unit(self, obj, overlap)
+    }
+    fn id(&mut self, obj: u64) -> u32 {
+        UnitView::from_world_handle(self, obj)
+            .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().mUnitID as u32)
+    }
+    fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool {
+        let group = self.groups().get_raw(group).expect("live group handle");
+        crate::units::ag::is_reserved(self, group, point)
+    }
+}
+
+#[cfg(test)]
+impl<H: UuHost> PlacementReader for H {
+    fn map_handle(&mut self) -> u64 {
+        self.map()
+    }
+    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
+        let tile = self.map_tile(map, x, y);
+        if tile == 0 {
+            Vec::new()
+        } else {
+            units_of(self, tile)
+        }
+    }
+    fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        self.inspect_unit(obj, overlap)
+    }
+    fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool {
+        self.reserved(group, point)
+    }
+}
+
+/// Allow callers including the dynamically dispatched goal hosts to return
+/// an owned result from one synchronous placement walk.
+pub(super) trait PlacementRead: UuHost {
+    fn read_placement<R>(&mut self, mut read: impl FnMut(&mut dyn PlacementReader) -> R) -> R {
+        let mut result = None;
+        self.visit_placement(&mut |view| result = Some(read(view)));
+        result.expect("the placement reader runs synchronously")
+    }
+}
+impl<H: UuHost + ?Sized> PlacementRead for H {}
+
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader));
     /// `gWorld.mMap` (0: none)
     fn map(&mut self) -> u64 {
         self.published_map().handle
@@ -382,7 +457,9 @@ pub trait UuHost {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.inspect_unit(obj, None).0
     }
-    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
+    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        self.read_placement(|r| r.placed(obj, overlap))
+    }
     /// `gUnitClassTable[unit_type]`'s record
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass;
     /// a class object's record
@@ -416,7 +493,9 @@ pub trait UuHost {
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
     fn tile_line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, ends: bool, thin: bool) -> Vec<Tile>;
     /// `group->IsReserved(point)`
-    fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool;
+    fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
+        self.read_placement(|r| r.reservation(group, point))
+    }
     /// `gWorld.mMap->GetGroundPoint(point, out)`, `GetTerrainPitch` / `GetTerrainRoll(transformation)`
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;
@@ -666,54 +745,50 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
 
 /// `EEGetUnitsOn` (0x24c433): appends the units of the tiles' lists (in tile order, node order); their number.
 pub fn units_on<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    let map = h.map();
-    let mut count = 0;
-    if map != 0 {
-        for &[x, y] in tiles {
-            let t = h.map_tile(map, x, y);
-            if t == 0 {
-                continue;
-            }
-            for u in units_of(h, t) {
-                if u != 0 {
-                    out.push(u);
-                    count += 1;
+    h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let mut count = 0;
+        if map != 0 {
+            for &[x, y] in tiles {
+                for u in reader.occupants(map, [x, y]) {
+                    if u != 0 {
+                        out.push(u);
+                        count += 1;
+                    }
                 }
             }
         }
-    }
-    count
+        count
+    })
 }
 
 /// `EEGetUnitsOnTiles` (0x24b7e9): appends the units of the tiles' lists, the tiles from the last; when a unit
 /// bigger than a tile was among them, the whole list sorted by descending id and its repeats dropped. Its length.
 pub fn units_on_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    let map = h.map();
-    if map != 0 {
-        let mut large = false;
-        for &[x, y] in tiles.iter().rev() {
-            let t = h.map_tile(map, x, y);
-            if t == 0 {
-                continue;
-            }
-            for u in units_of(h, t) {
-                if large || UuView(h.unit(u)).class().tile_size() > 1 {
-                    large = true;
+    h.read_placement(|reader| {
+        let map = reader.map_handle();
+        if map != 0 {
+            let mut large = false;
+            for &[x, y] in tiles.iter().rev() {
+                for u in reader.occupants(map, [x, y]) {
+                    if large || reader.record(u).class().tile_size() > 1 {
+                        large = true;
+                    }
+                    out.push(u);
                 }
-                out.push(u);
+            }
+            if large {
+                sort_unique_by_id_descending(reader, out);
             }
         }
-        if large {
-            sort_unique_by_id_descending(h, out);
-        }
-    }
-    out.len() as i32
+        out.len() as i32
+    })
 }
 
 /// `EESortUnique(units, EEUUUnitIDGreater, EEUUUnitIDSame)`: by descending id, one unit per id (equal ids are one
 /// unit, so the sort's order of ties does not show).
-fn sort_unique_by_id_descending<H: UuHost + ?Sized>(h: &mut H, units: &mut Vec<u64>) {
-    let mut keyed: Vec<(u32, u64)> = units.iter().map(|&u| (UuView(h.unit(u)).id(), u)).collect();
+pub(super) fn sort_unique_by_id_descending(reader: &mut dyn PlacementReader, units: &mut Vec<u64>) {
+    let mut keyed: Vec<(u32, u64)> = units.iter().map(|&u| (reader.id(u), u)).collect();
     crate::units::msvc_sort::sort_by(&mut keyed, |a, b| a.0 > b.0);
     keyed.dedup_by(|b, a| a.0 == b.0);
     *units = keyed.into_iter().map(|(_, u)| u).collect();
@@ -728,67 +803,66 @@ pub fn units_of_type_on_tiles<H: UuHost + ?Sized>(
     unit_type: i32,
     out: &mut Vec<u64>,
 ) -> i32 {
-    let map = h.map();
-    let mut count = 0;
-    if map != 0 {
-        for &[x, y] in tiles {
-            let t = h.map_tile(map, x, y);
-            if t == 0 {
-                continue;
-            }
-            for u in units_of(h, t) {
-                if u == 0 {
-                    continue;
-                }
-                let unit = UuView(h.unit(u));
-                if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
-                    out.push(u);
-                    count += 1;
+    h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let mut count = 0;
+        if map != 0 {
+            for &[x, y] in tiles {
+                for u in reader.occupants(map, [x, y]) {
+                    if u == 0 {
+                        continue;
+                    }
+                    let unit = reader.record(u);
+                    if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
+                        out.push(u);
+                        count += 1;
+                    }
                 }
             }
         }
-    }
-    count
+        count
+    })
 }
 
 /// `EEGetTileUnitOfType` (0x24c312; `player` none) and `EEGetWallAt` (0x24c4be): the tile's first unit of the type
 /// (and player) that is alive or a tree, else 0.
 pub fn tile_unit_of_type<H: UuHost + ?Sized>(h: &mut H, at: Tile, unit_type: u32, player: Option<u64>) -> u64 {
-    let map = h.map();
-    if map == 0 {
-        return 0;
-    }
-    let t = h.map_tile(map, at[0], at[1]);
-    if t == 0 {
-        return 0;
-    }
-    for u in units_of(h, t) {
-        if u == 0 {
-            continue;
+    h.read_placement(|reader| {
+        let map = reader.map_handle();
+        if map == 0 {
+            return 0;
         }
-        let unit = UuView(h.unit(u));
-        let cls = unit.class();
-        if (unit.hit_points() <= 0 && !cls.is_tree())
-            || player.is_some_and(|p| unit.0.player != p)
-            || cls.unit_type() != unit_type
-        {
-            continue;
+        for u in reader.occupants(map, at) {
+            if u == 0 {
+                continue;
+            }
+            let unit = reader.record(u);
+            let cls = unit.class();
+            if (unit.hit_points() <= 0 && !cls.is_tree())
+                || player.is_some_and(|p| unit.0.player != p)
+                || cls.unit_type() != unit_type
+            {
+                continue;
+            }
+            return u;
         }
-        return u;
-    }
-    0
+        0
+    })
 }
 
 /// `EEGetPlayerUnitsOfType` (0x24c395): appends player `index`'s units of the type (its list's order); their number.
 pub fn player_units_of_type<H: UuHost + ?Sized>(h: &mut H, unit_type: i32, index: i32, out: &mut Vec<u64>) -> i32 {
-    let mut count = 0;
-    for u in h.player_units(index) {
-        if UuView(h.unit(u)).class().unit_type() == unit_type as u32 {
-            out.push(u);
-            count += 1;
+    let units = h.player_units(index);
+    h.read_placement(|reader| {
+        let mut count = 0;
+        for &u in &units {
+            if reader.record(u).class().unit_type() == unit_type as u32 {
+                out.push(u);
+                count += 1;
+            }
         }
-    }
-    count
+        count
+    })
 }
 
 /// `EEGetFootprintTiles` (0x24b5b3): a gate's pieces' tiles (appended, from the first piece), else (the list
@@ -1395,7 +1469,23 @@ pub fn is_tile_unblocked<H: UuHost + ?Sized>(h: &mut H, player: u64, unit_class:
 /// may anywhere; else the tile on the map, off its edge, of a terrain its class moves on; then a flyer or a space
 /// unit may; a sea unit needs the tile's water side; and no unit on the tile may block it.
 pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
-    let unit = UuView(h.unit(obj));
+    stand_with_reservation(h, at, obj, None)
+}
+
+/// The moving-target search asks about the group's reservation but discards
+/// the result. Sample the actor in the same read, before any terrain virtuals.
+pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
+    h: &mut H,
+    at: Tile,
+    obj: u64,
+    reservation: Option<(u64, [f32; 3])>,
+) -> bool {
+    let unit = h.read_placement(|reader| {
+        if let Some((group, point)) = reservation {
+            reader.reservation(group, point);
+        }
+        reader.record(obj)
+    });
     let t = tile(h, at[0], at[1]);
     stand_on_tile(h, at, obj, unit, t)
 }

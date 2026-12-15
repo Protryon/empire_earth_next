@@ -36,10 +36,6 @@ impl U {
     fn player(self) -> u64 {
         rec::unit_player_handle(self.0)
     }
-    /// `mTile`
-    fn tile(self) -> u64 {
-        rec::unit_tile_handle(self.0)
-    }
     /// `mTileNode`
     fn tile_node(self) -> u64 {
         with_unit(self.0, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0)
@@ -498,7 +494,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(unit).command_type()
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
-        U(unit).tile()
+        rec::TileSource::Unit(unit).handle()
     }
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::unit_queues(unit).len()
@@ -709,11 +705,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
-    fn tile_terrain(&mut self, _unit: u64, tile: u64) -> i32 {
-        rec::with_tile_mut(tile, |t| t.terrain_type()).unwrap_or(0)
-    }
-    fn tile_level(&mut self, _unit: u64, tile: u64) -> i8 {
-        rec::with_tile_mut(tile, |t| t.ai_value()).unwrap_or(0)
+    fn water_level(&mut self, unit: u64) -> Option<i8> {
+        rec::TileSource::Unit(unit)
+            .read(|tile| crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value()))
+            .flatten()
     }
     fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {
         U(other).complex().0

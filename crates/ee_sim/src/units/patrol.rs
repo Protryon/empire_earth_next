@@ -38,7 +38,7 @@ impl Patrol {
 
 fn get(goal: u64) -> Patrol {
     use crate::units::rust_goal::BodySnapshot;
-    match BodySnapshot::read(goal) {
+    match crate::units::goal_obj::GoalOrder::read(goal).body {
         BodySnapshot::Patrol(state) => state,
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
     }
