@@ -110,10 +110,11 @@ impl Collection {
                             if step.key != Some(key) {
                                 return None;
                             }
-                            scope.apply(records, step.world.units_mut(), effect, self.source, target)
+                            let graphic = scope.apply(records, step.world.units_mut(), effect, self.source, target)?;
+                            Some((step.world.shared.effects, graphic))
                         });
-                        if let Some(g) = graphic {
-                            crate::units::host_fwd::create_unit_effect(target, g.raw() as u64, false);
+                        if let Some((provider, g)) = graphic {
+                            crate::units::host_fwd::create_unit_effect(provider, target, g.raw() as u64, false);
                         }
                     }
                 }
