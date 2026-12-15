@@ -1277,51 +1277,6 @@ impl EventActor {
     }
 }
 
-/// The source of an event ID. Resolve research nodes and the referenced event
-/// in the same world so neither the node nor the table can change mid-query.
-enum EventSource {
-    #[cfg(not(test))]
-    Trigger(i32),
-    Research {
-        node: TechNodeId,
-        missing_key: Option<u32>,
-    },
-}
-
-impl EventSource {
-    fn sample(self, index: Option<usize>) -> (usize, Option<EventStep>) {
-        self.sample_with(index, |_, slot| slot)
-    }
-
-    fn sample_with<R>(
-        self,
-        index: Option<usize>,
-        read: impl FnOnce(&crate::World, (usize, Option<EventStep>)) -> R,
-    ) -> R {
-        crate::world::game_hooks::with_world(|world| {
-            let (event, fallback) = match self {
-                #[cfg(not(test))]
-                Self::Trigger(id) => (id, None),
-                Self::Research { node, missing_key } => {
-                    let data = world.tech().node_data(node).expect("a loaded tech node's data");
-                    (data.fields.mResearchedEvent, missing_key)
-                }
-            };
-            read(world, world.tech().events.event_step(event, index, fallback))
-        })
-    }
-}
-
-pub(crate) fn researched_effect_count(node: TechNodeId) -> i32 {
-    EventSource::Research { node, missing_key: None }.sample(None).0 as i32
-}
-
-/// Tech walks supply a legacy fallback key for absent slots. An invalid
-/// key in an existing slot still denotes a missing effect.
-pub fn researched_effect(node: TechNodeId, index: usize, missing_key: Option<u32>) -> Option<EeScenarioEvEffect> {
-    EventSource::Research { node, missing_key }.sample(Some(index)).1?.effect
-}
-
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
 pub struct EeScenarioEvGame<'a, C> {
@@ -1369,7 +1324,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         })
     }
     fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
-        EventSource::Trigger(event).sample(Some(index))
+        crate::tech::store::with(|store, _| store.events.event_step(event, Some(index), None))
     }
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
         crate::scenario::world_views::read_world(|w| {
@@ -1399,8 +1354,9 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first) = EventSource::Trigger(event)
-        .sample_with(Some(0), |world, first| (EventActor::from_tree(world, tree, unit), first));
+    let (actor, first) = crate::tech::store::with(|store, world| {
+        (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None))
+    });
     let token = super::world_views::token();
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext::new(&token),

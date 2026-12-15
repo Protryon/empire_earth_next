@@ -1605,10 +1605,13 @@ impl TechHost for WalkHost<'_> {
         cap::research_to_epoch_record(self, self.t, epoch, local, &steps)
     }
     fn effect_count(&mut self, n: TechNodeId) -> i32 {
-        crate::scenario::event::researched_effect_count(n)
+        store::with(|store, _| store.research_step(n, None, None).0 as i32)
     }
     fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
-        crate::scenario::event::researched_effect(n, index as usize, Some(100000)).unwrap_or_default()
+        store::with(|store, _| {
+            store.research_step(n, Some(index as usize), Some(100000)).1.and_then(|step| step.effect)
+        })
+        .unwrap_or_default()
     }
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) {
         self.game.trigger(self.t.0, event, id, unit)

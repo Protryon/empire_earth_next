@@ -184,6 +184,18 @@ impl TechStore {
     pub fn node_data(&self, id: TechNodeId) -> Option<&TechNodeData> {
         self.data.get(self.nodes.get(id)?.fields.mData?)
     }
+    /// Resolve both the event and its effect against this node's database.
+    /// A missing slot can use a fallback, while an invalid key remains invalid.
+    pub(crate) fn research_step(
+        &self,
+        node: TechNodeId,
+        index: Option<usize>,
+        missing_key: Option<u32>,
+    ) -> (usize, Option<crate::scenario::event::EventStep>) {
+        let data = self.node_data(node).expect("a loaded tech node's data");
+        self.events.event_step(data.fields.mResearchedEvent, index, missing_key)
+    }
+
     pub fn node_data_mut(&mut self, id: TechNodeId) -> Option<&mut TechNodeData> {
         let d = self.nodes.get(id)?.fields.mData?;
         self.data.get_mut(d)
@@ -310,6 +322,28 @@ pub(crate) fn test_node(fields: EeTechNodeFields, data: Option<EeTechNodeDataFie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn research_uses_the_node_owner_and_only_falls_back_for_missing_slots() {
+        use crate::scenario::event::{EeScenarioEvEffect, EeScenarioEvent, EvTable};
+        let mut store = TechStore::default();
+        let node = store.new_node(false);
+        let data = store.new_data();
+        store.fields_mut(node).mData = Some(data);
+        store.data_mut(data).unwrap().fields.mResearchedEvent = 1;
+        store.events = EvTable::from_records(
+            vec![EeScenarioEvent::default(), EeScenarioEvent { mID: 1, mNumEffects: 3, effects: vec![0, -1] }],
+            vec![EeScenarioEvEffect { mNewUnitClass: 42, ..Default::default() }],
+        );
+        assert_eq!(store.research_step(node, None, None).0, 3);
+        let effect = |i, fallback| {
+            store.research_step(node, Some(i), fallback).1.and_then(|s| s.effect).map(|e| e.mNewUnitClass)
+        };
+        assert_eq!(effect(0, None), Some(42));
+        assert_eq!(effect(1, Some(0)), None);
+        assert_eq!(effect(2, None), None);
+        assert_eq!(effect(2, Some(0)), Some(42));
+    }
 
     #[test]
     fn lookup_uses_the_supplied_store_and_tree() {
