@@ -43,6 +43,12 @@ impl SaveView for Rec {
     }
 }
 impl Records for Rec {
+    fn snapshot_units(&self, _: u64) -> Vec<u64> {
+        unreachable!()
+    }
+    fn tile_at(&self, _: i32, _: i32) -> u64 {
+        unreachable!()
+    }
     fn image(&self, d: u64) -> Image {
         if d == D {
             self.image

@@ -65,6 +65,8 @@ pub trait Records {
     fn slot(&self, tile: u64, index: usize) -> Option<u64>;
     fn visibility(&self, tile: u64, player: i64) -> i64;
     fn map_size(&self) -> i64;
+    fn snapshot_units(&self, tile: u64) -> Vec<u64>;
+    fn tile_at(&self, x: i32, y: i32) -> u64;
 }
 
 pub trait DmHost {
@@ -78,7 +80,6 @@ pub trait DmHost {
 }
 
 pub trait ImageManager: DmHost {
-    fn snapshot_units(&mut self, tile: u64) -> Vec<u64>;
     fn read_flag(&mut self) -> (i64, bool);
     fn allocate(&mut self, complex: bool) -> u64;
     fn queue_repair(&mut self, image: u64, tile: u64);
@@ -150,8 +151,8 @@ pub fn has_doppelganger_of<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, 
     tile != 0 && h.read(|v| get_doppelganger(v, tile, unit, player).is_some())
 }
 
-pub fn has_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64) -> bool {
-    h.read(|v| lookup(v, tile, unit, None).is_some())
+pub fn has_doppelganger(view: &impl Records, tile: u64, unit: u64) -> bool {
+    lookup(view, tile, unit, None).is_some()
 }
 
 /// Match the recorded viewer through the published player slot. A saved
@@ -204,14 +205,16 @@ pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runway
 /// ambients, fish and built land buildings there (foundations only his own) wholly out of sight; all parts of a
 /// complex one.
 pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) {
-    let viewer = h.read(|v| v.viewer(player));
     if tile == 0 {
         return;
     }
-    let units = h.snapshot_units(tile);
-    if units.is_empty() || h.read(|v| v.visibility(tile, viewer.id)) > OUT_OF_SIGHT {
+    let Some((viewer, units)) = h.read(|v| {
+        let viewer = v.viewer(player);
+        let units = v.snapshot_units(tile);
+        (!units.is_empty() && v.visibility(tile, viewer.id) <= OUT_OF_SIGHT).then_some((viewer, units))
+    }) else {
         return;
-    }
+    };
     for unit in units.into_iter().filter(|u| *u != 0) {
         let source = h.read(|v| v.source(unit));
         if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
@@ -225,8 +228,10 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) 
         if has_doppelganger_of(h, source.tile, unit, viewer.id) || !is_out_of_sight(h, unit, player) {
             continue;
         }
-        let mut part = h.read(|v| carrier(v, unit));
-        let airport = h.read(|v| v.source(part).kind == UNIT_TYPE_AIRPORT);
+        let (mut part, airport) = h.read(|v| {
+            let part = carrier(v, unit);
+            (part, v.source(part).kind == UNIT_TYPE_AIRPORT)
+        });
         while part != 0 {
             let info = h.read(|v| v.source(part));
             if info.tile != 0 && info.scaled {
@@ -277,30 +282,42 @@ fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64,
 
 pub fn is_out_of_sight<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64) -> bool {
     let (mut part, complex, id) = h.read(|v| (carrier(v, unit), v.source(unit).complex != 0, v.viewer(player).id));
-    if complex && (h.wonder(part) || h.read(|v| v.source(part).cloaked)) {
+    if complex && h.wonder(part) {
         return false;
     }
-    while part != 0 {
-        let info = h.read(|v| v.source(part));
-        let size = (info.size as i32).max(1) as u32;
-        let (x, y) = (info.at.0 as u32, info.at.1 as u32);
-        for i in x..x.wrapping_add(size) {
-            for j in y..y.wrapping_add(size) {
-                let tile = h.map_tile(i as i32, j as i32);
-                if tile == 0 || h.read(|v| v.visibility(tile, id)) > OUT_OF_SIGHT {
-                    return false;
+    // No mutations or host callbacks during the footprint scan. Resolve all
+    // part links, coordinates and visibility from the same active map.
+    h.read(|v| {
+        if complex && v.source(part).cloaked {
+            return false;
+        }
+        while part != 0 {
+            let info = v.source(part);
+            let size = (info.size as i32).max(1) as u32;
+            let (x, y) = (info.at.0 as u32, info.at.1 as u32);
+            for i in x..x.wrapping_add(size) {
+                for j in y..y.wrapping_add(size) {
+                    let tile = v.tile_at(i as i32, j as i32);
+                    if tile == 0 || v.visibility(tile, id) > OUT_OF_SIGHT {
+                        return false;
+                    }
                 }
             }
+            part = next(v, part);
         }
-        part = h.read(|v| next(v, part));
-    }
-    true
+        true
+    })
 }
 
 pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
-    let source = h.read(|v| v.source(unit));
+    let Some(source) = h.read(|v| {
+        let source = v.source(unit);
+        (source.tile != 0 && v.viewer(source.player).saves).then_some(source)
+    }) else {
+        return;
+    };
     let player = source.player;
-    if source.tile == 0 || !h.read(|v| v.viewer(player).saves) || h.seen_by(unit, player) {
+    if h.seen_by(unit, player) {
         return;
     }
     let info = h.read(|v| v.source(unit));
@@ -440,9 +457,6 @@ pub mod game {
             building(image, Building::RemoveAt(at), wall);
         }
 
-        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
         fn read_flag(&mut self) -> (i64, bool) {
             let s = self.saved.as_mut().unwrap();
             (i64::from(s.read_flag()), s.flag != 0)

@@ -27,6 +27,12 @@ impl SaveView for crate::World {
 }
 
 impl Records for crate::World {
+    fn tile_at(&self, x: i32, y: i32) -> u64 {
+        self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
+    }
+    fn snapshot_units(&self, t: u64) -> Vec<u64> {
+        tile(self, t).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+    }
     fn image(&self, handle: u64) -> Image {
         let Some(d) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else { return Image::default() };
         // An image can outlive the unit. Keep its own fields when the unit or class is gone.
