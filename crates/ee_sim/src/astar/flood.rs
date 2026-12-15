@@ -248,7 +248,7 @@ impl EeAStarFlood {
     pub fn run(&mut self, start: (i32, i32), goal: (i32, i32), cb: &EeAStarViewCallbacks) {
         self.start = start;
         self.goal = goal;
-        let mut cap = CaptureRun::begin();
+        let mut cap = CaptureRun::begin(&cb.view.notes);
         if cap.on() {
             cap.i32(self.machine_type);
             cap.bool(self.m.found);
@@ -307,7 +307,7 @@ impl EeAStarFlood {
             cap.i32(goal.1);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN);
+        cap.commit(TAG_TILE_RUN, &cb.view.notes);
     }
 
     /// `CollectTiles()`: every closed, then open, node's tile gets `id` (and the continent's kind or the hill's
@@ -474,7 +474,7 @@ struct ChainGoal {
 }
 
 struct ChainHost<'a, G: ChainGraph> {
-    notes: Notes,
+    notes: &'a Notes,
     goal: &'a mut ChainGoal,
     m: &'a mut GraphMachineState,
     graph: &'a G,
@@ -554,7 +554,7 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
 
 /// `NumberContinentChains(kind)`: one search from every land continent (the last first) without a chain id of that
 /// kind yet; the continents it reaches (closed, then open) get the kind's next id.
-pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
+pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &Notes) {
     let slot = (kind < CHAIN_KINDS).then_some(ChainSlot(kind as usize));
     let node_count = graph.count();
     let mut st = GraphStorage::new(GraphKind::Terrain);
@@ -583,7 +583,7 @@ pub fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G) {
         let center = graph.center(continent);
         goal.start_tile = (center.x, center.y);
         goal.start = continent;
-        chain_run(&mut st, &mut m, &mut goal, id, node_count, graph);
+        chain_run(&mut st, &mut m, &mut goal, id, node_count, graph, notes);
         // NumberChain
         let Some(slot) = slot else { continue };
         let chain = graph.next_chain_id(slot);
@@ -603,8 +603,9 @@ fn chain_run<G: ChainGraph>(
     goal_sector: i32,
     node_count: i32,
     graph: &G,
+    notes: &Notes,
 ) {
-    let mut cap = CaptureRun::begin();
+    let mut cap = CaptureRun::begin(notes);
     if cap.on() {
         cap.i32(CHAIN_MACHINE_TYPE);
         cap.bool(m.found);
@@ -627,7 +628,7 @@ fn chain_run<G: ChainGraph>(
         st.init(node_count);
     }
     {
-        let mut host = ChainHost { goal, m, graph, notes: Notes::default() };
+        let mut host = ChainHost { goal, m, graph, notes };
         if fresh {
             graph::start(st, &mut host);
         }
@@ -645,7 +646,7 @@ fn chain_run<G: ChainGraph>(
         cap.bool(false);
         capture_graph_storage(&mut cap, st);
     }
-    cap.commit(TAG_GRAPH_RUN);
+    cap.commit(TAG_GRAPH_RUN, notes);
 }
 
 /// `EEAIAStarGraphStorage::CaptureNodes`
@@ -951,15 +952,15 @@ mod tests {
             ids: vec![0; 4],
             next: 0,
         };
-        number_chains(u32::MAX, &mut chains);
+        number_chains(u32::MAX, &mut chains, &Notes::default());
         assert_eq!(chains.ids, [0; 4]);
         assert_eq!(chains.next, 0);
-        number_chains(CHAIN_LAND_CLIFF, &mut chains);
+        number_chains(CHAIN_LAND_CLIFF, &mut chains, &Notes::default());
         // the last land continent first: 4 alone gets 1, then 3 (water not allowed) 2, then 1 gets 3
         assert_eq!(chains.ids, vec![3, 0, 2, 1]);
         chains.ids.fill(0);
         chains.next = 0;
-        number_chains(CHAIN_LAND_WATER, &mut chains);
+        number_chains(CHAIN_LAND_WATER, &mut chains, &Notes::default());
         // across the water: 3, 2 and 1 share a chain
         assert_eq!(chains.ids, vec![2, 2, 2, 1]);
     }

@@ -134,8 +134,7 @@ pub struct World {
     pub(crate) cm_loaded_regions: Vec<u8>,
     /// Capture only the outermost continent query. Its record is owned by the query.
     pub(crate) cm_capturing: bool,
-    /// Nested A* search events and path-manager capture records for this world.
-    pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
+    /// Nested path-manager capture records for this world.
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
@@ -228,7 +227,6 @@ impl Default for World {
             continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
             cm_capturing: false,
-            search_runs: Vec::new(),
             path_scopes: Vec::new(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]

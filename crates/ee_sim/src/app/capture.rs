@@ -224,12 +224,16 @@ pub fn ee_app_capture_flush() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
-    fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
-        let name = format!("ee-sim-capture-{}-{:?}", std::process::id(), current().id());
+    pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_as("main", run)
+    }
+
+    pub(crate) fn recorded_as(label: &str, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
         let writer = BufWriter::new(File::create_new(&path).unwrap());
         let stream = OnceLock::from(Some(Mutex::new(CaptureStream::new(writer))));
