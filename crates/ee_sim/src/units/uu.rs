@@ -417,9 +417,8 @@ pub trait UuHost {
     /// a continent's `GetCategory()`; `gContinentManager.AreConnectedByID(a, b, flags)`
     fn continent_category(&mut self, continent: u64) -> u8;
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
-    /// the map's unit regions (ee_combat's table): its region size, the units in region (x, y) (0 off the table)
-    fn regions_size(&mut self) -> i32;
-    fn regions_len(&mut self, x: i32, y: i32) -> i32;
+    /// The center and four corners of the ship's clearance square.
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
     fn goal_kind(&mut self, unit: u64) -> i32;
     fn stats_range(&mut self, unit: u64) -> f32;

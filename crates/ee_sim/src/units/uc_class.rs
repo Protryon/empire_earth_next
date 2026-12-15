@@ -344,9 +344,10 @@ pub mod game {
                     apply_unit_sets(world, handle);
                 }
             }
+            // Sort the linked classes by their localized names before releasing the table.
+            world.unit_classes_mut().sort_types_by_resource_name();
         });
         ee_data::tables::ee_data_objects_clear();
-        crate::units::uc_rest::unit_types_sort_by_resource_name();
     }
 }
 

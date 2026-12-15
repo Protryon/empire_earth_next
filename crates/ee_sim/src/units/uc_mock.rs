@@ -631,8 +631,8 @@ impl UcHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_player(&mut self, _index: usize) -> u64 {
-        0
+    fn placement_world(&mut self, _: Option<usize>) -> crate::units::uc_body::PlacementWorld {
+        Default::default()
     }
     fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
         self.projections.push(point);
@@ -705,9 +705,6 @@ impl UcHost for Mock {
         }
     }
 
-    fn world_map(&mut self) -> u64 {
-        0
-    }
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         self.ground_calls.push((class, *at));
         if let Some(p) = self.grounded {

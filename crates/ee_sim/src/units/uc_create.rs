@@ -360,7 +360,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let player = h.placement_player(player_id as usize);
+    let player = h.placement_world(Some(player_id as usize)).player;
     check_buttons(h, class, player);
     let unit;
     let kind = h.class_profile(class);
@@ -401,14 +401,13 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let map = h.world_map();
+    let PlacementWorld { map, player } = h.placement_world(Some(player_id as usize));
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let player = h.placement_player(player_id as usize);
     check_buttons(h, class, player);
     let unit;
     let kind = h.class_profile(class);

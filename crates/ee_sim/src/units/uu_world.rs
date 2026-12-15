@@ -142,9 +142,8 @@ pub trait UuWorld: UuHost {
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
-    /// the complex units of unit region (x, y) (`EEUnitRegion(gWorld.mMap->mUnitRegions, x, y)`, its entries in
-    /// order; NULL entries as 0)
-    fn region_units(&mut self, x: i32, y: i32) -> Vec<u64>;
+    /// Nine regions around tile (x, y), retaining region and insertion order.
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
     /// clears `mResourceAmount` on `unit` when non-zero
     fn clear_resource_amount(&mut self, _unit: u64) {}
 }
@@ -827,34 +826,37 @@ pub fn editor_can_place<H: UuWorld + ?Sized>(
         && h.map_tile(map, x, y - 1) != 0
 }
 
+pub(super) fn spacing_candidates(
+    [x, y]: [i32; 2],
+    size: i32,
+    mut collect: impl FnMut(i32, i32, &mut Vec<u64>),
+) -> Vec<u64> {
+    let (rx, ry) = (x / size, y / size);
+    let mut units = Vec::new();
+    for ty in ry - 1..=ry + 1 {
+        for tx in rx - 1..=rx + 1 {
+            collect(tx, ty, &mut units);
+        }
+    }
+    units
+}
+
 /// `EEIsEditorSpacingClear` (0x24f6f7): whether no unit in the nine unit regions around the tile stands closer to
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
 pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
-    let size = h.regions_size();
-    let (rx, ry) = (x / size, y / size);
-    let mut result = true;
-    let mut ty = ry - 1;
-    while result && ty <= ry + 1 {
-        let mut tx = rx - 1;
-        while result && tx <= rx + 1 {
-            for u in h.region_units(tx, ty) {
-                if !result {
-                    break;
-                }
-                if u == 0 {
-                    continue;
-                }
-                let p = h.position(u);
-                let other = view(h, u).class();
-                let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
-                result = !(near && !h.unit_set_contains(other.unit_type(), class.overlap_unit_set()));
-            }
-            tx += 1;
+    for u in h.spacing_candidates(x, y) {
+        if u == 0 {
+            continue;
         }
-        ty += 1;
+        let p = h.position(u);
+        let other = view(h, u).class();
+        let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
+        if near && !h.unit_set_contains(other.unit_type(), class.overlap_unit_set()) {
+            return false;
+        }
     }
-    result
+    true
 }
 
 // ---- the walls on a line ----

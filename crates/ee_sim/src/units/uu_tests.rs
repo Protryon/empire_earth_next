@@ -394,11 +394,8 @@ impl UuHost for Mock {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn regions_size(&mut self) -> i32 {
-        4
-    }
-    fn regions_len(&mut self, x: i32, y: i32) -> i32 {
-        i32::from(self.regions.contains(&(x, y)))
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
+        crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
     fn goal_kind(&mut self, _unit: u64) -> i32 {
         -1
@@ -841,4 +838,24 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     assert!(!unit_info(&world, obj).built);
     assert_eq!(unit_record(&crate::World::new(), obj).obj, 0);
     assert_eq!(utility.complex, cx);
+}
+
+#[test]
+fn ship_clearance_distinguishes_missing_center_and_missing_corner() {
+    use crate::units::uu_place::naval_occupied;
+    let mut visits = Vec::new();
+    assert!(!naval_occupied([8, 8], 2, |x, y| {
+        visits.push((x, y));
+        if x == 4 && y == 4 {
+            -1
+        } else {
+            0
+        }
+    }));
+    assert_eq!(visits, [(4, 4), (3, 3), (5, 3), (5, 5), (3, 5)]);
+    assert!(naval_occupied([8, 8], 2, |x, y| if x == 3 && y == 3 { -1 } else { 0 }));
+    assert!(!naval_occupied([0, 0], 4, |x, y| {
+        assert_eq!((x, y), (0, 0));
+        0
+    }));
 }

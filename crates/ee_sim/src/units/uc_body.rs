@@ -427,6 +427,14 @@ pub struct UnitSound {
     pub sound: u64,
 }
 
+/// The published map and optional placement owner at one point in creation.
+/// Callbacks can replace either, so later projections read the map again.
+#[derive(Default)]
+pub struct PlacementWorld {
+    pub map: u64,
+    pub player: u64,
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
@@ -996,9 +1004,14 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected creation event {class} {event:?}");
     }
-    fn placement_player(&mut self, index: usize) -> u64 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(index).map(|p| p.handle()))
-            .unwrap_or_default()
+    fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
+        crate::units::rec::with_read(|t| {
+            let Some(world) = crate::world::WorldView::global(t) else { return PlacementWorld::default() };
+            PlacementWorld {
+                map: world.map().map_or(0, |map| map.handle()),
+                player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),
+            }
+        })
     }
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
         #[cfg(test)]
@@ -1133,7 +1146,7 @@ pub trait UcHost {
 
     /// Only the map published as gWorld.mMap is visible during creation.
     fn world_map(&mut self) -> u64 {
-        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or_default()
+        self.placement_world(None).map
     }
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]

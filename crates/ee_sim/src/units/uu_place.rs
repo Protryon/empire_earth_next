@@ -129,6 +129,16 @@ pub fn block_takes<H: UuHost + ?Sized>(
 
 // ---- a ship's path ----
 
+/// A missing center (-1) is not positive. Missing corners still block the path.
+/// Tile division must truncate toward zero even at the map edges.
+pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(i32, i32) -> i32) -> bool {
+    count(x / size, y / size) > 0
+        || count((x - 2) / size, (y - 2) / size) != 0
+        || count((x + 2) / size, (y - 2) / size) != 0
+        || count((x + 2) / size, (y + 2) / size) != 0
+        || count((x - 2) / size, (y + 2) / size) != 0
+}
+
 /// `EEAdjustNavalPath`'s smoothing (0x23df77): the indices of the path points kept: the first, every point the line
 /// from the last kept one would cut too close to land (or past a unit, or when chasing a target within range of the
 /// path's end, or within the first four, or after three dropped), and the last. `path` is the points' (x, y).
@@ -138,7 +148,6 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
     if count <= 0 {
         return kept;
     }
-    let size = h.regions_size();
     kept.push(0);
     let mut start_y = floor(path[0][1]);
     let mut start_x = floor(path[0][0]);
@@ -158,12 +167,7 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
             point = [x, y];
-            let occupied = h.regions_len(x / size, y / size) > 0
-                || h.regions_len((x - 2) / size, (y - 2) / size) != 0
-                || h.regions_len((x + 2) / size, (y - 2) / size) != 0
-                || h.regions_len((x + 2) / size, (y + 2) / size) != 0
-                || h.regions_len((x - 2) / size, (y + 2) / size) != 0;
-            if occupied {
+            if h.naval_occupied(x, y) {
                 break 'test true;
             }
             let mut blocked = false;
