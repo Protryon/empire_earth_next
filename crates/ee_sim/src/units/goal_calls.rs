@@ -109,7 +109,7 @@ pub fn ee_units_goal_call3(op: GoalAction, goal: u64, targets: (u64, u64), vals:
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
 pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
-    crate::units::goal_obj::set_path_attempts(goal, value, None, None);
+    crate::units::rust_goal::GoalUpdate::Attempts { value, has_host: crate::units::goal_obj::has_host() }.apply(goal);
 }
 
 #[cfg(not(test))]
