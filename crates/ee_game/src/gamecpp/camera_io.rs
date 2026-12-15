@@ -159,7 +159,7 @@ fn cam() -> *mut c_void {
 
 /// The followed unit in `slot` (`mUnitA.Get()`): NULL for none or one that no longer resolves.
 pub fn unit(slot: u32) -> P {
-    crate::rts::units::ee_rts_unit_resolve(crate::sim_world::shared().camera.unit(slot)) as P
+    ee_sim::units::ffi::UnitLookup::Live.resolve(crate::sim_world::shared().camera.unit(slot))
 }
 
 /// The camera's followed unit's handle in `slot`: its saved id, or none.
@@ -353,11 +353,11 @@ impl CameraHost for CameraIoHost {
         crate::sim_world::shared().camera.set_unit(slot, id);
     }
     fn reference(&mut self, id: u32) {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
+        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
         crate::gamecpp::unit_reference(unit);
     }
     fn dereference(&mut self, id: u32) {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
+        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
         crate::gamecpp::unit_dereference(unit);
     }
     fn unit_state(&mut self, id: u32) -> u32 {

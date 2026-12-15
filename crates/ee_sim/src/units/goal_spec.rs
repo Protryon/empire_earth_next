@@ -124,7 +124,7 @@ pub(crate) fn resolve(id: u32) -> u64 {
     if id == EE_UNIT_ID_NONE {
         return 0;
     }
-    crate::units::ffi::ee_units_resolve(id) as usize as u64
+    crate::units::ffi::UnitLookup::Live.resolve(id) as u64
 }
 
 /// Resolve the complete plan under the caller's borrow. Looking the unit up

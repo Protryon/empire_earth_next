@@ -1207,7 +1207,7 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 /// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
 /// queues kept pointers); an id with no unit at all is skipped.
 fn active_refs(id: u32, delta: i32) {
-    let cx = crate::rts::units::ee_rts_unit_resolve_referenced(id) as P;
+    let cx = ee_sim::units::ffi::UnitLookup::Held.resolve(id);
     if cx == 0 {
         return;
     }

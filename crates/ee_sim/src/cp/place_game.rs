@@ -251,7 +251,7 @@ impl PlaceHost for Game<'_> {
         Owner::Slot(0).read(|_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
     fn world_unit(&mut self, id: u32) -> u64 {
         crate::world::game_hooks::world_unit(id)

@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use ee_base::fs::CppFile;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active::StepList;
-use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
+use ee_sim::app::active_ffi::{active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
@@ -486,7 +486,7 @@ impl WorldHost for PwCtx {
         }
     }
     fn step_list(&self, list: StepList) -> Vec<u64> {
-        active_list(list).into_iter().map(|id| crate::rts::units::ee_rts_unit_resolve(id) as u64).collect()
+        ee_sim::app::active::Lists::world().handles(list)
     }
     fn set_step_list(&mut self, list: StepList, units: &[u64]) {
         let ids: Vec<_> = units.iter().map(|&u| super::unit_id(u as P) as u32).collect();

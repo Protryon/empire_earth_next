@@ -574,8 +574,8 @@ pub fn ee_screens_ga_set_location(r: &mut EeScreensGaFields, x: i32, y: i32) {
 
 /// Resolve the selection by id at dispatch. An expired unit is a no-op.
 pub(crate) fn set_camera_unit(r: &mut EeScreensGaFields, id: u32) {
-    let unit = crate::rts::units::ee_rts_unit_resolve(id);
-    Ga::new(r, &mut Host).set_unit(unit as usize)
+    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
+    Ga::new(r, &mut Host).set_unit(unit)
 }
 
 /// The edge scroll's `Update`.
@@ -709,7 +709,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             }
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => {
-                crate::rts::units::ee_rts_unit_resolve(i[2] as u32) as usize as i64
+                ee_sim::units::ffi::UnitLookup::Live.resolve(i[2] as u32) as i64
             }
             (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
                 let cls = crate::gamecpp::records::unit_class(p) as u64;

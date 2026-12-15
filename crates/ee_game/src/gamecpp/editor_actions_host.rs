@@ -33,7 +33,7 @@ pub(crate) fn kept_long(index: usize) -> i32 {
 }
 
 fn sep_unit(id: i32) -> usize {
-    crate::rts::units::ee_rts_unit_resolve(id as u32) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id as u32)
 }
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.

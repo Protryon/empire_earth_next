@@ -785,10 +785,10 @@ impl UnitLife for LiveUnit {
     fn release_camera(&mut self) {
         for slot in 0..2 {
             let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::ee_units_resolve(camera.unit(slot)) as u64 == self.0 {
+            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
                 camera.release(slot, |id| {
-                    let held = crate::units::ffi::ee_units_resolve(id);
-                    if !held.is_null() {
+                    let held = crate::units::ffi::UnitLookup::Live.resolve(id);
+                    if held != 0 {
                         unit_dereference(held as u64);
                     }
                 });
