@@ -26,6 +26,17 @@ fn pool_off(value: Option<&[u8]>) -> bool {
     value.is_some_and(|v| v.first() == Some(&b'0'))
 }
 
+/// EE-SIM uses exit code 3 after committing the last diagnostic record.
+pub(crate) fn check_capture(
+    recording: &ee_sim::app::capture::Recording,
+    result: Result<(), ee_sim::app::capture::Divergence>,
+) {
+    if result.is_err() {
+        recording.flush();
+        std::process::exit(3);
+    }
+}
+
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before the world and AI share their session.
     #[cfg(not(test))]
@@ -46,7 +57,8 @@ fn owned_world() -> WorldStore {
                 std::env::var_os(format!("EE_SIM_CAPTURE_{name}_FULL")).map(|_| u32::from_le_bytes(*tag))
             })
             .collect();
-        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file, &full_tags));
+        let result = std::fs::File::create(&path)
+            .and_then(|file| world.shared.recording.attach(std::io::BufWriter::new(file), &full_tags));
         if let Err(error) = result {
             eprintln!("Could not open simulation capture {path:?}: {error}");
         }

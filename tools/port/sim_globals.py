@@ -5,7 +5,7 @@ summaries and evidence. --ratchet REV rejects growth in production mutable, serv
 ambiguous or one-time storage against a Git tree, using today's classifier for both trees.
 
 The input columns count explicit Rust environment and game registration probes,
-process shutdown checks and wall-clock reads. They are input sites,
+process shutdown checks, exit calls and wall-clock reads. They are input sites,
 separate from static declarations. Aliases and macro expansions can evade
 these patterns. Each category is compared separately.
 
@@ -36,6 +36,7 @@ INPUTS = {
     'environment': re.compile(r'\benv\s*::\s*(?:var|vars)(?:_os)?\s*\('),
     'shutdown': re.compile(r'\bee_util_shutdown_in_progress\s*\('),
     'wall_clock': re.compile(r'\b(?:ee_time_get|(?:Instant|SystemTime)\s*::\s*now)\b'),
+    'process_exit': re.compile(r'\bprocess\s*::\s*exit\b'),
     'registration': re.compile(r'\bgame_hooks\s*::\s*is_installed\s*\('),
 }
 KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable', *INPUTS)

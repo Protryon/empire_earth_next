@@ -1,6 +1,7 @@
 //! Compare live player lists, the unit chain, diplomacy and update order
-//! with the store. Emit USCK and stop on divergence.
+//! with the store. Emit USCK and report divergence.
 
+use crate::app::capture::Divergence;
 use crate::app::capture_record::Record;
 use crate::units::players::PlayerRecord;
 use crate::units::store::{EeUnitRecord, EeUnitStoreCheck};
@@ -68,7 +69,6 @@ trait UsHost {
 /// The capture writer and the diagnostic clock may enter the simulation again.
 trait Output {
     fn tick(&mut self) -> u32;
-    fn stop(&mut self);
     /// the USCK record
     fn begin(&self, tag: u32) -> Record;
     fn record(&mut self, r: &Record);
@@ -158,7 +158,7 @@ fn inspect(h: &mut impl UsHost) -> Report {
 
 impl Report {
     /// Commit the capture before stopping on divergence. No World borrow crosses this boundary.
-    fn publish(self, h: &mut impl Output, at: u64) -> u64 {
+    fn publish(self, h: &mut impl Output, at: u64) -> Result<u64, Divergence> {
         let Self { listed, check, unrecorded } = self;
         if let Some(unrecorded) = unrecorded {
             let tick = h.tick();
@@ -177,9 +177,9 @@ impl Report {
                 "EE-UNIT-STORE: {} of {} units differ from the store ({} records) at {}: first id 0x{:08x} field {}",
                 check.mismatches, check.compared, check.records, at as u32, check.first_id, check.first_field
             );
-            h.stop();
+            return Err(Divergence::UnitStore);
         }
-        listed
+        Ok(listed)
     }
 }
 
@@ -241,10 +241,6 @@ pub mod game {
         fn begin(&self, tag: u32) -> Record {
             Record::for_recording(tag, self.recording.clone())
         }
-        fn stop(&mut self) {
-            self.recording.flush();
-            std::process::exit(3)
-        }
         fn record(&mut self, r: &Record) {
             r.commit();
         }
@@ -252,16 +248,21 @@ pub mod game {
 
     /// At tick boundaries capture both checks. Input messages only need USCK,
     /// including messages whose numeric type happens to be zero.
-    pub fn check_store(world: &mut crate::World, at: u64, tick: Option<u32>) -> impl FnOnce() {
+    pub fn check_store(
+        world: &mut crate::World,
+        at: u64,
+        tick: Option<u32>,
+    ) -> impl FnOnce() -> Result<(), Divergence> {
         let report = inspect(world);
         let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
         let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
         let mut capture = Capture { tick: observed, recording: world.shared.recording.clone() };
         move || {
-            report.publish(&mut capture, at);
+            report.publish(&mut capture, at)?;
             if let Some(record) = view {
                 record.commit();
             }
+            Ok(())
         }
     }
 }

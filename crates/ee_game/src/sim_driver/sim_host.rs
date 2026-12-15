@@ -730,7 +730,11 @@ pub fn sight_capture_sweep(recording: &cap::Recording) {
     }
 }
 
-pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn capture_five_minutes(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    token: &ee_sim::world::WorldRead,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     ee_sim::formations::units::capture_sweep(token);
     if let Some(view) = token.view() {
         combat_capture_sweep(token, view, shared);
@@ -752,7 +756,7 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead, shared: &ee
         1.0,
         world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
     ];
-    sys::capture_unit_sweeps(&rates);
+    crate::sim_world::check_capture(&shared.recording, sys::capture_unit_sweeps(owner, &rates));
 }
 
 pub(super) fn capture_minute(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {

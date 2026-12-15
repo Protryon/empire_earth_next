@@ -6,8 +6,28 @@ fn unit(id: u32, unit_type: u64, tile: (i64, i64)) -> OwnUnit {
 
 fn collect(p: &PlayerFacts, w: &WorldFacts, on_map: impl Fn(i64, i64) -> bool) -> Vec<(SweepCase, Vec<u32>)> {
     let mut out = Vec::new();
-    player_cases(p, w, on_map, |c, u| out.push((*c, u.to_vec())));
+    player_cases(p, w, on_map, |c, u| {
+        out.push((*c, u.to_vec()));
+        Ok(())
+    })
+    .unwrap();
     out
+}
+
+#[test]
+fn the_first_mismatch_ends_the_sweep_without_issuing_more_commands() {
+    let mut issued = 0;
+    let result = player_cases(
+        &PlayerFacts::default(),
+        &WorldFacts { resource: None, map_size: 9 },
+        |_, _| true,
+        |_, _| {
+            issued += 1;
+            Err(Divergence::GroupCommand)
+        },
+    );
+    assert_eq!(result, Err(Divergence::GroupCommand));
+    assert_eq!(issued, 1);
 }
 
 #[test]
@@ -178,15 +198,18 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
     assert!(row.facts.own[0].damaged);
     assert_eq!(row.tiles, [Some((1, 1)), Some((1, 1)), None]);
     let mut count = 0;
-    sample.visit(|player, index, case, units| {
-        if count == 0 {
-            assert_eq!(index, 1);
-            assert_eq!(player, f.player_addr as u64);
-            assert_eq!(case.body, SWEEP_ATTACK_GROUND);
-            assert_eq!(units, [0x0100_0002]);
-            crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));
-        }
-        count += 1;
-    });
+    sample
+        .visit(|player, index, case, units| {
+            if count == 0 {
+                assert_eq!(index, 1);
+                assert_eq!(player, f.player_addr as u64);
+                assert_eq!(case.body, SWEEP_ATTACK_GROUND);
+                assert_eq!(units, [0x0100_0002]);
+                crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));
+            }
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
     assert!(count > 0);
 }

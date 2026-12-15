@@ -6,13 +6,22 @@
 //! sweeps, formations and path scopes). Across host callbacks carry an active
 //! recording or a bound `capture_record::Record`, never a World or stream guard.
 //!
-//! The game supplies the output file. Standalone worlds start with capture disabled.
+//! The caller supplies the output writer. Standalone worlds start with capture disabled.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 use std::thread::{current, ThreadId};
+
+/// A consistency check failed. The caller decides whether to stop the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Divergence {
+    UnitStore,
+    UnitStep,
+    GroupCommand,
+}
+
+type Sink = Box<dyn Write + Send>;
 
 #[derive(Default)]
 struct Filters {
@@ -70,7 +79,7 @@ pub struct Recording {
     pub(crate) path_query: std::sync::atomic::AtomicBool,
     pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
-    stream: OnceLock<Mutex<CaptureStream<BufWriter<File>>>>,
+    stream: OnceLock<Mutex<CaptureStream<Sink>>>,
 }
 
 impl Recording {
@@ -99,9 +108,9 @@ impl std::fmt::Debug for Recording {
 impl Recording {
     /// Attach the game-provided writer once, before running the session.
     /// A second attachment cannot redirect an existing session's records.
-    pub fn attach(&self, file: File, full_combat_tags: &[u32]) -> std::io::Result<()> {
+    pub fn attach(&self, writer: impl Write + Send + 'static, full_combat_tags: &[u32]) -> std::io::Result<()> {
         self.stream
-            .set(Mutex::new(CaptureStream::new(BufWriter::new(file), full_combat_tags)))
+            .set(Mutex::new(CaptureStream::new(Box::new(writer), full_combat_tags)))
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "capture already attached"))
     }
 }
@@ -137,7 +146,7 @@ impl<W> CaptureStream<W> {
 }
 
 impl Recording {
-    fn with_stream<R>(&self, f: impl FnOnce(&mut CaptureStream<BufWriter<File>>) -> R) -> Option<R> {
+    fn with_stream<R>(&self, f: impl FnOnce(&mut CaptureStream<Sink>) -> R) -> Option<R> {
         let mut stream = self.stream.get()?.lock().unwrap_or_else(|e| e.into_inner());
         Some(f(&mut stream))
     }
@@ -244,15 +253,23 @@ pub(crate) mod tests {
     }
 
     fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
-        let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
-        let path = std::env::temp_dir().join(name);
-        owner.attach(File::create_new(&path).unwrap(), &[]).unwrap();
+        #[derive(Clone, Default)]
+        struct Memory(Arc<Mutex<Vec<u8>>>);
+        impl Write for Memory {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let sink = Memory::default();
+        owner.attach(sink.clone(), &[]).unwrap_or_else(|err| panic!("{label}: {err}"));
         run(&owner);
         owner.flush();
-        drop(owner);
-        let bytes = std::fs::read(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        bytes
+        let mut bytes = sink.0.lock().unwrap();
+        std::mem::take(&mut *bytes)
     }
 
     #[test]

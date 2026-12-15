@@ -9,7 +9,6 @@
 
 use crate::app::capture;
 use crate::netmsg::execute::{ffi::*, trade_price};
-use crate::units::player::PlayerQuery;
 use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
@@ -251,11 +250,8 @@ struct UnitSweep {
     commands: Option<crate::units::group_sweep::GroupSweep>,
 }
 
-struct PlayerSweeps;
-impl PlayerQuery for PlayerSweeps {
-    type Output = Option<UnitSweep>;
-
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+impl UnitSweep {
+    fn read(w: &crate::World) -> Option<Self> {
         if !w.shared.recording.active() {
             return None;
         }
@@ -272,9 +268,14 @@ impl PlayerQuery for PlayerSweeps {
 
 /// The five-minute sweep samples decisions, box selection, group fill and dry commands
 /// against one roster snapshot. Release the borrow before emitting any records.
-pub fn capture_unit_sweeps(rates: &[f32; 7]) {
-    let Some(UnitSweep { owner, players, selection, commands }) = PlayerSweeps.query(0) else {
-        return;
+pub fn capture_unit_sweeps(
+    arena: &dyn crate::world::game_hooks::GameWorld,
+    rates: &[f32; 7],
+) -> Result<(), capture::Divergence> {
+    let mut sweep = None;
+    arena.read(std::panic::Location::caller(), &mut |world| sweep = UnitSweep::read(world));
+    let Some(UnitSweep { owner, players, selection, commands }) = sweep else {
+        return Ok(());
     };
     let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
     let mut d = Decisions { out: &mut out };
@@ -289,10 +290,11 @@ pub fn capture_unit_sweeps(rates: &[f32; 7]) {
     }
     if let Some(commands) = commands.filter(|_| owner.active()) {
         #[cfg(not(test))]
-        commands.run(&owner);
+        commands.run(&owner)?;
         #[cfg(test)]
-        commands.visit(|_, _, _, _| {});
+        commands.visit(|_, _, _, _| Ok(()))?;
     }
+    Ok(())
 }
 
 #[cfg(test)]

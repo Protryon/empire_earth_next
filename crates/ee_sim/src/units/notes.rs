@@ -162,10 +162,13 @@ pub fn ee_units_note_update_commit(id: u32, recording: &crate::app::capture::Rec
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done). A leaf's store read
-/// that differed from the members stops EE-SIM (exit 3).
-pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Recording) {
+/// that differed from the members returns a divergence to the caller.
+pub fn ee_units_note_step_commit(
+    ticks: u32,
+    recording: &crate::app::capture::Recording,
+) -> Result<(), crate::app::capture::Divergence> {
     if !recording.active() {
-        return;
+        return Ok(());
     }
     let (mismatches, (ustm, usst)) = {
         let mut notes = recording.unit_notes();
@@ -176,16 +179,25 @@ pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Re
             "EE-UNIT-STEP: a store read (records differing from the members) of unit 0x00000000: Rust {mismatches}, \
              the original 0"
         );
-        recording.flush();
-        std::process::exit(3);
+        return Err(crate::app::capture::Divergence::UnitStep);
     }
     recording.commit(0x4d54_5355, &ustm); // "USTM"
     recording.commit(0x5453_5355, &usst); // "USST"
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_step_is_returned_without_publishing_partial_records() {
+        let bytes = crate::app::capture::tests::recorded(|recording| {
+            recording.unit_notes().reads.mismatches = 1;
+            assert_eq!(ee_units_note_step_commit(9, recording), Err(crate::app::capture::Divergence::UnitStep));
+        });
+        assert!(bytes.is_empty());
+    }
 
     #[test]
     fn clearing_a_world_detaches_in_flight_notes_and_selection_history() {

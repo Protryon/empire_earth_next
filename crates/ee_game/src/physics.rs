@@ -191,7 +191,7 @@ mod sys {
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
             owner.update(std::panic::Location::caller(), |w| ee_sim::units::us_check::game::check_store(w, at, tick));
-        publish();
+        crate::sim_world::check_capture(&owner.shared.recording, publish());
     }
 }
 
@@ -1097,7 +1097,8 @@ fn update_units(
     });
     shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
-    ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32, &shared.recording);
+    let result = ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32, &shared.recording);
+    crate::sim_world::check_capture(&shared.recording, result);
 }
 
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).

@@ -69,7 +69,12 @@ pub trait Game: Send + Sync {
     fn flare(&self, player: u32) -> EeSimDriverSpot;
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
-    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn capture_five_minutes(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        token: &ee_sim::world::WorldRead,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    );
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording);
     fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32);
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
@@ -200,8 +205,13 @@ impl Game for CppGame {
             );
         });
     }
-    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::capture_five_minutes(token, shared)
+    fn capture_five_minutes(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        token: &ee_sim::world::WorldRead,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
+        super::sim_host::capture_five_minutes(owner, token, shared)
     }
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep(recording)
