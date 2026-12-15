@@ -10,8 +10,6 @@
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
 use ee_sim::app::teams_ffi;
 use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX};
 
@@ -211,14 +209,21 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
     }
 }
 
-/// `GetWonderCountdown`: the player whose wonder completes the team's count and the seconds left (NULL and 0 when
-/// the team lacks the wonders).
-pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
+/// Ordered HUD rows. The caller sorts equal remaining times stably by team.
+#[cfg(not(test))]
+pub(crate) fn wonder_countdowns() -> Vec<(i64, u32)> {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
-    let entries = teams_ffi::standings(Some(team), needed).pop().map(|t| t.wonders).unwrap_or_default();
-    let (winner, value) = countdown(entries, needed);
-    *out = value;
-    winner as *mut c_void
+    if needed == 0 {
+        return Vec::new();
+    }
+    teams_ffi::snapshot_with_wonders(needed)
+        .standings
+        .into_iter()
+        .filter_map(|team| {
+            let (winner, seconds) = countdown(team.wonders, needed);
+            (winner != 0).then_some((winner as i64, seconds))
+        })
+        .collect()
 }
 
 fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
@@ -242,11 +247,17 @@ fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
 pub(crate) fn wonder_standings() -> Vec<(i64, Vec<u64>)> {
     let fields = crate::gamecpp::records::g_fields();
     let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
-    teams_ffi::standings(None, needed)
+    if needed == 0 {
+        return Vec::new();
+    }
+    let snapshot = teams_ffi::snapshot_with_wonders(needed);
+    snapshot
+        .standings
         .into_iter()
-        .filter_map(|snapshot| {
-            let (player, remaining) = countdown(snapshot.wonders, needed);
-            (player != 0 && remaining == 0).then(|| (1, snapshot.players.into_iter().map(u64::from).collect()))
+        .filter_map(|team| {
+            let (player, remaining) = countdown(team.wonders, needed);
+            (player != 0 && remaining == 0)
+                .then(|| (1, snapshot.teams[team.team_index].iter().copied().map(u64::from).collect()))
         })
         .collect()
 }
