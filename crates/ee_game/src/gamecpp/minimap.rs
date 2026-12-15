@@ -16,24 +16,23 @@ use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::{with_map, with_map_mut};
 use ee_sim::app::minimap::{pack_a4r4g4b4, CellVisibility, Dot, Snapshot};
 use ee_sim::terrain::TerrainField;
+use ee_sim::units::dm_body::{self, DmHost};
+use ee_sim::units::obj_fields::DoppelgangerView;
 
 use super::P;
 
 use super::records::PublishedWorld;
 
-fn item(handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<EeAppMiniMapItem> {
-    super::records::read_unit(super::records::UnitKey::Handle(handle), |world, unit| {
-        if matches!(dot, Dot::Unit)
-            && (unit.unit.mHitPoints == 0
-                || [unit.rts.mTileX, unit.rts.mTileY] != cell
-                || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player as u64))
-        {
-            return Some(None);
-        }
-        Snapshot::read(world, unit, dot).map(Some)
-    })
-    .expect("live mini map item")
-    .map(Snapshot::finish)
+fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<Snapshot> {
+    let unit = world.units().get_by_handle(handle as u64).expect("live mini map item");
+    if matches!(dot, Dot::Unit)
+        && (unit.unit.mHitPoints == 0
+            || [unit.rts.mTileX, unit.rts.mTileY] != cell
+            || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player as u64))
+    {
+        return None;
+    }
+    Some(Snapshot::read(world, unit, dot).expect("live mini map item"))
 }
 
 fn tile_sight(visibility: u32, all: bool) -> TileSight {
@@ -84,18 +83,21 @@ impl MiniMapHost for MiniMapIoHost {
         if tile == 0 {
             return;
         }
-        for d in super::map::tile_doppelgangers(tile) {
-            let unit = ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| {
-                image.minimap_unit(tile as u64, player)
-            })
-            .flatten();
-            if let Some(unit) = unit {
-                out.extend(item(unit, Dot::Building(None), player, [x, y]));
-            }
+        let images = super::map::tile_doppelgangers(tile);
+        let mut units = super::map::tile_units(tile).peekable();
+        if images.is_empty() && units.peek().is_none() {
+            return;
         }
-        for unit in super::map::tile_units(tile) {
-            out.extend(item(unit, Dot::Unit, player, [x, y]));
-        }
+        // Keep remembered buildings first. Palette lookups run outside the arena borrow.
+        let dots = dm_body::game::Game::default().read(|world| {
+            let buildings = images.into_iter().filter_map(|id| {
+                let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
+                item(world, unit, Dot::Building(None), player, [x, y])
+            });
+            let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
+            buildings.chain(live).collect::<Vec<_>>()
+        });
+        out.extend(dots.into_iter().map(Snapshot::finish));
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {
         let c = super::db_media::terrain_color(id as i32);

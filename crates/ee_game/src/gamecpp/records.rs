@@ -743,96 +743,106 @@ mod tests {
     }
 }
 
-/// A doppelganger's getters over its records (units round 20: were the graphics, minimap and tile hosts'
-/// `RoDoppel*`, `MmDopp*`, `TlImage*` and `FxDoppelgangerIsBuilt` cases, ee/EEComplexDoppelganger.h's inline
-/// bodies): each reads the doppelganger `d` in the world's arena and answers a value (a gone one reads as empty).
+/// Remembered buildings can outlive the source unit. Their recorded frame
+/// and built state retain their meaning even after removal from the map.
 pub mod dop {
     use super::P;
-    use ee_base::math::types::GeTransformation;
     use ee_sim::ids::DoppelgangerId;
-    use ee_sim::units::obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields};
+    use ee_sim::units::dm_body::{self, DmHost};
+    use ee_sim::units::obj_fields::DoppelgangerObj;
 
-    fn read<R>(d: DoppelgangerId, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
-        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |view| f(view.object))
+    #[derive(Clone, Copy)]
+    pub struct ImageClass {
+        pub handle: P,
+        pub tree: bool,
+        pub obstacle: bool,
+        pub faces_camera: bool,
+        pub air: bool,
+        pub scale: f32,
+        pub shadow: f32,
+        pub ff4: f32,
+        pub collision: f32,
+        pub tile_size: i32,
+        pub category: u32,
+        pub kind: u32,
+        pub family: u32,
     }
 
-    fn fields<R: Default>(d: DoppelgangerId, f: impl FnOnce(&EeUnitsDopFields) -> R) -> R {
-        read(d, |o| f(&o.base)).unwrap_or_default()
+    /// Owned image fields and the owner's current upgrade. Re-read the
+    /// record after loading media, which may have changed the frame.
+    #[derive(Default)]
+    pub struct Image {
+        pub object: DoppelgangerObj,
+        pub owner: P,
+        pub class: Option<ImageClass>,
+        pub live_foundation: bool,
+        pub model: P,
+        pub maximum: Option<i32>,
     }
 
-    /// The complex doppelganger's record (`GetComplexDoppelganger()`), None for a simple one.
-    fn complex(d: DoppelgangerId) -> Option<EeUnitsComplexDopFields> {
-        read(d, |o| o.base.mIsComplex.then_some(o.complex)).flatten()
-    }
+    impl Image {
+        pub fn animation(&self) -> i32 {
+            self.object.complex_fields().map_or(0, |c| c.mAnimation as i32)
+        }
 
-    /// `mUnit`
-    pub fn unit(d: DoppelgangerId) -> P {
-        fields(d, |f| f.mUnit.raw())
-    }
-
-    /// `mPlayer` (the viewing player)
-    pub fn viewer(d: DoppelgangerId) -> P {
-        fields(d, |f| f.mPlayer.raw())
-    }
-
-    /// `IsComplex()`
-    pub fn is_complex(d: DoppelgangerId) -> bool {
-        fields(d, |f| f.mIsComplex)
-    }
-
-    /// `GetAnimation()`
-    pub fn animation(d: DoppelgangerId) -> i32 {
-        complex(d).map_or(0, |c| c.mAnimation as i32)
-    }
-
-    /// `GetFrame()`
-    pub fn frame(d: DoppelgangerId) -> i32 {
-        complex(d).map_or(0, |c| c.mFrame as i32)
-    }
-
-    /// `GetHitPoints()` (-1: a simple one)
-    pub fn hit_points(d: DoppelgangerId) -> i32 {
-        complex(d).map_or(-1, |c| c.mPackedHitPoints & 0x7fff_ffff)
-    }
-
-    /// `IsBuilt()` (a simple one counts as built)
-    pub fn is_built(d: DoppelgangerId) -> bool {
-        complex(d).is_none_or(|c| (c.mPackedHitPoints as u32) & 0x8000_0000 != 0)
-    }
-
-    /// `IsFoundation()`
-    pub fn is_foundation(d: DoppelgangerId) -> bool {
-        complex(d).is_some_and(|c| c.mIsFoundation)
-    }
-
-    /// `GetTransformation(out)`: a complex one's (a simple one leaves `out`)
-    pub fn transformation(d: DoppelgangerId, out: &mut GeTransformation) {
-        if let Some(c) = complex(d) {
-            *out = c.mTransformation;
+        pub fn frame(&self) -> u32 {
+            self.object.complex_fields().map_or(0, |c| c.mFrame)
         }
     }
 
-    /// `GetPlayer()`: the unit's owner
-    pub fn player(d: DoppelgangerId) -> P {
-        super::unit_player(unit(d))
+    pub fn image(id: DoppelgangerId) -> Image {
+        dm_body::game::Game::default().read(|world| {
+            let Some(&object) = world.doppelganger(id) else { return Image::default() };
+            let unit = world.units().get_by_handle(object.base.mUnit.raw() as u64);
+            let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
+            let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+            let live_foundation = unit.is_some_and(|u| {
+                u.rts.mTileNode.is_some()
+                    && u.unit
+                        .mComplexUnit
+                        .and_then(|id| world.units().get(id))
+                        .is_some_and(|cx| cx.complex.mIsFoundation)
+            });
+            let upgrade = class.and_then(|c| {
+                let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
+                world.upgrade(*upgrades.get(c.fields.mUnitType as usize)?)
+            });
+            let model = object
+                .complex_fields()
+                .map_or_else(|| upgrade.map_or(0, |up| up.model_handle() as P), |cx| cx.mModel.raw());
+            Image {
+                object,
+                owner: owner as P,
+                class: class.map(|c| {
+                    let f = &c.fields;
+                    ImageClass {
+                        handle: c.as_handle() as P,
+                        tree: f.mIsTree,
+                        obstacle: f.mIsObstacle,
+                        faces_camera: f.mFacesCamera,
+                        air: f.mDomains & 1 != 0,
+                        scale: f.mScale,
+                        shadow: f.mShadowScale,
+                        ff4: f.mL170,
+                        collision: f.mInnerCollisionSphere,
+                        tile_size: f.mTileSize,
+                        category: f.mCategory,
+                        kind: f.mUnitType,
+                        family: f.mFamily,
+                    }
+                }),
+                live_foundation,
+                model,
+                maximum: upgrade.map(|up| up.fields.mMaxHitPoints),
+            }
+        })
     }
 
-    /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
-    pub fn upgrade(d: DoppelgangerId) -> P {
-        let (player, kind) = super::owner_and_type(unit(d)).expect("live image class");
-        super::player_upgrade(player, kind)
+    pub fn unit(id: DoppelgangerId) -> P {
+        image(id).object.base.mUnit.raw()
     }
 
-    /// `GetModel()`: a complex one's, else the owner's model of the unit's class
-    pub fn model(d: DoppelgangerId) -> P {
-        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel.raw(), |c| c.mModel.raw())
-    }
-
-    /// `GetScale()`: a complex one's, else the unit class's
-    pub fn scale(d: DoppelgangerId) -> f32 {
-        complex(d).map_or_else(
-            || super::try_with_unit_class(unit(d), |class| class.fields.mScale).expect("live image class"),
-            |c| c.mScale,
-        )
+    pub fn is_built(id: DoppelgangerId) -> bool {
+        image(id).object.is_built()
     }
 }

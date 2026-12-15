@@ -13,9 +13,9 @@ use std::ffi::c_void;
 
 use ee_base::fs::{CppFile, FsFile};
 
-#[cfg(not(test))]
-use ee_sim::units::dm_body;
+use ee_sim::units::dm_body::{self, DmHost};
 use ee_sim::units::dop_calls;
+use ee_sim::units::obj_fields::DoppelgangerView;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
@@ -41,17 +41,28 @@ fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
     super::map::tile_doppelgangers(tile)
 }
 
-/// A building image's unit's id.
-fn image_unit_id(d: ee_sim::ids::DoppelgangerId) -> u32 {
-    ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| image.unit().expect("live image unit").rts.mUnitID)
-        .expect("live tile image")
+/// Capture each building image's unit ID in tile order before doing any I/O.
+fn image_unit_ids(tile: P) -> Vec<u32> {
+    let images = images(tile);
+    if images.is_empty() {
+        return Vec::new();
+    }
+    dm_body::game::Game::default().read(|world| {
+        images
+            .into_iter()
+            .map(|id| {
+                let image = DoppelgangerView::new(world, id).expect("live tile image");
+                image.unit().expect("live image unit").rts.mUnitID
+            })
+            .collect()
+    })
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
 pub fn tile_checksum(t: P, players: u32) -> i32 {
     let mut sum: i32 = 0;
-    for d in images(t) {
-        sum = sum.wrapping_add(image_unit_id(d) as i32);
+    for id in image_unit_ids(t) {
+        sum = sum.wrapping_add(id as i32);
     }
     base(|c| rts_tile::checksum(c, t as usize, players)).wrapping_add(sum)
 }
@@ -74,8 +85,8 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
 pub fn tile_dump(t: P, file: P, players: u32) {
-    for (i, d) in images(t).into_iter().enumerate() {
-        let s = format!("Doppelganger {} has unit id of {}\n", i as u32, image_unit_id(d));
+    for (i, id) in image_unit_ids(t).into_iter().enumerate() {
+        let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
         fwrite_bytes(file, s.as_bytes());
     }
     base(|c| rts_tile::dump(c, t as usize, file, players));
@@ -85,13 +96,12 @@ pub fn tile_dump(t: P, file: P, players: u32) {
 pub fn tile_save(t: P, file: P, players: u32) -> i32 {
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
     if result == 0 {
-        let kept: Vec<ee_sim::ids::DoppelgangerId> = images(t)
-            .into_iter()
-            .filter(|&d| {
-                ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |image| image.saved_on(t as u64))
-                    .unwrap_or(false)
-            })
-            .collect();
+        let mut kept = images(t);
+        if !kept.is_empty() {
+            dm_body::game::Game::default().read(|world| {
+                kept.retain(|&id| DoppelgangerView::new(world, id).is_some_and(|image| image.saved_on(t as u64)));
+            });
+        }
         result = CppFile(file as *mut c_void).write_i32(kept.len() as u32 as i32) as i32;
         if result == 0 {
             let mut j = 0;
