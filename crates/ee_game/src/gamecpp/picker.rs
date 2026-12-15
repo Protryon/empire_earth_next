@@ -228,7 +228,7 @@ impl PickHost for Walk {
     }
 
     fn carrier(&mut self, unit: Self::Candidate) -> Option<P> {
-        super::records::with_units(|units| unit.carrier(units))
+        super::records::read_unit(super::records::UnitKey::Id(unit.id), |world, _| unit.carrier(world.units()))
     }
 
     fn box_unit(&mut self, _: u32, id: u32) -> Option<EeGfxPickBoxUnit> {

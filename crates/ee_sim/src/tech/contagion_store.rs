@@ -55,6 +55,16 @@ fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
     }
 }
 
+fn held_distance_in(world: &crate::World, unit: u64, other: u64) -> f32 {
+    use ee_base::math::types::GeTransformation;
+    let units = world.units();
+    let held = units.get_by_handle(unit).and_then(|u| units.get(u.unit.mComplexUnit?));
+    let at = |unit: Option<&crate::world::unit::Unit>| {
+        unit.map_or(GeTransformation { m: [[0.; 4]; 4] }, |u| u.physical_model.location)
+    };
+    at(held).distance_squared_to(&at(units.get_by_handle(other)))
+}
+
 /// The world a helper works on (module docs). Units, functors, calamities and files are the C++ objects' addresses.
 pub trait ContagionWorld {
     /// The unit's plain members.
@@ -102,8 +112,11 @@ pub trait ContagionWorld {
     fn immune(&mut self, unit: u64) -> bool;
     /// `gPhysics->mRandom.Generate()`.
     fn random(&mut self) -> f32;
-    /// The squared distance between the two units' transformations.
-    fn distance_squared(&mut self, unit: u64, other: u64) -> f32;
+    /// Follow the held unit's complex link and sample both transforms together.
+    /// Missing units use the zero transform, including a missing complex link.
+    fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32 {
+        crate::scenario::world_views::read_world(|world| held_distance_in(world, unit, other))
+    }
     /// `gWorld.GetUnit(inID)` (0 for none).
     fn unit_by_id(&mut self, id: u32) -> u64;
     /// The calamity's `GetOutOfSynchChecksum`.
@@ -348,8 +361,7 @@ impl<W: ContagionWorld> ContagionHost for UpdateHost<'_, W> {
             }
             EeContagionOp::Random => reply.x = w.random(),
             EeContagionOp::DistanceSquared => {
-                let held = w.unit(h.units[at(c.index2)]).complex;
-                reply.x = w.distance_squared(held, self.near[at(c.index)]);
+                reply.x = w.held_distance_squared(h.units[at(c.index2)], self.near[at(c.index)]);
             }
             EeContagionOp::AddNew => self.new.push(self.near[at(c.index)]),
             EeContagionOp::NewView => {

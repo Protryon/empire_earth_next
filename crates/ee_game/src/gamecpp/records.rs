@@ -315,11 +315,6 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     un_rts_mut(u)
 }
 
-/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
-pub fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
-    crate::sim_world::with_world(|w| f(w.units()))
-}
-
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
 pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_sim::ids::UnitId> {
     (handle != 0).then(|| units.id_of_handle(handle)).flatten()
@@ -327,7 +322,7 @@ pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
-    (handle != 0).then(|| with_units(|units| unit_id_in(units, handle))).flatten()
+    read_unit(UnitKey::Handle(handle as P), |world, unit| world.units().id_of_handle(unit.as_handle()))
 }
 
 /// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
@@ -374,7 +369,7 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
     let Some(id) = id else {
         return 0;
     };
-    with_units(|units| units.handle_of(id).unwrap_or(0) as P)
+    read_unit(UnitKey::Id(id), |_, unit| Some(unit.as_handle() as P)).unwrap_or(0)
 }
 
 /// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
@@ -524,16 +519,16 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    with_units(|units| {
-        let gid = unit_id_in(units, gate as u64).expect("live gate");
-        let g = units.get(gid).expect("live gate");
-        let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
-        previous.is_some()
-            && match next {
-                None => true,
-                Some(nid) => units.get(nid).expect("live gate next").complex.mNextPart.is_none(),
-            }
+    read_unit(UnitKey::Handle(gate), |world, gate| {
+        let part = &gate.complex;
+        Some(
+            part.mPreviousPart.is_some()
+                && part
+                    .mNextPart
+                    .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none()),
+        )
     })
+    .expect("live gate")
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).

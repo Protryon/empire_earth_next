@@ -487,15 +487,6 @@ fn goal_kind(goal: usize) -> u32 {
     u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
 }
 
-/// A unit's id (0: none).
-fn unit_id(u: usize) -> u32 {
-    if u == 0 {
-        0
-    } else {
-        gc::unit_id(u) as u32
-    }
-}
-
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
 fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee_sim::world::unit::Unit) {
     use std::fmt::Write;
@@ -542,7 +533,9 @@ fn dump_unit(o: &mut Out, u: usize) {
         i64::from(r.mIsPathDone),
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
-        unit_id(crate::gamecpp::records::unit_handle_opt(r.mBlockingUnit))
+        r.mBlockingUnit
+            .and_then(|id| gc::records::read_unit(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID)))
+            .unwrap_or(0)
     ));
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",
@@ -574,24 +567,17 @@ fn dump_unit(o: &mut Out, u: usize) {
     s.push_str("\n  refs contacts=");
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
-    let (attacker_h, owner_h, holder_h) = crate::gamecpp::records::with_units(|units| {
-        units.get_by_handle(x as u64).map_or((0, 0, 0), |u| {
-            append_contacts(&mut s, units, u);
-            (
-                units.handle_of_opt(u.complex.mLastAttacker) as usize,
-                units.handle_of_opt(u.complex.mOwner) as usize,
-                units.handle_of_opt(u.complex.mHolder) as usize,
-            )
-        })
-    });
-    s.push_str(&format!(
-        " attacker={} owner={} holder={} ae={}/{}",
-        unit_id(attacker_h),
-        unit_id(owner_h),
-        unit_id(holder_h),
-        ae as u64,
-        affecting as u64
-    ));
+    let [attacker, owner, holder] = gc::records::read_unit(gc::records::UnitKey::Handle(x), |world, unit| {
+        let units = world.units();
+        append_contacts(&mut s, units, unit);
+        let cx = &unit.complex;
+        Some(
+            [cx.mLastAttacker, cx.mOwner, cx.mHolder]
+                .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+        )
+    })
+    .unwrap_or_default();
+    s.push_str(&format!(" attacker={attacker} owner={owner} holder={holder} ae={}/{}", ae as u64, affecting as u64));
     for a in 0..affecting {
         s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a]))));
     }
