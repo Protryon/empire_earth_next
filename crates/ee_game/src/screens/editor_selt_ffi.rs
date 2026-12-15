@@ -287,8 +287,34 @@ pub(crate) fn post_localization(job: Localization) {
     crate::gamecpp::game_actions_cpp_host::release(action);
 }
 
-pub(crate) fn run_worker(inbox: queue::Inbox) {
-    main(&mut statement, inbox);
+pub(crate) fn run_worker(inbox: queue::Inbox, session: &ee_sim::world::game_hooks::SharedWorld) {
+    main(
+        &mut |op, p, a, transfer| {
+            if op == EE_SCREENS_SELTX_GHOST {
+                let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
+                let rot = if a[1] != 0 {
+                    let group = super::editor_form_ffi::active_handle(
+                        crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
+                            + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+                    );
+                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
+                } else {
+                    0.0
+                };
+                ee_sim::units::ghost_make::create(
+                    &mut crate::gamecpp::ghost_preview::footprint(Some(session)),
+                    a[0],
+                    p[1] as u64,
+                    rot,
+                    false,
+                );
+                0
+            } else {
+                statement(op, p, a, transfer)
+            }
+        },
+        inbox,
+    );
 }
 
 pub(crate) fn discard_post(thread: usize, item: queue::Command) {

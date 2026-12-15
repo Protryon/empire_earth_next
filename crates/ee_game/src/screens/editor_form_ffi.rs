@@ -13,6 +13,9 @@ impl EditorFormHost for Host {
         super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
 
+    fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
+        super::editor_selt_direct::new(session)
+    }
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
         super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)
     }
@@ -90,6 +93,13 @@ fn read_editor<T>(shell: usize, read: impl FnOnce(&EditorForm) -> T) -> Option<T
 /// During construction the editor is registered but the manager may still point at a different form.
 pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
     read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
+}
+
+pub(super) fn building_units(
+    shell: usize,
+) -> (SharedEditorModel, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+    read_editor(shell, |form| (form.model.clone(), form.session.clone()))
+        .expect("editor registered before building the Units tab")
 }
 
 /// A radio check can immediately run the elevation file callback. Publish the mode first.

@@ -354,7 +354,6 @@ pub enum EditorHandle<'a> {
     QuickAction,
     ScreenEvent(u32),
     SaveTriggers,
-    LoadThread(usize),
     Unit(u32),
     Record { list: i32, index: usize },
 }
@@ -364,6 +363,7 @@ pub enum EditorHandle<'a> {
 pub trait EditorFormHost: SeplHost {
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self) -> usize;
+    fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
     fn write_trigger_report(&mut self, text: &[u8]);
@@ -375,6 +375,7 @@ pub trait EditorFormHost: SeplHost {
 
 /// The editor form.
 pub struct EditorForm {
+    pub(super) session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Stable key of the world form that owns this editor.
     shell: usize,
     handles: [AtomicUsize; HANDLE_SLOTS],
@@ -391,6 +392,7 @@ impl EditorForm {
     pub fn new(shell: usize) -> Self {
         EditorForm {
             shell,
+            session: crate::sim_world::shared(),
             model: SharedEditorModel::default(),
             #[cfg(not(test))]
             shortcuts: Mutex::default(),
@@ -723,7 +725,7 @@ impl EditorForm {
         }
         op(h, EE_SCREENS_SEFM_OP_OPEN_CAMERA, [0; 3], [0; 4], [0.0; 4]);
         if self.get(EE_SCREENS_SEFM_LOAD_THREAD) == 0 {
-            let t = h.handle(EditorHandle::LoadThread(self.shell));
+            let t = h.load_thread(self.session.clone());
             self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
         }
         if self.current_tab().full_view {
