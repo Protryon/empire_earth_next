@@ -1,6 +1,7 @@
 //! Unit-class queries and updates shared by creation, movement and combat.
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
+use crate::combat::captured::FormulaTrace;
 use crate::combat::EeCombatElevationIn;
 use crate::ids::ClassId;
 use crate::units::uc_body::*;
@@ -134,11 +135,16 @@ pub trait UcRestRust {
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
-    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> ElevationSite;
+    fn elevation_site(
+        &mut self,
+        class: crate::units::rec::ClassRef,
+        unit: u64,
+        target: u64,
+    ) -> (ElevationSite, FormulaTrace);
     fn elevation_launcher(&mut self, unit: u64, category: u32) -> bool;
     fn elevation_applies(&mut self, category: u32, target: u32) -> bool;
     fn elevation_value(&mut self, row: i64) -> f32;
-    fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
+    fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
     fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
     fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
@@ -259,7 +265,7 @@ pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let site = h.elevation_site(class.into(), unit, target);
+    let (site, trace) = h.elevation_site(class.into(), unit, target);
     let (category, own_z) =
         if h.elevation_launcher(unit, site.category) { site.launcher } else { (site.category, site.own_z) };
     let mut input = EeCombatElevationIn {
@@ -275,7 +281,7 @@ pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, 
         input.high_factor = h.elevation_value(WORLD_ELEVATION_ROWS[2]);
         input.low_factor = h.elevation_value(WORLD_ELEVATION_ROWS[3]);
     }
-    h.capture_elevation(&input)
+    h.capture_elevation(trace, &input)
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
@@ -709,9 +715,16 @@ pub mod game {
         fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
         }
-        fn elevation_site(&mut self, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> ElevationSite {
+        fn elevation_site(
+            &mut self,
+            class: crate::units::rec::ClassRef,
+            unit: u64,
+            target: u64,
+        ) -> (ElevationSite, FormulaTrace) {
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| ElevationSite::read(world, class, handle, target))
+                .read(|world, handle| {
+                    (ElevationSite::read(world, class, handle, target), FormulaTrace::for_session(&world.shared))
+                })
                 .unwrap_or_default()
         }
         fn elevation_launcher(&mut self, _: u64, category: u32) -> bool {
@@ -725,8 +738,8 @@ pub mod game {
         fn elevation_value(&mut self, row: i64) -> f32 {
             crate::units::host_fwd::world_float(row as u32)
         }
-        fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
-            crate::combat::captured::ee_combat_elevation_captured(input)
+        fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
+            trace.elevation(input)
         }
         fn sound_height(&mut self, unit: u64) -> f32 {
             crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))

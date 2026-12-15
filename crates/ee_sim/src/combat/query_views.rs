@@ -126,6 +126,7 @@ macro_rules! fixture_value {
 
 query_reads! {
     stored {
+        ActiveGoalKind active_goal_kind(object:u64) -> u32 |w| class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)));
         Id unit_id(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
         TileX tile_x(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
         TileY tile_y(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
@@ -205,7 +206,6 @@ query_reads! {
         ShootsHigh shoots_high(object:u64) -> bool;
         Tower is_tower(object:u64) -> bool;
         Waypoints waypoint_count(object:u64) -> u32;
-        ActiveGoalKind active_goal_kind(object:u64) -> u32;
     }
 }
 
@@ -517,12 +517,5 @@ mod live {
             };
             (speed(attacker), speed(target))
         })
-    }
-
-    pub(super) fn active_goal_kind(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| {
-            super::class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)))
-        })
-        .unwrap_or_default()
     }
 }

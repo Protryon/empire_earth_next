@@ -536,6 +536,8 @@ fn turrets_face_point(
 /// players' tables; the other reads go to the host (and these too when there is no record: no object, or a test's
 /// store without it).
 pub struct Stored<'a, H: QueryHost> {
+    // The first formula input binds this query to its source session.
+    pub(super) trace: Option<super::captured::FormulaTrace>,
     #[cfg(test)]
     world: Option<&'a crate::World>,
     pub host: &'a mut H,
@@ -544,6 +546,7 @@ pub struct Stored<'a, H: QueryHost> {
 impl<'a, H: QueryHost> Stored<'a, H> {
     pub fn new(host: &'a mut H) -> Self {
         Stored {
+            trace: None,
             host,
             #[cfg(test)]
             world: None,
@@ -552,14 +555,17 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 
     #[cfg(test)]
     fn with_world(host: &'a mut H, world: &'a crate::World) -> Self {
-        Self { host, world: Some(world) }
+        Self { host, world: Some(world), trace: None }
     }
 
-    pub(super) fn read_records<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+    pub(super) fn read_records<R>(&mut self, f: impl FnOnce(&crate::World) -> R) -> R {
         store::read_records(
             #[cfg(test)]
             self.world,
-            f,
+            |w| {
+                self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&w.shared));
+                f(w)
+            },
         )
     }
 }

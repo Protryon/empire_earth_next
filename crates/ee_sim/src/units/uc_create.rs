@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -223,9 +224,9 @@ impl TagChain {
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcRust {
     /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
-    fn weapon_points(&mut self, unit: u64) -> Option<usize>;
+    fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace);
     /// Select the weapon's turret and retain its model points for the following launch.
-    fn turret_part(&mut self, unit: u64) -> Option<u32>;
+    fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)>;
     /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
     #[allow(clippy::too_many_arguments)]
     fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
@@ -669,6 +670,7 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
     input: &mut EeCombatLaunchIn,
     index: i32,
     tag: u64,
+    trace: FormulaTrace,
 ) -> EeCombatLaunchOut {
     let chain = if let Some(tag) = usize::try_from(index).ok().and_then(|index| h.tag_chain(unit, index)) {
         input.point = tag.point;
@@ -678,12 +680,10 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
     };
     input.chain = chain.len() as i32;
     let out = launch(input, &chain);
-    h.capture_formula(crate::combat::captured::UnitCapture::Launch {
-        tag: tag as u32,
-        input,
-        chain: &chain,
-        output: &out,
-    });
+    h.capture_formula(
+        trace,
+        crate::combat::captured::UnitCapture::Launch { tag: tag as u32, input, chain: &chain, output: &out },
+    );
     out
 }
 
@@ -758,7 +758,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
 ) {
     let mut input = EeCombatLaunchIn::default();
     let mut created = 0u64;
-    let points = h.weapon_points(unit);
+    let (points, trace) = h.weapon_points(unit);
     let shot = h.shot(class, unit);
     let mut shot_class = shot.projectile;
     input.kind = LAUNCH_KIND_SHOT;
@@ -775,7 +775,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     input.scale = shot.scale;
     input.target = location;
     let index = launch_index(&input);
-    let out = chained_launch(h, unit, &mut input, index, TAG_CBLS);
+    let out = chained_launch(h, unit, &mut input, index, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
     let mut x = i64::from(out.tile[0]);
     let mut y = i64::from(out.tile[1]);
@@ -818,7 +818,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
 pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, location: [f32; 3]) {
     let mut input = EeCombatLaunchIn::default();
     let index = h.weapon_tag(unit);
-    let Some(part) = h.turret_part(unit) else {
+    let Some((part, trace)) = h.turret_part(unit) else {
         launch_shot(h, class, unit, target, location, 0);
         return;
     };
@@ -828,7 +828,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     input.location = flatten(&here);
     input.scale = h.unit_stats_scale(unit);
     input.yaw = h.turret_yaw(unit, part as usize);
-    let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
+    let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT, trace);
     let t = unflatten(&out.launch);
     let projectile = h.projectile_class(class);
     let id = h.unit_player_id(unit) as i32;
@@ -924,13 +924,13 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     impl UcCreateRust for Game {
-        fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+        fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
             let model = crate::units::host_fwd::unit_model_state(unit);
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
             self.tags = part.points;
-            part.tag_count.map(|_| self.tags.len())
+            (part.tag_count.map(|_| self.tags.len()), FormulaTrace::for_session(&model.assets))
         }
-        fn turret_part(&mut self, unit: u64) -> Option<u32> {
+        fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)> {
             let model = crate::units::host_fwd::unit_model_state(unit);
             let part = model.assets.graphics.part(
                 model.handle,
@@ -939,7 +939,7 @@ pub mod game {
             );
             let turret = part.turret_for(model.weapon_tag);
             self.tags = part.points;
-            turret
+            turret.map(|p| (p, FormulaTrace::for_session(&model.assets)))
         }
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
             crate::units::uu_ffi::ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0) != 0
