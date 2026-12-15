@@ -287,11 +287,7 @@ impl Shot<'_> {
         cu_body::start_action(&mut cu_body::game::Game::default(), self.unit, i64::from(action));
     }
     pub(super) fn action_changed(&self) {
-        if let Some(owner) = self.owner.filter(|_| self.capture == crate::combat::cg_query::CaptureScope::default()) {
-            crate::units::uck_kinds::game::action_for_owner(owner, self.class, self.unit);
-        } else {
-            crate::units::uck_kinds::game::action_in_scope(self.capture, self.class, self.unit);
-        }
+        crate::units::uck_kinds::game::action_in_scope_for_owner(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
         crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);
@@ -561,5 +557,17 @@ mod tests {
         assert_eq!(owner_a.inspect(|w| regions_restore_in(w, Some(&mut reg_a), 0, &[0x0100_0002, 0x0100_0001])), 1);
         assert_eq!(reg_a.region(0, 0).unwrap(), &[a.target_handle, a.shot_handle]);
         assert_eq!(reg_b.region(0, 0).unwrap(), &[b.target_handle, b.shot_handle]);
+
+        // Nested non-default CaptureScope shots also preserve explicit world ownership.
+        let (outer_scope, outer) = CaptureScope::default().shot(true);
+        assert!(outer);
+        let (nested_scope, nested_outer) = outer_scope.shot(true);
+        assert!(!nested_outer);
+        assert!(nested_scope != CaptureScope::default());
+        let nested_a = Shot { owner: Some(owner_a), capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
+        let nested_b = Shot { owner: Some(owner_b), capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
+        nested_a.set_flight(77);
+        assert_eq!(nested_a.flight().flight_time, 77);
+        assert_eq!(nested_b.flight().flight_time, 35);
     }
 }

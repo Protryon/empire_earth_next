@@ -817,18 +817,19 @@ mod tests {
     }
     #[test]
     fn nested_load_restores_the_outer_mode_after_failure() {
-        assert!(!crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()));
-        let ok = during_load(true, || {
-            assert!(crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()));
-            let nested = during_load(false, || {
-                assert!(!crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()));
+        let owner = crate::scenario::world_views::TestOwner::new();
+        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
+        let ok = during_load_for(&owner, true, || {
+            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
+            let nested = during_load_for(&owner, false, || {
+                assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
                 false
             });
-            assert!(crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()));
+            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
             nested
         });
         assert!(!ok);
-        assert!(!crate::scenario::world_views::read_world(|world| world.scenario().loading_scenario()));
+        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
     }
 
     #[test]

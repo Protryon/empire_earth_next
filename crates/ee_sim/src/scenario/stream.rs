@@ -93,10 +93,6 @@ impl<'a> EeScenarioStream<'a> {
     ) -> Self {
         Self { owner, file, target: StreamTarget::ManagerStrings(mid), major, minor }
     }
-    #[cfg(test)]
-    pub(super) fn for_manager(file: CppFile, mid: ScenarioManagerId, major: u32, minor: u32) -> Self {
-        Self::for_manager_with_owner(None, file, mid, (major, minor))
-    }
     fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
         match self.owner {
             Some(owner) => owner.inspect(f),
@@ -278,18 +274,6 @@ pub(super) fn record_io_for(
             result
         }
     })
-}
-
-#[cfg(test)]
-pub(super) fn record_io(
-    kind: ScenarioElementKind,
-    id: ScenarioElementId,
-    file: CppFile,
-    major: u32,
-    minor: u32,
-    save: bool,
-) -> i32 {
-    record_io_for(None, kind, id, file, (major, minor), save)
 }
 
 pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: CppFile, save: bool) -> i32 {
@@ -763,10 +747,11 @@ mod tests {
     #[test]
     fn file_scalars_keep_the_saved_bytes_and_bypass_record_dispatch() {
         use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        let owner = crate::scenario::world_views::TestOwner::new();
         let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
-        let mid = store::new_manager();
-        let mut stream = EeScenarioStream::for_manager(file, mid, 1, 0);
+        let mid = owner.update(|w| w.scenario_mut().new_manager());
+        let mut stream = EeScenarioStream::for_manager_with_owner(Some(&owner), file, mid, (1, 0));
         assert_eq!(stream.write_ulong(0x81234567), 0);
         assert_eq!(stream.write_long(-2), 0);
         assert_eq!(stream.write_float(1.25), 0);
@@ -787,22 +772,26 @@ mod tests {
         assert_eq!(stream.read_bool(&mut flag), 0);
         assert!(!flag);
         assert_ne!(stream.read_long(&mut i), 0);
-        store::remove_manager(mid);
+        owner.update(|w| w.scenario_mut().remove_manager(mid));
     }
 
-    fn scenario_file(test: impl FnOnce(&mut EeScenarioStream<'_>, ScenarioManagerId)) {
+    fn scenario_file(
+        test: impl FnOnce(&crate::scenario::world_views::TestOwner, &mut EeScenarioStream<'_>, ScenarioManagerId),
+    ) {
         use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        let owner = crate::scenario::world_views::TestOwner::new();
         let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1024, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
-        let mid = store::new_manager();
-        test(&mut EeScenarioStream::for_manager(file, mid, 1, 300), mid);
-        store::remove_manager(mid);
+        let mid = owner.update(|w| w.scenario_mut().new_manager());
+        test(&owner, &mut EeScenarioStream::for_manager_with_owner(Some(&owner), file, mid, (1, 300)), mid);
+        owner.update(|w| w.scenario_mut().remove_manager(mid));
     }
 
     #[test]
     fn media_uses_all_seven_strings_in_save_order() {
-        scenario_file(|s, mid| {
-            store::with_manager_mut(mid, |mgr| {
+        scenario_file(|owner, s, mid| {
+            owner.update(|w| {
+                let mgr = w.scenario_mut().manager_mut(mid).unwrap();
                 mgr.media_strings.mAftermath.assign_str("A");
                 mgr.media_strings.mHints.assign_str("H");
                 mgr.media_strings.mMapFile.assign_str("X");
@@ -823,10 +812,10 @@ mod tests {
             assert_eq!(media.mHints.bytes(), b"H");
             assert_eq!(media.mMapFile.bytes(), b"X");
             media.destroy();
-            store::with_manager_mut(mid, |m| m.media_strings.mHints.assign_str("changed"));
+            owner.update(|w| w.scenario_mut().manager_mut(mid).unwrap().media_strings.mHints.assign_str("changed"));
             assert_eq!(s.file.set_position(0, 0, false), 0);
             assert_eq!(s.media(false), 0);
-            store::with_manager(mid, |m| assert_eq!(m.media_strings.mHints.bytes(), b"H"));
+            owner.inspect(|w| assert_eq!(w.scenario().manager(mid).unwrap().media_strings.mHints.bytes(), b"H"));
         });
     }
 
@@ -836,36 +825,39 @@ mod tests {
         for (kind, scenario, keep) in
             [(Triggers, true, true), (Conditions, false, false), (Pending, true, false), (Pending, false, true)]
         {
-            scenario_file(|s, _| {
-                let id = store::new_element(kind);
-                if kind == Conditions {
-                    store::with_condition_mut(id, |c| {
+            scenario_file(|owner, s, _| {
+                let id = owner.update(|w| {
+                    let store = w.scenario_mut();
+                    let id = store.new_element(kind);
+                    if kind == Conditions {
+                        let c = store.element_mut(id).unwrap().as_condition_mut().unwrap();
                         c.mFields.mType = super::super::ids::EE_SCENARIO_SM_CONDITION_OBJECT as u32;
                         c.mFields.mObjectIndex = 0;
-                    });
-                } else if kind == Triggers {
-                    use super::super::trigger_members::TriggerList;
-                    store::with_trigger_mut(id, |t| {
-                        t.mName.assign_str("start");
-                        t.mText.assign_str("objective");
-                        t.mFields.mID = 37;
-                    });
-                    store::edit_trigger(id, |mut entries| {
+                    } else if kind == Triggers {
+                        use super::super::trigger_members::TriggerList;
+                        {
+                            let t = store.element_mut(id).unwrap().as_trigger_mut().unwrap();
+                            t.mName.assign_str("start");
+                            t.mText.assign_str("objective");
+                            t.mFields.mID = 37;
+                        }
+                        let mut entries = store.trigger_entries(id);
                         entries.set_condition(0, true, 8);
                         entries.set_operator(TriggerList::Effects, 0, 1);
                         entries.set_effect(1, u32::MAX, 17);
-                    });
-                }
-                assert_eq!(record_io(kind, id, s.file, s.major, s.minor, true), 0);
-                store::remove_element(id);
+                    }
+                    id
+                });
+                assert_eq!(record_io_for(Some(owner), kind, id, s.file, (s.major, s.minor), true), 0);
+                owner.update(|w| w.scenario_mut().remove_element(id));
                 assert_eq!(s.file.set_position(0, 0, false), 0);
-                assert_eq!(store::during_load(scenario, || s.element_load(kind)), 0);
+                assert_eq!(store::during_load_for(owner, scenario, || s.element_load(kind)), 0);
                 assert_eq!(s.element_count(kind), u32::from(keep));
                 if kind == Triggers {
                     let mid = s.manager_id();
-                    let loaded = store::with_manager(mid, |m| m.lists.list(kind)[0]).unwrap();
-                    crate::scenario::world_views::read_world(|world| {
+                    owner.inspect(|world| {
                         let store = world.scenario();
+                        let loaded = store.manager(mid).unwrap().lists.list(kind)[0];
                         use super::super::trigger_members::TriggerList;
                         let tr = store.element(loaded).unwrap().as_trigger().unwrap();
                         assert_eq!(tr.mName.bytes(), b"start");
@@ -889,8 +881,9 @@ mod tests {
 
     #[test]
     fn messages_resize_first_then_stop_at_an_incomplete_record() {
-        scenario_file(|s, mid| {
-            store::with_manager_mut(mid, |m| {
+        scenario_file(|owner, s, mid| {
+            owner.update(|w| {
+                let m = w.scenario_mut().manager_mut(mid).unwrap();
                 m.messages.resize(1);
                 let msg = &mut m.messages.as_mut_slice()[0];
                 msg.mText.assign_str("dialog");
@@ -902,10 +895,10 @@ mod tests {
             // A three-message count followed by only the first complete record.
             assert_eq!(s.write_ulong(3), 0);
             assert_eq!(s.file.set_position(0, 0, false), 0);
-            store::with_manager_mut(mid, |m| m.messages.resize(0));
+            owner.update(|w| w.scenario_mut().manager_mut(mid).unwrap().messages.resize(0));
             assert_ne!(s.messages(false), 0);
-            store::with_manager(mid, |m| {
-                let msgs = m.messages.as_slice();
+            owner.inspect(|w| {
+                let msgs = w.scenario().manager(mid).unwrap().messages.as_slice();
                 assert_eq!(msgs.len(), 3);
                 assert_eq!(msgs[0].mText.bytes(), b"dialog");
                 assert_eq!(msgs[0].mFields.mUnitType, 97);

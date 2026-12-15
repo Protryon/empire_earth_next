@@ -20,11 +20,12 @@ mod game {
     use crate::world::view::UnitView;
     use ee_base::math::types::Ge3DPoint;
 
-    pub(crate) fn obstruction(unit: u64, target: u64) -> Option<Obstruction> {
-        let (mut blocker, mut x, mut y) = (0, 0, 0);
-        if crate::units::uu_line::game::ee_units_lf_line_blocked(unit, target, &mut blocker, &mut x, &mut y) == 0 {
+    pub(crate) fn obstruction(owner: Option<&dyn GameWorld>, unit: u64, target: u64) -> Option<Obstruction> {
+        let (blocked, blocker, x, y) = crate::units::uu_line::game::line_blocked_with_blocker(owner, unit, target);
+        if !blocked {
             return None;
         }
+        let blocker = blocker.unwrap_or(0);
         Some(if blocker == 0 { Obstruction::Terrain([x, y]) } else { Obstruction::Unit(blocker) })
     }
     pub(crate) fn path_start(owner: Option<&dyn GameWorld>, unit: u64) -> Ge3DPoint {

@@ -963,6 +963,38 @@ fn scenario_draws_only_advance_the_selected_session() {
 }
 
 #[cfg(test)]
+pub(super) struct TestOwner(std::sync::Mutex<crate::world::game_hooks::WorldAccess>);
+
+#[cfg(test)]
+impl TestOwner {
+    pub(super) fn new() -> Self {
+        Self(std::sync::Mutex::new(crate::world::game_hooks::WorldAccess::new(crate::World::new())))
+    }
+
+    pub(super) fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.0.try_lock().expect("non-reentrant scenario World read").inspect(f)
+    }
+
+    pub(super) fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.0.try_lock().expect("non-reentrant scenario World write").update(f)
+    }
+
+    pub(super) fn scene(&self) -> ScenarioContext<'_> {
+        ScenarioContext { owner: Some(self), ..Default::default() }
+    }
+}
+
+#[cfg(test)]
+impl crate::world::game_hooks::GameWorld for TestOwner {
+    fn read(&self, caller: &'static std::panic::Location<'static>, inspect: &mut dyn FnMut(&crate::World)) {
+        self.0.try_lock().expect("non-reentrant scenario World read").read(caller, inspect);
+    }
+    fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.0.try_lock().expect("non-reentrant scenario World write").write(caller, edit);
+    }
+}
+
+#[cfg(test)]
 pub(super) fn fixture_scene(view: Option<WorldView<'_>>) -> ScenarioContext<'_> {
     use std::panic::Location;
     struct Arena;

@@ -16,10 +16,24 @@ pub(super) struct View<'w>(pub(super) &'w World);
 pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
+pub(super) fn read_records_for<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    read: impl FnOnce(&mut View<'_>) -> R,
+) -> R {
+    match owner {
+        Some(owner) => owner.inspect(|w| read(&mut View(w))),
+        None => read_records(read),
+    }
+}
+
+/// Whether visibility updates are permitted during the current phase.
+pub fn sight_updates_enabled_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>) -> bool {
+    read_records_for(owner, |v| v.0.sight_updates_enabled)
+}
 
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
-    read_records(|v| v.0.sight_updates_enabled)
+    sight_updates_enabled_for(None)
 }
 
 /// Suspend updates during load or editing without changing player visibility.
@@ -359,12 +373,34 @@ pub(super) fn last_resource(unit: u64) -> (u64, Attachment) {
 }
 
 #[cfg(not(test))]
+#[allow(dead_code)]
+pub(crate) struct OwnedOps<'a>(pub Option<&'a dyn crate::world::game_hooks::GameWorld>);
+
+#[cfg(not(test))]
 mod game {
     use super::*;
     use crate::units::{host_fwd, rec};
-    impl crate::units::uu_world_ops::UuOps for crate::units::uu_host::Ops {
+    use crate::world::game_hooks::GameWorld;
+
+    pub(crate) trait OpsOwner {
+        fn world_owner(&self) -> Option<&dyn GameWorld>;
+    }
+
+    impl OpsOwner for OwnedOps<'_> {
+        fn world_owner(&self) -> Option<&dyn GameWorld> {
+            self.0
+        }
+    }
+
+    impl OpsOwner for crate::units::uu_host::Ops {
+        fn world_owner(&self) -> Option<&dyn GameWorld> {
+            None
+        }
+    }
+
+    impl<T: OpsOwner> crate::units::uu_world_ops::UuOps for T {
         fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
-            read_records(|view| f(view))
+            read_records_for(self.world_owner(), |view| f(view))
         }
         fn add_build_target(&mut self, unit: u64, piece: u64) {
             crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), unit, piece);
@@ -380,7 +416,18 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: u64) {
-            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
+            match self.world_owner() {
+                Some(owner) => {
+                    let class = owner.inspect(|w| {
+                        rec::unit_in(w, unit)
+                            .and_then(|u| u.unit.mUnitClass)
+                            .and_then(|id| w.class(id))
+                            .map_or(0, crate::world::UnitClass::as_handle)
+                    });
+                    crate::units::uck_kinds::game::action_for_owner(owner, class, unit);
+                }
+                None => crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit),
+            }
         }
         fn tile_add(&mut self, tile: u64, unit: u64) {
             // Retain outside the map borrow. Reference accounting needs the World.
@@ -399,7 +446,10 @@ mod game {
             }
         }
         fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
-            UnitStep::live(unit, |step| step.prepare_ambient_removal())
+            match self.world_owner() {
+                Some(owner) => owner.update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal()),
+                None => UnitStep::live(unit, |step| step.prepare_ambient_removal()),
+            }
         }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill(unit, false, false, false);
@@ -432,10 +482,16 @@ mod game {
         }
         fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
-            host_fwd::Visibility(unit).query(player) as u32
+            match self.world_owner() {
+                Some(owner) => owner.inspect(|w| host_fwd::Visibility(unit).read(w, player)) as u32,
+                None => host_fwd::Visibility(unit).query(player) as u32,
+            }
         }
         fn add_unseen(&mut self, unit: u64) {
-            crate::units::dm_body::add_for_unseen_unit(&mut crate::units::dm_body::game::Game::default(), unit);
+            crate::units::dm_body::add_for_unseen_unit(
+                &mut crate::units::dm_body::game::Game::for_optional_owner(self.world_owner()),
+                unit,
+            );
         }
         fn pay(&mut self, class: u64, player: u64) {
             host_fwd::pay_class(player, class);
@@ -447,10 +503,20 @@ mod game {
             crate::units::tech_cases::space_wall_available(player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
-            crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), unit, false);
+            match self.world_owner() {
+                Some(owner) => crate::units::uu_body::space_energy_wall(
+                    &mut crate::units::uu_body::game::Game::for_owner(owner, ()),
+                    unit,
+                    false,
+                ),
+                None => crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), unit, false),
+            }
         }
         fn ensure_paid(&mut self, unit: u64) {
-            UnitStep::live(unit, |step| step.ensure_paid());
+            match self.world_owner() {
+                Some(owner) => owner.update(|w| UnitStep::for_tick(w, unit).ensure_paid()),
+                None => UnitStep::live(unit, |step| step.ensure_paid()),
+            }
         }
         fn path_area(&mut self, x: i32, y: i32) -> u64 {
             host_fwd::cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)

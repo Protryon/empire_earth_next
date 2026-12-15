@@ -1086,14 +1086,23 @@ pub mod game {
     // ----------------------------------------------------------------------------------------- the manager
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
     pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
+        manager_load_for(None, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
+    }
+
+    pub fn manager_load_for(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        mid: crate::ids::ScenarioManagerId,
+        file: ee_base::fs::CppFile,
+        (major, minor): (u32, u32),
+    ) -> i32 {
         // `Reset()`
-        let mid = mgr_id(m);
-        let recording = reset_manager(mid);
-        let r = manager_io_for(None, mid, ee_base::fs::CppFile(file), (major, minor), false);
+        let recording = reset_manager_for(owner, mid);
+        let r = manager_io_for(owner, mid, file, (major, minor), false);
         if recording.active() {
-            cap::ee_scenario_cap_saved(&recording, m, 0, r as i32, version(major, minor));
+            let ptr = core::ptr::with_exposed_provenance_mut(mid.to_raw() as usize);
+            cap::ee_scenario_cap_saved(&recording, ptr, 0, r, version(major, minor));
         }
-        r as i32
+        r
     }
 
     /// `EEScenarioManager::Save`.
@@ -1193,7 +1202,7 @@ pub mod game {
         let add = |world: &mut crate::World| world.scenario_mut().add_pending_copy(mid, effect);
         match owner {
             Some(owner) => owner.update(add),
-            None => crate::scenario::world_views::write_world(add),
+            None => v::write_world(add),
         }
     }
 
