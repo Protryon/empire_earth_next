@@ -19,6 +19,7 @@ pub struct SharedWorld {
     pub stepping_unit: std::sync::atomic::AtomicU32,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
+    pub fixups: Arc<LoadQueue>,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
@@ -53,6 +54,7 @@ impl Default for SharedWorld {
             sounds: areas.sounds.clone(),
             areas,
             farms: Default::default(),
+            fixups: Default::default(),
             restorables: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
@@ -114,6 +116,10 @@ pub enum LoadPhase {
     Restore,
     Resolve,
 }
+
+#[path = "load_queue.rs"]
+mod load_queue;
+pub use load_queue::LoadQueue;
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
