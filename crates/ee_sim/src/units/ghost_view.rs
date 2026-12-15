@@ -89,11 +89,9 @@ mod live {
         fn changed(&mut self, on: bool) {
             ghosts::set_changed(on);
         }
-        fn count(&self) -> usize {
-            ghosts::ee_app_ghost_count() as usize
-        }
-        fn at(&self, i: usize) -> u64 {
-            ghosts::at(i).map_or(0, |id| id.to_raw())
+        fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
+            let list = ghosts::window::<N>(i);
+            (list.count, list.parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
             ghosts::clear();
