@@ -27,25 +27,39 @@ impl UpdateTarget {
         class: u64,
         sequence: crate::units::update::UpdateSequence,
         calamities: &crate::tech::calamity_record::Calamities,
+        capture: bool,
     ) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
         let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { queries, calamities, conversion_due: false };
+        let mut run = LiveUpdate { queries, calamities, capture, conversion_due: false };
         sequence.run(self.frame, &mut run, &mut || self.record(queries));
         run.conversion_due
     }
 
     pub(crate) fn action_changed(unit: u64, class: u64, sequence: crate::units::actions::ActionSequence) {
         let host = crate::units::unit_queries::UnitQueries { unit, class };
-        let (target, random) =
-            host.inspect_target(|t| (Self::from_unit(t.unit().expect("a live unit")), t.world.shared.random.clone()));
+        let (target, random, capture) = host.inspect_target(|t| {
+            (
+                Self::from_unit(t.unit().expect("a live unit")),
+                t.world.shared.random.clone(),
+                t.world.shared.recording.active(),
+            )
+        });
         action_scope(
             target,
-            crate::units::notes::ee_units_note_action_begin,
-            |target| {
-                sequence.run(host, &random, &mut || target.record(host));
+            |id| {
+                if capture {
+                    crate::units::notes::with(|d, _| d.notes.action_begin(id))
+                }
             },
-            crate::units::notes::ee_units_note_action_end,
+            |target| {
+                sequence.run(host, &random, capture, &mut || target.record(host));
+            },
+            || {
+                if capture {
+                    crate::units::notes::with(|d, _| d.notes.action_end())
+                }
+            },
         );
     }
 }

@@ -1064,11 +1064,11 @@ fn update_units(
     tick.update_units(view, detection_unit, &mut |id, unit| {
         shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
         unit_step(unit);
-        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+        ee_sim::units::notes::ee_units_note_update_commit(id, &shared.recording);
     });
     shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
-    ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
+    ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32, &shared.recording);
 }
 
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
