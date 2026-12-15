@@ -1,6 +1,6 @@
 //! Renderer view of the session's retained graphic effect records.
 use ee_data::tables::EeDataGraphicEffectFields;
-use ee_sim::world::game_hooks::shared;
+use ee_sim::world::game_hooks::test_shared;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 pub(crate) struct TestEffect(pub usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>);

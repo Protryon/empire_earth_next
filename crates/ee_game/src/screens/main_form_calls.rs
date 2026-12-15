@@ -240,10 +240,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
                 } else {
                     session.ghost_units.leave()
                 }
-            } else if a != 0 {
-                c.ghosts_lock_enter();
-            } else {
-                c.ghosts_lock_leave();
             }
             0
         }

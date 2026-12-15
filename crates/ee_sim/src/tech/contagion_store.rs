@@ -121,8 +121,6 @@ pub trait ContagionWorld {
     fn unit_by_id(&mut self, id: u32) -> u64;
     /// The calamity's `GetOutOfSynchChecksum`.
     fn calamity_checksum(&mut self, calamity: u64) -> i32;
-    /// The calamity's index among the active calamities (None if it is not active).
-    fn calamity_index(&mut self, calamity: u64) -> Option<u32>;
     /// The calamity's class's contagion functor.
     fn calamity_functor(&mut self, calamity: u64) -> u64;
     /// The calamity's `DumpOutOfSynch` to the file.
@@ -420,6 +418,7 @@ impl<W: ContagionWorld> HelperIo for HelperStream<'_, W> {
 
 /// The manager's file and lists for `manager_load` and `manager_save`.
 struct ManagerStream<'a, W: ContagionWorld> {
+    active: &'a [usize],
     manager: &'a mut EeContagionManager,
     world: &'a mut W,
     file: u64,
@@ -448,7 +447,8 @@ impl<W: ContagionWorld> ManagerIo for ManagerStream<'_, W> {
         self.manager.helpers.len() as u32
     }
     fn helper_calamity(&mut self, index: u32) -> Option<u32> {
-        self.world.calamity_index(self.manager.helpers[index as usize].calamity)
+        let handle = usize::try_from(self.manager.helpers[index as usize].calamity).ok()?;
+        self.active.iter().position(|&c| c == handle).and_then(|i| u32::try_from(i).ok())
     }
     fn save_helper(&mut self, index: u32) -> i32 {
         self.manager.helpers[index as usize].save(self.world, self.file)
@@ -537,16 +537,19 @@ impl EeContagionManager {
     /// `Load`: the helpers deleted and read with their calamity indexes, the last id (0.273 on); the first error.
     pub fn load<W: ContagionWorld>(&mut self, w: &mut W, file: u64, major: u32, minor: u32, counter: bool) -> i32 {
         let mut next_id = self.next_id;
-        let result =
-            manager_load(&mut ManagerStream { manager: self, world: w, file, major, minor }, &mut next_id, counter);
+        let result = manager_load(
+            &mut ManagerStream { active: &[], manager: self, world: w, file, major, minor },
+            &mut next_id,
+            counter,
+        );
         self.next_id = next_id;
         result
     }
 
     /// `Save`: each helper with its calamity's index (9 if one is not active), the last id (0.273 on).
-    pub fn save<W: ContagionWorld>(&mut self, w: &mut W, file: u64, counter: bool) -> i32 {
+    pub fn save<W: ContagionWorld>(&mut self, w: &mut W, file: u64, counter: bool, active: &[usize]) -> i32 {
         let next_id = self.next_id;
-        manager_save(&mut ManagerStream { manager: self, world: w, file, major: 0, minor: 0 }, next_id, counter)
+        manager_save(&mut ManagerStream { active, manager: self, world: w, file, major: 0, minor: 0 }, next_id, counter)
     }
 
     /// `RestorePointers`: each loaded helper on its calamity (by index), its functor and units; the helpers

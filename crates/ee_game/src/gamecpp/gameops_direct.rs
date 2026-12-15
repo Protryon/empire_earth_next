@@ -218,11 +218,15 @@ mod stubs {
         unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_add(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_area_effects_add(
+        _: &ee_sim::tech::area_records::AreaRecords,
+        _: P,
+        _: ee_sim::ids::AreaEffectHandle,
+    ) {
         unreachable!("CxAreaEffectsAdd: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_remove(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_area_effects_remove(_: &ee_sim::tech::area_records::AreaRecords, _: P, _: i32) {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
@@ -316,18 +320,6 @@ mod stubs {
 
     pub(crate) fn mesh_is_space_map(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
-    }
-
-    pub(crate) fn ae_has(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeHas: no C++ in the tests")
-    }
-
-    pub(crate) fn ae_create(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeCreate: no C++ in the tests")
-    }
-
-    pub(crate) fn ref_dereference(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("RefDereference: no C++ in the tests")
     }
 
     pub(crate) fn unit_set_contains(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -478,7 +470,7 @@ mod stubs {
         unreachable!("PhysRandomRange: no C++ in the tests")
     }
 
-    pub(crate) fn ae_radius_f(_: P, _: &[i64], _: &[f32]) -> f64 {
+    pub(crate) fn ae_radius_f(_: &ee_sim::tech::area_records::AreaRecords, _: P) -> f32 {
         unreachable!("AeRadius: no C++ in the tests")
     }
 
@@ -1228,20 +1220,17 @@ mod imp {
     }
 
     /// `CxAreaEffectsAdd`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_area_effects_add(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let effect = ee_sim::ids::AreaEffectHandle::from_raw(a[0] as usize).expect("live area effect");
-        ee_screens_ael_add(p, effect);
-        0
+    pub(crate) fn cx_area_effects_add(
+        records: &ee_sim::tech::area_records::AreaRecords,
+        p: P,
+        effect: ee_sim::ids::AreaEffectHandle,
+    ) {
+        ee_screens_ael_add(records, p, effect)
     }
 
     /// `CxAreaEffectsRemove`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_area_effects_remove(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_screens_ael_remove(p, l(a[0]));
-        0
+    pub(crate) fn cx_area_effects_remove(records: &ee_sim::tech::area_records::AreaRecords, p: P, kind: i32) {
+        ee_screens_ael_remove(records, p, kind);
     }
 
     /// `CombatFindDrop`.
@@ -1466,48 +1455,6 @@ mod imp {
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         rast::world_terrain().is_space_map() as i64
-    }
-
-    /// `AeHas`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(
-            ee_sim::world::game_hooks::area_records()
-                .find(
-                    ee_sim::tech::area_records::Search::Effect(l(a[0])),
-                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
-                    l(a[3]) as u32,
-                    None,
-                )
-                .is_some(),
-        )
-    }
-
-    /// `AeCreate`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            ee_sim::ids::AreaEffectHandle::opt_raw(
-                ee_sim::world::game_hooks::area_records()
-                    .create(a[0] as u32, ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize)),
-            ) as i64
-        }
-    }
-
-    /// `RefDereference`.
-    #[allow(unused_variables)]
-    pub(crate) fn ref_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                if let Some(effect) = ee_sim::ids::AreaEffectHandle::from_raw(p) {
-                    ee_sim::world::game_hooks::area_records().release(effect);
-                }
-                0
-            }
-        }
     }
 
     /// `UnitSetContains`.
@@ -1887,10 +1834,8 @@ mod imp {
     }
 
     /// `AeRadius`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(ee_screens_ae_radius(p))
+    pub(crate) fn ae_radius_f(records: &ee_sim::tech::area_records::AreaRecords, p: P) -> f32 {
+        ee_screens_ae_radius(records, p)
     }
 
     /// `SoVolume`.

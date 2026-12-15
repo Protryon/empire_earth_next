@@ -38,7 +38,6 @@ mod stubs {
     pub(crate) fn pl_add_pending_units(_: P, _: bool, _: bool) {}
     pub(crate) fn mouse_pointer_post_surface() {}
     pub(crate) fn mouse_set_window_bounds() {}
-    pub(crate) fn gfx_effects_sort_media() {}
     pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
         Default::default()
     }
@@ -321,14 +320,7 @@ mod imp {
                     0
                 }
                 AppCmd::TechApplySaved(p) => {
-                    ee_sim::tech::nodes::ee_tech_walk_tree(
-                        &crate::tech_tree::host::Game,
-                        ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                        crate::tech_tree::objects::live_tree(p),
-                        i32::from(rec::g_fields().mLoadingSavedGame),
-                        1,
-                        None,
-                    );
+                    crate::tech_tree::host::Game.tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
@@ -502,19 +494,6 @@ mod imp {
     }
     pub(crate) fn mouse_set_window_bounds() {
         exec(AppCmd::MouseSetWindowBounds);
-    }
-    pub(crate) fn gfx_effects_sort_media() {
-        let session = crate::sim_world::shared();
-        let rows: Vec<_> = ee_data::db_tables::media()
-            .snapshot()
-            .into_iter()
-            .map(|p| {
-                let kind =
-                    session.graphics.lookup(p as usize).map(|row| row.storage.lock().unwrap().record.fields.mKind);
-                (p as usize, kind)
-            })
-            .collect();
-        session.graphic_effects.file_media(&rows);
     }
     /// With no index, return the current mode. Missing screens and unavailable
     /// modes report the zero mode used by the headless renderer.

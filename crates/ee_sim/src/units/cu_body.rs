@@ -162,6 +162,7 @@ pub trait UnitProperties {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);

@@ -686,7 +686,12 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
         combat_capture_sweep(token, view);
     }
     tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
-    calamity_capture::ee_gamecpp_capture_calamity_sweep();
+    if let Some(env) = token
+        .view()
+        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize))
+    {
+        calamity_capture::ee_gamecpp_capture_calamity_sweep(&env.calamities);
+    }
     // Read trade rates in resource order for the decision sweep.
     let rates = [
         1.0f32,
@@ -728,7 +733,7 @@ pub(super) fn end_sweep(arg: i32) {
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep();
+        ee_sim::units::ag_sweep::ee_units_ag_sweep(crate::gamecpp::message::group_marker);
         combat_flush();
         cap::ee_app_capture_close();
         return;

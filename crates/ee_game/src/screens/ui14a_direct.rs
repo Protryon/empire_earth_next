@@ -748,11 +748,18 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 {
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64).map_or(0, |class| class.mCost as i64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
+        .map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
     let calamity = rec.o.mCalamity;
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
@@ -764,7 +771,6 @@ pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
 
 use crate::tech_tree::objects as tt;
-use ee_sim::tech::nodes::EeTechNodeOp;
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()`.
 fn current_tree() -> usize {
@@ -798,11 +804,14 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead) {
     }
 }
 pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
-    let node = tree_node(tree, technology);
-    (tt::walk(node, EeTechNodeOp::DependsOn, on as i32, false, 0) != 0) as i64
+    let tree = tt::live_tree(tree);
+    ee_sim::tech::store::with(|s, _| {
+        let node = s.tree_get(tree, technology as i32).expect("the tree's tech node");
+        i64::from(s.node_depends_on(tree, node, on as i32))
+    })
 }
 pub(crate) fn sh_tree_set_obsoleted(tree: usize, technology: i64, obsoleted: bool) {
-    tt::walk(tree_node(tree, technology), EeTechNodeOp::SetEditorObsoleted, obsoleted as i32, true, 0);
+    crate::tech_tree::host::Game.tree(tree).set_editor_obsoleted(tree_node(tree, technology), obsoleted, true);
 }
 /// `tree->Get(technology)->mEpoch <= tree->mCurrentEpoch`.
 pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: i64) -> bool {
@@ -1164,8 +1173,9 @@ fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
 // ---- the gate's ghost, the goal queues, the target's tile
 
 fn gate_ghost(rec: &FormCallHead, gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
+    let Some(session) = rec.session.as_deref() else { return };
     ee_sim::units::ghost_make::create_gate(
-        &mut crate::gamecpp::ghost_preview::footprint(rec.session.as_deref()),
+        &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
         0.0,
         gate.unit_class as u64,
         r::g_player(gate.player as usize) as u64,

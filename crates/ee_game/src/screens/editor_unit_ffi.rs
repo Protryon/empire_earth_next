@@ -180,7 +180,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
 }
 
 /// The placement action's calls (`ee_screens_sew_*`, editor_whole_ffi.rs) for the composed ops.
-fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
+fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::editor_seunx::SewCall) -> i32 {
     use crate::screens::editor_seunx::SewCall;
     use crate::screens::editor_whole_ffi::*;
     let action = UnitAction::lookup(match call {
@@ -205,7 +205,7 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
             ee_screens_sew_cancel(payload);
         }
         SewCall::PickUp(_, id) => {
-            ee_screens_sew_pick_up(payload, id);
+            ee_screens_sew_pick_up(payload, id, session);
         }
         SewCall::PutDown(_) => {
             ee_screens_sew_put_down(payload);
@@ -346,7 +346,7 @@ impl SeplHost for Host<'_> {
             }
             super::editor_seunx::compose(
                 &mut |op, p, i, f, out| statement(self.0, op, p, i, f, out),
-                &mut sew,
+                &mut |call| sew(self.0, call),
                 op,
                 p,
                 i,

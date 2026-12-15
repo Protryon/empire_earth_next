@@ -1443,7 +1443,8 @@ pub mod game {
             crate::units::ag_host::ee_units_ag_keep_mobile(group);
         }
         fn plan_patrol(&mut self, group: u64) {
-            crate::units::ag_host::ee_units_ag_plan(group);
+            // Restoring a patrol enqueues patrol goals, never local order markers.
+            crate::units::ag::plan(&mut crate::units::ag_host::AgGame(None), group);
         }
         fn kill_stranded(&mut self, unit: u64) {
             vc::game::kill(unit, false, false, false);
@@ -1476,7 +1477,7 @@ pub mod game {
             vc::game::sight_here(unit, true);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn waterless(&mut self, player: u64) -> bool {
             MapTraits.query(player).waterless

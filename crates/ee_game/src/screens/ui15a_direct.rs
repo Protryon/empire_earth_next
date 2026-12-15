@@ -261,7 +261,7 @@ pub(crate) fn uim_delete_form(form: usize) {
 
 /// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
 pub(crate) fn preview_wall_rust(
-    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    session: &ee_sim::world::game_hooks::SharedWorld,
     tiles: &[[i32; 2]],
     technology: i32,
     player: i32,
@@ -275,7 +275,7 @@ pub(crate) fn preview_wall_rust(
     let world_player = world.mPlayers[player as usize];
     sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, &long_tiles, &mut corners);
     ee_sim::units::ghost_make::build_wall_ghosts(
-        &mut crate::gamecpp::ghost_preview::footprint(session),
+        &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
         &long_tiles,
         &corners,
         i64::from(technology),
@@ -324,16 +324,18 @@ pub(crate) fn mf_tiles_add() {
 }
 
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead) {
+    let Some(session) = rec.session.as_deref() else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(rec.session.as_deref(), &tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(session, &tiles, wall.technology as i32, wall.player as i32);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead) {
+    let Some(session) = rec.session.as_deref() else { return };
     let form = rec.o.mForm;
     let Some(wall) = super::main_form_fields::wall(form as usize).map(|p| p.snapshot()) else { return };
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
-    preview_wall_rust(rec.session.as_deref(), &tiles, wall.technology as i32, wall.player as i32);
+    preview_wall_rust(session, &tiles, wall.technology as i32, wall.player as i32);
 }
 
 fn copy_intro_media(media: [Vec<u8>; 7]) {
@@ -1099,7 +1101,8 @@ pub(crate) fn mf_start_command(call: &FormCallHead) {
 }
 
 pub(crate) fn gate_preview(rec: &FormCallHead, x: f32, y: f32, direction: EeScreensShimLongOut) {
-    sys::preview_gate_at(rec.session.as_deref(), Ge2DPoint { x, y }, direction.0);
+    let Some(session) = rec.session.as_deref() else { return };
+    sys::preview_gate_at(session, Ge2DPoint { x, y }, direction.0);
 }
 
 pub(crate) fn mf_wall_update(call: &FormCallHead) {
@@ -1129,11 +1132,8 @@ pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
 }
 
 pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShimLongOut) {
-    sys::preview_gate_at(
-        rec.session.as_deref(),
-        ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        direction.0,
-    );
+    let Some(session) = rec.session.as_deref() else { return };
+    sys::preview_gate_at(session, ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
@@ -1170,11 +1170,12 @@ pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32) {
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
+    let Some(session) = call.session.as_deref() else { return };
     let node = call.o.mNode.expect("the form's tech node");
     let unit_class = crate::tech_tree::objects::nd(node).mUnitClass as i64;
     let pl = es_direct::current_player() as u64;
     ee_sim::units::ghost_make::create(
-        &mut crate::gamecpp::ghost_preview::footprint(call.session.as_deref()),
+        &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
         unit_class,
         pl,
         0.0,
@@ -1183,11 +1184,12 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
 }
 
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
+    let Some(session) = call.session.as_deref() else { return };
     let kl = call.o.mCalamity as usize;
     let unit_class = r::kl_mut(kl).mUnitClassIndex as i64;
     let pl = es_direct::current_player() as u64;
     ee_sim::units::ghost_make::create(
-        &mut crate::gamecpp::ghost_preview::footprint(call.session.as_deref()),
+        &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
         unit_class,
         pl,
         0.0,
@@ -1218,7 +1220,8 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 }
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
-    sys::preview_at(rec.session.as_deref(), ee_render::gfx::input_views::mouse_position().unwrap_or_default());
+    let Some(session) = rec.session.as_deref() else { return };
+    sys::preview_at(session, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
 }
 
 pub(crate) fn mf_population_limit() -> i64 {
@@ -1290,9 +1293,7 @@ pub(crate) fn mf_has_instructions() -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32);
-    call.o.mCalamity = class;
+    call.o.mCalamity = sbt_calamity_class(calamity) as *mut c_void;
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32) -> bool {
@@ -1356,8 +1357,9 @@ pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
 }
 
 pub(crate) fn md_preview(call: &FormCallHead) {
+    let Some(session) = call.session.as_deref() else { return };
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(call.o.mForm);
-    sys::preview_at(call.session.as_deref(), Ge2DPoint { x, y });
+    sys::preview_at(session, Ge2DPoint { x, y });
 }
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
@@ -1528,13 +1530,16 @@ pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
 
 pub(crate) fn sbt_node_calamity_class(node: usize) -> usize {
     let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mCalamity;
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, cal) as usize
+    sbt_calamity_class(i64::from(cal))
 }
 
 pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
-    let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32) as usize
+    super::ui_objects::ui().map_or(0, |ui| {
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
+            &ui.session.environment.calamities,
+            calamity as u32,
+        ) as usize
+    })
 }
 
 use ee_sim::units::player::current_upgrade_name as class_upgrade_name;

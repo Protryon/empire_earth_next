@@ -219,11 +219,6 @@ fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
     super::records::ref_of(ask.effect).unit
 }
 
-/// The complex unit of an answer's effect's unit.
-fn ask_complex(ask: &EeGfxEffectAsk) -> P {
-    super::records::complex_of(ask_effect_unit(ask) as P)
-}
-
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
     super::records::edit_unit(
@@ -266,9 +261,6 @@ fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
 fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
-}
-fn area_effect(ask: &EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool {
-    super::gfxops_direct::area_effect(ask_complex(ask), kind, player, x, y)
 }
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     let unit = ask_effect_unit(ask);
@@ -333,7 +325,6 @@ fn world() -> EeGfxEffectWorld {
             animation_sound: ee_gamecpp_fx_part_sound,
             effect_visibility,
             tile_blocked,
-            area_effect,
             area_effects,
             set_area_effects: ee_gamecpp_fx_set_area_effects,
             icons_selected: ee_gamecpp_fx_icons_selected,

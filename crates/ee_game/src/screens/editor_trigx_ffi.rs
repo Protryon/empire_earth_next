@@ -21,7 +21,11 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             .and_then(|id| store::with_trigger(id, |t| t.mFields))
             .unwrap_or_default()
     };
-    let calamity = || crate::gamecpp::calamity_objects::calamity_class_fields(p[0] as u64);
+    let calamity = || {
+        super::ui_objects::ui().and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, p[0] as u64)
+        })
+    };
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT => {
             ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).is_some_and(|c| c.mIsNot) as i32

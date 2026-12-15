@@ -57,14 +57,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
             i64::from(ee_sim::astar::cm_unit::ee_astar_cm_can_get_to(c.h, i[0] as i32, i[1] as i32))
         }
-        Op::CalamityCount => {
-            let m = gc::calamity_objects::calamity_manager();
-            if m != 0 {
-                gc::calamity_objects::mgr(m).class_count() as i64
-            } else {
-                0
-            }
-        }
         Op::FxMessageType => {
             if c.h == 0 {
                 return Some(0);
@@ -115,57 +107,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 return Some(0);
             }
             i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
-        }
-        Op::FxCalamityClassAt => {
-            let m = ptr::<c_void>(gc::calamity_objects::calamity_manager());
-            if m.is_null() {
-                return Some(0);
-            }
-            gc::calamity_objects::ee_gamecpp_calamity_class_of(m, i[0] as u32) as usize as i64
-        }
-        Op::FxCastAtUnit | Op::FxCastAtLocation | Op::FxCastGlobal => {
-            use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
-            let target = match c.op {
-                Op::FxCastAtUnit => CastTarget::Unit(i[3] as u32),
-                Op::FxCastAtLocation => CastTarget::Location(i[3] as i32, i[4] as i32),
-                _ => CastTarget::Global,
-            };
-            let order = CastOrder { class: i[0] as u32, caster: i[1] as u32, player: i[2] as u32, target };
-            i64::from(order.execute())
-        }
-        Op::FxCalamityCount => {
-            let m = gc::calamity_objects::calamity_manager();
-            if m != 0 {
-                gc::calamity_objects::mgr(m).active_count() as i64
-            } else {
-                0
-            }
-        }
-        Op::FxCalamityEnumAt => {
-            let m = gc::calamity_objects::calamity_manager();
-            if m == 0 || i[0] < 0 {
-                return Some(0);
-            }
-            let cal = gc::calamity_objects::mgr(m).active_handle(i[0] as usize).unwrap_or(0);
-            if cal == 0 {
-                return Some(0);
-            }
-            let kl = rec::cal_links(cal).mClass as usize;
-            if kl == 0 {
-                return Some(0);
-            }
-            gc::calamity_objects::calamity_class_fields(kl as u64).map_or(0, |class| class.mClassEnum as u32 as i64)
-        }
-        Op::FxCalamityTimeAlive => {
-            let m = gc::calamity_objects::calamity_manager();
-            if m == 0 || i[0] < 0 {
-                return Some(0);
-            }
-            let cal = gc::calamity_objects::mgr(m).active_handle(i[0] as usize).unwrap_or(0);
-            if cal == 0 {
-                return Some(0);
-            }
-            rec::cal_mut(cal).mTimeAlive as i32 as i64
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -390,14 +331,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 .flatten()
                 .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
         }
-        Op::FxCalamityClassEnum | Op::FxCalamityClassTarget => {
-            let Some(class) = gc::calamity_objects::calamity_class_fields(c.h) else { return Some(0) };
-            if matches!(c.op, Op::FxCalamityClassEnum) {
-                class.mClassEnum as u32 as i64
-            } else {
-                ee_sim::tech::calamity_class::ee_calamity_class_target_kind(class.mClassEnum) as i32 as i64
-            }
-        }
+
         Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
         _ => return None,
     };
@@ -490,27 +424,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 0
             } else {
                 rec::cx(p).mAffectingAreaEffects.len() as i64
-            }
-        }
-        O::DmCalClass => {
-            if p == 0 {
-                return Some(-1);
-            }
-            let cl = rec::cal_links(p).mClass as usize;
-            gc::calamity_objects::calamity_class_fields(cl as u64).map_or(-1, |class| class.mClassEnum as i64)
-        }
-        O::DmCalTileX => {
-            if p == 0 {
-                0
-            } else {
-                rec::cal_tile(p)[0] as i64
-            }
-        }
-        O::DmCalTileY => {
-            if p == 0 {
-                0
-            } else {
-                rec::cal_tile(p)[1] as i64
             }
         }
         O::PlayerAddPendingUnits => {
@@ -919,9 +832,6 @@ mod tests {
             EeFixtureOp::FxMouseX,
             EeFixtureOp::FxMouseY,
             EeFixtureOp::FxTileSeenByLocal,
-            EeFixtureOp::FxCalamityCount,
-            EeFixtureOp::FxCalamityEnumAt,
-            EeFixtureOp::FxCalamityTimeAlive,
             EeFixtureOp::CanDelete,
             EeFixtureOp::Distance,
             EeFixtureOp::PatrolAction,
@@ -960,7 +870,6 @@ mod tests {
             assert_eq!(sim_direct(op, 0, &zeros, &fzeros), Some(0), "sim_direct({op:?})");
         }
         assert_eq!(sim_direct(EeSimDriverSim::DmCxCommand, 0, &zeros, &fzeros), Some(-1));
-        assert_eq!(sim_direct(EeSimDriverSim::DmCalClass, 0, &zeros, &fzeros), Some(-1));
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxAeX, 0, &zeros), Some(0.0));
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 

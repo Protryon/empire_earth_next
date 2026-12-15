@@ -23,6 +23,11 @@ impl<'w> Target<'w> {
         self.world.units().get(self.unit?)
     }
 
+    pub(super) fn owner(&self) -> Option<&'w crate::world::Player> {
+        let id = self.unit()?.rts.mPlayer?;
+        self.world.player(id).or_else(|| self.world.player_by_handle(self.world.player_handle(id)))
+    }
+
     pub(super) fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
         Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
     }

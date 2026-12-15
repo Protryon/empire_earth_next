@@ -5,11 +5,10 @@
 use crate::app::sight_capture::{Scope, Sight};
 use crate::units::dm_body;
 use crate::units::tile_sight::{self, SightWorld};
-use crate::world::{WorldRead, WorldView};
+use crate::world::{RecordRead, WorldView};
 
 pub(crate) struct Game<'t> {
     pub(crate) world: Option<WorldView<'t>>,
-    pub(super) token: &'t WorldRead,
 }
 
 impl Game<'_> {
@@ -86,11 +85,14 @@ impl SightWorld for Game<'_> {
     }
 }
 
-pub(crate) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
-    crate::units::rec::with_read(|token| {
-        let world = token.view();
-        f(&mut Game { world, token });
+/// Retain the publishing game for the whole change, including changes to
+/// allies' visibility. No player reference crosses the callbacks.
+pub(super) fn with_player(player: u64, f: impl FnOnce(&mut Game<'_>)) {
+    let owner = RecordRead::scope(|t| {
+        crate::world::view::WorldPublication::for_player(crate::world::PlayerView::of(t, player))
     });
+    let token = owner.read();
+    f(&mut Game { world: token.view() });
 }
 
 pub(super) fn tile(g: &mut Game<'_>, on: bool, tile: u64, player: u64) {
@@ -112,7 +114,7 @@ pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 
 }
 
 pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
-    with_game(|g| player_change(g, player, tile, at, shared, add));
+    with_player(player, |g| player_change(g, player, tile, at, shared, add));
 }
 
 /// A circle change and its capture share one set of arguments.
@@ -129,19 +131,21 @@ pub(super) fn circle(g: &mut Game<'_>, sight: Sight, player: u64, [x0, y0, x1, y
     });
 }
 
-/// `RTSMap::FogSeen(player)` (kind 0), `ExploreUnseen(player)` (1), `EEMap::PrepareSave`'s visibility pass (2)
-/// of map `map`
-pub fn map_sight(kind: Sight, player: u64) {
-    with_game(|g| match kind {
-        Sight::FogSeen | Sight::ExploreUnseen => tile_sight::fog_or_explore(g, kind == Sight::FogSeen, player),
-        Sight::PrepareSave => tile_sight::prepare_save(g),
-        _ => unreachable!("expected a whole-map operation"),
+/// Clear the explored flags for every player on the save map.
+pub fn prepare_save(world: WorldView<'_>) {
+    tile_sight::prepare_save(&mut Game { world: Some(world) })
+}
+
+pub fn fog_seen(player: u64) {
+    crate::app::sight_capture::whole(Sight::FogSeen, player, || {
+        with_player(player, |g| tile_sight::fog_or_explore(g, true, player))
     });
 }
 
-/// Explore previously unseen tiles in a single whole-map sight capture.
 pub fn explore_unseen(player: u64) {
-    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || map_sight(Sight::ExploreUnseen, player));
+    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || {
+        with_player(player, |g| tile_sight::fog_or_explore(g, false, player))
+    });
 }
 
 /// Hold only handles across player changes. Each terrain borrow ends before the next
@@ -189,7 +193,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
 /// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
 pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
     Scope::near(player, [x, y], radius, shared, add).run(|| {
-        with_game(|game| {
+        with_player(player, |game| {
             let map = game.world.and_then(|w| w.map()).map_or(0, |m| m.handle());
             let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
             crate::app::map::sight(&mut near, x, y, radius, shared, add);

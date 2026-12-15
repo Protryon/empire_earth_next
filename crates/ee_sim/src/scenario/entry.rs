@@ -123,6 +123,7 @@ pub mod game {
     pub trait ScenarioGame:
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
+        const GROUP_MARKER: crate::units::ag::MarkerSender;
         fn seed() -> u32;
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;

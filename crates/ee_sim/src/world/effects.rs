@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn no_effects_make_nothing() {
         let e = NoEffects;
-        assert_eq!(super::super::game_hooks::shared().graphic_effects.get(15), 0);
+        assert_eq!(super::super::game_hooks::test_shared().graphic_effects.get(15), 0);
         let r = e.create(&EffectRequest { graphic_effect: 5, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
         assert_eq!(r, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
         assert_eq!(e.kind(EffectHandle(1)), None);

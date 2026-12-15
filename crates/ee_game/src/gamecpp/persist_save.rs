@@ -93,7 +93,8 @@ pub fn build_chunks() -> Vec<P> {
         super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
     super::persistent::chunk_unown(scenario);
     list.push(scenario);
-    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, super::records::g_fields().mEffectManager as P);
+    let manager = super::records::g_fields().mEffectManager as P;
+    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
     let environment =
@@ -101,7 +102,14 @@ pub fn build_chunks() -> Vec<P> {
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(true));
-    list.push(super::persistent::new_world(true));
+    let areas = (manager != 0)
+        .then(|| {
+            let effects =
+                *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(manager, 0);
+            (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
+        })
+        .flatten();
+    list.push(super::persistent::new_world(true, areas));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::new_calamities());
     list
@@ -232,20 +240,26 @@ fn delete_persistent(item: P) {
     super::persistent::delete_handle(item)
 }
 
-/// WriteSaveGameChunks: each listed chunk written to a file; on success the chunks deleted and the list emptied; the
-/// first error.
-fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
+/// The writer owns the chunk wrappers from before the header write until
+/// the last payload or the first error. Individual wrappers retain their
+/// existing ownership rules for game objects.
+struct SaveChunks(Vec<P>);
+
+impl Drop for SaveChunks {
+    fn drop(&mut self) {
+        for item in self.0.drain(..) {
+            delete_persistent(item);
+        }
+    }
+}
+
+fn write_chunks(list: &[P], file: P) -> i64 {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
     for (chunk, &item) in chunks.iter_mut().zip(list.iter()) {
         r = chunk.write_persistent(item, file);
         if r != PF_OK {
             break;
-        }
-    }
-    if r == PF_OK {
-        for item in list.drain(..) {
-            delete_persistent(item);
         }
     }
     drop(chunks);
@@ -261,12 +275,12 @@ fn hdr_versions(header: P) -> (u32, u32) {
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
 fn write_save(name: &[u8], time: u32, file: P, other: P) -> i64 {
     let header = super::persist_parts::Header::new();
-    let mut list = build_chunks();
-    fill_header(name, header.0, &list);
+    let list = SaveChunks(build_chunks());
+    fill_header(name, header.0, &list.0);
     super::persist_parts::hdr_mut(header.0).mChecksum = time;
     let mut r = super::persist_parts::ee_gamecpp_hdr_save(header.0 as *mut c_void, file as *mut c_void) as i64;
     if r == PF_OK {
-        r = write_chunks(&mut list, other);
+        r = write_chunks(&list.0, other);
     }
     r
 }
@@ -773,12 +787,12 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
-fn read_persistent(file: P, out: &mut P) -> i64 {
+fn read_persistent(file: P, out: &mut P, session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> i64 {
     let mut chunk = Chunk::new();
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out));
+        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out, session));
     }
     r
 }
@@ -795,7 +809,7 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
     while i < n && r == PF_OK {
         crate::screens::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
         let mut item: P = 0;
-        r = read_persistent(file, &mut item);
+        r = read_persistent(file, &mut item, &session);
         if r != PF_OK {
             i += 1;
             continue;
@@ -1022,6 +1036,29 @@ fn delete_text_twin(s: &ee_base::fs::spec::EeFsSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_write_releases_only_owned_objects_including_unwritten_chunks() {
+        use super::super::{persistent, weather};
+        use std::sync::Arc;
+
+        let session = ee_sim::World::new().shared.clone();
+        let env = &session.environment;
+        let live = weather::new_manager(env.clone());
+        let before = Arc::strong_count(env);
+        let borrowed = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, live);
+        persistent::chunk_unown(borrowed);
+        let owned = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, weather::new_manager(env.clone()));
+        {
+            let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned]);
+            let file = persistent::MemFile::new(32, 1);
+            assert_eq!(Pf(file.0).f().delete(), 0);
+            assert_ne!(write_chunks(&chunks.0, file.0), PF_OK);
+        }
+        assert_eq!(Arc::strong_count(env), before);
+        assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
+        weather::delete_manager(live);
+    }
 
     #[test]
     fn the_text_twin_is_the_save_with_a_txt_extension() {

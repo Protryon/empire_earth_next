@@ -887,7 +887,7 @@ pub mod game {
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     use std::ffi::c_void;
 
-    use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
+    use crate::tech::nodes::ActiveTree;
     use crate::units::rec;
     fn tree_for(player: u64) -> Option<crate::ids::TechTreeId> {
         crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
@@ -1013,7 +1013,7 @@ pub mod game {
             crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn is_human(&mut self, player: u64) -> bool {
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
@@ -1068,13 +1068,15 @@ pub mod game {
             crate::units::player_units::share_bonus(true);
         }
         fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
-            if let Some(tree) = tree_for(player) {
-                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ResetEpochRange, start, end, None);
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = ActiveTree.query(player) {
+                tree.walk().reset_epoch_range(start, end);
             }
         }
         fn apply_saved_tech(&mut self, player: u64, research: bool) {
-            if let Some(tree) = tree_for(player) {
-                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = ActiveTree.query(player) {
+                tree.walk().apply_saved_state(true, research);
             }
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {

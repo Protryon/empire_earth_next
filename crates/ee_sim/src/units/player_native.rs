@@ -44,7 +44,7 @@ pub(super) enum PlayerEdit {
     WonderTimer { unit: u64, add: bool },
     TerrainVisibility { player: u64 },
     ShareBonus { remove: bool },
-    Kill { player: u64, unit: u64, force: bool },
+    Kill { player: super::player_units::Roster, unit: u64, force: bool },
     Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
 }
@@ -323,7 +323,7 @@ impl Areas for EeUnitsPlayerRefs {
         super::unit_calls::game::kill(point, true, false, false);
     }
     fn queue_kill(&mut self, point: u64) {
-        super::player_units::kill_unit(super::rec::unit_player_handle(point), point, false);
+        super::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(point), point, false);
     }
     fn retain(&mut self, group: u64) {
         patrol_group::reference(group);

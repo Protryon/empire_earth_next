@@ -470,8 +470,7 @@ mod live {
     }
 
     pub(super) fn high_tech_tools(_: &Host<'_>, object: u64) -> bool {
-        let player = crate::units::rec::unit_player_handle(object);
-        let epoch = crate::units::host_fwd::player_epoch(player);
+        let epoch = crate::units::host_fwd::unit_epoch(object);
         crate::units::host_fwd::epoch_high_tech_tools(epoch)
     }
 
