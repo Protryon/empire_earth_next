@@ -24,7 +24,7 @@ impl Schedule {
 
 /// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
 pub fn ee_ai_collect_computer_players() {
-    crate::ai::ai_world_mut(|world| {
+    crate::world::game_hooks::with_world_mut(|world| {
         // Read the same external slot order as the old scheduler while
         // constructing the schedule in its owning World.
         let players: Vec<u64> = WorldView::from_world(world).map_or(Vec::new(), |w| {
@@ -105,7 +105,7 @@ impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
     pub fn begin(time: u32, log: bool) -> Option<(Self, Option<trace::TraceSample>)> {
-        crate::ai::ai_world(|w| {
+        crate::world::game_hooks::with_world(|w| {
             let scheduled = !w.ai_schedule.players.is_empty();
             let session = &w.ai_session;
             if log {
@@ -193,7 +193,7 @@ impl Turn<'_> {
 
 /// Save only the cursor. The roster itself is rebuilt at setup.
 pub fn snapshot() -> SavedSchedule {
-    crate::ai::ai_world(|world| world.ai_schedule.cursor)
+    crate::world::game_hooks::with_world(|world| world.ai_schedule.cursor)
 }
 
 /// Run at the original first-tick position. Validate and restore in one
