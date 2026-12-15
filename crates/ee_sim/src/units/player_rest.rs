@@ -50,14 +50,13 @@ pub trait RestHost {
     fn stats_type(&mut self, stats: u64) -> u64;
     fn unload_media(&mut self, index: usize);
     /// Reattach to the AI and return the group to leave when there is no pending work.
-    fn finish_goal(&mut self, unit: u64) -> u64;
+    fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
     fn town_patrol(&mut self, town: u64) -> u64;
     fn set_town_patrol(&mut self, town: u64, group: u64);
     fn refresh_town(&mut self, town: u64);
-    fn game_time(&mut self) -> u32;
+    fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn wonder_start(&mut self, wonder: u64) -> u32;
-    fn set_wonder_start(&mut self, wonder: u64, time: u32);
     fn remove_from_tile(&mut self, unit: u64);
     fn remove_from_region(&mut self, unit: u64);
     fn remove_influence(&mut self, unit: u64);
@@ -273,12 +272,20 @@ pub fn unload_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     h.list_clear(p, PlayerList::SoundClasses);
 }
 
-/// `UnitGoalDone(unit)`: back to the AI; out of its group without further goals or builds.
-pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
-    let group = h.finish_goal(unit);
-    if group != 0 {
+pub enum GoalFinish {
+    Computer,
+    Done,
+    Leave(u64),
+}
+
+/// The computer player's override and group callbacks must run after
+/// checking the unit's queues and clearing the plain player's detach flag.
+pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, player: u64, unit: u64) -> GoalFinish {
+    let outcome = h.finish_goal(player, unit);
+    if let GoalFinish::Leave(group) = outcome {
         h.group_remove(group, unit);
     }
+    outcome
 }
 
 /// `RefreshTownGroups`: each town without a patrol group gets one, the last first.
@@ -292,26 +299,41 @@ pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     }
 }
 
-fn wonders<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Vec<u64> {
-    h.list_all(p, PlayerList::Wonders)
+#[derive(Clone, Copy)]
+pub enum WonderChange {
+    Restart,
+    Delay(i32),
+}
+
+impl WonderChange {
+    pub(super) fn update(self, world: &mut crate::World, player: u64) {
+        let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else { return };
+        let handles = lists[PlayerList::Wonders].clone();
+        for unit in handles {
+            let time = match self {
+                Self::Restart => crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32),
+                Self::Delay(amount) => amount as u32,
+            };
+            if let Some(wonder) = world.units_mut().get_by_handle_mut(unit) {
+                let start = &mut wonder.complex.mCloaked;
+                *start = match self {
+                    Self::Restart => time,
+                    Self::Delay(_) => start.wrapping_add(time),
+                };
+            }
+        }
+    }
 }
 
 /// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
 pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
     for player in [other, p] {
-        for w in wonders(h, player) {
-            let now = h.game_time();
-            h.set_wonder_start(w, now);
-        }
+        h.change_wonders(player, WonderChange::Restart);
     }
 }
 
-/// `DelayWonderTimers(amount)`: every wonder's timer start moved on.
 pub fn delay_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, amount: i32) {
-    for w in wonders(h, p) {
-        let cloaked = h.wonder_start(w);
-        h.set_wonder_start(w, cloaked.wrapping_add(amount as u32));
-    }
+    h.change_wonders(p, WonderChange::Delay(amount));
 }
 
 /// `SetAllResources(value)`: resources 2..6.
@@ -592,6 +614,33 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
     }
 }
 
+/// One chain change, also used in pairs to reset camouflage without releasing the arena.
+pub enum CloakChange {
+    Cloakable(bool),
+    Cloaked(bool),
+}
+impl CloakChange {
+    pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
+        match self {
+            Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
+            Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
+        }
+    }
+}
+
+pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u64, timer: Option<u32>) {
+    if timer.is_none() {
+        CloakChange::Cloakable(false).apply_in(units, target);
+        CloakChange::Cloaked(false).apply_in(units, target);
+    }
+    if let Some(unit) = units.get_by_handle_mut(target) {
+        unit.complex.mCamouflageTimer = timer.unwrap_or(0);
+        if timer.is_none() {
+            unit.complex.mU32C = 0;
+        }
+    }
+}
+
 pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     for i in 0..4 {
         h.update_air_control(p, i);
@@ -687,6 +736,28 @@ pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32
 
 #[cfg(not(test))]
 pub mod game {
+    use super::super::player_native::PlayerMutation;
+    struct FinishGoal {
+        player: u64,
+        unit: u64,
+    }
+    impl PlayerMutation for FinishGoal {
+        type Output = GoalFinish;
+        fn apply_in(self, world: &mut crate::World) -> GoalFinish {
+            if world
+                .player_by_handle(self.player)
+                .is_some_and(|pl| pl.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
+            {
+                return GoalFinish::Computer;
+            }
+            let Some(u) = rec::unit_mut_in(world, self.unit) else { return GoalFinish::Done };
+            u.complex.mIsDetachedFromAI = false;
+            if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+                return GoalFinish::Done;
+            }
+            u.complex.mActiveGroup.map_or(GoalFinish::Done, |id| GoalFinish::Leave(id.to_raw()))
+        }
+    }
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     use std::ffi::c_void;
@@ -695,7 +766,9 @@ pub mod game {
     use crate::units::rec;
     fn tree_for(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
         let tb = to::tree_bodies()?;
-        let tree = rec::with_player_ref(player, |p| to::tree_raw(p.objects.mTechnologies))?;
+        let tree = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            to::tree_raw(p.objects.mTechnologies)
+        })?;
         Some((tb, tree))
     }
 
@@ -715,7 +788,9 @@ pub mod game {
         }
 
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
-            rec::with_player_ref(player, |p| crate::units::player_units::checksum(p, out));
+            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                crate::units::player_units::checksum(p, out)
+            });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
             to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, 0) as u32
@@ -784,14 +859,8 @@ pub mod game {
             let class = crate::units::player_upgrades::SlotAt(index).query(0).handle;
             crate::units::uc_media::class_media(class, false);
         }
-        fn finish_goal(&mut self, unit: u64) -> u64 {
-            crate::units::player_native::edit_unit(unit, |u| {
-                u.complex.mIsDetachedFromAI = false;
-                if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
-                    return 0;
-                }
-                u.complex.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
-            })
+        fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish {
+            FinishGoal { player, unit }.apply()
         }
         fn group_remove(&mut self, group: u64, unit: u64) {
             crate::units::group_obj::remove_unit(
@@ -813,14 +882,11 @@ pub mod game {
         fn refresh_town(&mut self, town: u64) {
             crate::units::player_native::refresh_town(town);
         }
-        fn game_time(&mut self) -> u32 {
-            crate::units::cu_view::game_time() as u32
+        fn change_wonders(&mut self, player: u64, change: WonderChange) {
+            crate::units::player_native::PlayerEdit::WonderTimers { player, change }.apply();
         }
         fn wonder_start(&mut self, wonder: u64) -> u32 {
             rec::with_unit(wonder, |u| u.complex.mCloaked as u32).unwrap_or_default()
-        }
-        fn set_wonder_start(&mut self, wonder: u64, time: u32) {
-            crate::units::player_native::edit_unit(wonder, |u| u.complex.mCloaked = time as _);
         }
         fn remove_from_tile(&mut self, unit: u64) {
             let class = rec::unit_class_handle(unit);
@@ -857,13 +923,24 @@ pub mod game {
             rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
         }
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // Terrain validity is immutable during the standability check. Release the
-            // map view before asking the unit, which can enter the World itself.
-            let valid = rec::with_published_map(|map| {
-                let tile = map.tile(i64::from(x), i64::from(y))?;
-                tile.as_tile().is_units_empty().then(|| map.as_map().terrain.is_valid_tile(x as u32, y as u32))
+            // The original occupancy check used the published map. The movement
+            // check additionally requires that map to be the active one.
+            let (valid, record, tile) = super::super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+                let map = crate::world::WorldView::from_world(world)?.map()?;
+                let tile = map.tile(x.into(), y.into())?;
+                if !tile.as_tile().is_units_empty() {
+                    return None;
+                }
+                let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+                let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
+                let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
+                Some((valid, record, if active { tile.handle() } else { 0 }))
             })??;
-            (crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0).then_some(valid)
+            // Terrain movement and capture can both re-enter the simulation.
+            crate::units::uu_ffi::stand_check([x, y], unit, || {
+                crate::units::uu::stand_on_tile(&mut crate::units::uu_host::Game, [x, y], unit, record, tile)
+            })
+            .then_some(valid)
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
@@ -895,7 +972,12 @@ pub mod game {
             );
         }
         fn update_air_control(&mut self, player: u64, index: usize) {
-            if let Some(id) = rec::with_player_ref(player, |pl| pl.objects.mAirTraffic[index]).flatten() {
+            if let Some(id) =
+                crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                    pl.objects.mAirTraffic[index]
+                })
+                .flatten()
+            {
                 crate::units::atc::host_update(id);
             }
         }
@@ -1041,8 +1123,10 @@ pub mod game {
             .flatten()
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
-                .unwrap_or_else(|| (Vec::new(), Vec::new()))
+            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
+                (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec())
+            })
+            .unwrap_or_else(|| (Vec::new(), Vec::new()))
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);
@@ -1059,17 +1143,10 @@ pub mod game {
         })
     }
 
-    /// Apply a complete chain change under one arena borrow.
-    pub enum CloakChange {
-        Cloakable(bool),
-        Cloaked(bool),
-    }
+    pub use super::CloakChange;
     impl CloakChange {
         pub fn apply(self, unit: u64) {
-            crate::units::rec::with_units_mut(|units| match self {
-                Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
-                Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
-            });
+            crate::units::player_native::PlayerEdit::Cloak { unit, change: self }.apply();
         }
     }
 

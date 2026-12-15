@@ -50,6 +50,9 @@ impl CuHost for Mock {
     }
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
+        if step == CopyStep::WaypointsAndBuildQueue {
+            self.record(Trace::CopyWaypoints, handles[0], handles[1], 0, 0, &mut [0.0; 4]);
+        }
         self.copies.push((self.log.len(), step));
         let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
         step.apply(&mut self.record, &self.source, limits);
@@ -121,6 +124,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         )
     );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
+    assert_eq!(h.copies[5], (h.at(Trace::CopyWaypoints) + 1, CopyStep::WaypointsAndBuildQueue));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::TakeOverLoad));
     assert!(transfer < h.at(Trace::GoalClone));
@@ -592,4 +596,29 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }.apply_in(&mut world, [dst, src]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
+}
+
+#[test]
+fn copy_queues_preserves_absent_paths_and_clones_existing_ones() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (source, src) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (target, dst) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_mut(target).unwrap();
+    u.waypoints.insert(Box::default()).add([1.; 3], [0.; 3]);
+    u.complex.mBuildQueue.push(Default::default());
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    let u = world.units().get(target).unwrap();
+    assert!(u.complex.mBuildQueue.is_empty());
+    assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[1.; 3]]);
+    let u = world.units_mut().get_mut(source).unwrap();
+    u.waypoints.insert(Box::default()).add([2.; 3], [0.; 3]);
+    u.complex.mBuildQueue.push(Default::default());
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    let u = world.units_mut().get_mut(source).unwrap();
+    u.waypoints.as_mut().unwrap().clear();
+    u.complex.mBuildQueue.clear();
+    let u = world.units().get(target).unwrap();
+    assert_eq!(u.complex.mBuildQueue.len(), 1);
+    assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[2.; 3]]);
 }

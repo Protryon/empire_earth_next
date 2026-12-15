@@ -9,6 +9,8 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 use std::ffi::c_void;
 
 #[cfg(not(test))]
@@ -48,7 +50,7 @@ pub fn is_computer(p: u64) -> bool {
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
 pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    crate::units::rec::with_player_mut(p, |pl| {
+    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
         pl.ai_session().game_log.income(pl, index, amount);
@@ -57,7 +59,7 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
 
 /// `EEPlayer::TakeResource`.
 pub fn own_take_resource(p: u64, index: i32, amount: i32) {
-    crate::units::rec::with_player_mut(p, |pl| {
+    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_sub(amount);
     });
@@ -360,11 +362,9 @@ pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
 /// `UnitGoalDone(unit)`.
 #[cfg(not(test))]
 pub fn unit_goal_done(p: u64, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
-        _ => {
-            crate::units::player_rest::unit_goal_done(&mut crate::units::player_rest::game::Game, unit);
-        }
+    use super::player_rest::{self, GoalFinish};
+    if let GoalFinish::Computer = player_rest::unit_goal_done(&mut player_rest::game::Game, p, unit) {
+        cp::ee_cp_pl_unit_goal_done(p, unit);
     }
 }
 

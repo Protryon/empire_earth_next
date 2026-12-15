@@ -443,8 +443,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             n.lost_by = [0; 3];
             v
         });
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "losses",
             format!(
@@ -453,8 +452,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             )
             .as_bytes(),
         );
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "stats",
             format!(
@@ -480,8 +478,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mining: i32 = g.me.player().fields.mMiningLimit;
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "sites",
             format!(
@@ -496,15 +493,34 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
         let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
+        // No orders are issued during this report. Read each store and
+        // resource position once instead of resolving every pair of handles.
+        let stores: Vec<_> = stores
+            .into_iter()
+            .map(|store| {
+                let takes = store.class().map_or(0, |class| class_resource(&class));
+                let [x, y, _] = store.location();
+                (takes, [x, y])
+            })
+            .collect();
         for r in &gathered {
             let rtype = r.resource_type() as usize;
+            let to = match r.complex_unit() {
+                Some(complex) => {
+                    let [x, y, _] = complex.location();
+                    [x, y]
+                }
+                None => {
+                    let (x, y) = r.tile_xy();
+                    [x as i32 as f32, y as i32 as f32]
+                }
+            };
             let mut best = -1.0f32;
-            for s in &stores {
-                let takes = s.class().map_or(0, |k| class_resource(&k));
+            for &(takes, from) in &stores {
                 if takes != RESOURCE_ANY && takes != rtype as i32 {
                     continue;
                 }
-                let d = crate::cp::place_world::ee_cp_distance_squared_to_unit(s.handle(), r.handle());
+                let d = crate::units::unit_geom::distance_squared_y_first(from, to);
                 if best < 0.0 || d < best {
                     best = d;
                 }
@@ -537,8 +553,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         for r in 0..=RESOURCE_IRON {
             mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
         }
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "trips",
             format!(
@@ -560,8 +575,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
                 top_other = a;
             }
         }
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "gatheract",
             format!(
@@ -571,8 +585,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             .as_bytes(),
         );
         let income = counters(session, id, |n| n.income);
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
@@ -590,11 +603,10 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
                 line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
             }
             truncate(&mut line, 1023);
-            trace_line(me, None, "spend", line.as_bytes());
+            g.trace_line(None, "spend", line.as_bytes());
         }
         counters(session, id, |n| n.income = [0; RESOURCE_IRON + 1]);
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "food",
             format!(
@@ -603,8 +615,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         )
             .as_bytes(),
         );
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "builders",
             format!(

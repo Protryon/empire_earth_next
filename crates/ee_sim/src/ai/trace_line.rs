@@ -14,7 +14,7 @@ use std::sync::Mutex;
 #[cfg(not(test))]
 use crate::ai::CpHandle;
 #[cfg(not(test))]
-use crate::world::view::WorldView;
+use crate::world::view::PlayerView;
 
 /// The owning world shares the trace session with registered players and Lua hosts.
 /// A new game clears statistics while keeping the binding logger and switches.
@@ -78,20 +78,23 @@ struct TraceOutput {
 impl TraceSample {
     pub(super) fn capture(player: CpHandle) -> Self {
         crate::ai::ai_world_read(|t| {
-            let time = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
-            let player = crate::ai::player_view(t, player);
-            let id = player.map_or(0, |p| p.id());
-            let output = player.and_then(|p| {
-                let session = p.player().ai_session();
-                if !super::personality::trace_on(session) {
-                    return None;
-                }
-                let all = p.player().saved.mResourceCaps;
-                let caps = [all[2], all[3], all[4], all[5], all[6]];
-                Some(TraceOutput { caps, current: session.traces.manager(), log: session.game_log.clone() })
-            });
-            Self { time, id, output }
+            let input = super::units_bind::BindingWorld::new(t, player);
+            Self::from_player(input.time() as u32, input.player_view())
         })
+    }
+
+    pub(super) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
+        let id = player.map_or(0, |p| p.id());
+        let output = player.and_then(|p| {
+            let session = p.player().ai_session();
+            if !super::personality::trace_on(session) {
+                return None;
+            }
+            let all = p.player().saved.mResourceCaps;
+            let caps = [all[2], all[3], all[4], all[5], all[6]];
+            Some(TraceOutput { caps, current: session.traces.manager(), log: session.game_log.clone() })
+        });
+        Self { time, id, output }
     }
 
     pub(super) fn write(self, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {

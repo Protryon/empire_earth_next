@@ -11,6 +11,36 @@ pub enum AreaKind {
     Herd,
 }
 
+/// Sequences for the running game. Loading a file stages its counters on
+/// the game state until StartGame publishes the new players.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AreaIds {
+    pub town: i32,
+    pub herd: u16,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Reservation {
+    Town(i32),
+    Herd { animal: i32, id: u16 },
+}
+
+pub(super) fn reserve(world: &mut crate::World, kind: AreaKind, unit: u64) -> Option<Reservation> {
+    match kind {
+        Town => {
+            let ids = &mut world.area_ids;
+            ids.town = ids.town.wrapping_add(1);
+            Some(Reservation::Town(ids.town))
+        }
+        Herd => {
+            let u = world.units().get_by_handle(unit)?;
+            let animal = world.class(u.unit.mUnitClass?)?.fields.mAnimalID;
+            world.area_ids.herd = world.area_ids.herd.wrapping_add(1);
+            Some(Reservation::Herd { animal, id: world.area_ids.herd })
+        }
+    }
+}
+
 const OFF_MAP: i32 = -10000;
 pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
     if building_x != OFF_MAP {

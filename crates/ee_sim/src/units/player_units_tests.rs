@@ -838,5 +838,54 @@ fn player_unit_uses_the_staged_owners_bucket_and_never_crosses_its_boundary() {
     assert_eq!(lookup(0x0200_00ff), Some(second.1));
     assert_eq!(lookup(0x0200_0080), Some(last.1));
     assert_eq!(lookup(0x0200_0001), Some(0));
+    assert_eq!(player_unit_in(&w, player, 0x0200_00ff).unwrap().as_handle(), second.1);
+    assert!(player_unit_in(&w, player, 0x0200_0001).is_none());
     assert_eq!(UnitQuery::Previous(last.1).resolve(&w), Some(second.1));
+}
+
+#[test]
+fn pending_tile_uses_the_supplied_map_and_preserves_off_map_coordinates() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::world::{Map, Unit};
+    let mut w = crate::World::new();
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(4, 5, Some(slot));
+    let staged = w.install_map(map);
+    let active = w.install_map(Box::new(Map::new(1.0)));
+    let (id, unit) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    let mut pl = Box::new(crate::world::Player::new());
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Pending].push(unit);
+    pl.lists = Some(lists);
+    let player = w.register_unplaced_player(pl);
+    let mut check = |map, x, y| {
+        let f = &mut w.units_mut().get_mut(id).unwrap().rts;
+        f.mTileX = x;
+        f.mTileY = y;
+        let mut pending = PendingPlacements::new(player);
+        assert_eq!(pending.next_in(&mut w, map), Some(PendingPlacement { unit, linked: false }));
+        assert_eq!(pending.next_in(&mut w, map), None);
+        let f = &w.units().get(id).unwrap().rts;
+        (f.mTileX, f.mTileY, f.mTile)
+    };
+    assert_eq!(check(staged, 4, 5), (4, 5, Some(crate::ids::TilePos::new(4, 5))));
+    assert_eq!(check(staged, -10000, 5), (-10000, 5, None));
+    assert_eq!(check(staged, 4, -10000), (4, -10000, None));
+    assert_eq!(check(staged, -3, 5), (-10000, -10000, None));
+    assert_eq!(check(staged, 4, 4), (-10000, -10000, None));
+    assert_eq!(check(active, 4, 5), (-10000, -10000, None));
+    w.remove_map(staged);
+    w.units_mut().get_mut(id).unwrap().rts.mTileX = 4;
+    w.units_mut().get_mut(id).unwrap().rts.mTileY = 5;
+    let mut pending = PendingPlacements::new(player);
+    assert_eq!(pending.next_in(&mut w, staged).unwrap().unit, unit);
+    assert!(pending.next_in(&mut w, staged).is_none());
+    w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending].push(unit);
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(5);
+    assert_eq!(pending.next_in(&mut w, staged), Some(PendingPlacement { unit, linked: true }));
+    assert_eq!(w.units().get(id).unwrap().rts.mTileX, -10000);
 }

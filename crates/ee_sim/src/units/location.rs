@@ -57,31 +57,85 @@ pub struct EeUnitsLocationGoal {
 
 /// The goal's record (zeros for none).
 pub fn get(goal: u64) -> EeUnitsLocationGoal {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Location(l)) => *l,
-        _ => EeUnitsLocationGoal::default(),
+    with_argument(goal).1
+}
+
+pub(super) fn with_argument(goal: u64) -> (bool, EeUnitsLocationGoal) {
+    with_goals(|goals| {
+        if let Some(record) = goals.get_raw(goal) {
+            let location = match &record.state {
+                GoalKind::Location(l) => *l,
+                _ => EeUnitsLocationGoal::default(),
+            };
+            return (record.b1c, location);
+        }
+        #[cfg(test)]
+        if let Some(GoalKind::Location(l)) = goals.kind_state(goal) {
+            return (false, *l);
+        }
+        Default::default()
     })
 }
 
-/// Apply a single field change without releasing the arena between reading
-/// and writing the location. The empty constructor starts with zeroed fields.
-pub(super) fn edit(goal: u64, change: impl FnOnce(&mut EeUnitsLocationGoal)) {
-    with_goals_mut(|goals| {
-        if let Some(crate::world::Goal { state: GoalKind::Location(record), .. }) = goals.get_raw_mut(goal) {
-            change(record);
-        } else {
-            let mut record = match goals.kind_state(goal) {
-                Some(GoalKind::Location(record)) => *record,
-                _ => EeUnitsLocationGoal::default(),
-            };
-            change(&mut record);
-            goals.set_kind_state(goal, GoalKind::Location(record));
+/// Apply an order to its live goal. In particular, a queued formation
+/// order must check the kind and edit the location on the same generation.
+pub(super) enum PathEdit {
+    Formation { behind: bool },
+    Movement(bool),
+    GroupState(u8),
+    Point([f32; 3]),
+    Location(EeUnitsLocationGoal),
+}
+
+impl PathEdit {
+    pub(super) fn apply(self, goal: u64) {
+        with_goals_mut(|goals| self.apply_in(goals, goal));
+    }
+
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+        let Some(record) = goals.get_raw_mut(goal) else {
+            // Synthetic handles in unit tests keep their kind state outside the arena.
+            #[cfg(test)]
+            if !matches!(self, Self::Formation { .. }) {
+                let mut l = match goals.kind_state(goal) {
+                    Some(GoalKind::Location(l)) => *l,
+                    _ => EeUnitsLocationGoal::default(),
+                };
+                self.update_location(&mut l);
+                goals.set_kind_state(goal, GoalKind::Location(l));
+            }
+            return;
+        };
+        if let Self::Formation { behind } = self {
+            if !behind {
+                record.b1d = true;
+                return;
+            }
+            if record.kind != GOAL_LOCATION {
+                return;
+            }
         }
-    });
+        if let GoalKind::Location(l) = &mut record.state {
+            self.update_location(l);
+        } else {
+            let mut l = EeUnitsLocationGoal::default();
+            self.update_location(&mut l);
+            record.state = GoalKind::Location(l);
+        }
+    }
+    fn update_location(self, record: &mut EeUnitsLocationGoal) {
+        match self {
+            Self::Formation { .. } => record.group_path_state = 0,
+            Self::GroupState(state) => record.group_path_state = state,
+            Self::Movement(group) => record.group_movement = group,
+            Self::Point(point) => record.location = point,
+            Self::Location(location) => *record = location,
+        }
+    }
 }
 
 pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
-    edit(goal, |record| *record = x);
+    PathEdit::Location(x).apply(goal);
 }
 
 fn remove(goal: u64) {

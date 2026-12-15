@@ -7,16 +7,29 @@ use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
-/// `EEUnitClass::GetUnitTypes().size()`.
-pub fn ee_units_unit_type_count() -> u32 {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().sorted_types().len() as u32)
+/// A selectable unit class in the localized order used by the scenario editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScenarioUnitType {
+    pub unit_type: i32,
+    pub domains: u8,
 }
 
-/// `EEUnitClass::GetUnitTypes()[index]`.
-pub fn ee_units_unit_type_at(index: u32) -> u32 {
-    crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().sorted_types().get(index as usize).map_or(0, |id| u32::from(id.raw()))
-    })
+fn selectable_types(table: &crate::world::UnitClassTable) -> Vec<ScenarioUnitType> {
+    table
+        .sorted_types()
+        .iter()
+        .filter_map(|&id| {
+            let class = &table.get(id)?.fields;
+            class
+                .mIsScenarioSelectable
+                .then_some(ScenarioUnitType { unit_type: class.mUnitType as i32, domains: class.mDomains })
+        })
+        .collect()
+}
+
+/// Snapshot the list before any UI callback or lookup of localized labels.
+pub fn scenario_unit_types() -> Vec<ScenarioUnitType> {
+    crate::world::game_hooks::with_world(|world| selectable_types(world.unit_classes()))
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;

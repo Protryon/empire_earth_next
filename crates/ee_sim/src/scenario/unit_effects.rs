@@ -235,6 +235,7 @@ mod live {
             );
         }
         fn rename_class(&mut self, player: i32, class: u32) {
+            let scene = self.scene;
             rename(
                 self,
                 |world, owner| {
@@ -242,7 +243,7 @@ mod live {
                     let kind = world.class(id)?.fields.mUnitType;
                     world.player_by_handle(owner)?.objects.upgrades.get(kind as usize).copied()
                 },
-                || world_views::player_handle(player.into()).unwrap_or_default(),
+                || scene.player(player as usize).unwrap_or_default(),
             );
         }
         fn refresh_panel(&mut self) {

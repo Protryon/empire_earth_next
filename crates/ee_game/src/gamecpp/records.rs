@@ -239,33 +239,15 @@ fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
     assert_eq!(players.current(), 0);
 }
 
-pub(crate) enum ClassKey {
-    Index(usize),
-    Handle(P),
-}
-
-impl ClassKey {
-    fn resolve<'a>(&self, world: &'a ee_sim::World) -> Option<&'a ee_sim::world::UnitClass> {
-        match *self {
-            Self::Index(index) => world.class(ee_sim::ids::ClassId::new(u16::try_from(index).ok()?)),
-            Self::Handle(handle) => world.unit_classes().by_handle(handle as u64),
-        }
-    }
-}
-
-/// Read the class in the same world that validates its slot or handle.
-/// The projection must not call back into the simulation.
-pub(crate) fn read_class<R>(key: ClassKey, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    crate::sim_world::with_world(|world| key.resolve(world).map(read))
-}
+use ee_sim::units::rec::{with_class_ref, ClassRef};
 
 pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    read_class(ClassKey::Index(k), |class| read(ee_sim::world::ClassView::from_class(class)))
+    with_class_ref(ClassRef::at(k)?, |class| read(ee_sim::world::ClassView::from_class(class)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    read_class(ClassKey::Handle(handle), read)
+    with_class_ref(handle as u64, read)
 }
 
 #[test]
@@ -273,11 +255,11 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     let mut world = ee_sim::World::new();
     let id = ee_sim::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
-    assert_eq!(ClassKey::Index(1).resolve(&world).unwrap().as_handle(), handle);
-    assert!(ClassKey::Index(65537).resolve(&world).is_none());
-    assert!(ClassKey::Handle(handle as P).resolve(&ee_sim::World::new()).is_none());
+    assert_eq!(ClassRef::at(1).unwrap().resolve(&world).unwrap().as_handle(), handle);
+    assert!(ClassRef::at(65537).is_none());
+    assert!(ClassRef::Handle(handle).resolve(&ee_sim::World::new()).is_none());
     world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
-    assert!(ClassKey::Handle(handle as P).resolve(&world).is_none());
+    assert!(ClassRef::Handle(handle).resolve(&world).is_none());
 }
 
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
@@ -333,11 +315,6 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     un_rts_mut(u)
 }
 
-/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
-pub fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
-    crate::sim_world::with_world(|w| f(w.units()))
-}
-
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
 pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_sim::ids::UnitId> {
     (handle != 0).then(|| units.id_of_handle(handle)).flatten()
@@ -345,7 +322,7 @@ pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
-    (handle != 0).then(|| with_units(|units| unit_id_in(units, handle))).flatten()
+    read_unit(UnitKey::Handle(handle as P), |world, unit| world.units().id_of_handle(unit.as_handle()))
 }
 
 /// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
@@ -392,7 +369,7 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
     let Some(id) = id else {
         return 0;
     };
-    with_units(|units| units.handle_of(id).unwrap_or(0) as P)
+    read_unit(UnitKey::Id(id), |_, unit| Some(unit.as_handle() as P)).unwrap_or(0)
 }
 
 /// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
@@ -542,16 +519,16 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    with_units(|units| {
-        let gid = unit_id_in(units, gate as u64).expect("live gate");
-        let g = units.get(gid).expect("live gate");
-        let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
-        previous.is_some()
-            && match next {
-                None => true,
-                Some(nid) => units.get(nid).expect("live gate next").complex.mNextPart.is_none(),
-            }
+    read_unit(UnitKey::Handle(gate), |world, gate| {
+        let part = &gate.complex;
+        Some(
+            part.mPreviousPart.is_some()
+                && part
+                    .mNextPart
+                    .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none()),
+        )
     })
+    .expect("live gate")
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -591,8 +568,8 @@ pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
 
 /// The `EEGhostUnit` an integer handle names (its [`ee_sim::ids::GhostId`]'s `to_raw`), read by value (None when
 /// it is gone).
-pub fn ghost(g: u64) -> Option<ee_sim::units::obj_fields::GhostObj> {
-    ee_sim::units::obj_fields::with_ghost(g, |o| *o)
+pub fn ghost(g: u64) -> Option<ee_sim::units::obj_fields::GhostSnapshot> {
+    ee_sim::units::obj_fields::GhostKey::Handle(g).snapshot()
 }
 
 /// An `EETown`'s record (`EeTownFields`).
@@ -762,7 +739,7 @@ pub mod dop {
     use ee_sim::units::obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields};
 
     fn read<R>(d: DoppelgangerId, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
-        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), f)
+        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |view| f(view.object))
     }
 
     fn fields<R: Default>(d: DoppelgangerId, f: impl FnOnce(&EeUnitsDopFields) -> R) -> R {
@@ -782,11 +759,6 @@ pub mod dop {
     /// `mPlayer` (the viewing player)
     pub fn viewer(d: DoppelgangerId) -> P {
         fields(d, |f| f.mPlayer.raw())
-    }
-
-    /// `mTile`
-    pub fn tile(d: DoppelgangerId) -> P {
-        ee_sim::units::obj_fields::doppelganger_tile(d) as P
     }
 
     /// `IsComplex()`
@@ -824,11 +796,6 @@ pub mod dop {
         if let Some(c) = complex(d) {
             *out = c.mTransformation;
         }
-    }
-
-    /// `GetIsValid()`: the unit's `mIsValid`
-    pub fn is_valid(d: DoppelgangerId) -> bool {
-        super::with_unit(unit(d), |u| u.rts.mIsValid)
     }
 
     /// `GetPlayer()`: the unit's owner

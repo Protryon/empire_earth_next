@@ -564,29 +564,35 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 
 /// Placement reads the player's upgrade for the class's actual unit type.
 /// Missing classes fall back to sound slot zero but never supply a scale.
-#[derive(Default)]
 pub(super) struct PlacementUpgrade {
-    pub(super) scale: f32,
-    creation_sound: u64,
+    pub(super) origin: Option<[i64; 2]>,
+    creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(player: i64, unit_type: i32) -> Option<PlacementUpgrade> {
+pub(super) fn placement_upgrade(player: i64, unit_type: i32, center: Option<[f32; 2]>) -> PlacementUpgrade {
     crate::world::game_hooks::with_world(|world| {
-        let handle = crate::world::WorldView::from_world(world)?.player(player as usize)?.handle();
+        let view = crate::world::WorldView::from_world(world);
+        let player = view.as_ref().and_then(|w| w.player(player as usize));
         let class = world.unit_classes().at(unit_type as usize);
         let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
-        let upgrade =
-            world.player_by_handle(handle).and_then(|p| p.objects.upgrades.get(slot)).and_then(|&id| world.upgrade(id));
-        Some(upgrade.map_or_else(PlacementUpgrade::default, |u| PlacementUpgrade {
-            scale: if class.is_some() { u.fields.mScale } else { 0.0 },
-            creation_sound: u.links.mCreationSound.raw() as u64,
-        }))
+        let upgrade = player
+            .as_ref()
+            .and_then(|p| world.player_by_handle(p.handle()))
+            .and_then(|p| p.objects.upgrades.get(slot))
+            .and_then(|&id| world.upgrade(id));
+        let origin = center.and_then(|point| {
+            let map = view?.map()?;
+            let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
+            crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
+        });
+        let creation_sound = player.map(|_| upgrade.map_or(0, |u| u.links.mCreationSound.raw() as u64));
+        PlacementUpgrade { origin, creation_sound }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
     fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
-        placement_upgrade(player, unit_type).expect("live player").creation_sound
+        placement_upgrade(player, unit_type, None).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
@@ -1052,16 +1058,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn waypoint_count(&mut self, unit: u64) -> usize {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
-    fn copy_waypoints(&mut self, unit: u64, other: u64) {
-        if unit != other {
-            crate::units::rec::with_units_mut(|units| {
-                let Some(src) = units.get_by_handle(other).and_then(|u| u.waypoints.clone()) else { return };
-                if let Some(dest) = units.get_by_handle_mut(unit) {
-                    dest.waypoints = Some(src);
-                }
-            });
-        }
-    }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackUnit)
     }
@@ -1070,13 +1066,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackGround)
-    }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
-            as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity))
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         goal_cast(state(unit), K::kGoalGather)

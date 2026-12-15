@@ -50,7 +50,7 @@ pub enum CopyStep {
     Angles { turrets: usize },
     Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
     Movement,
-    BuildQueue,
+    WaypointsAndBuildQueue,
     Production,
     Container,
 }
@@ -69,6 +69,13 @@ impl CopyStep {
                 .unwrap_or_default()
         });
         if let Some((dst, src)) = world.units_mut().get2_by_handle_mut(handles) {
+            // A missing source path leaves the destination path intact. The
+            // build queue is replaced unconditionally, even for an empty source.
+            if self == Self::WaypointsAndBuildQueue {
+                if let Some(path) = &src.waypoints {
+                    dst.waypoints = Some(path.clone());
+                }
+            }
             self.apply(&mut dst.complex, &src.complex, limits);
         }
     }
@@ -112,7 +119,7 @@ impl CopyStep {
                 dst.mCommand = src.mCommand;
                 crate::units::unit_bulk::copy_second(dst, src);
             }
-            Self::BuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
+            Self::WaypointsAndBuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
             Self::Production => {
                 crate::units::unit_bulk::copy_third(dst, src);
                 dst.mHomeBase = src.mHomeBase;
@@ -284,8 +291,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         i += 1;
     }
-    s.h.copy_waypoints(s.unit, other);
-    s.h.copy_step(pair, CopyStep::BuildQueue);
+    s.h.copy_step(pair, CopyStep::WaypointsAndBuildQueue);
     let research = s.h.read_peer(s.unit, other, Query::Research);
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them

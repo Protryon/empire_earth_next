@@ -272,18 +272,6 @@ impl ContagionWorld for GameContagion {
     fn random(&mut self) -> f32 {
         super::physics_random()
     }
-    fn distance_squared(&mut self, a: u64, b: u64) -> f32 {
-        use ee_base::math::types::GeTransformation;
-        super::records::with_units(|units| {
-            let at = |handle| {
-                units
-                    .get_by_handle(handle)
-                    .map_or(GeTransformation { m: [[0.; 4]; 4] }, |unit| unit.physical_model.location)
-            };
-            at(a).distance_squared_to(&at(b))
-        })
-    }
-
     fn unit_by_id(&mut self, id: u32) -> u64 {
         super::map::world_unit(i64::from(id)) as u64
     }

@@ -81,13 +81,12 @@ pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
 }
 
-/// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
+/// `mUnitClass->FindAction(key)`
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script =
-        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript.raw() as u64))
-            .flatten()
-            .unwrap_or(0);
-    crate::units::script::ee_units_script_find(script, key)
+    crate::units::host_fwd::with_unit_and_class(unit, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, key))
+    })
+    .unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -168,7 +167,7 @@ fn with_player_objects<R>(
     player: u64,
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
-    crate::units::rec::with_player_ref(player, |p| f(&p.objects))
+    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
@@ -430,7 +429,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_reset(unit);
+        eu_more::Lifecycle::rts_reset(&mut Simple, unit);
     }
     fn generated_count(&mut self, unit: u64) -> usize {
         with_unit(unit, |u| u.complex.mAreaEffects.len()).unwrap_or(0)
@@ -561,7 +560,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         unit_dereference(other);
     }
     fn unit_free_node(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_free_node(unit);
+        eu_more::rts_free_node(&mut Simple, unit);
     }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
@@ -640,16 +639,8 @@ impl Relocation for LiveUnit {
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
         use crate::units::{cu_view, rec};
-        const AIR: u8 = 1;
         let unit = self.0;
-        rec::with_unit_mut(unit, |u| set_moved_coordinates(u, to));
-        if to.0 != crate::units::eu_body::OFF_MAP
-            && rec::with_unit_class(unit, |_, c| {
-                let k = &c.fields;
-                k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.0
-            })
-            .unwrap_or(false)
-        {
+        if crate::units::cu_records::Change::MoveCoordinates(to).commit(unit) {
             crate::units::hidden::ee_units_update_hidden(unit);
         }
         let has_map = rec::with_unit_and_class(unit, |w, _, _| {
@@ -690,14 +681,7 @@ impl Relocation for LiveUnit {
 
 impl LiveUnit {
     pub(super) fn selected(&self) -> bool {
-        let (complex, selected_group) = crate::units::host_fwd::with_world_unit(self.0, |w, u| {
-            let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
-            let group =
-                u.rts.mPlayer.and_then(|pid| w.player(pid)).map_or(null_mut(), |p| p.objects.mSelectedGroup.cast());
-            (complex, group)
-        })
-        .unwrap_or((0, null_mut()));
-        crate::units::group_host::ee_units_group_contains(selected_group, p(complex))
+        crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::cu_view::current_player()

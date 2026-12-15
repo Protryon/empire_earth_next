@@ -278,7 +278,7 @@ pub mod game {
         }) else {
             return;
         };
-        rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if add {
                 p.saved.mPopulationCount += cost;
             } else {

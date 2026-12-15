@@ -571,11 +571,36 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
     false
 }
 
+#[derive(Clone, Copy)]
+struct BuildTarget;
+impl crate::units::cu_records::RecordQuery for BuildTarget {
+    type Value = Option<u64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let id = crate::units::rec::unit_in(world, unit)?.complex.mGoalState?;
+        let goal = world.goals().get(id)?;
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8 {
+            return None;
+        }
+        Some(match &goal.state {
+            crate::world::GoalKind::Build(b) => b.target(),
+            _ => 0,
+        })
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        _: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use crate::units::cu_records::Trace;
+        (read(Trace::GoalIsBuild, 0, 0) != 0).then(|| read(Trace::BuildGoalTarget, 0, 0) as u64)
+    }
+}
+
 /// `OrderRepair(target)`: the citizen's current build target kept first, its goals dropped, idle, `target` first in
 /// its build queue (referenced once).
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if h.goal_is_build(unit) {
-        let current = h.build_goal_target(unit);
+    if let Some(current) = h.read_record(unit, BuildTarget) {
         h.reference_other(unit, current);
         h.write_record(unit, Change::Link(Link::PrependTarget, current));
     }

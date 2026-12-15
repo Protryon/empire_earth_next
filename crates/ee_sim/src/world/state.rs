@@ -92,6 +92,8 @@ pub struct World {
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
+    /// Running town and herd sequences. Reset at game start, not during staged loads.
+    pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
 
@@ -223,6 +225,7 @@ impl Default for World {
             recording: Default::default(),
             ai_session,
             towns: TownTable::default(),
+            area_ids: Default::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
@@ -357,7 +360,7 @@ impl World {
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
-    pub(super) fn upgrade_and_class_table_mut(
+    pub(crate) fn upgrade_and_class_table_mut(
         &mut self,
         handle: u64,
     ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {

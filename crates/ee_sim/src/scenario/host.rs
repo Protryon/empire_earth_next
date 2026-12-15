@@ -262,6 +262,7 @@ impl ScenarioHostTarget<'_> {
 /// The active scenario context, bound to the caller's game implementation.
 #[cfg(not(test))]
 pub struct EeScenarioHost<'a, G> {
+    pub(super) scene: crate::scenario::world_views::ScenarioContext<'a>,
     pub ctx: ScenarioHostTarget<'a>,
     pub(crate) game: std::marker::PhantomData<G>,
 }
@@ -269,7 +270,7 @@ pub struct EeScenarioHost<'a, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
     fn call_read(&mut self, op: ScenarioRead) -> i64 {
-        crate::scenario::entry::read::<G>(&mut self.ctx, op)
+        crate::scenario::entry::read::<G>(self.scene, &mut self.ctx, op)
     }
 }
 
@@ -284,7 +285,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn time_of_day(&mut self) -> f32 {
-        crate::scenario::world_views::scenario_context().time_of_day
+        self.scene.time_of_day()
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
@@ -330,7 +331,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
         use crate::scenario::world_views::{advance_player_cursor, read_world};
         read_world(|world| {
-            let first = crate::world::WorldView::from_world(world)
+            let first = self
+                .scene
+                .view
                 .and_then(|view| view.player(player as usize))
                 .and_then(|owner| owner.first_unit_in(world));
             advance_player_cursor(world, self.ctx.host_mut(), first)
@@ -348,7 +351,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn map_size(&mut self) -> (i32, i32) {
-        crate::units::rec::with_published_map(crate::scenario::world_views::map_size).unwrap_or_default()
+        self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
@@ -387,34 +390,35 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = unit_views::read(&mut |op| self.call_read(op), op) {
             return value;
         }
-        if let Some(value) = world_views::read(op, &mut entry::unit_by_id, &entry::host_object) {
+        if let Some(value) = world_views::read_from(self.scene.view, op, &mut entry::unit_by_id, &entry::host_object) {
             return value;
         }
-        if let Some(value) = read_compose::compose::<G>(op, self.ctx.host().difficulty) {
+        if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
             return value;
         }
-        if let Some(value) = object_reads::compose::<G>(op) {
+        if let Some(value) = object_reads::compose::<G>(self.scene, op) {
             return value;
         }
         self.call_read(op)
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
+        crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(self.scene, kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
-        crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);
+        crate::scenario::entry::object_write::<G>(self.scene, self.ctx.host_mut().object, edit);
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
-        use crate::scenario::world_views::{player_handle, update_player};
+        use crate::scenario::world_views::update_player;
         use crate::units::player_stats::{series, Tribute};
         let slot = i64::from(player);
         match change {
             PlayerChange::SetAttribute(attribute, mode, amount) => {
                 crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
+                    self.scene,
                     self.ctx.host_mut().effect,
                     player,
                     attribute,
@@ -436,17 +440,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 });
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
-                if let Some(handle) = player_handle(slot) {
+                if let Some(handle) = self.scene.player(player as usize) {
                     Tribute { resource, amount }.record(handle, direction != 0);
                 }
             }
             PlayerChange::StatisticAdd(index, value) => {
-                if let Some(handle) = player_handle(slot) {
+                if let Some(handle) = self.scene.player(player as usize) {
                     series(handle, index).raise(value);
                 }
             }
             PlayerChange::StatisticSet(index, value) => {
-                if let Some(handle) = player_handle(slot) {
+                if let Some(handle) = self.scene.player(player as usize) {
                     series(handle, index).set(value);
                 }
             }
@@ -480,7 +484,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             let Some(area) = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize) else {
                 return Vec::new();
             };
-            return entry::ee_scenario_en_area_tiles::<G>(entry::elem_ptr(area))
+            return entry::ee_scenario_en_area_tiles::<G>(self.scene, entry::elem_ptr(area))
                 .into_iter()
                 .map(|[x, y]| (x, y))
                 .collect();
@@ -491,7 +495,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::entry::area_state(index)
     }
     fn area_center(&mut self, index: u32) -> (i32, i32) {
-        crate::scenario::entry::area_center::<G>(index)
+        crate::scenario::entry::area_center::<G>(self.scene, index)
     }
     fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
         crate::scenario::world_views::read_tile(x, y, crate::world::Tile::height)

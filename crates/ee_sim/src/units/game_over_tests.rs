@@ -34,8 +34,8 @@ impl GameOverHost for Mock {
     fn defeat_without_recovery(&mut self) -> bool {
         self.defeat
     }
-    fn standing(&mut self, team: usize) -> Option<(i64, Vec<u64>)> {
-        self.teams.get(team).cloned()
+    fn standings(&mut self) -> Vec<(i64, Vec<u64>)> {
+        self.teams.clone()
     }
     fn sole_team(&mut self) -> Option<Vec<u64>> {
         (self.teams.len() == 1).then(|| self.teams[0].1.clone())

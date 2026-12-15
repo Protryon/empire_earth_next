@@ -526,7 +526,7 @@ pub fn ee_units_goal_queues_tick(unit: u64) {
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
 // DropUnsuitedGoals over its queues and its mGoalState and mActiveGoal)
 
-pub(super) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: u64) -> bool {
+pub(crate) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: u64) -> bool {
     use crate::world::goal::GoalKind;
     goals.get_raw(goal).is_some_and(|record| {
         record.kind == crate::units::location::GOAL_LOCATION

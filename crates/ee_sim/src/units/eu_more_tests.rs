@@ -40,10 +40,12 @@ impl Fixture {
         rec::unit_in(&self.world, u).unwrap()
     }
 }
-impl Lifecycle for Fixture {
+impl UnitRecords for Fixture {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         change(&mut self.world)
     }
+}
+impl Lifecycle for Fixture {
     fn rts_reset(&mut self, u: u64) {
         self.log.push(RtsReset(self.unit(u).rts.mObjectKind.mValue))
     }
@@ -217,9 +219,9 @@ fn the_last_attacker_moves_its_reference() {
 #[test]
 fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
-    construct(&mut h, id, false);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mIsValid = true;
+    let (id, u) = construct(&mut h, unit, false, false);
     h.log.clear();
     clear(&mut h, u);
     assert!(!h.unit(u).rts.mIsValid);
@@ -230,12 +232,10 @@ fn clear_and_last_dereference_in_the_originals_order() {
 #[test]
 fn the_constructors_and_the_destructor_in_the_originals_order() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    let cx = &mut h.world.units_mut().get_mut(id).unwrap().complex;
-    cx.mDisabledReason = 4;
-    cx.mFlightTime = 12;
-    construct(&mut h, id, false);
-    construct(&mut h, id, true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mDisabledReason = 4;
+    unit.complex.mFlightTime = 12;
+    let (id, u) = construct(&mut h, unit, true, false);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
@@ -261,4 +261,51 @@ fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
     let (new_id, _) = units.insert(Box::new(Unit::new(false)), false);
     assert!(unlink_unit(&mut units, id).is_none());
     assert!(units.get(new_id).is_some());
+}
+
+#[test]
+fn rts_link_and_deferred_id_are_retired_together() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    assert!(h.unit(unit).tile_node.is_some());
+    assert_eq!(h.unit(unit).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(release_node(&mut h.world, unit, None), Err(id));
+    let key = 120;
+    let record = h.world.units_mut().get_mut(id).unwrap();
+    record.rts.mUnitID = key;
+    record.rts.mIsValid = false;
+    record.rts.mInUnitStore = true;
+    h.world.unit_ids.register(key, unit as usize);
+    h.world.with_unit_store_ctx(|store, _| {
+        store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
+    });
+    rts_free_node(&mut h, unit);
+    let u = h.unit(unit);
+    assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
+    assert!(!u.rts.mInUnitStore);
+    assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
+    assert_eq!(h.world.unit_ids.resolve(key, false), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, true), unit as usize);
+    rts_free_node(&mut h, unit);
+    assert_eq!(h.world.unit_ids.resolve(key, true), 0);
+    initialize_rts(&mut h.world, unit, false);
+    let u = h.unit(unit);
+    assert!(u.rts.mIsValid && !u.rts.mIsNodeFreed && u.tile_node.is_none());
+    assert_eq!(u.rts.mUnitID, u32::MAX);
+}
+
+#[test]
+fn replacement_after_verification_keeps_its_link() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    assert_eq!(release_node(&mut h.world, unit, None), Err(id));
+    let old = h.world.units_mut().remove(id).unwrap();
+    let (new, handle) = h.world.units_mut().insert(old.unit, false);
+    assert_ne!(new, id);
+    assert_eq!(handle, unit);
+    initialize_rts(&mut h.world, handle, true);
+    assert_eq!(release_node(&mut h.world, unit, Some(id)), Ok(()));
+    assert!(h.unit(handle).rts.mTileNode.is_some());
 }

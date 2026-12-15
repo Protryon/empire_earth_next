@@ -174,9 +174,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     let w = WorldView::fixture(&f.world);
     let state = ScenarioContext::from(w);
-    assert!(state.manager.is_none());
-    assert_eq!(state.time_of_day, w.fields().get().mTimeOfDay);
-    assert_eq!(state.players, 2);
+    assert!(state.manager().is_none());
+    assert_eq!(state.time_of_day(), w.fields().get().mTimeOfDay);
+    assert_eq!(state.players(), 2);
+    assert_eq!(state.player(0), None);
+    assert_eq!(state.player(1), Some(f.player_addr as u64));
+    assert_eq!(state.player(usize::MAX), None);
     assert!(w.player(1).is_some() && w.player(0).is_none());
     let round = crate::scenario::round::EeScenarioRoundHost::<()>::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
@@ -185,13 +188,16 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     );
     assert_eq!(round.world().game_speed(), 1.5);
     assert_eq!(round.world().num_players(), 2);
-    assert_eq!(round.world().in_cinematic(), state.cinematic);
+    assert_eq!(round.world().in_cinematic(), state.cinematic());
     assert_eq!(read_world(|world| object_unit(world, 0)), None);
     assert!(!read_world(|world| object_unit(world, tree as u64)).unwrap().complex);
     assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);
     // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
     let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
+    assert_eq!(read_from(None, ScenarioRead::World, &mut unit, &none), Some(0));
+    assert_eq!(read_from(None, ScenarioRead::PlayerHuman(1), &mut unit, &none), Some(0));
+    assert_eq!(read_from(None, ScenarioRead::NumPlayers, &mut unit, &none), None);
     let mut rd = |op| read_from(world, op, &mut unit, &none);
     crate::app::unit_sets::replace_records(&[
         Default::default(),

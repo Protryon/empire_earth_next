@@ -76,7 +76,7 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
-        .answer(Trace::Read(Query::HasGoalState), 0, 1);
+        .answer(Trace::Read(Query::IdleOffMap), 0, 1);
     take_off_map(&mut h, 1);
     assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts
@@ -166,13 +166,25 @@ fn the_camouflage_clock() {
             .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
-    update_camouflage(&mut h, 1, 5000);
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
     assert!(h.log.contains(&(Trace::SetCamouflageTimer, 0, 77)), "going idle starts the clock");
+    let mut h = base().answer(Trace::CommandType, 0, 5000).answer(Trace::ScriptAction, 0x77, 2001).answer(
+        Trace::CamouflageTiming2,
+        0,
+        42,
+    );
+    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77));
+    assert_eq!(h.count(Trace::ScriptAction), 1);
+    assert_eq!(h.count(Trace::CommandType), 1);
+    assert!(h.log.contains(&(Trace::SetU32C, 0, 42)));
+    let mut h = base();
+    update_camouflage(&mut h, 1, CamouflageCommand::Current);
+    assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
-    update_camouflage(&mut h, 1, 5000);
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
-    update_camouflage(&mut h, 1, 5000);
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
     assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 

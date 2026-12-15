@@ -14,9 +14,6 @@ use crate::units::group_obj::{
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::{UnitView, WorldRead, WorldView};
 
-// the fill's USFL record (TEST ONLY)
-use crate::units::pick_sweep::game::ee_units_fill_capture;
-
 /// The game's world for the groups.
 pub struct GameGroups;
 
@@ -290,7 +287,23 @@ impl GroupHost for GameGroups {
         with_lists(player, |l| l.get_mut(list).push(group))
     }
     fn compute_values(&mut self, group: u64) {
-        crate::units::ag::compute_values(&mut crate::units::ag_host::AgGame, group)
+        let cap = ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
+        )
+        .mFloatValue;
+        let values = self.inspect(|world, _| {
+            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+            crate::units::ag::compute_values(
+                cap,
+                members.iter().map(|&handle| {
+                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                    let Some(stats) = unit.stats() else { return [0.0; 4] };
+                    let f = &stats.upgrade().fields;
+                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+                }),
+            )
+        });
+        go::with_fields_mut(group, |fields| fields.set_values(&values));
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame, goal)
@@ -318,9 +331,7 @@ impl GroupHost for GameGroups {
         })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        let taken = crate::units::ffi::fill_members(ids, slot);
-        ee_units_fill_capture(100, player, ids, slot, &taken);
-        taken
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
     fn clear_area_outlines(&mut self) {
         crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
@@ -429,9 +440,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let picked = crate::units::ffi::select_pick(player, ids);
-        crate::units::pick_sweep::game::ee_units_select_pick_capture(100, player, ids, &picked);
-        picked
+        crate::units::ffi::Selection::Pick(player).collect(ids)
     }
 }
 

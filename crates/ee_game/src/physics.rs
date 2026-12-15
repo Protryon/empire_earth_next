@@ -1582,9 +1582,12 @@ fn swap_unit(old: P, new: P) {
         old as u64,
         new as u64,
     );
-    let [old_id, new_id] = crate::gamecpp::records::with_units(|units| {
-        [old, new].map(|handle| units.get_by_handle(handle as u64).expect("live swap unit").rts.mUnitID as i32)
-    });
+    let (old_id, new_id) =
+        crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(old), |world, before| {
+            let after = world.units().get_by_handle(new as u64)?;
+            Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
+        })
+        .expect("live swap units");
     scenario_replace_unit(old_id, new_id);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
