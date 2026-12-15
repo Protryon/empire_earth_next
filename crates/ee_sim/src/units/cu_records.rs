@@ -5,6 +5,28 @@ use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
 use crate::World;
 
+/// A final release needs the virtual destructor after dropping the arena
+/// borrow. Only surviving units can be inspected immediately.
+#[derive(Debug, PartialEq)]
+pub(super) enum Release<R> {
+    Retained(R),
+    Last { complex: bool },
+}
+
+pub(super) fn release<R>(
+    units: &mut crate::world::unit::Units,
+    id: crate::ids::UnitId,
+    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+) -> Option<Release<R>> {
+    let holders = units.release_holder(id)?;
+    let unit = units.get(id)?;
+    Some(if holders == 0 {
+        Release::Last { complex: unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT }
+    } else {
+        Release::Retained(inspect(units, unit))
+    })
+}
+
 pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
@@ -1915,5 +1937,20 @@ mod tests {
         Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
+    }
+
+    #[test]
+    fn final_or_stale_release_never_projects_a_unit() {
+        use crate::world::unit::Units;
+        let mut units = Units::new();
+        let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
+        units.add_holder(id);
+        assert_eq!(
+            release(&mut units, id, |u, item| (u.holders(id), item.as_handle())),
+            Some(Release::Retained((Some(1), handle)))
+        );
+        assert_eq!(release(&mut units, id, |_, _| panic!("final")), Some(Release::<()>::Last { complex: false }));
+        units.remove(id);
+        assert_eq!(release::<()>(&mut units, id, |_, _| panic!("stale")), None);
     }
 }

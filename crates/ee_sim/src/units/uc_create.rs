@@ -271,12 +271,15 @@ pub fn create_at_point<H: UcHost + ?Sized>(
     heading: f32,
 ) -> u64 {
     let kind = h.class_profile(class);
-    place_unit(h, (class, kind), player, point, [x, y], map, heading)
+    let unit = place_pending_unit(h, (class, kind), player, point, [x, y], map, heading);
+    h.created(class, CreationEvent::Release(unit));
+    unit
 }
 
 /// The caller resolved this class together with its placement profile.
 /// Profile reads following game callbacks still use the current class.
-pub(crate) fn place_unit<H: UcHost + ?Sized>(
+/// The caller must release the creator reference after the pending list takes its holder.
+pub(crate) fn place_pending_unit<H: UcHost + ?Sized>(
     h: &mut H,
     (class, kind): (u64, ClassProfile),
     player: u64,
@@ -317,7 +320,6 @@ pub(crate) fn place_unit<H: UcHost + ?Sized>(
     }
     h.created(class, CreationEvent::Pending { player, unit });
     h.created(class, CreationEvent::Count { unlisted: None });
-    h.created(class, CreationEvent::Release(unit));
     unit
 }
 
