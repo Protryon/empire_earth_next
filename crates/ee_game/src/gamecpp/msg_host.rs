@@ -205,7 +205,7 @@ impl MsgHost for Network {
         )
     }
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(player, group, order, super::unit_ai_host::apply_unit_action)
+        unit_order(player, group, order, super::unit_ai_host::apply_unit_action, super::message::group_marker)
     }
 }
 #[cfg(test)]

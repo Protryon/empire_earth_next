@@ -296,7 +296,7 @@ mod live {
             let state = self.ctx.run_state_mut().expect("effect run");
             clear_group_goal(state);
             state.mGroupGoal = crate::units::goal_calls::explore(true);
-            plan_group(state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
+            plan_group::<G>(state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
         fn set_lock(&mut self, id: u32, locked: bool) {
             write_world(|world| {
@@ -333,7 +333,7 @@ mod live {
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = crate::units::goal_calls::patrol(true, patrol.to_raw(), target);
             clear_group_goal(state);
-            plan_group(state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
+            plan_group::<G>(state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         }
         fn change_behavior(&mut self, id: u32, index: usize) {
             if self.ctx.run_mut().is_none() {

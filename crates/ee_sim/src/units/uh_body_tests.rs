@@ -45,7 +45,6 @@ enum Trace {
     PlayerId,
     SetGoal,
     SetShiftQueued,
-    SplitCasters,
     StartAction,
     StatsCreationSound,
     TechClass,
@@ -547,9 +546,6 @@ impl UnitOrders for Mock {
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
         self.record(Trace::SetGoal, id as u64, goal, 0, 0);
-    }
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32) {
-        self.record(Trace::SplitCasters, group, spell.0, spell.1 as i64, target.into());
     }
     fn is_epoch(&mut self, tech: i64) -> bool {
         self.record(Trace::IsEpoch, 0, 0, tech, 0) != 0

@@ -87,7 +87,6 @@ pub trait UnitOrders {
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32);
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
@@ -360,19 +359,6 @@ pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
 pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i32 {
     h.can_cast_at(unit, class, [x, y], target)
-}
-
-/// `ee_units_host_group_split_calamity_casters`
-pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
-    h: &mut H,
-    group: u64,
-    class: u64,
-    player: u64,
-    technology: i32,
-    target: u32,
-) {
-    let node = h.tech_node(player, i64::from(technology));
-    h.split_casters(group, (class, node), target);
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by

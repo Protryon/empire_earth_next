@@ -118,9 +118,6 @@ pub struct GameHooks {
     pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(WorldFixup),
-    /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
-    /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
-    pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
@@ -153,7 +150,6 @@ pub fn shared() -> Arc<SharedWorld> {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
 }
-
 
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
@@ -394,13 +390,6 @@ pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
 /// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
 pub fn after_load_world(f: AfterLoadWorldFn) {
     WorldFixup::Apply(f).queue();
-}
-
-/// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
-pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
-    if let Some(h) = hooks() {
-        (h.msg_group_command)(group, target, player_id, command, queue);
-    }
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
