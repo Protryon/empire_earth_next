@@ -187,26 +187,21 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn load_for(
-        owner: Option<&dyn GameWorld>,
-        dop: u64,
-        mut file: CppFile,
-        (major, minor): (i64, i64),
-    ) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::for_optional_owner(owner), dop, file.0 as usize as u64);
+    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: CppFile, (major, minor): (i64, i64)) -> i64 {
+        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.0 as usize as u64);
         if result != 0 {
             return result;
         }
         let Some(mut fields) = linked.complex else { return 0 };
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
-        RecordEdit::Model(ModelView::Decoded(fields)).commit_for(owner, dop);
+        RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
         i64::from(status)
     }
 
     #[cfg(not(test))]
     pub(crate) fn load(dop: u64, file: CppFile, major: i64, minor: i64) -> i64 {
-        load_for(None, dop, file, (major, minor))
+        load_in(&crate::astar::world_view::RegisteredWorld, dop, file, (major, minor))
     }
 
     /// The save owns the image fields and graphics library until the tail is written.
@@ -220,8 +215,8 @@ pub(crate) mod game {
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
-        pub fn write(self, mut file: CppFile) -> i64 {
-            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::default(), file.0 as usize as u64) {
+        pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
+            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.0 as usize as u64) {
                 Err(status) => return status,
                 Ok(None) => return 0,
                 Ok(Some(fields)) => fields,
@@ -230,46 +225,48 @@ pub(crate) mod game {
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             i64::from(write_tail(&mut file, &fields, media))
         }
+        pub fn write(self, file: CppFile) -> i64 {
+            self.write_in(&crate::astar::world_view::RegisteredWorld, file)
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
+        if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
+            RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
+        }
     }
 
     #[cfg(not(test))]
     pub fn initialize_copy_for(owner: Option<&dyn GameWorld>, dop: u64, (other, player): (u64, u64)) {
-        if dm_dop::initialize_copy(&mut Game::for_optional_owner(owner), dop, other, player) {
-            RecordEdit::Model(ModelView::Copy(other)).commit_for(owner, dop);
-        }
+        initialize_copy_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), dop, (other, player));
     }
 
     #[cfg(not(test))]
     pub fn initialize_copy(dop: u64, other: u64, player: u64) {
-        initialize_copy_for(None, dop, (other, player));
+        initialize_copy_in(&crate::astar::world_view::RegisteredWorld, dop, (other, player));
     }
 
-    pub(crate) fn initialize_for(
-        owner: Option<&dyn GameWorld>,
+    pub(crate) fn initialize_in(
+        owner: &dyn GameWorld,
         dop: u64,
         ImageSource { unit, player }: ImageSource,
         (view_tile, complex): (u64, u64),
     ) {
-        if !dm_dop::initialize(&mut Game::for_optional_owner(owner), dop, unit, player, view_tile) {
+        if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
             return;
         }
-        let (assets, observation) = (ObserveUnit { unit, complex }).commit_for(owner, dop);
+        let (assets, observation) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
         let graphic = match observation {
             Observed::Complex(model) => model,
             Observed::Simple { model, tile, scale, half } => {
-                let position = tile_center(tile, half, |x, y| match owner {
-                    Some(owner) => owner
+                let position = tile_center(tile, half, |x, y| {
+                    owner
                         .inspect(|w| crate::units::rec::MapSource::terrain(0).select(w).map(|m| m.terrain.mesh_z(x, y)))
-                        .expect("terrain map"),
-                    #[cfg(not(test))]
-                    None => crate::terrain::ground::mesh_z(x, y),
-                    #[cfg(test)]
-                    None => crate::units::rec::MapSource::terrain(0)
-                        .read(|_, m| m.terrain.mesh_z(x, y))
-                        .expect("terrain map"),
+                        .expect("terrain map")
                 });
                 let appearance = Appearance::Simple { scale, position };
-                Observation { unit, model, appearance }.commit_for(owner, dop)
+                Observation { unit, model, appearance }.commit_in(owner, dop)
             }
         };
         if let Some(graphic) = graphic {
@@ -282,7 +279,12 @@ pub(crate) mod game {
 
     #[cfg(not(test))]
     pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
-        initialize_for(None, dop, ImageSource { unit, player }, (view_tile, complex));
+        initialize_in(
+            &crate::astar::world_view::RegisteredWorld,
+            dop,
+            ImageSource { unit, player },
+            (view_tile, complex),
+        );
     }
 }
 

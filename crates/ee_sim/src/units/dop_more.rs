@@ -11,8 +11,8 @@ impl EeUnitsComplexDopFields {
     }
 }
 
-pub(super) fn release_model_for(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+pub(super) fn release_model_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     dop: u64,
     model: GraphicObjectHandle,
     unload: impl FnOnce(GraphicObjectHandle),
@@ -20,12 +20,12 @@ pub(super) fn release_model_for(
     if !model.is_null() {
         unload(model);
     }
-    RecordEdit::Model(ModelView::Unloaded).commit_for(owner, dop);
+    RecordEdit::Model(ModelView::Unloaded).commit_in(owner, dop);
 }
 
 #[cfg(test)]
 pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl FnOnce(GraphicObjectHandle)) {
-    release_model_for(None, dop, model, unload);
+    release_model_in(&crate::astar::world_view::RegisteredWorld, dop, model, unload);
 }
 
 /// Read both serialized links while clearing the saved model index. A failed
@@ -68,8 +68,8 @@ impl RecordUpdate for PlaceModel {
     }
 }
 
-fn restore_model_for(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+fn restore_model_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     dop: u64,
     index: u32,
     repair: impl FnOnce() -> bool,
@@ -81,7 +81,7 @@ fn restore_model_for(
     }
     let model = load(index)?;
     let last = frames(model).wrapping_sub(1);
-    PlaceModel { model, last }.commit_for(owner, dop)
+    PlaceModel { model, last }.commit_in(owner, dop)
 }
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ fn restore_model(
     load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
     frames: impl FnOnce(GraphicObjectHandle) -> u32,
 ) -> Option<(bool, i32, i32)> {
-    restore_model_for(None, dop, index, repair, load, frames)
+    restore_model_in(&crate::astar::world_view::RegisteredWorld, dop, index, repair, load, frames)
 }
 
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
@@ -108,18 +108,18 @@ pub(crate) mod game {
     use super::*;
     use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, upgrade_media};
 
-    pub fn repair_pointers_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    pub fn repair_pointers_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         dop: u64,
         assets: &crate::world::game_hooks::SharedWorld,
     ) {
-        let mut host = Game::for_optional_owner(owner);
-        let saved = TakeImage.commit_for(owner, dop);
+        let mut host = Game::for_owner(owner);
+        let saved = TakeImage.commit_in(owner, dop);
         let Some(index) = saved.model else {
             dm_dop::repair_pointers(&mut host, dop, saved);
             return;
         };
-        let placed = restore_model_for(
+        let placed = restore_model_in(
             owner,
             dop,
             index,
@@ -137,18 +137,35 @@ pub(crate) mod game {
         }
     }
 
+    pub fn repair_pointers_for(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        dop: u64,
+        assets: &crate::world::game_hooks::SharedWorld,
+    ) {
+        repair_pointers_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), dop, assets);
+    }
+
     pub fn repair_pointers(dop: u64, assets: &crate::world::game_hooks::SharedWorld) {
-        repair_pointers_for(None, dop, assets);
+        repair_pointers_in(&crate::astar::world_view::RegisteredWorld, dop, assets);
     }
 
     #[cfg(not(test))]
-    pub(crate) fn finish_load(unit: u64, major: u32, minor: u32) {
+    pub(crate) fn finish_load_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        (major, minor): (u32, u32),
+    ) {
         let edit = RecordEdit::FinishFractions { legacy: major == 0 && minor <= 200 };
-        if let Some(media) = edit.commit(unit) {
+        if let Some(media) = edit.commit_in(owner, unit) {
             host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
             // Unloading media can re-enter. Resolve the new owner and class together.
             host_fwd::unit_media(unit, true, true);
         }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn finish_load(unit: u64, major: u32, minor: u32) {
+        finish_load_in(&crate::astar::world_view::RegisteredWorld, unit, (major, minor));
     }
 }
 #[cfg(test)]
