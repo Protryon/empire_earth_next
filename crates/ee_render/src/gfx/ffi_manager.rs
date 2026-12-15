@@ -33,16 +33,6 @@ pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
 pub(crate) const EFMU: u32 = tag(b"EFMU");
 pub(crate) const EFST: u32 = tag(b"EFST");
 
-/// The capture's calls (`EeGfxManagerWorld::capture`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGfxCaptureOp<'a> {
-    Active,
-    Keeps(u32),
-    Commit(u32, &'a [u8]),
-    Only(&'a [u32]),
-    Exclusive(bool),
-}
-
 /// What the manager asks the C++ besides the effects' world (`EEEffectHost.cpp`).
 pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak)
@@ -51,8 +41,6 @@ pub struct EeGfxManagerWorld {
     pub current: fn() -> *mut EeGfxEffectManager,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: EeGfxGoalHost,
-    /// the capture (`EESimCaptureRecord`)
-    pub capture: fn(op: EeGfxCaptureOp<'_>) -> u32,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
     pub memory_file: fn() -> EeGfxEffectFile,
     pub memory_file_data: fn(context: *mut c_void) -> Vec<u8>,
@@ -586,7 +574,7 @@ pub fn ee_gfx_manager_update(world: &WorldRead, m: *mut EeGfxEffectManager) {
     let token = EffectScope { world, session: &session };
 
     effect_manager::update(&mut Store(m), &mut Objects::of(token, m));
-    capture_manager(m);
+    capture_manager(m, &session.recording);
     capture_states(token, m);
 }
 
@@ -621,15 +609,11 @@ pub fn ee_gfx_manager_elevation_changed(
 
 // ---- TEST ONLY: the captures (tools/sim_capture.py EFMU, EFST)
 
-pub(crate) fn active() -> bool {
-    (mworld().capture)(EeGfxCaptureOp::Active) != 0
-}
-
-/// A record of `tag`: the words, then the bytes.
-pub(crate) fn commit(tag: u32, words: &[u32], bytes: &[u8]) {
+/// Effects write little-endian words followed by the unmodified saved bytes.
+pub(super) fn capture_payload(words: &[u32], bytes: &[u8]) -> Vec<u8> {
     let mut data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     data.extend_from_slice(bytes);
-    (mworld().capture)(EeGfxCaptureOp::Commit(tag, &data));
+    data
 }
 
 /// FNV-1a 64 of `data` from `hash`.
@@ -644,17 +628,17 @@ pub(crate) fn fnv(mut hash: u64, data: &[u8]) -> u64 {
 pub(crate) const FNV_START: u64 = 0xcbf29ce484222325;
 
 /// EFMU: the manager's state after every Update, folded (`ffi_mesh.rs`' capture words).
-fn capture_manager(m: *mut EeGfxEffectManager) {
-    if !active() {
+fn capture_manager(m: *mut EeGfxEffectManager, recording: &ee_sim::app::capture::Recording) {
+    if !recording.active() {
         return;
     }
-    // SAFETY: a live manager
-    let s = unsafe { &(*m).store };
-    let words = crate::gfx::ffi_mesh::capture_words(s, &|e| {
-        let r = record(e);
-        (r.kind as u32, r.handle)
+    let words = inspect(m, |store, _| {
+        crate::gfx::ffi_mesh::capture_words(store, &|e| {
+            let r = record(e);
+            (r.kind as u32, r.handle)
+        })
     });
-    commit(EFMU, &words, &[]);
+    recording.commit(EFMU, &capture_payload(&words, &[]));
 }
 
 /// A memory file's bytes (TEST ONLY).
@@ -667,7 +651,8 @@ pub(crate) fn memory_bytes(f: &EeGfxEffectFile) -> Vec<u8> {
 /// count, the length and an FNV-1a 64.
 fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     let w = mworld();
-    if !active() || (w.capture)(EeGfxCaptureOp::Keeps(EFST)) == 0 {
+    let recording = &token.session.recording;
+    if !recording.active() || !recording.keeps(EFST) {
         return;
     }
     let file = (w.memory_file)();
@@ -693,7 +678,7 @@ fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     (w.memory_file_free)(file.context);
     let hash = fnv(FNV_START, &bytes);
     let words = [crate::gfx::effect_state::random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
-    commit(EFST, &words, &[]);
+    recording.commit(EFST, &capture_payload(&words, &[]));
 }
 
 /// A game action's target marker, resolved against the same manager that will draw it.
