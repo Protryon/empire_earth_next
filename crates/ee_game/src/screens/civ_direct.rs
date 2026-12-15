@@ -502,11 +502,6 @@ fn class_upgrade(player: usize, kind: i64) -> usize {
     ee_sim::units::player_upgrades::at(player as u64, kind as i32 as usize) as usize
 }
 
-/// `gWorld.mPlayers[player]->mUnitClassUpgrades[kind]`.
-pub(crate) fn civh_upgrade(player: i32, kind: i64) -> usize {
-    class_upgrade(player_handle(player as i64), kind)
-}
-
 /// `player->mUnitClassUpgrades[kind]` (the civilization capture's).
 pub(crate) fn civc_class_upgrade(player: usize, kind: i64) -> usize {
     class_upgrade(player, kind)

@@ -4,9 +4,8 @@
 //! `ee_sim::tech::civ_apply`), and `FillCivilizationList` (the premade civilizations' list, one header per era).
 
 use ee_sim::tech::civ_apply::*;
+use ee_sim::units::player_units::Roster;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved};
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::screens::civ_whole::CbHost;
 use crate::screens::game_cpp::Cpp;
@@ -14,26 +13,12 @@ use crate::screens::game_cpp::Cpp;
 /// The records are borrowed only for arithmetic and field copies. Host calls
 /// must happen before or after the operation, never under a world borrow.
 trait Records {
-    fn class(&mut self, handle: usize, read: impl FnOnce(&EeUnitsUnitClassUpgradeFields, &EeUnitsUnitClassFields));
-    fn upgrade(&mut self, handle: usize, write: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields));
     fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields));
 }
 
 pub(super) struct WorldRecords;
 
 impl Records for WorldRecords {
-    fn class(&mut self, handle: usize, read: impl FnOnce(&EeUnitsUnitClassUpgradeFields, &EeUnitsUnitClassFields)) {
-        ee_sim::world::unit_class_upgrade::with_upgrade(handle as u64, |upgrade, world| {
-            if let Some(class) = upgrade.class_id().and_then(|id| world.class(id)) {
-                read(&upgrade.fields, &class.fields);
-            }
-        });
-    }
-
-    fn upgrade(&mut self, handle: usize, write: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields)) {
-        ee_sim::world::unit_class_upgrade::with_upgrade_mut(handle as u64, |u, _| write(&mut u.fields));
-    }
-
     fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {
         ee_sim::world::player_fields::with_player_fields_mut(handle as u64, visit);
     }
@@ -50,68 +35,10 @@ impl<'a, C: Cpp + ?Sized> Host<'a, C> {
 }
 impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
-        if !self.c.civh_class_listed(unit) {
-            return None;
-        }
-        let u = self.c.civh_upgrade(player, unit);
-        if u == 0 {
-            return None;
-        }
-        let mut result = None;
-        self.records.class(u, |up, cl| {
-            let s = result.insert(EeTechCivStats::default());
-            s.up_attack = up.mAttack;
-            s.up_reload_time = up.mReloadTime as i64;
-            s.up_range = up.mRange;
-            s.up_line_of_sight = up.mLineOfSight;
-            s.up_max_velocity = up.mMaxVelocity;
-            s.up_flight_time = up.mFlightTime as i64;
-            s.up_area_effect = up.mAreaEffect;
-            s.up_build_time_scale = up.mBuildTimeScale;
-            s.up_repair_rate = up.mRepairRate as i64;
-            s.up_area_effect_scale = up.mAreaEffectScale;
-            s.up_cost_scale = up.mCostScale;
-            s.class_attack = cl.mAttack as i64;
-            s.class_reload_time = cl.mReloadTime as i64;
-            s.class_range = cl.mRange;
-            s.class_line_of_sight = cl.mLineOfSight;
-            s.class_max_velocity = cl.mMaxVelocity;
-            s.class_flight_time = cl.mFlightTime as i64;
-            s.class_area_effect = cl.mAreaEffect;
-            s.class_repair_rate = cl.mRepairRate as i64;
-            s.class_area_effect_scale = cl.mAreaEffectScale;
-            s.class_category = cl.mCategory as i32 as i64;
-            for i in 0..6 {
-                s.up_armor[i] = up.mArmor[i];
-                s.class_armor[i] = cl.mArmor[i] as i64;
-            }
-            for i in 0..7 {
-                s.up_gather_times[i] = up.mGatherTimes[i] as i64;
-                s.class_gather_times[i] = cl.mGatherTimes[i] as i64;
-            }
-        });
-        result
+        EeTechCivStats::for_player(Roster::Slot(player as usize), unit)
     }
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
-        let u = self.c.civh_upgrade(player, unit);
-        match stat {
-            UpgradeChange::Range(v) => self.c.civh_put_range(u, v),
-            UpgradeChange::Speed(v) => self.c.civh_put_max_velocity(u, v),
-            change => self.records.upgrade(u, |up| match change {
-                UpgradeChange::Attack(v) => up.mAttack = v,
-                UpgradeChange::ReloadTime(v) => up.mReloadTime = v as i32,
-                UpgradeChange::Armor(v) => up.mArmor = v,
-                UpgradeChange::LineOfSight(v) => up.mLineOfSight = v,
-                UpgradeChange::FlightTime(v) => up.mFlightTime = v as i32,
-                UpgradeChange::AreaEffect(v) => up.mAreaEffect = v,
-                UpgradeChange::GatherTimes(v) => up.mGatherTimes = v.map(|x| x as i32),
-                UpgradeChange::BuildTime(v) => up.mBuildTimeScale = v,
-                UpgradeChange::RepairRate(v) => up.mRepairRate = v as i32,
-                UpgradeChange::AreaEffectScale(v) => up.mAreaEffectScale = v,
-                UpgradeChange::Cost(v) => up.mCostScale = v,
-                UpgradeChange::Range(_) | UpgradeChange::Speed(_) => unreachable!(),
-            }),
-        }
+        stat.write(Roster::Slot(player as usize), unit);
     }
     fn variant_factor(&mut self, unit: i64) -> f32 {
         self.c.civh_variant_factor(unit)
@@ -247,60 +174,15 @@ mod tests {
 
     #[derive(Default)]
     struct TestRecords {
-        up: EeUnitsUnitClassUpgradeFields,
-        class: EeUnitsUnitClassFields,
         saved: EeUnitsPlayerSaved,
         fields: EeUnitsPlayerFields,
     }
 
     impl Records for TestRecords {
-        fn class(&mut self, handle: usize, read: impl FnOnce(&EeUnitsUnitClassUpgradeFields, &EeUnitsUnitClassFields)) {
-            assert_eq!(handle, 100);
-            read(&self.up, &self.class);
-        }
-        fn upgrade(&mut self, handle: usize, write: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields)) {
-            assert_eq!(handle, 100);
-            write(&mut self.up);
-        }
         fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {
             assert_eq!(handle, 9);
             visit(&mut self.saved, &mut self.fields);
         }
-    }
-
-    #[test]
-    fn a_class_without_an_upgrade_answers_nothing() {
-        let mut fake = Fake::default();
-        fake.answer("civh_class_listed", &[1]);
-        assert_eq!(Host::new(&mut fake).class_stats(2, 7), None);
-        assert_eq!(fake.calls(), "civh_class_listed(7)\ncivh_upgrade(2, 7)");
-    }
-
-    #[test]
-    fn a_class_reads_the_upgrade_and_its_class() {
-        let mut up = EeUnitsUnitClassUpgradeFields::default();
-        let mut cl = EeUnitsUnitClassFields::default();
-        (up.mAttack, up.mArmor[2], cl.mCategory, cl.mGatherTimes[1]) = (3.0, 4.0, 5, 9);
-        let mut fake = Fake::default();
-        fake.answer("civh_class_listed", &[1]).answer("civh_upgrade", &[100]);
-        let records = TestRecords { up, class: cl, ..Default::default() };
-        let stats = Host { c: &mut fake, records }.class_stats(2, 7).unwrap();
-        assert_eq!((stats.up_attack, stats.class_category), (3.0, 5));
-        assert_eq!((stats.up_armor[2], stats.class_gather_times[1]), (4.0, 9));
-        assert_eq!(fake.calls(), "civh_class_listed(7)\ncivh_upgrade(2, 7)");
-    }
-
-    #[test]
-    fn a_put_writes_its_stat_only() {
-        let mut records = TestRecords::default();
-        let mut fake = Fake::default();
-        fake.answer("civh_upgrade", &[100]);
-        records.up.mAttack = 7.;
-        let mut h = Host { c: &mut fake, records };
-        h.write_stat(2, 7, UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
-        assert_eq!((h.records.up.mGatherTimes[6], h.records.up.mGatherTimes[5]), (12, 0));
-        assert_eq!(h.records.up.mAttack, 7.);
-        assert_eq!(fake.calls(), "civh_upgrade(2, 7)");
     }
 
     #[test]

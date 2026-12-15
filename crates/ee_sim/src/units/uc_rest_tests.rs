@@ -471,11 +471,11 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         (w.register_unplaced_player(p), handle, fields)
     });
     let mut h = Mock::default();
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, _| {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let u = world.upgrade_mut(upgrade).unwrap();
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
-    })
-    .unwrap();
+    });
     let mut cursor = UpgradeCursor::default();
     let (before, after) = refresh_upgrade(&mut h, player, &mut cursor).unwrap();
     assert_eq!(before.hit_points, 42);

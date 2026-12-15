@@ -1835,9 +1835,6 @@ shims! {
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
     fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
-    fn civh_upgrade(player: i32, kind: i64) -> usize = civ_direct::civh_upgrade;
-    fn civh_put_range(up: usize, v: f32) = civ_direct2::civh_put_range;
-    fn civh_put_max_velocity(up: usize, v: f32) = civ_direct2::civh_put_max_velocity;
     fn civh_variant_factor(kind: i64) -> f32 = civ_direct2::civh_variant_factor;
     fn civh_hit_points(player: i32, kind: i64, factor: f32) = civ_direct2::civh_hit_points;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;

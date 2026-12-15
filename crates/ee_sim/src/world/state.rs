@@ -341,10 +341,7 @@ impl World {
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
-    pub(crate) fn upgrade_and_class_table_mut(
-        &mut self,
-        handle: u64,
-    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
+    pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
         self.upgrades.get_mut(&handle).map(|u| (u.as_mut(), &self.unit_classes))
     }
 
