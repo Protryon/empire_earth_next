@@ -17,7 +17,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_manager::{self, EeGfxEffectEntry, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectPtr};
-use crate::gfx::effect_reads::GraphicEffect;
+use crate::gfx::effect_reads::{EffectUnit, GraphicEffect};
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
 use crate::gfx::effect_store::{self, EffectStore};
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
@@ -399,8 +399,9 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
         ) {
         (effect_manager::plan(args.entry, kind, detail_ok, false, false), Geometry::Direct)
     } else {
-        ee_sim::world::game_hooks::with_world(|world| {
-            let from = UnitView::from_world_handle(world, args.unit);
+        EffectUnit { handle: args.unit, id: None }.with_views(|views| {
+            let world = views.world;
+            let from = views.source();
             let to = UnitView::from_world_handle(world, args.to_unit);
             let plan = effect_manager::plan(
                 args.entry,

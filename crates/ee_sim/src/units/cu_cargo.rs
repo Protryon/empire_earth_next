@@ -450,8 +450,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
         h.cargo_unloaded(unit, cargo);
         h.set_unit_transformation(unit, cargo, location);
         if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-            let continent = h.land_continent(cargo);
-            h.edit_unit(cargo, crate::units::uc_body::UnitEdit::Planet(continent));
+            h.set_land_planet(cargo);
             if !h.is_air_base(unit) {
                 // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                 let mut t = *location;

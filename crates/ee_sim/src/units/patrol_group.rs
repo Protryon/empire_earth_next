@@ -16,8 +16,6 @@ fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R
     crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
-/// Resolve inputs (notably a path point's group) against the same unit
-/// generation in which the arena edit will be made.
 fn with_patrol_groups_mut<T, R>(
     select: impl FnOnce(&crate::World) -> T,
     f: impl FnOnce(&mut PatrolGroups, T) -> R,
@@ -101,12 +99,15 @@ fn current_id() -> u32 {
 
 /// `~EEPPatrolGroup` (0x1606cc): every point is detached and killed, the list emptied.
 pub fn destroy(group: u64, host: &mut dyn PatrolGroupHost) {
-    let points = host.points(group);
+    detach_points(host.points(group), host);
+    host.set_points(group, &[]);
+}
+
+fn detach_points(points: Vec<u64>, host: &mut dyn PatrolGroupHost) {
     for unit in points {
         host.set_patrol_group(unit, 0);
         host.kill_unit(unit, false);
     }
-    host.set_points(group, &[]);
 }
 
 /// `AddPoint` (0x160727): a point at the end at the tile's height; a point on the first point's tile closes the loop
@@ -509,21 +510,40 @@ impl PatrolGroups {
     }
 }
 
-fn by_handle(group: u64) -> impl FnOnce(&crate::World) -> Option<PatrolGroupId> {
-    let id = PatrolGroupId::from_raw(group).expect("live patrol group handle");
-    move |_| Some(id)
+/// The record can stay visible while an external callback is clearing
+/// its points. Empty groups can be retired immediately in the initial edit.
+struct RouteEdit<'a> {
+    route: &'a mut EeUnitsPatrolGroup,
+    counter: &'a mut u32,
+    retire: bool,
 }
 
-/// Resolve the group and edit it before any callback can release the handle.
-/// A town with no matching path point selects no group.
-fn with_group<R>(
+fn with_group<R>(group: u64, edit: impl FnOnce(&mut RouteEdit<'_>) -> R) -> R {
+    edit_route(|_| PatrolGroupId::from_raw(group), |_, entry| edit(entry)).expect("live patrol group handle")
+}
+
+/// Resolve and edit before any callback can release the selected route.
+fn edit_route<R>(
     select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
-    f: impl FnOnce(PatrolGroupId, &mut EeUnitsPatrolGroup, &mut u32) -> R,
+    edit: impl FnOnce(PatrolGroupId, &mut RouteEdit<'_>) -> R,
 ) -> Option<R> {
     with_patrol_groups_mut(select, |pg, id| {
         let id = id?;
-        let record = pg.arena.get_mut(id).expect("live patrol group handle");
-        Some(f(id, record, &mut pg.next_id))
+        let route = pg.arena.get_mut(id).expect("live patrol group handle");
+        let mut entry = RouteEdit { route, counter: &mut pg.next_id, retire: false };
+        let result = edit(id, &mut entry);
+        if entry.retire {
+            pg.remove_raw(id.to_raw());
+        }
+        Some(result)
+    })
+}
+
+/// Retain the first matching patrol before releasing its world.
+pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
+    edit_route(select, |id, entry| {
+        entry.route.retain();
+        id
     })
 }
 
@@ -533,7 +553,7 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 #[cfg(test)]
-pub fn new_group() -> u64 {
+fn new_group() -> u64 {
     with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
 }
 
@@ -568,31 +588,29 @@ pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
 
 /// `Reference()`
 pub fn reference(group: u64) {
-    reference_matching(by_handle(group));
-}
-
-/// Retain the first matching patrol before releasing its world.
-pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
-    with_group(select, |id, g, _| {
-        g.retain();
-        id
-    })
+    with_group(group, |entry| entry.route.retain());
 }
 
 /// `Dereference()`: at 0 the destructor's body (`~EEPPatrolGroup`), then the object freed; true when freed. A
 /// reference given back while the body runs (a point's `SetPatrolGroup(NULL)`) wraps the count past 0, as the
 /// original's `unsigned long` did, and frees nothing.
 pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
-    let left = with_group(by_handle(group), |_, g, _| {
+    let points = with_group(group, |entry| {
+        let g = &mut entry.route;
         g.refs = g.refs.wrapping_sub(1);
-        g.refs
-    })
-    .expect("selected by handle");
-    if left != 0 {
-        return false;
+        if g.refs != 0 {
+            return None;
+        }
+        entry.retire = g.points.is_empty();
+        Some(g.points.clone())
+    });
+    let Some(points) = points else { return false };
+    if !points.is_empty() {
+        // Use a snapshot as SetPatrolGroup and Kill may re-enter the group.
+        // The original list stays readable until the final callback returns.
+        detach_points(points, host);
+        with_group(group, |entry| entry.retire = true);
     }
-    destroy(group, host);
-    with_patrol_groups_mut(|_| group, |pg, handle| pg.remove_raw(handle));
     true
 }
 
@@ -679,15 +697,15 @@ pub fn group_points(group: u64) -> Vec<u64> {
     try_group(group, |g, _| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
-    with_group(by_handle(group), |_, g, _| g.points = points.to_vec());
+    with_group(group, |entry| entry.route.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
     try_group(group, |g, _| g.fields).unwrap_or_default()
 }
 fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
-    with_group(by_handle(group), |_, g, next_id| {
-        *next_id = (*next_id).max(next_id_floor);
-        g.fields = fields;
+    with_group(group, |entry| {
+        *entry.counter = (*entry.counter).max(next_id_floor);
+        entry.route.fields = fields;
     });
 }
 
@@ -733,7 +751,7 @@ impl PatrolGroupHost for Ffi {
         group_fields(group)
     }
     fn make_loop(&mut self, group: u64) {
-        with_group(by_handle(group), |_, g, _| g.fields.is_loop = true);
+        with_group(group, |entry| entry.route.fields.is_loop = true);
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
         load_group_fields(group, fields, next_id_floor);

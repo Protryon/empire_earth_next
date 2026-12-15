@@ -56,7 +56,7 @@ pub(crate) mod game {
     use super::super::town::{EeTownFields, EeTownUnit, Point};
     use super::*;
     use crate::cp::read_unit;
-    use crate::units::patrol_group::{game_dereference_matching, game_set_points, reference, TownPatrol};
+    use crate::units::patrol_group::{game_dereference, game_set_points, reference_matching, TownPatrol};
     use crate::units::player_native::PlayerMutation;
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).

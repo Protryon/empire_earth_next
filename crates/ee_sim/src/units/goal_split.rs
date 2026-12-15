@@ -416,7 +416,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             op0(h, GoalOp::ActionChanged, a, 0);
             1
         }
-        GoalOp::FindGhost => op0(h, if b != 0 { GoalOp::FindLoadedGhost } else { GoalOp::FindLoadedGhostUnit }, a, 0),
         // the gathering's (world.rs)
         GoalOp::TakeOne => {
             op0(h, GoalOp::DepleteOne, a, 0);

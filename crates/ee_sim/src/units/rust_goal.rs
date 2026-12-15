@@ -248,7 +248,9 @@ pub enum GoalOp {
     Hunt,
     SetGathered,
     LastWaypoint,
-    FindGhost,
+    RestoreTarget {
+        complex: bool,
+    },
     LineToUnitBlocked,
     Accessible,
     /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
@@ -432,10 +434,6 @@ pub enum GoalOp {
     FindAction,
     /// `a->SetGoal(EEUGRust::NewAttackUnit(a, b, i[0] != 0, false), 1, 0)`
     SetAttackGoal,
-    /// `EEFindLoadedGhost(a)`
-    FindLoadedGhost,
-    /// `EEFindLoadedGhostUnit(a)`
-    FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
@@ -1903,8 +1901,8 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply(goal);
     }
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
+        self.op(GoalOp::RestoreTarget { complex }, u64::from(id), 0) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it

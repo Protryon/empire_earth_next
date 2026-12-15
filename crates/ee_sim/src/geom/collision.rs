@@ -593,7 +593,7 @@ mod tests {
     fn insert_or_replace_preserves_live_id_and_world_clear_retains_entries() {
         let mut world = crate::World::new();
         let m1 = unit_cube_model(false, vec![]);
-        let id = world.collision_mut().insert_or_replace(CollisionModelId::NULL, m1);
+        let id = world.collision().insert_or_replace(CollisionModelId::NULL, m1);
         assert!(world.collision().contains(id));
 
         // Re-running store_loaded updates the live slot in place so existing unit handles stay valid.
@@ -610,8 +610,8 @@ mod tests {
         assert_eq!(world.collision().len(), 1);
 
         // Removing frees the entry; a subsequent insert_or_replace with the stale id allocates a fresh generation.
-        assert!(world.collision_mut().remove(id).is_some());
-        let id_fresh = world.collision_mut().insert_or_replace(id, unit_cube_model(false, vec![]));
+        assert!(world.collision().remove(id).is_some());
+        let id_fresh = world.collision().insert_or_replace(id, unit_cube_model(false, vec![]));
         assert_ne!(id_fresh, id);
         assert!(world.collision().contains(id_fresh));
     }
