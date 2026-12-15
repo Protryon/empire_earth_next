@@ -407,7 +407,7 @@ mod tests {
     fn the_ghosts_keep_their_order_and_pop_from_the_back() {
         let preview = GhostPreview::default();
         let (a, b) = (GhostId::from_parts(0, 1), GhostId::from_parts(1, 1));
-        assert_eq!(ee_app_ghost_count(), 0);
+        assert_eq!(count(), 0);
         let mut w = crate::World::new();
         assert!(pop_in(&mut w).is_none());
         with_ghost_mut(GhostEdit::Publish(a.to_raw()), |_| ());
