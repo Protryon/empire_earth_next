@@ -15,9 +15,10 @@
 //! EEPhysicsSweep.cpp's) makes the groups and the goals and answers the members' calls, one call each; the spreads,
 //! keeps and reserved tests are the group's Rust bodies (ag_host.rs).
 
-use crate::app::capture_record;
+use crate::app::{capture::Recording, capture_record};
 #[cfg(not(test))]
 use crate::units::ag_host;
+use std::sync::Arc;
 
 /// The group bodies the sweep calls (ag_host.rs; a unit test reaches none of them).
 #[cfg(test)]
@@ -79,6 +80,7 @@ const TYPE_NAVY_YARD: u64 = 0x41;
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
 struct Sweep<'h, G> {
+    owner: &'h Arc<Recording>,
     markers: super::ag::MarkerSender,
     groups: &'h G,
     h: &'h mut dyn ActiveGroups,
@@ -115,7 +117,7 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]]) {
         let case = self.case;
         self.case += 1;
-        let mut r = capture_record::Record::new(TAG);
+        let mut r = capture_record::Record::for_recording(TAG, self.owner.clone());
         r.i32(case as i32);
         let random = self.groups.inspect(|world, _| {
             record_group(&mut r, world, self.player, g, probes);
@@ -183,6 +185,7 @@ fn roster(world: &crate::World, index: usize) -> Option<Roster> {
 
 /// Exercise the group commands without retaining a world borrow across any order.
 pub fn sweep(
+    owner: &Arc<Recording>,
     markers: super::ag::MarkerSender,
     groups: &impl crate::units::group_obj::GroupHost,
     h: &mut dyn ActiveGroups,
@@ -215,7 +218,7 @@ pub fn sweep(
             let resource = if resources.is_empty() { 0 } else { resources[p % resources.len()] };
             let storage = buildings.first().copied().unwrap_or(mobile[0]);
             let (tx, ty) = view(target).tile_xy();
-            let mut s = Sweep { markers, groups, h: &mut *h, player, case: 0 };
+            let mut s = Sweep { owner, markers, groups, h: &mut *h, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
@@ -414,18 +417,15 @@ fn queue_goals(_unit: u64, _index: usize) -> Vec<u64> {
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
 /// records while it runs, and alone.
 #[cfg(not(test))]
-pub fn ee_units_ag_sweep(markers: super::ag::MarkerSender) {
-    if !capture_record::active() {
+pub fn ee_units_ag_sweep(markers: super::ag::MarkerSender, owner: &Arc<Recording>) {
+    if !owner.active() {
         return;
     }
-    let tag = TAG;
-    // SAFETY: one tag
-    crate::app::capture::ee_app_capture_only(&[tag]);
-    crate::app::capture::ee_app_capture_exclusive(true);
-    sweep(markers, &crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
-    crate::app::capture::ee_app_capture_exclusive(false);
-    // SAFETY: no tag
-    crate::app::capture::ee_app_capture_only(&[]);
+    owner.only(&[TAG]);
+    owner.exclusive(true);
+    sweep(owner, markers, &crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
+    owner.exclusive(false);
+    owner.only(&[]);
 }
 
 #[cfg(test)]
