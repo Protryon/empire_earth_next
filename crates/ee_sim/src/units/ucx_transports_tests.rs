@@ -25,9 +25,6 @@ impl UcxRust for Mock {
         *out = [4.0, 5.0, 1.0];
         true
     }
-    fn passengers(&mut self, unit: u64) -> (u64, Vec<u64>) {
-        (self.complex_handle(unit), self.transport.passengers.clone())
-    }
     fn unload_now(&mut self, unit: u64, cargo: u64) {
         self.transport.passengers.clear();
         self.transport.released.push((unit, cargo));
@@ -98,11 +95,24 @@ fn siege_towers_unload_with_the_tower_flag() {
 
 #[test]
 fn a_badly_hurt_transport_unloads_everyone() {
-    let mut h = Mock::default().with_complex(9);
-    h.transport.passengers = vec![11, 0, 13];
-    badly_hurt(&mut h, 2);
-    assert_eq!(h.complex_reads, [2]);
-    assert_eq!(h.transport.released, [(9, 11), (9, 13)]);
+    use crate::world::{Unit, UnitClass, World};
+    let mut world = World::new();
+    let (first, a) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (last, b) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.complex.mCargo = vec![Some(first), None, Some(last)];
+    let (id, transport) = world.units_mut().insert(carrier, false);
+    let mut piece = Unit::new(false);
+    piece.unit.mComplexUnit = Some(id);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0x10;
+    let unload = UnloadPassengers::read(&world, &piece, Some(&class)).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mCargo.clear();
+    let mut h = Mock::default();
+    unload.run(&mut h);
+    assert_eq!(h.transport.released, [(transport, a), (transport, b)]);
+    world.units_mut().remove(id);
+    assert!(UnloadPassengers::read(&world, &piece, Some(&class)).is_none());
 }
 
 #[test]
