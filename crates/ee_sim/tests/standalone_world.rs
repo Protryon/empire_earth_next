@@ -230,7 +230,15 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             pl.objects.mTechnologies = Some(tree);
             let pl_handle = pl.as_handle();
             w.set_player(pid, pl);
-            let (_, unit_handle) = w.units_mut().insert(Box::new(ee_sim::world::Unit::new(true)), true);
+            let mut u = Box::new(ee_sim::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mPlayer = Some(pid);
+            u.unit.mHitPoints = 100;
+            u.unit.mUnitClass = Some(ClassId::new(1));
+            u.complex.mIsCommandable = true;
+            u.physical_model.location.m[0][3] = unit_type as f32;
+            let (uid, unit_handle) = w.units_mut().insert(u, true);
+            w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
             ee_sim::astar::world_view::install_manager(w, |mut rec| {
                 rec.width = 4;
                 rec.height = 4;
@@ -250,26 +258,22 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a = first.update(|w| {
-        let g = ee_sim::world::group::Group {
-            kind: GroupKind::Active,
-            player: player_a,
-            references: 1,
-            ..Default::default()
-        };
-        w.groups_mut().alloc(g).to_raw()
-    });
-    let group_b = second.update(|w| {
-        let g = ee_sim::world::group::Group {
-            kind: GroupKind::Active,
-            player: player_b,
-            references: 1,
-            ..Default::default()
-        };
-        w.groups_mut().alloc(g).to_raw()
-    });
+    let group_a = group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0) as u64;
+    let group_b = group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0) as u64;
     assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
     assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    group_obj::add(&mut groups_a, group_a as _, unit_a);
+    group_obj::add(&mut groups_b, group_b as _, unit_b);
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 1);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 1);
+    group_obj::clear(&mut groups_a, group_a as _);
+    group_obj::clear(&mut groups_b, group_b as _);
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    assert_eq!(ee_sim::units::unit_geom::position_of_for(&first, unit_a), [111.0, 0.0, 0.0]);
+    assert_eq!(ee_sim::units::unit_geom::position_of_for(&second, unit_b), [222.0, 0.0, 0.0]);
+    assert!(ee_sim::units::rec::with_unit_in(&first, unit_a, |u| u.as_handle() == unit_a).unwrap_or(false));
+    assert!(ee_sim::units::rec::with_unit_in(&first, unit_b, |_| ()).is_none());
     assert_eq!(groups_a.path_area_at(0, 0), 0);
     assert_eq!(groups_b.path_area_at(0, 0), 0);
     assert_eq!(groups_a.continent_at(0, 0), 0);

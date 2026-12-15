@@ -282,6 +282,7 @@ mod access_tests {
             world.install_player_from_handle(slot, player_handle);
 
             let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.rts.mTileX = tile_x;
             let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
             (world, player_handle, unit_id, unit_handle)

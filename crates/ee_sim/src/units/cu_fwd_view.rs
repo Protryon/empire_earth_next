@@ -697,15 +697,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn death_effects(&mut self) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        if let Some((provider, effect)) = self
-            .owner
-            .inspect(|w| {
-                let (_, c) = rec::unit_and_class_in(w, unit)?;
-                let effect = c?.links.mDeathEffect;
-                (!effect.is_null()).then_some((w.shared.effects, effect))
-            })
-            .flatten()
-        {
+        if let Some((provider, effect)) = self.owner.inspect(|w| {
+            let (_, c) = rec::unit_and_class_in(w, unit)?;
+            let effect = c?.links.mDeathEffect;
+            (!effect.is_null()).then_some((w.shared.effects, effect))
+        }) {
             crate::units::host_fwd::create_unit_effect(provider, unit, effect.raw() as u64, false);
         }
         let link = self.owner.inspect(|w| audio::UnitCue::Death.resolve(w, unit)).handle;

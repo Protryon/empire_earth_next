@@ -386,18 +386,6 @@ pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     }
 }
 
-/// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
-/// technology: tech tree_objects.rs, as cp town_world.rs reads it)
-pub(super) fn node_kind(unit: u64) -> i32 {
-    crate::world::RecordRead::scope(|t| {
-        let u = crate::units::rec::unit_view(t, unit)?;
-        let technology = u.class()?.technology() as i64;
-        let node = u.player()?.tech_tree()?.node(technology)?;
-        Some(node.data()?.mKind)
-    })
-    .unwrap_or(-1)
-}
-
 fn current_order(unit: u64, kind: K) -> u64 {
     super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
         let goal = target.current_goal();

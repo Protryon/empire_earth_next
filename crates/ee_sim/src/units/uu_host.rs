@@ -89,7 +89,7 @@ impl UuHost for Game {
         class_read(class_obj, |c| class_record(&c))
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of(obj)
+        crate::units::unit_geom::position_of_for(&crate::astar::world_view::RegisteredWorld, obj)
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         crate::units::unit_calls::game::is_passable_by(obj, by)
@@ -477,7 +477,11 @@ impl UuWorld for Game {
         crate::units::uu_cases::last_resource(unit)
     }
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of(complex, other)
+        crate::units::unit_geom::distance_squared_to_unit_of_for(
+            &crate::astar::world_view::RegisteredWorld,
+            complex,
+            other,
+        )
     }
     fn deposit_effect(&mut self, target: Self::DepositTarget) {
         target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);

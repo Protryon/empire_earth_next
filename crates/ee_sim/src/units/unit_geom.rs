@@ -111,6 +111,16 @@ pub fn geometry_for<R>(
     owner.inspect(|world| geometry_in(world, key, project))
 }
 
+#[cfg(not(test))]
+pub(super) fn geometry_for_owner<R>(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: impl Into<UnitKey>,
+    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
+) -> Option<R> {
+    geometry_for(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), unit, project)
+}
+
+#[cfg(test)]
 pub(super) fn geometry_for_owner<R>(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     unit: impl Into<UnitKey>,
@@ -118,30 +128,14 @@ pub(super) fn geometry_for_owner<R>(
 ) -> Option<R> {
     match owner {
         Some(owner) => geometry_for(owner, unit, project),
-        None => geometry(unit, project),
+        None => {
+            let key = unit.into();
+            if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
+                return None;
+            }
+            crate::world::game_hooks::with_world(|world| geometry_in(world, key, project))
+        }
     }
-}
-
-/// The source, its tile, and any second endpoint are resolved in the same arena.
-/// Keep callbacks outside this read.
-#[cfg(not(test))]
-pub(super) fn geometry<R>(
-    unit: impl Into<UnitKey>,
-    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
-) -> Option<R> {
-    geometry_for(&crate::astar::world_view::RegisteredWorld, unit, project)
-}
-
-#[cfg(test)]
-pub(super) fn geometry<R>(
-    unit: impl Into<UnitKey>,
-    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
-) -> Option<R> {
-    let key = unit.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|world| geometry_in(world, key, project))
 }
 
 pub fn position_of_in(world: &crate::World, unit: impl Into<UnitKey>) -> [f32; 3] {
@@ -157,10 +151,6 @@ pub(super) fn position_of_for_owner(
     unit: impl Into<UnitKey>,
 ) -> [f32; 3] {
     geometry_for_owner(owner, unit, |_, source| Some(position(source))).expect("a live unit")
-}
-
-pub fn position_of(unit: impl Into<UnitKey>) -> [f32; 3] {
-    geometry(unit, |_, source| Some(position(source))).expect("a live unit")
 }
 
 pub fn distance_squared_to_unit_of_in(world: &crate::World, complex: u64, other: u64) -> f32 {
@@ -195,14 +185,6 @@ pub(super) fn distance_squared_to_unit_of_for_owner(
     .expect("live units")
 }
 
-pub fn distance_squared_to_unit_of(complex: u64, other: u64) -> f32 {
-    geometry(complex, |world, source| {
-        let target = UnitView::from_world_handle(world, other)?;
-        Some(distance_squared_to_unit(world, source, &target))
-    })
-    .expect("live units")
-}
-
 /// Squared distance between two complex units in `world`.
 pub fn complex_distance_in(world: &crate::World, a: u64, b: u64) -> Option<f32> {
     geometry_in(world, a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
@@ -214,12 +196,6 @@ pub fn complex_distance_for(owner: &dyn crate::world::game_hooks::GameWorld, a: 
         return None;
     }
     owner.inspect(|world| complex_distance_in(world, a, b))
-}
-
-/// Squared distance between two complex units.
-#[cfg(test)]
-pub(crate) fn complex_distance(a: u64, b: u64) -> Option<f32> {
-    geometry(a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
 }
 
 #[cfg(test)]
@@ -242,36 +218,29 @@ mod tests {
 
     #[test]
     fn linked_position_reads_the_complex_part_and_rejects_its_replacement() {
-        let (key, id, part) = crate::world::game_hooks::with_world_mut(|w| {
-            let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-            let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.physical_model.location.m[0][3] = 7.25;
-            let (part, _) = w.units_mut().insert(unit, false);
-            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-            (UnitKey::ComplexOf(handle), id, part)
-        });
-        assert_eq!(position_of(key)[0], 7.25);
-        let replacement = crate::world::game_hooks::with_world_mut(|w| {
-            w.units_mut().remove(part);
-            w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0
-        });
-        assert!(geometry(key, |_, source| Some(position(source))).is_none());
-        crate::world::game_hooks::with_world_mut(|w| {
-            w.units_mut().remove(id);
-            w.units_mut().remove(replacement);
-        });
+        let mut w = crate::World::new();
+        let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.physical_model.location.m[0][3] = 7.25;
+        let (part, _) = w.units_mut().insert(unit, false);
+        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
+        let key = UnitKey::ComplexOf(handle);
+        assert_eq!(position_of_in(&w, key)[0], 7.25);
+        w.units_mut().remove(part);
+        let _ = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
+        assert!(geometry_in(&w, key, |_, source| Some(position(source))).is_none());
     }
 
     #[test]
     fn pair_lookup_checks_both_handles_and_allows_self() {
+        let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, handle) = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(unit, false));
-        assert_eq!(complex_distance(handle, handle), Some(0.0));
-        assert_eq!(complex_distance(handle, 0), None);
-        assert_eq!(complex_distance(0, handle), None);
-        crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(id));
+        let (_, handle) = w.units_mut().insert(unit, false);
+        assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
+        assert_eq!(complex_distance_in(&w, handle, 0), None);
+        assert_eq!(complex_distance_in(&w, 0, handle), None);
     }
 
     #[test]
@@ -363,8 +332,8 @@ mod tests {
         let second: &dyn crate::world::game_hooks::GameWorld = &cell_b;
 
         // Ambient TLS global world does not contain these units.
-        assert!(geometry(cx_a, |_, u| Some(position(u))).is_none());
-        assert!(geometry(cx_b, |_, u| Some(position(u))).is_none());
+        assert!(geometry_for_owner(None, cx_a, |_, u| Some(position(u))).is_none());
+        assert!(geometry_for_owner(None, cx_b, |_, u| Some(position(u))).is_none());
 
         // Cross-world lookups reject handles from the other arena.
         assert!(geometry_for(first, cx_b, |_, u| Some(position(u))).is_none());

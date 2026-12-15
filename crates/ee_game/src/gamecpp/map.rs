@@ -339,7 +339,9 @@ pub fn prepare_save() {
                 for i in 1..world.map().expect("save map").player_count() as usize {
                     let player = world.player(i).map_or(0, |p| p.handle());
                     ee_sim::units::dm_body::unregister_player(
-                        &mut ee_sim::units::dm_body::game::Game::default(),
+                        &mut ee_sim::units::dm_body::game::Game::for_owner(
+                            scope.owner.unwrap_or_else(crate::sim_world::cell),
+                        ),
                         player,
                     );
                 }

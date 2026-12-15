@@ -137,14 +137,6 @@ pub(crate) mod game {
         }
     }
 
-    pub fn repair_pointers_for(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        dop: u64,
-        assets: &crate::world::game_hooks::SharedWorld,
-    ) {
-        repair_pointers_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), dop, assets);
-    }
-
     pub fn repair_pointers(dop: u64, assets: &crate::world::game_hooks::SharedWorld) {
         repair_pointers_in(&crate::astar::world_view::RegisteredWorld, dop, assets);
     }

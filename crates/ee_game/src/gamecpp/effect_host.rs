@@ -828,7 +828,7 @@ pub fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex: bool) -> b
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
     let u = if complex { unit_complex(unit as P) } else { unit as P };
     ee_sim::units::dm_body::has_doppelganger_of(
-        &mut ee_sim::units::dm_body::game::Game::default(),
+        &mut ee_sim::units::dm_body::game::Game::for_owner(effect_owner()),
         tile as u64,
         u as u64,
         super::records::g_fields().mCurrentPlayer as i64,

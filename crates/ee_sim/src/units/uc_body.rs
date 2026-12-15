@@ -1157,7 +1157,7 @@ pub trait UcHost {
 
     /// Complex units use their model position, simple units the centre of the tile at its height.
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of(unit)
+        crate::units::unit_geom::position_of_for(&crate::astar::world_view::RegisteredWorld, unit)
     }
     /// The physical model's translation, without a tile-centre fallback.
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {

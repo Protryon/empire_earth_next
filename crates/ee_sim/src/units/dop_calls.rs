@@ -2,6 +2,5 @@
 //! callers can continue a complex record without rereading its discriminator.
 #![cfg(not(test))]
 
-pub(crate) use super::dop_file::game::{initialize, load};
 pub use super::dop_file::game::{initialize_copy, ImageSave};
 pub use super::dop_more::game::repair_pointers;

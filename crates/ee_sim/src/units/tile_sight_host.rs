@@ -210,10 +210,6 @@ pub(super) fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(
     f(&mut OwnedGame { owner, token: &token });
 }
 
-pub(super) fn with_player_owned(owner: Option<&dyn GameWorld>, player: u64, f: impl FnOnce(&mut OwnedGame<'_>)) {
-    with_player_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), player, f);
-}
-
 pub(super) fn with_player(player: u64, f: impl FnOnce(&mut Game<'_>)) {
     let publication = (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld).inspect(|world| {
         let p = world.player_by_handle(player).map(PlayerView::from_player);

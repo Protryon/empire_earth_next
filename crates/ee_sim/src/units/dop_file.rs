@@ -199,11 +199,6 @@ pub(crate) mod game {
         i64::from(status)
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn load(dop: u64, file: CppFile, major: i64, minor: i64) -> i64 {
-        load_in(&crate::astar::world_view::RegisteredWorld, dop, file, (major, minor))
-    }
-
     /// The save owns the image fields and graphics library until the tail is written.
     #[cfg(not(test))]
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
@@ -235,11 +230,6 @@ pub(crate) mod game {
         if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
             RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
         }
-    }
-
-    #[cfg(not(test))]
-    pub fn initialize_copy_for(owner: Option<&dyn GameWorld>, dop: u64, (other, player): (u64, u64)) {
-        initialize_copy_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), dop, (other, player));
     }
 
     #[cfg(not(test))]
@@ -275,16 +265,6 @@ pub(crate) mod game {
             #[cfg(test)]
             let _ = (assets, graphic);
         }
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
-        initialize_in(
-            &crate::astar::world_view::RegisteredWorld,
-            dop,
-            ImageSource { unit, player },
-            (view_tile, complex),
-        );
     }
 }
 

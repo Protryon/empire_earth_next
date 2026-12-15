@@ -258,6 +258,12 @@ pub(super) trait RecordUpdate: Sized {
     fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
         owner.update(|world| self.apply(world, target))
     }
+    fn commit_for(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, target: u64) -> Self::Output {
+        match owner {
+            Some(owner) => self.commit_in(owner, target),
+            None => self.commit(target),
+        }
+    }
     fn commit(self, target: u64) -> Self::Output {
         self.commit_in(&crate::astar::world_view::RegisteredWorld, target)
     }

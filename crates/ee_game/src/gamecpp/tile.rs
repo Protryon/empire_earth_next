@@ -77,7 +77,13 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
-            dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64, t as u64);
+            dm_body::load(
+                &mut dm_body::game::Game::for_owner(crate::sim_world::cell()),
+                file as u64,
+                major as i64,
+                minor as i64,
+                t as u64,
+            );
             #[cfg(test)]
             let _ = (major, minor);
         }

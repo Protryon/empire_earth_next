@@ -74,15 +74,6 @@ pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
     }
 }
 
-/// The unit's herd's `AttackBack(unit, true)` (`inAll`) or `HandleUnitHit(unit)` (ActionChanged's; was the update
-/// host's, EEUnitAI.cpp).
-///
-/// # Safety
-/// `unit` a live complex unit with a herd.
-pub fn unit_herd_act(unit: u64, attack_back: bool) {
-    unit_herd_act_in(&crate::astar::world_view::RegisteredWorld, unit, attack_back);
-}
-
 /// `AddUnit` in `owner`.
 pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
     edit_herd_in(owner, AreaEdit::TimedUpdate(herd), |h| h.add_unit(unit)).1

@@ -432,12 +432,6 @@ pub mod game {
         saved: Option<DmFile<CppFileIo>>,
     }
 
-    impl Default for Game<'_> {
-        fn default() -> Self {
-            Self { owner: &crate::astar::world_view::RegisteredWorld, saved: None }
-        }
-    }
-
     impl<'a> Game<'a> {
         pub fn for_owner(owner: &'a dyn GameWorld) -> Self {
             Self { owner, saved: None }
