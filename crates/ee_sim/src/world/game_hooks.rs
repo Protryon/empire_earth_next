@@ -96,6 +96,42 @@ pub trait GameWorld: Sync {
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
 }
 
+// Keep the caller's location and unwind checks when a session owner is
+// passed explicitly. Neither operation consults the registered game.
+impl dyn GameWorld + '_ {
+    #[track_caller]
+    pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.inspect_at(Location::caller(), f)
+    }
+
+    fn inspect_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        let mut f = Some(f);
+        let mut out = None;
+        self.read(caller, &mut |w| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(w));
+            }
+        });
+        out.expect("world_read hook must invoke callback once")
+    }
+
+    #[track_caller]
+    pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.update_at(Location::caller(), f)
+    }
+
+    fn update_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        let mut f = Some(f);
+        let mut out = None;
+        self.write(caller, &mut |w| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(w));
+            }
+        });
+        out.expect("world_write hook must invoke callback once")
+    }
+}
+
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
@@ -260,14 +296,7 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
 /// The read access of [`with_world`] and [`with_world_at`]: the registered game world or a test fixture.
 fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> Option<R> {
     if let Some(h) = hooks() {
-        let mut f = Some(f);
-        let mut out = None;
-        h.world.read(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
-            }
-        });
-        return Some(out.expect("world_read hook must invoke callback once"));
+        return Some(h.world.inspect_at(caller, f));
     }
     #[cfg(any(test, feature = "test-world"))]
     {
@@ -282,14 +311,7 @@ fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> 
 /// The write access of [`with_world_mut`] and [`with_world_mut_at`].
 fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
     if let Some(h) = hooks() {
-        let mut f = Some(f);
-        let mut out = None;
-        h.world.write(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
-            }
-        });
-        return out.expect("world_write hook must invoke callback once");
+        return h.world.update_at(caller, f);
     }
     #[cfg(any(test, feature = "test-world"))]
     {
