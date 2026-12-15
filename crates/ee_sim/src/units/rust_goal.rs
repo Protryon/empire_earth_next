@@ -529,6 +529,7 @@ pub(super) enum BodySnapshot {
     Other,
     Heal([u32; 3]),
     Explore(crate::units::explore::Search),
+    Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Gather(crate::units::gather::Gather),
@@ -548,6 +549,7 @@ impl BodySnapshot {
             GoalKind::Location(l) => Self::Location(*l),
             GoalKind::Heal(h) => Self::Heal(h.location),
             GoalKind::Explore(e) => Self::Explore(e.into()),
+            GoalKind::Unload(u) => Self::Unload(*u),
             _ => Self::Other,
         }
     }
@@ -570,6 +572,7 @@ pub(super) enum GoalUpdate {
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
     Manifest(crate::units::load::Edit),
+    Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -589,6 +592,7 @@ impl GoalUpdate {
             Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Manifest(edit) => return edit.apply_in(goals, goal),
+            Self::Unload(state) => goals.set_kind_state(goal, GoalKind::Unload(state)),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -2165,6 +2169,9 @@ pub(super) fn run_record(
             return i64::from(result);
         }
         match (dispatch.1, start) {
+            (GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u)) => {
+                return u.run(GoalAction::Load, goal, targets, io, &mut h)
+            }
             (GOAL_BUILD_REPAIR, BodySnapshot::Build(b)) => {
                 return i64::from(crate::units::build::load_state(b, goal, version, &mut h))
             }
