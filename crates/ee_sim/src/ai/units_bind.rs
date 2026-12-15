@@ -642,13 +642,6 @@ fn cell_open(cx: i32, cy: i32, sea: bool, area: u16) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The C ABI of the state (the C++'s hooks and accessors)
 
-/// Frees `me`'s per-unit state if present.
-pub(crate) fn free_state(me: CpHandle) {
-    if let Some(mut st) = crate::ai::ai_world_mut(|w| me.remove_units(w)) {
-        more::routes_clear(&mut st);
-    }
-}
-
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference
 /// across calls, since a script can affect subsequent seats.

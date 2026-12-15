@@ -713,8 +713,8 @@ pub fn ee_cp_wall_class(epoch: i32) -> i32 {
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
-/// The destructor's: the units to kill dereferenced (from the last), the centres deleted, the lists dropped.
-pub fn lists_free(ctx: &EeCpPlaceCtx) {
+/// Release referenced units and centres before retiring the lists and script state.
+pub(super) fn release_list_entries(ctx: &EeCpPlaceCtx) {
     let mut h = game(ctx);
     let kill = ctx.edit_fields(|r| std::mem::take(&mut r.lists_mut().kill));
     for &id in kill.iter().rev() {
@@ -725,7 +725,6 @@ pub fn lists_free(ctx: &EeCpPlaceCtx) {
     }
     let centers = ctx.edit_fields(|r| std::mem::take(&mut r.lists_mut().centers));
     lists::delete_centers(&mut h, centers);
-    ctx.edit_fields(|r| r.mLists = None);
 }
 
 /// `DeleteVectorContents(mResourceCenters)` (`Clear`).
