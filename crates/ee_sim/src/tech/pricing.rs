@@ -112,7 +112,7 @@ impl CostSource {
             }
         }
         PreparedCost {
-            recording: world.recording.active().then(|| world.recording.clone()),
+            recording: world.shared.recording.active().then(|| world.shared.recording.clone()),
             input,
             epoch,
             costs: self.costs,

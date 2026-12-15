@@ -332,7 +332,7 @@ mod live {
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = entry::unit_by_id(i64::from(id)) as usize;
+            let unit = crate::scenario::world_views::read_saved_unit(id as i32, |_, unit| unit as usize);
             if self.ctx.run_mut().is_some() {
                 let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
                 G::append_camera_key(key);
@@ -358,7 +358,9 @@ mod live {
             level: f32,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let units = [end, start].map(|id| id.map_or(0, |id| entry::unit_by_id(id.into()) as usize));
+            let units = crate::scenario::world_views::read_world(|world| {
+                [end, start].map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id) as usize))
+            });
             G::move_camera(units, [state.mEnd, state.mStart], tracking, duration as f32, level);
         }
     }

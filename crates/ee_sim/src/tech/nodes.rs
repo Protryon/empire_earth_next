@@ -1606,7 +1606,7 @@ impl<'a> TreeWalk<'a> {
     /// Bind the recording while resolving the tree. Neither the store nor
     /// the world stays borrowed when the walk calls back into the game.
     pub fn new(game: &'a dyn TechGame, world: &crate::World, id: TechTreeId) -> Self {
-        Self::bind(game, id, world.recording.clone())
+        Self::bind(game, id, world.shared.recording.clone())
     }
     pub fn of_node(game: &'a dyn TechGame, world: &crate::World, node: TechNodeId) -> Option<Self> {
         Some(Self::new(game, world, world.tech().fields(node).mTree?))
@@ -1787,7 +1787,7 @@ pub(crate) struct BoundTree {
 
 impl BoundTree {
     pub(crate) fn resolve(world: &crate::World, id: TechTreeId) -> Option<Self> {
-        Some(Self { id, game: world.tech().tree(id)?.game.clone()?, recording: world.recording.clone() })
+        Some(Self { id, game: world.tech().tree(id)?.game.clone()?, recording: world.shared.recording.clone() })
     }
 
     pub(crate) fn of_node(world: &crate::World, node: TechNodeId) -> Option<Self> {

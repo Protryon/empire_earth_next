@@ -1280,8 +1280,8 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     StateRef::charged(l, me_ptr, COST_CALL + 400);
-    let handle = if is_int(l, 1) { unit_handle(l.to_integer(1) as i32) } else { 0 };
-    let kind = crate::ai::next_game::next_site_blocked(me_ptr, handle).0;
+    let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
+    let kind = crate::ai::next_game::next_site_blocked(me_ptr, id).0;
     if kind <= 0 || kind >= 6 {
         return 0;
     }

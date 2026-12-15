@@ -457,8 +457,11 @@ impl UuWorld for Game {
     fn can_take(&mut self, _container: u64, _unit: u64, _kind: u32) {
         // The original CanTake query is pure and its result is discarded.
     }
-    fn deposit_factor(&mut self) -> f32 {
-        crate::units::host_fwd::game_variant_fields().mDepositFactor
+    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
+        let (variant, site) = super::uu_cases::read_records(|view| {
+            (crate::world::view::game_variant_id(view.0), super::uu::inspect_unit(view.0, container, None).0)
+        });
+        (ee_data::tables::game_variant(variant).unwrap_or_default().mDepositFactor, site)
     }
     type DepositTarget = crate::units::uu_cases::Attachment;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget) {

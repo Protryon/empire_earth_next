@@ -112,11 +112,18 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn gather_time_2(&self) -> i32 {
         self.queries.gather_time_2()
     }
-    fn gather_time_6(&self) -> i32 {
-        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6])).unwrap_or_default()
-    }
-    fn work_time_factor(&self) -> f32 {
-        crate::units::host_fwd::game_variant_fields().mWorkTimeFactor
+    fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
+        let (ticks, variant) = self.queries.inspect_target(|target| {
+            let ticks = recorded
+                .or_else(|| {
+                    let unit = target.view().filter(|u| u.is_complex())?;
+                    unit.class_in(target.world)?;
+                    Some(unit.stats()?.upgrade().fields.mGatherTimes[6])
+                })
+                .unwrap_or_default();
+            (ticks, crate::world::view::game_variant_id(target.world))
+        });
+        (ticks, ee_data::tables::game_variant(variant).unwrap_or_default().mWorkTimeFactor)
     }
     fn mining_tick(&self) -> MiningTick {
         self.queries.inspect_link(|world, unit| {

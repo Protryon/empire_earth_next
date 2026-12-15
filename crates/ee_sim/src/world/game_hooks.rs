@@ -15,6 +15,8 @@ use std::sync::{Arc, OnceLock};
 pub struct SharedWorld {
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
+    /// Spans game resets while this session remains alive.
+    pub recording: Arc<Recording>,
     /// Diagnostic identity while UpdateUnits is stepping a unit.
     pub stepping_unit: std::sync::atomic::AtomicU32,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
@@ -47,6 +49,7 @@ impl Default for SharedWorld {
         let areas = environment.areas.clone();
         Self {
             random: environment.random.clone(),
+            recording: Default::default(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
@@ -176,7 +179,7 @@ pub struct WorldAccess {
 impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
-            recording: Arc::clone(&world.recording),
+            recording: Arc::clone(&world.shared.recording),
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
@@ -321,7 +324,7 @@ pub fn register(hooks: GameHooks) -> GameSession {
         hooks.world.write(Location::caller(), &mut |world| {
             world.published_rts = Some(hooks.records.clone());
             session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
-            enabled = world.recording.active();
+            enabled = world.shared.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
         (hooks, enabled)
@@ -337,25 +340,4 @@ pub fn register(hooks: GameHooks) -> GameSession {
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
     hooks().is_some()
-}
-
-/// `gWorld.GetUnit(id)` (0: none, or no world registered).
-pub fn world_unit(id: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, None)
-}
-
-/// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
-/// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
-pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, Some(bit))
-}
-
-/// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`
-pub fn world_complex(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT)
-}
-
-/// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
-pub fn world_eeunit(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
 }

@@ -77,14 +77,6 @@ fn class_by_name(l: LuaCtx<'_>, state: StateRef, name: &CStr) -> i32 {
     state.read(|world, _| if world.unit_classes().at(index).is_some() { key as i32 } else { -1 })
 }
 
-fn unit_handle(id: i32) -> u64 {
-    if id > 0 {
-        crate::world::game_hooks::world_unit(id as u32)
-    } else {
-        0
-    }
-}
-
 fn trace(me: CpHandle, event: &CStr, text: &str) {
     let text = CString::new(text).unwrap_or_default();
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
@@ -284,7 +276,7 @@ impl<'t> Game<'t> {
         if id <= 0 {
             return None;
         }
-        let u = self.unit(unit_handle(id))?;
+        let u = UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))?;
         (u.valid() && u.hit_points() > 0 && u.class().is_some()).then_some(u)
     }
 
@@ -1964,7 +1956,7 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::Citizen, "gather");
     let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
-    let target = if id > 0 { g.unit(unit_handle(id)) } else { None };
+    let target = if id > 0 { UnitView::of(g.t, crate::world::unit::UnitKey::PlayerBucket(id as u32)) } else { None };
     let Some(target) = target.filter(|t| t.valid() && t.resource_amount() > 0) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };

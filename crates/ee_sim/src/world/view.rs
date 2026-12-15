@@ -1605,6 +1605,12 @@ impl<'t> WorldView<'t> {
     }
 }
 
+/// Capture the variant with the unit records that depend on it. Game data
+/// can then be consulted after releasing the simulation borrow.
+pub(crate) fn game_variant_id(world: &crate::World) -> usize {
+    WorldView::from_world(world).map_or(0, |view| view.game_options().get().mVariant as usize)
+}
+
 /// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
 /// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
 pub fn world_options(lobby: bool) -> EeAppOptionsFields {

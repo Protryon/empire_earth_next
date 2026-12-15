@@ -322,7 +322,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         UnitEdit::ExitingUnit(-1).apply(unit);
     }
     fn world_unit(&mut self, id: u32) -> u64 {
-        crate::world::game_hooks::world_unit(id)
+        crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
     }
     fn complex_of(&mut self, target: u64) -> u64 {
         U(target).complex().0

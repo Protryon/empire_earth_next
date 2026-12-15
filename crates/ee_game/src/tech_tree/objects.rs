@@ -101,6 +101,7 @@ pub(crate) fn player_tree(player: P) -> P {
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
+#[cfg(not(test))]
 pub(crate) fn is_available(node: TechNodeId) -> bool {
     to::is_available(node)
 }
@@ -124,6 +125,7 @@ pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bo
 }
 
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
+#[cfg(not(test))]
 pub(crate) fn unit_class(node: TechNodeId, i: usize) -> i32 {
     to::unit_class(node, i)
 }

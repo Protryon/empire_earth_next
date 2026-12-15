@@ -73,31 +73,27 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
         ScenarioRead::ObjectFirstUnitType(index) => {
             let id = entry::current_element(Kind::Objects, index as u32 as usize);
             i64::from(first_unit_type(id, |id| {
-                let unit = entry::unit_by_id(i64::from(id));
-                if unit == 0 {
-                    return None;
-                }
-                Some(super::world_views::read_world(|w| {
-                    crate::world::UnitView::from_world_handle(w, unit)
-                        .and_then(|u| u.class_in(w))
-                        .map_or(0, |k| k.unit_type() as i32)
-                }))
+                super::world_views::read_saved_unit(id as i32, |w, unit| {
+                    if unit == 0 {
+                        return None;
+                    }
+                    Some(
+                        crate::world::UnitView::from_world_handle(w, unit)
+                            .and_then(|u| u.class_in(w))
+                            .map_or(0, |k| k.unit_type() as i32),
+                    )
+                })
             }))
         }
         ScenarioRead::TokenObject(number, check) => {
             let id = super::world_views::read_world(|w| token_object(w.scenario(), manager(w), number, check != 0));
             token_count(id, |id| object_effects::evaluate::<G>(scene, id)).map_or(-1, |n| n as i64)
         }
-        ScenarioRead::TokenValue(number) => {
-            let (attribute, percent, id) =
-                super::world_views::read_world(|w| token_value(w.scenario(), manager(w), number));
-            let unit = entry::unit_by_id(i64::from(id));
-            if unit == 0 {
-                0
-            } else {
-                i64::from(super::unit_views::read_attribute(unit, attribute, percent))
-            }
-        }
+        ScenarioRead::TokenValue(number) => super::world_views::read_world(|w| {
+            let (attribute, percent, id) = token_value(w.scenario(), manager(w), number);
+            let unit = crate::units::uu_cases::world_unit_in(w, id);
+            i64::from(super::unit_views::read_attribute(w, unit, attribute, percent))
+        }),
         ScenarioRead::TokenCondition(number, field) => {
             super::world_views::read_world(|w| token_condition(w.scenario(), manager(w), number, field != 0))
                 .map_or(-1, i64::from)

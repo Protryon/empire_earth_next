@@ -107,8 +107,7 @@ pub(super) trait UpdateSteps {
     fn game_time(&self) -> u32;
     fn graze_time(&self) -> u32;
     fn gather_time_2(&self) -> i32;
-    fn gather_time_6(&self) -> i32;
-    fn work_time_factor(&self) -> f32;
+    fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
     fn mine_resource_type(&self) -> i32;
     fn gate_opening(&self) -> Option<f32>;
@@ -215,10 +214,10 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
             .and_then(|r| crate::units::stats::stats_of(r.stats))
             .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
-    fn gather_time_6(&mut self) -> i32 {
-        (self.record)()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.gather_time_6(), |s| s.gather_times[6] as i32)
+    fn grazing_rate(&mut self) -> (i32, f32) {
+        let recorded =
+            (self.record)().and_then(|r| crate::units::stats::stats_of(r.stats)).map(|s| s.gather_times[6] as i32);
+        self.host.grazing_rate(recorded)
     }
 
     // Only combine adjacent reads from a live record. A host fallback can reenter
@@ -593,8 +592,7 @@ fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     u.host.add_resource(RESOURCE_FOOD, 1);
     u.host.saved_groups_reset();
     let time = u.host.game_time();
-    let delay = u.gather_time_6();
-    let scale = u.host.work_time_factor();
+    let (delay, scale) = u.grazing_rate();
     let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
     u.host.set_graze_time(graze);
 }
@@ -888,11 +886,8 @@ mod tests {
         fn gather_time_2(&self) -> i32 {
             self.gather_time_2
         }
-        fn gather_time_6(&self) -> i32 {
-            self.gather_time_6
-        }
-        fn work_time_factor(&self) -> f32 {
-            self.work_time_factor
+        fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
+            (recorded.unwrap_or(self.gather_time_6), self.work_time_factor)
         }
         fn mining_tick(&self) -> MiningTick {
             MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }

@@ -146,7 +146,6 @@ mod live {
     };
     use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     use crate::units::{self, rec};
-    use crate::world::game_hooks::world_unit;
     use ee_base::math::transform::RotationOrder;
     use ee_base::math::types::Ge3DPoint;
 
@@ -191,13 +190,10 @@ mod live {
                 || {
                     units::cu_misc::take_off_map(
                         &mut units::cu_body::game::Game::default(),
-                        rec::complex_handle(world_unit(id)),
+                        crate::scenario::unit_effects::complex_unit(id),
                     );
-                    let handle = world_unit(id);
                     views::write_world(|world| {
-                        let Some((complex, cid)) =
-                            views::unit_id_in(world, handle).and_then(|id| views::complex_of_id_in(world, id))
-                        else {
+                        let Some((complex, cid)) = views::ScenarioUnit::PlayerBucket(id).complex_in(world) else {
                             return;
                         };
                         let player = world.units().get(cid).and_then(|u| u.rts.mPlayer);
@@ -233,7 +229,11 @@ mod live {
             };
             let s = &mut run.state;
             if off_map() || {
-                let kind = rec::with_unit_class(world_unit(id), |_, k| k.fields.mUnitType).unwrap_or_default();
+                let kind = rec::with_unit_and_class(rec::UnitKey::PlayerBucket(id), |_, _, class| {
+                    class.map(|k| k.fields.mUnitType)
+                })
+                .flatten()
+                .unwrap_or_default();
                 entry::ee_scenario_en_find_placement::<G>(
                     self.scene,
                     core::ptr::with_exposed_provenance_mut(object.to_raw() as usize),
@@ -250,8 +250,7 @@ mod live {
     }
 
     fn airport(id: u32, add: bool) {
-        let handle = world_unit(id);
-        let controller = views::read_world(|w| {
+        let controller = views::read_saved_unit(id as i32, |w, handle| {
             let uid = views::unit_id_in(w, handle)?;
             let kind = w.class(w.units().get(uid)?.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
             let (complex, cid) = views::complex_of_id_in(w, uid)?;

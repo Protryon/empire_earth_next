@@ -16,12 +16,10 @@ impl<'w> UnitParts<'w> {
 }
 
 /// Evaluate a native attribute without re-entering the host for each member.
-pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
-    crate::scenario::world_views::read_world(|world| {
-        crate::scenario::world_views::unit_id_in(world, unit)
-            .and_then(|id| UnitParts::resolve(world, id))
-            .map_or(0, |parts| parts.attribute(attribute, percent))
-    })
+pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, percent: bool) -> i32 {
+    crate::scenario::world_views::unit_id_in(world, unit)
+        .and_then(|id| UnitParts::resolve(world, id))
+        .map_or(0, |parts| parts.attribute(attribute, percent))
 }
 
 /// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
@@ -100,9 +98,12 @@ mod tests {
             (id, handle, upgrade)
         });
 
-        assert_eq!(read_attribute(handle, 33, false), 30);
-        // Attribute 33 is the upgrade bonus as a percentage of the current class.
-        assert_eq!(read_attribute(handle, 33, true), 50);
+        crate::scenario::world_views::read_world(|w| {
+            assert_eq!(read_attribute(w, 0, 33, false), 0);
+            assert_eq!(read_attribute(w, handle, 33, false), 30);
+            // Attribute 33 is the upgrade bonus as a percentage of the current class.
+            assert_eq!(read_attribute(w, handle, 33, true), 50);
+        });
         assert_eq!(read(&mut |_| handle as i64, ScenarioRead::UnitHasComplex), Some(0));
 
         write_world(|w| {

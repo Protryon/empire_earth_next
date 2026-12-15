@@ -7,8 +7,8 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
+use crate::units::player_units::UnitQuery;
 use crate::units::{cu_fwd_view, kinds, rec};
-use crate::world::game_hooks;
 
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::uai_fwd_view::class_of;
@@ -93,10 +93,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             GoalOp::CpActiveGroup => {
                 crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)
             }
-            GoalOp::WorkTimeFactor => {
-                io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;
-                0
-            }
             GoalOp::HighTechTools => {
                 let epoch = crate::units::host_fwd::unit_epoch(a);
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
@@ -155,10 +151,14 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::ucn_noted::ee_units_ucn_find_storage(class_of(a), a, io.i[0] != 0) as i64
             }
             // units round 21 (fork B): GoalOp's one-call statements and record reads
-            GoalOp::FindComplex => {
-                game_hooks::world_unit_of_kind(a as u32 as u32, kinds::EE_OBJECT_KIND_COMPLEX_UNIT) as i64
+            GoalOp::FindComplex | GoalOp::FindPlain => {
+                let query = if matches!(op, GoalOp::FindComplex) {
+                    UnitQuery::WorldComplex(a as u32)
+                } else {
+                    UnitQuery::WorldId(a as u32)
+                };
+                query.read(|_, unit| unit as i64).unwrap_or_default()
             }
-            GoalOp::FindPlain => game_hooks::world_unit(a as u32 as u32) as i64,
             GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64

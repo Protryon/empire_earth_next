@@ -157,7 +157,7 @@ impl AtcHost for Live {
         unreachable!("use the ATC fixture for rerouting")
     }
     fn resolve(&mut self, id: u32) -> Unit {
-        crate::world::game_hooks::world_complex(id) as usize as Unit
+        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default() as usize as Unit
     }
 }
 

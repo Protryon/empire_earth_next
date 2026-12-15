@@ -1442,7 +1442,7 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
             EventActor::from_tree(world, tree, unit),
             store.events.event_step(event, Some(0), None),
             world.shared.clone(),
-            world.recording.clone(),
+            world.shared.recording.clone(),
         )
     });
     let mut host = EeScenarioEvGame::<Game> {
