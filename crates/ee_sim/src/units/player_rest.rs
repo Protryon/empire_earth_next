@@ -952,13 +952,11 @@ pub mod game {
         }
         fn load_media(&mut self, player: u64, media: LoadedClass) {
             use crate::units::player_native::PlayerMutation;
-            crate::units::uc_media::class_media(media.class, true);
+            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Handle(media.class), true);
             crate::units::player_upgrades::RecordLoadedClass { player, media }.apply();
         }
         fn unload_media(&mut self, index: usize) {
-            use crate::units::player::PlayerQuery;
-            let class = crate::units::player_upgrades::SlotAt(index).query(0).handle;
-            crate::units::uc_media::class_media(class, false);
+            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Slot(index), false);
         }
         fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish {
             FinishGoal { player, unit }.apply()
