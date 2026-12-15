@@ -198,11 +198,13 @@ impl<'w> UnitStep<'w> {
         Self { world, handle, key, id, capture }
     }
 
+    pub(super) fn for_tick(world: &'w mut crate::World, handle: u64) -> Self {
+        let capture = world.shared.recording.active();
+        Self::new(world, handle, capture)
+    }
+
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let capture = world.shared.recording.active();
-            apply(UnitStep::new(world, handle, capture))
-        })
+        crate::world::game_hooks::with_world_mut(|world| apply(UnitStep::for_tick(world, handle)))
     }
 }
 

@@ -63,9 +63,17 @@ pub(super) enum UnitStore {
 }
 
 impl UnitStore {
-    #[cfg(not(test))]
-    pub(super) fn commit_update(self, unit: u64, trace: i32, value: i64) {
-        PendingStore::Ready(self).commit(unit, 0, (trace, value, 0));
+    pub(super) fn commit_update(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        trace: i32,
+        value: i64,
+    ) {
+        owner.update(|world| {
+            let note = world.shared.recording.active().then_some((trace, value, 0));
+            PendingStore::Ready(self).commit_in(world, unit, 0, note);
+        });
     }
 
     pub(super) fn apply_in(self, world: &mut crate::World, unit: u64) -> bool {
@@ -324,6 +332,34 @@ mod tests {
         for id in [skipped, replacement] {
             assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.0);
         }
+    }
+
+    #[test]
+    fn update_store_rechecks_the_tick_owners_unit_after_callbacks() {
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().unwrap());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().unwrap());
+            }
+        }
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mHitPoints = 17;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        let owner = Owner(std::sync::Mutex::new(world));
+        UnitStore::LastHitPoints.commit_update(&owner, handle, 20, 0);
+        {
+            let mut w = owner.0.try_lock().unwrap();
+            let unit = w.units_mut().get_mut(id).unwrap();
+            assert_eq!(unit.complex.mLastHitPoints, 17);
+            unit.unit.mHitPoints = 29;
+        }
+        UnitStore::LastHitPoints.commit_update(&owner, handle, 20, 0);
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mLastHitPoints, 29);
     }
 
     #[test]
