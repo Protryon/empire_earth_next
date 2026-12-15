@@ -187,25 +187,30 @@ pub(crate) fn with_step_store<R>(f: impl FnOnce(&mut crate::units::store::StoreC
         w.with_unit_store_ctx(|store, diagnostics| f(store, &mut diagnostics.reads))
     })
 }
-/// `RegeneratePower` over the store (`member_*`: the unit members, used when the unit has no record).
-#[allow(clippy::too_many_arguments)]
-pub fn store_step_power(
-    id: u32,
-    object: u64,
-    member_power: i64,
-    member_timer: i64,
-    member_built: bool,
-    member_land_building: bool,
-    inp: &EeUnitsPowerIn,
-) -> EeUnitsPowerOut {
-    let member = EeUnitRecord {
-        power: member_power,
-        power_regen_timer: member_timer,
-        built: u8::from(member_built),
-        land_building: u8::from(member_land_building),
-        ..Default::default()
-    };
-    crate::units::step::with_step_store(|s, reads| step_power(s, reads, id, object, &member, inp))
+/// Unit identity, diagnostics and the mutable store belong to one transaction.
+/// A step must finish before any gameplay callbacks can run.
+pub(super) struct UnitStep<'w> {
+    pub world: &'w mut crate::World,
+    pub handle: u64,
+    pub key: Option<crate::ids::UnitId>,
+    pub id: u32,
+    pub capture: bool,
+}
+
+impl<'w> UnitStep<'w> {
+    pub(super) fn new(world: &'w mut crate::World, handle: u64, capture: bool) -> Self {
+        let key = world.units().id_of_handle(handle);
+        let id = key.and_then(|id| world.units().get(id)).map_or(0, |u| u.rts.mUnitID);
+        Self { world, handle, key, id, capture }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let capture = world.recording.active();
+            apply(UnitStep::new(world, handle, capture))
+        })
+    }
 }
 
 // ---- the eleventh round: the rotting countdowns, the camouflage timers, the cloak fade
@@ -423,20 +428,6 @@ pub fn step_camouflage<S: crate::units::store::StoreLookup + ?Sized>(
     camouflage(timer, second, no_vital, tick_ms)
 }
 
-/// `UpdateCamouflageTimer`'s timers over the store.
-pub fn store_step_camouflage(
-    id: u32,
-    object: u64,
-    member_timer: u32,
-    second: u32,
-    no_vital: bool,
-    tick_ms: i64,
-) -> Vec<CamouflageEvent> {
-    crate::units::step::with_step_store(|s, reads| {
-        step_camouflage(s, reads, id, object, member_timer, second, no_vital, tick_ms)
-    })
-}
-
 #[cfg(test)]
 mod round11_tests {
     use super::*;
@@ -534,7 +525,9 @@ mod round11_tests {
         let mut reads = Reads::default();
         assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
         assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        let events = store_step_camouflage(9, 0x90, 1000, 0, true, 125);
+        let mut world = crate::World::new();
+        let events = world.with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.reads, 9, 0x90, 1000, 0, true, 125));
+        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
         assert_eq!(events.len(), 5);
     }
 }
