@@ -14,7 +14,7 @@ use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::units_command::{message, CommandExecutor, Execution, Message as EeAiUnitsMessage, Value as V};
-use crate::ai::units_events::{is_building, Event, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
+use crate::ai::units_events::{is_building, Event, Notice, Notification, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -696,9 +696,12 @@ impl MicroScan {
 
 /// Resolve IDs and alliances against the same World that receives the event.
 /// The published slots can differ from the installed players during loading.
-fn notify(me: CpHandle, mut event: Event<'_>) {
+fn notify(notification: Notification<'_>) {
     crate::ai::ai_world_mut(|world| {
         let view = WorldView::from_world(world);
+        let Some((me, mut event)) = notification.resolve(world, view.map_or(0, |w| w.num_players())) else {
+            return;
+        };
         let now = view.map_or(0, |w| w.game_time() as i32);
         let gaia = match &mut event {
             Event::Unit(_, Notice::Status(_)) | Event::Player { .. } | Event::Swaps(_) => 0,
@@ -724,27 +727,27 @@ fn notify(me: CpHandle, mut event: Event<'_>) {
 
 /// Transfer held IDs before the player updates its resource centres.
 pub(crate) fn on_swaps(me: CpHandle, swaps: &[(u64, u64)]) {
-    notify(me, Event::Swaps(swaps));
+    notify(Notification::To(me, Event::Swaps(swaps)));
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
 pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
-    notify(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 }));
+    notify(Notification::To(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 })));
 }
 
-/// `EECPUnitsOnDealt`: records damage dealt by `me` to an enemy `victim`.
-pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
-    notify(CpHandle(me), Event::Unit(victim, Notice::Dealt(amount)));
+/// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
+pub(crate) fn on_dealt(attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
+    notify(Notification::Dealt { attacker, amount, victim });
 }
 
 /// Placed, completed (buildings only) and idle (held only).
 pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    notify(me, Event::Unit(unit, Notice::Status(ev_kind)));
+    notify(Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind))));
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
 pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    notify(me, Event::Player { kind: ev_kind, player, x, y });
+    notify(Notification::To(me, Event::Player { kind: ev_kind, player, x, y }));
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
@@ -754,7 +757,7 @@ pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
 pub(crate) fn on_taken(me: CpHandle, unit: u64) {
-    notify(me, Event::Unit(unit, Notice::Taken));
+    notify(Notification::To(me, Event::Unit(unit, Notice::Taken)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
