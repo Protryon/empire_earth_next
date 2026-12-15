@@ -333,12 +333,12 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            match owner {
-                Some(owner) => {
-                    rec::edit_unit_in(owner, p as usize, power_target, |target, power| target.complex.mPower = power)
-                }
-                None => rec::edit_unit(p as usize, power_target, |target, power| target.complex.mPower = power),
-            };
+            rec::edit_unit_in(
+                owner.expect("placing powered editor unit"),
+                p as usize,
+                power_target,
+                |target, power| target.complex.mPower = power,
+            );
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {

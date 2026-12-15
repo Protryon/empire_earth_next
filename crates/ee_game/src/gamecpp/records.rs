@@ -409,31 +409,10 @@ pub(crate) fn edit_unit_in<T, R>(
     })
 }
 
-/// Resolve the source and its related records before borrowing the edit
-/// target mutably. Neither closure may call back into the game.
-#[track_caller]
-pub(crate) fn edit_unit<T, R>(
-    source: P,
-    prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
-    apply: impl FnOnce(&mut Unit, T) -> R,
-) -> Option<R> {
-    crate::sim_world::with_world_mut(|world| {
-        let id = world.units().id_of_handle(source as u64)?;
-        let (target, value) = prepare(world, id)?;
-        let target = world.units_mut().get_mut(target)?;
-        Some(apply(target, value))
-    })
-}
-
 /// Edit a live unit in `owner` without following any links.
 #[track_caller]
 pub fn with_unit_mut_in<R>(owner: &crate::sim_world::WorldCell, u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
     edit_unit_in(owner, u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
-}
-
-/// Edit a live unit without following any links.
-pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
-    edit_unit(u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier and its [`ee_sim::ids::UnitId`].
@@ -533,7 +512,7 @@ impl UnitKey {
 /// Return copied facts before any callback that might update the world.
 #[track_caller]
 pub(crate) fn read_unit_in<R>(
-    owner: &crate::sim_world::WorldCell,
+    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
     key: UnitKey,
     read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>,
 ) -> Option<R> {
@@ -541,10 +520,14 @@ pub(crate) fn read_unit_in<R>(
         return None;
     }
     let caller = std::panic::Location::caller();
-    owner.inspect(caller, |world| {
-        let unit = key.resolve(world)?;
-        read(world, unit)
-    })
+    let mut read = Some((key, read));
+    let mut out = None;
+    owner.read(caller, &mut |world| {
+        if let Some((key, cb)) = read.take() {
+            out = key.resolve(world).and_then(|unit| cb(world, unit));
+        }
+    });
+    out
 }
 
 /// Resolve the unit and all associated records under one shared borrow.
@@ -559,6 +542,23 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
         let unit = key.resolve(world)?;
         read(world, unit)
     })
+}
+
+/// Walk a player's current chain in `owner` under one arena borrow. Project owned
+/// facts here and invoke game callbacks only once the scan returns.
+#[track_caller]
+pub(crate) fn visit_player_units_in(
+    owner: &(impl ee_sim::world::game_hooks::GameWorld + ?Sized),
+    player: &ee_sim::world::PlayerView<'_>,
+    mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
+) {
+    let head = player.player().objects.mFirstUnit.raw();
+    read_unit_in(owner, UnitKey::Handle(head), |world, _| {
+        for unit in player.units_in(world) {
+            visit(world, unit);
+        }
+        Some(())
+    });
 }
 
 /// Walk a player's current chain under one arena borrow. Project owned
@@ -889,6 +889,88 @@ mod tests {
         let mut rts = ee_sim::records::EeRtsWorldFields::default();
         world_rts(std::ptr::from_mut(&mut rts) as P).mNumPlayers = 5;
         assert_eq!(rts.mNumPlayers, 5);
+    }
+
+    #[test]
+    fn unit_edits_and_reads_stay_isolated_across_world_cells_sharing_unit_slots() {
+        fn populate(
+            cell: &crate::sim_world::WorldCell,
+            (rts_id, hp, power): (u32, i32, i32),
+        ) -> (ee_sim::ids::UnitId, P, ee_sim::ids::UnitId, P) {
+            cell.update(std::panic::Location::caller(), |world| {
+                let mut source = Box::new(Unit::new(false));
+                source.rts.mUnitID = rts_id;
+                source.unit.mHitPoints = hp;
+                let (source_id, source_handle) = world.units_mut().insert(source, false);
+
+                let mut complex = Box::new(Unit::new(true));
+                complex.rts.mUnitID = rts_id + 1;
+                complex.complex.mPower = power;
+                let (complex_id, complex_handle) = world.units_mut().insert(complex, false);
+
+                world.units_mut().get_mut(source_id).unwrap().unit.mComplexUnit = Some(complex_id);
+                world.units_mut().get_mut(complex_id).unwrap().unit.mComplexUnit = Some(complex_id);
+                (source_id, source_handle as P, complex_id, complex_handle as P)
+            })
+        }
+
+        let first = crate::sim_world::WorldCell::isolated();
+        let second = crate::sim_world::WorldCell::isolated();
+        let (first_src_id, first_src, first_cx_id, first_cx) = populate(&first, (100, 40, 10));
+        let (second_src_id, second_src, second_cx_id, second_cx) = populate(&second, (100, 95, 25));
+
+        // Both isolated WorldCell arenas assign identical generational UnitId slots.
+        assert_eq!(first_src_id, second_src_id);
+        assert_eq!(first_cx_id, second_cx_id);
+
+        assert_eq!(read_unit_in(&first, UnitKey::Id(first_src_id), |_, u| Some(u.unit.mHitPoints)), Some(40));
+        assert_eq!(read_unit_in(&second, UnitKey::Id(second_src_id), |_, u| Some(u.unit.mHitPoints)), Some(95));
+        assert_eq!(read_unit_in(&second, UnitKey::Handle(first_src), |_, u| Some(u.unit.mHitPoints)), None);
+
+        with_unit_mut_in(&first, first_src, |u| {
+            u.unit.mHitPoints = 17;
+            u.rts.mIsEditorSelected = true;
+        });
+        assert_eq!(
+            read_unit_in(&first, UnitKey::Id(first_src_id), |_, u| Some((u.unit.mHitPoints, u.rts.mIsEditorSelected))),
+            Some((17, true))
+        );
+        assert_eq!(
+            read_unit_in(&second, UnitKey::Id(second_src_id), |_, u| {
+                Some((u.unit.mHitPoints, u.rts.mIsEditorSelected))
+            }),
+            Some((95, false))
+        );
+
+        assert_eq!(
+            edit_unit_in(
+                &second,
+                first_src,
+                |w, id| Some((w.units().get(id)?.unit.mComplexUnit?, 88)),
+                |target, power| target.complex.mPower = power,
+            ),
+            None
+        );
+        let applied = edit_unit_in(
+            &second,
+            second_src,
+            |w, id| Some((w.units().get(id)?.unit.mComplexUnit?, 88)),
+            |target, power| {
+                target.complex.mPower = power;
+                target.complex.mCloaked = 3;
+                target.as_handle() as P
+            },
+        );
+        assert_eq!(applied, Some(second_cx));
+        assert_eq!(
+            read_unit_in(&first, UnitKey::Handle(first_cx), |_, u| Some((u.complex.mPower, u.complex.mCloaked))),
+            Some((10, 0))
+        );
+        let second_dyn: &dyn ee_sim::world::game_hooks::GameWorld = &second;
+        assert_eq!(
+            read_unit_in(second_dyn, UnitKey::Id(second_cx_id), |_, u| Some((u.complex.mPower, u.complex.mCloaked))),
+            Some((88, 3))
+        );
     }
 }
 

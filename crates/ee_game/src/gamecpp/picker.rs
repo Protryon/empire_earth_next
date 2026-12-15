@@ -92,12 +92,18 @@ pub fn reset() {
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
 /// pick.rs admits): its id, and its complex unit's physical model at the transformation, or its graphic's first model
 /// at its stats' scale.
-pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
+pub fn add_unit(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    unit: P,
+    loc: &GeTransformation,
+    pixel_size: f32,
+) {
     let mut picker = unit_picker();
     let index = picker.count;
-    let free_camera = crate::sim_world::shared().camera.free();
+    let free_camera = camera.free();
     let (admitted, id, model, simple_graphic) =
-        super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
+        super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, u| {
             let class = &world.class(u.unit.mUnitClass?)?.fields;
             let add = EeGfxPickAdd {
                 count: index as u32,

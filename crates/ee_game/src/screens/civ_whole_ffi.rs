@@ -141,7 +141,7 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
 pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: *mut c_void) -> i32 {
-    let ffi = &mut AreaFfi { records };
+    let ffi = &mut AreaFfi { owner: None, records };
     crate::screens::area_effect_running::load_templates(
         ffi,
         crate::screens::ae_direct::aem_manager(records),
@@ -150,27 +150,40 @@ pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: *mut c_void) -
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-pub fn ee_screens_aes_save(records: &AreaRecords, file: *mut c_void) {
+pub(crate) fn ee_screens_aes_save(owner: &crate::sim_world::WorldCell, records: &AreaRecords, file: *mut c_void) {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::save(&mut AreaFfi { records }, &mut io)
+    crate::screens::area_effect_running::save(&mut AreaFfi { owner: Some(owner), records }, &mut io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub fn ee_screens_aes_load(records: std::sync::Arc<AreaRecords>, file: *mut c_void, fixups: &LoadQueue) -> i32 {
+pub(crate) fn ee_screens_aes_load(
+    owner: &'static crate::sim_world::WorldCell,
+    records: std::sync::Arc<AreaRecords>,
+    file: *mut c_void,
+    fixups: &LoadQueue,
+) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
     crate::screens::area_effect_running::load(&mut io, |state| {
         fixups.after_load(
             LoadPhase::Restore,
             Box::new(move || {
-                crate::screens::area_effect_running::restore(&mut AreaFfi { records: &records }, &state);
+                crate::screens::area_effect_running::restore(
+                    &mut AreaFfi { owner: Some(owner), records: &records },
+                    &state,
+                );
             }),
         );
     })
 }
 
-pub fn ee_screens_ael_remove(records: &AreaRecords, unit: usize, kind: i32) -> bool {
+pub(crate) fn ee_screens_ael_remove(
+    owner: &crate::sim_world::WorldCell,
+    records: &AreaRecords,
+    unit: usize,
+    kind: i32,
+) -> bool {
     crate::screens::area_effect_lists::remove(
-        &mut AreaFfi { records },
+        &mut AreaFfi { owner: Some(owner), records },
         EffectList(unit, UnitEffectList::Generated),
         kind as i64,
     )

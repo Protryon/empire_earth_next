@@ -473,7 +473,7 @@ impl SessHost for session_objs::Frame {
         let Some(shared) = self.message_world(&owner.shared()) else { return };
         let cur = super::records::world_current_player(super::records::g_world());
         ee_sim::units::player_body::execute_selection_message(
-            &mut ee_sim::units::group_host::GameGroups,
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             cur as u64,
             |_| crate::lle::nemsg::execute(owner, m as usize, &shared),
         );

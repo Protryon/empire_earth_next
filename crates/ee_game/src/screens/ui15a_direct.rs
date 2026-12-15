@@ -414,9 +414,10 @@ pub(crate) fn tt_adapters_protocol() {
 
 /// `ee_gamecpp_world_move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor() {
+    let owner = super::ui_objects::ui().expect("active UI").owner;
     let slot = r::pl_rts_mut(es_direct::current_player()).mSlot;
     let addr = server_direct::local_address(slots::SHIM_PROTOCOL.get());
-    crate::gamecpp::world::ee_gamecpp_world_move_to_slot(0xfe, slot, 1, ptr::<c_void>(addr as usize));
+    crate::gamecpp::world::ee_gamecpp_world_move_to_slot(owner, 0xfe, slot, 1, ptr::<c_void>(addr as usize));
 }
 
 /// The unit shown in the command panel.
@@ -940,8 +941,9 @@ pub(crate) fn uh_point(x: f32, y: f32) -> bool {
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>) -> bool {
+    let Some(owner) = ctx.owner else { return false };
     let selected = crate::gamecpp::message::group_unit(ctx.group as usize, index as i32);
-    r::read_unit(r::UnitKey::Handle(selected), |world, unit| {
+    r::read_unit_in(owner, r::UnitKey::Handle(selected), |world, unit| {
         let units = world.units();
         let mut attacker = units.get(unit.unit.mComplexUnit?)?;
         if let Some(index) = cargo {
@@ -986,13 +988,14 @@ pub(crate) fn cur_t_place(
 }
 
 pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
+    let Some(owner) = ctx.owner else { return false };
     let grp = ctx.group as usize;
     let target = ctx.target as usize;
     let rts = r::rts(target);
     // SAFETY: live selected group and target unit
     {
         let u = ee_sim::units::group_obj::find_unit_with_flags(
-            &mut ee_sim::units::group_host::GameGroups,
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             crate::gamecpp::message::group(grp),
             flags as u32,
         ) as usize;
@@ -1320,24 +1323,34 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
 }
 
 pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
+    let Some(owner) = call.owner.or(call.scope.owner) else { return };
+    let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(
+        owner,
+        &session,
         core::ptr::from_ref(&p).cast(),
-        ptr(r::unit_handle_opt(call.o.mPicked)),
+        ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
     );
 }
 
 pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
+    let Some(owner) = call.owner.or(call.scope.owner) else { return };
+    let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    let cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked));
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), cx);
+    let cx = ptr(r::complex_of_in(owner, r::unit_handle_opt_in(owner, call.o.mPicked)));
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(owner, &session, core::ptr::from_ref(&p).cast(), cx);
 }
 
 pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
+    let Some(owner) = call.owner.or(call.scope.owner) else { return };
+    let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge3DPoint { x, y, z };
     crate::gamecpp::utilities::ee_gamecpp_make_click_effect(
+        owner,
+        &session,
         core::ptr::from_ref(&p).cast(),
-        ptr(r::unit_handle_opt(call.o.mPicked)),
+        ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
     );
 }
 
@@ -1625,9 +1638,15 @@ fn scen_default_name() -> OwnedUString {
 
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario() -> i64 {
+    let owner = super::ui_objects::ui().expect("active UI").owner;
     let name = scen_default_name();
-    persist_save::ee_gamecpp_ps_save_game(name.bytes(), ee_base::time::ee_time_get() as u32, true, b"data\\Scenarios\\")
-        as i64
+    persist_save::ee_gamecpp_ps_save_game(
+        owner,
+        name.bytes(),
+        ee_base::time::ee_time_get() as u32,
+        true,
+        b"data\\Scenarios\\",
+    ) as i64
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.

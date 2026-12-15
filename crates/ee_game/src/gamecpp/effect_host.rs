@@ -72,10 +72,11 @@ fn rec<'a>(e: EffectPtr) -> &'a mut ee_render::gfx::effect_state::EeGfxEffectRec
     super::records::at_head_mut(head(e).record as P, 0)
 }
 
-use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut};
+use super::fx_world::effect_owner;
+use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, unit_id_in, with_unit_in, with_unit_mut_in};
 
 fn unit_complex(u: P) -> P {
-    crate::gamecpp::records::complex_of(u)
+    crate::gamecpp::records::complex_of_in(effect_owner(), u)
 }
 
 fn unit_class(u: P) -> P {
@@ -262,8 +263,8 @@ pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f3
         let other = super::complex_cast(u as P);
         if other == 0
             || player_id(crate::gamecpp::gameops_direct::un_player(other, &[], &[]) as usize) != owner
-            || with_unit(other, |unit| unit.unit.mHitPoints) <= 0
-            || super::records::with_unit(other, |u| u.complex.mIsFoundation)
+            || with_unit_in(effect_owner(), other, |unit| unit.unit.mHitPoints) <= 0
+            || with_unit_in(effect_owner(), other, |u| u.complex.mIsFoundation)
         {
             continue;
         }
@@ -395,7 +396,7 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i
         return false;
     }
     let first = unit_complex(units[0] as P);
-    let (tx, ty) = with_unit(first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
+    let (tx, ty) = with_unit_in(effect_owner(), first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
     *super::records::at_head_mut::<i32>(x as P, 0) = tx as i32;
     *super::records::at_head_mut::<i32>(y as P, 0) = ty as i32;
     true
@@ -405,7 +406,7 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i
 /// everything).
 pub fn ee_gamecpp_fx_farm_doppelganger(ask: &EeGfxEffectAsk) -> i32 {
     let unit = head(ask.effect).unit as P;
-    super::records::read_unit(super::records::UnitKey::Handle(unit), ee_sim::units::dm_body::remembered_built)
+    read_unit_in(effect_owner(), super::records::UnitKey::Handle(unit), ee_sim::units::dm_body::remembered_built)
         .map_or(-1, i32::from)
 }
 
@@ -417,7 +418,7 @@ pub fn ee_gamecpp_fx_farm_opacity(
 ) -> f32 {
     let mut o = opacity;
     let key = super::records::UnitKey::Handle(head(ask.effect).unit as P);
-    let appearance = super::records::read_unit(key, |world, unit| {
+    let appearance = read_unit_in(effect_owner(), key, |world, unit| {
         let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
         Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
     })
@@ -532,7 +533,9 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
             EeGfxConfirmGoal::Move
         };
     }
-    let active = with_unit(cx, |unit| unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize);
+    let active = with_unit_in(effect_owner(), cx, |unit| {
+        unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize
+    });
     if active != 0 && (ee_sim::units::goal_obj::goal_kind_at(active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {
@@ -551,20 +554,22 @@ pub fn ee_gamecpp_fx_part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32,
 
 /// The unit's area effects count set (`FnE123D` at 0).
 pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
-    let cx = unit_complex(head(ask.effect).unit as P);
-    with_unit_mut(cx, |unit| unit.complex.mNumAreaEffects = count as u32);
+    let owner = effect_owner();
+    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask.effect).unit as P);
+    with_unit_mut_in(owner, cx, |unit| unit.complex.mNumAreaEffects = count as u32);
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
 pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
-    let cx = unit_complex(head(ask.effect).unit as P);
+    let owner = effect_owner();
+    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask.effect).unit as P);
     let kind = class_fields(unit_class(cx)).mUnitType;
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup.raw();
     if group == 0 {
         return false;
     }
     use ee_sim::units::group_obj::GroupHost;
-    ee_sim::units::group_host::GameGroups.inspect(|w, _| {
+    ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|w, _| {
         let has = |ty| ee_sim::units::group_obj::has_unit_type(w, group as *mut _, ty);
         has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)))
     })
@@ -586,7 +591,7 @@ pub fn ee_gamecpp_fx_glow_area(ask: &EeGfxEffectAsk) -> EeGfxGlowArea {
     let (x, y) = super::gfxops_direct::visible_rect(false);
     let (w, ht) = super::gfxops_direct::visible_rect(true);
     let unit = head(ask.effect).unit as P;
-    let (tile_x, tile_y) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
+    let (tile_x, tile_y) = with_unit_in(effect_owner(), unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
     EeGfxGlowArea { x: x as u32, y: y as u32, width: w as u32, height: ht as u32, tile_x, tile_y }
 }
 
@@ -608,7 +613,7 @@ pub fn ee_gamecpp_fx_damaged_tick(
         // Follow a placed part to its carrier before sampling damage and animation.
         // Resolve graphics and alliances after the arena borrow ends.
         let (unit, animation, cloaked_owner) =
-            super::records::read_unit(super::records::UnitKey::Handle(target), |world, u| {
+            read_unit_in(effect_owner(), super::records::UnitKey::Handle(target), |world, u| {
                 let units = world.units();
                 let (handle, damaged) = if u.rts.mTileNode.is_some() {
                     let id = unit_id_in(units, target as u64)?;
@@ -672,7 +677,7 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    super::records::read_unit(super::records::UnitKey::Handle(cx), |world, unit| {
+    read_unit_in(effect_owner(), super::records::UnitKey::Handle(cx), |world, unit| {
         let class = &world.class(unit.unit.mUnitClass?)?.fields;
         let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
         Some(EeGfxGoalUnit {
@@ -741,7 +746,7 @@ pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: 
 
 pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
-    super::records::read_unit(super::records::UnitKey::Handle(cx), |world, unit| {
+    read_unit_in(effect_owner(), super::records::UnitKey::Handle(cx), |world, unit| {
         let at = if on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
         Some(position(&at.physical_model.location))
     })
@@ -750,7 +755,7 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
-    let (t, class) = super::records::read_unit(super::records::UnitKey::Handle(target as P), |world, u| {
+    let (t, class) = read_unit_in(effect_owner(), super::records::UnitKey::Handle(target as P), |world, u| {
         let units = world.units();
         let uid = unit_id_in(units, target as u64)?;
         let (outer, id) =
@@ -836,7 +841,9 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     let u = unit as P;
     let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
     let cx = unit_complex(u);
-    let (anim, index) = with_unit(cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
+    let (anim, index) = with_unit_in(effect_owner(), cx, |unit| {
+        (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize)
+    });
     let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
         let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
         let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));

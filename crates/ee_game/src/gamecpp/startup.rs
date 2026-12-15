@@ -207,16 +207,9 @@ fn register_shutdown(routine: impl FnOnce(bool) + Send + 'static) -> i64 {
     i64::from(ee_base::util::system::register_shutdown_fn(routine))
 }
 
-// the shutdown routines whose argument is not read (EEGraphicsShutdown, EEShutdownThreads, EEDeleteSoundManager,
-// EEDeleteGameObjects)
+// the shutdown routines whose argument is not read (EEGraphicsShutdown)
 fn graphics_shutdown(_shutdown: bool) {
     ee_gamecpp_startup_graphics_shutdown();
-}
-fn shutdown_threads(_shutdown: bool) {
-    ee_gamecpp_startup_shutdown_threads();
-}
-fn delete_sound_manager(_shutdown: bool) {
-    ee_gamecpp_startup_delete_sound_manager();
 }
 fn verify(ok: bool, line: i64) {
     crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
@@ -399,7 +392,7 @@ pub fn ee_gamecpp_startup_part1(
         ));
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
-        if !ee_gamecpp_startup_sounds() {
+        if !ee_gamecpp_startup_sounds(session.shared.sounds.clone()) {
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
@@ -634,7 +627,7 @@ pub fn ee_gamecpp_startup_threads(
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
     shared.clock.publish();
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
-    let r = register_shutdown(shutdown_threads);
+    let r = register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
     verify(r == KESE_OK, 2030);
     crate::sim_world::set_enforce_guard(true);
 }
@@ -792,7 +785,7 @@ fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), de
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading, graphics and mouse pointer threads shut down and deleted, the music manager and the user
 /// interface deleted.
-pub fn ee_gamecpp_startup_shutdown_threads() {
+pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::PreloadQueue) {
     stop_physics_timer();
     super::comm_delete(false);
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
@@ -823,8 +816,8 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
             owner.destroy();
         },
     );
-    super::preload_shutdown();
-    super::app_direct_ops::preload_delete();
+    super::preload_shutdown(preload);
+    super::app_direct_ops::preload_delete(preload);
     #[cfg(not(test))]
     crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
     super::gfx_delete();
@@ -1043,7 +1036,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
-pub fn ee_gamecpp_startup_sounds() -> bool {
+pub fn ee_gamecpp_startup_sounds(sounds: std::sync::Arc<ee_sim::units::audio::Sounds>) -> bool {
     if ee_audio::sound::mixerobj::ee_sound_initialize(0, super::globals::get!(gGameWindow) as usize) as i64 != KESE_OK {
         return false;
     }
@@ -1108,14 +1101,14 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
     ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(sm, 0x31, 0);
     ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
     ee_audio::sound::managerobj::ee_sound_manager_set_latency(sm, 200);
-    let r = register_shutdown(delete_sound_manager);
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&sounds));
     verify(r == KESE_OK, 0x7c4);
     true
 }
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
-pub fn ee_gamecpp_startup_delete_sound_manager() {
-    crate::sim_world::shared().sounds.clear_voices();
+pub fn ee_gamecpp_startup_delete_sound_manager(sounds: &ee_sim::units::audio::Sounds) {
+    sounds.clear_voices();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
     ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
     ee_audio::sound::objects::ee_sound_pool_cleanup();
@@ -1399,7 +1392,7 @@ fn ee_gamecpp_startup_database(
     load_table(k + 1, |f| load_civ_table(cell, f, CivFile::Categories), 1066);
     load_table(k + 2, load_weapon_to_hit, 1082);
     k += 3;
-    load_table(k, |f| super::calamity_objects::calamity_load_classes(&shared.environment, f as P), 1090);
+    load_table(k, |f| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f as P), 1090);
     load_table(k + 1, |file| load_unit_set(cell, file), 1098);
     load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
     k += 3;
@@ -1519,8 +1512,8 @@ fn ee_gamecpp_startup_delete_game_objects(
     mouse_release_current();
     super::mouse_delete();
     super::world::clear_g_world(owner);
-    crate::rts::minimap::remove();
-    crate::gamecpp::sim_calls::ae_clear(areas, false);
+    crate::rts::minimap::remove(&owner.shared().minimap);
+    crate::gamecpp::sim_calls::ae_clear(owner, areas, false);
     crate::gamecpp::sim_calls::game_state_clear(owner);
 }
 
@@ -1544,7 +1537,7 @@ fn ee_gamecpp_startup_delete_database(
     }));
     let calamities = &env.calamities;
     if calamities.loaded() {
-        crate::gamecpp::calamity_objects::calamity_destroy_classes(env);
+        crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env);
     }
     ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();

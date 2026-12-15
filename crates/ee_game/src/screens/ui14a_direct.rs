@@ -778,9 +778,13 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
     use ee_sim::units::{group_host::GameGroups, group_obj::GroupHost};
     let player = es_direct::current_player();
-    GameGroups.inspect(|world, _| {
-        i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(world, player, resource as i32, buy))
+    super::hud_views::dispatch(|screen| {
+        let owner = screen.owner?;
+        Some(GameGroups::for_owner(owner).inspect(|world, _| {
+            i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(world, player, resource as i32, buy))
+        }))
     })
+    .unwrap_or(0)
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
@@ -1229,11 +1233,14 @@ pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead) -> f32 {
-    use crate::gamecpp::records::{read_unit, UnitKey};
-    read_unit(UnitKey::Handle(ctx.target as usize), |world, unit| {
-        Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height())
-    })
-    .unwrap_or(0.0)
+    use crate::gamecpp::records::{read_unit_in, UnitKey};
+    ctx.owner
+        .and_then(|owner| {
+            read_unit_in(owner, UnitKey::Handle(ctx.target as usize), |world, unit| {
+                Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height())
+            })
+        })
+        .unwrap_or(0.0)
 }
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.

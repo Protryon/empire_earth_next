@@ -511,6 +511,7 @@ use ee_sim::tech::area_records::AreaRecords;
 
 #[cfg(not(test))]
 pub(crate) struct AreaFfi<'a> {
+    pub owner: Option<&'a crate::sim_world::WorldCell>,
     pub records: &'a AreaRecords,
 }
 pub(crate) trait AreaSource {
@@ -530,7 +531,7 @@ impl AreaSource for Fake {
 }
 
 macro_rules! shims {
-    ($api:ident $(: $source:ident)? for $host:ty; $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $([$field:ident])? $($sym:ident)::+ ; )*) => {
+    ($api:ident $(: $source:ident)? for $host:ty; $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $([$($field:ident),+])? $($sym:ident)::+ ; )*) => {
         /// The screen operations shared by the game and its recording fake.
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
@@ -541,7 +542,7 @@ macro_rules! shims {
         #[cfg(not(test))]
         impl $api for $host {
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                $($sym)::+($(self.$field,)? $($arg),*)
+                $($sym)::+($($(self.$field,)+)? $($arg),*)
             } )*
         }
 
@@ -2065,7 +2066,7 @@ shims! {
     fn aeh_tech_kind(player: i32, t: usize) -> i64 = civ_direct::aeh_tech_kind;
     fn aeh_relation(player: i32, other: i32) -> i32 = civ_direct::aeh_relation;
     fn aeh_built(t: usize) -> bool = civ_direct::aeh_built;
-    fn aeh_repairable(t: usize) -> bool = ae_direct::aeh_repairable;
+    fn aeh_repairable(t: usize) -> bool = [owner] ae_direct::aeh_repairable;
     fn aeh_position(t: usize, out: &mut [f32; 3]) = civ_direct::aeh_position;
     fn aeh_tile_x(v: i32) = ae_direct::aeh_tile_x;
     fn aeh_tile_y(v: i32) = ae_direct::aeh_tile_y;
@@ -2082,22 +2083,22 @@ shims! {
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
     fn aem_effect_kind(effect: usize) -> i64 = [records] civ_direct::aem_effect_kind;
-    fn aem_affecting_add(unit: usize, effect: usize) = [records] ae_direct::aem_affecting_add;
+    fn aem_affecting_add(unit: usize, effect: usize) = [owner, records] ae_direct::aem_affecting_add;
     fn aem_effects_count(manager: usize) -> usize = [records] ae_direct::aem_effects_count;
     fn aem_effects_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_effects_at;
     fn aes_unit_complex(unit: usize) -> usize = civ_direct::aes_unit_complex;
-    fn aes_own_count(unit: usize) -> usize = ae_direct::aes_own_count;
-    fn aes_own_at(unit: usize, index: usize) -> usize = ae_direct::aes_own_at;
-    fn aes_affecting_count(unit: usize) -> usize = ae_direct::aes_affecting_count;
-    fn aes_affecting_at(unit: usize, index: usize) -> usize = ae_direct::aes_affecting_at;
+    fn aes_own_count(unit: usize) -> usize = [owner] ae_direct::aes_own_count;
+    fn aes_own_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_own_at;
+    fn aes_affecting_count(unit: usize) -> usize = [owner] ae_direct::aes_affecting_count;
+    fn aes_affecting_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_affecting_at;
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
     fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
     fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
     fn aes_set_x(effect: usize, v: f32) = [records] civ_direct::aes_set_x;
     fn aes_set_y(effect: usize, v: f32) = [records] civ_direct::aes_set_y;
     fn aes_world_unit(id: u64) -> usize = ae_direct::aes_world_unit;
-    fn aes_affecting_clear(unit: usize) = [records] ae_direct::aes_affecting_clear;
-    fn aes_clear_effects() = [records] civ_direct::aes_clear_effects;
+    fn aes_affecting_clear(unit: usize) = [owner, records] ae_direct::aes_affecting_clear;
+    fn aes_clear_effects() = [owner, records] civ_direct::aes_clear_effects;
     fn aes_add_active(effect: usize) = [records] civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ae_direct::aes_debug_lost;
     fn aes_file_open(file: usize) = ae_direct::aes_file_open;
@@ -2111,29 +2112,29 @@ shims! {
     fn aes_templates_push(manager: usize, t: usize) = [records] ae_direct::aes_templates_push;
     fn aes_file_close(file: usize) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = [records] ae_direct::aem_manager;
-    fn ael_count(list: EffectList) -> usize = ae_direct::ael_count;
-    fn ael_at(list: EffectList, index: usize) -> usize = ae_direct::ael_at;
-    fn ael_remove(list: EffectList, effect: usize) = [records] ae_direct::ael_remove;
+    fn ael_count(list: EffectList) -> usize = [owner] ae_direct::ael_count;
+    fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;
+    fn ael_remove(list: EffectList, effect: usize) = [owner, records] ae_direct::ael_remove;
     fn ael_set_location(effect: usize, x: f32, y: f32) = [records] civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = [records] crate::screens::area_effect_ffi::ee_screens_ae_recount;
-    fn ael_tick(effect: usize, unit: usize, elapsed: f32) = [records] crate::screens::area_effect_ffi::ee_screens_ae_tick;
+    fn ael_tick(effect: usize, unit: usize, elapsed: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_tick;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
     fn aet_set_effect(t: usize, effect: usize) = [records] ae_direct::aet_set_effect;
     fn aet_set_effect18(t: usize, effect: usize) = [records] ae_direct::aet_set_effect18;
     fn aet_set_media(t: usize, media: usize) = [records] ae_direct::aet_set_media;
     fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
-    fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = [records] ae_direct::aem_for_each;
+    fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = [owner, records] ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = ae_direct::aem_apply_area_effects;
     fn aem_remove_affecting(unit: usize) = ae_direct::aem_remove_affecting;
-    fn aem_update_area_effects(unit: usize, elapsed: f32) = [records] ae_direct::aem_update_area_effects;
+    fn aem_update_area_effects(unit: usize, elapsed: f32) = [owner, records] ae_direct::aem_update_area_effects;
     fn aem_effects_release(manager: usize) = [records] ae_direct::aem_effects_release;
     fn aem_effects_erase(manager: usize) = [records] ae_direct::aem_effects_erase;
     fn aem_effects_add(manager: usize, effect: usize) = [records] ae_direct::aem_effects_add;
     fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = [records] ae_direct::aem_templates_clear;
-    fn ael_replace(list: EffectList, kept: EeAreaEffectList) = [records] ae_direct::ael_replace;
+    fn ael_replace(list: EffectList, kept: EeAreaEffectList) = [owner, records] ae_direct::ael_replace;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;

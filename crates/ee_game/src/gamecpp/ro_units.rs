@@ -47,6 +47,7 @@ fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
 /// front of the near clipping plane); whether it is drawn translucent.
 pub(super) fn unit_opacity(
+    owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     unit: P,
     stats_scale: f32,
@@ -62,7 +63,7 @@ pub(super) fn unit_opacity(
     let viewport = super::rast::game_viewport_ref();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
-    let facts = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, unit| {
+    let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
         Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
     })
     .expect("a unit");

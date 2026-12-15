@@ -757,6 +757,7 @@ pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> i32 {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub(super) fn rc_fill(
+    owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     info: &super::render_object::FrameInfo,
     sway: u32,
@@ -791,7 +792,7 @@ pub(super) fn rc_fill(
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::{GroupHost, GroupRecords};
-    let classes = ee_sim::units::group_host::GameGroups.inspect(|world, groups| {
+    let classes = ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
         let (player, group) = groups.current_selection().expect("RFIL player");
         f.picked = if info.picked_unit == 0 {
             -1

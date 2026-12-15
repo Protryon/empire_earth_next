@@ -909,12 +909,15 @@ pub fn rc_save_post() {
 // ---- the selection
 
 pub fn sc_hk_update_selection() {
-    ee_sim::units::selection::update_selection(
-        &mut ee_sim::units::group_host::GameGroups,
-        current_player() as u64,
-        0,
-        true,
-    );
+    super::hud_views::dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        ee_sim::units::selection::update_selection(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            current_player() as u64,
+            0,
+            true,
+        );
+    });
 }
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).

@@ -293,7 +293,7 @@ pub fn ee_gamecpp_ps_load_saved_game_file(file: *mut c_void, reload: bool, quiet
     let r = if mute(true, quiet) == 0 && ee_gamecpp_ps_validate(file as *mut c_void, error_message() as *mut c_void) {
         let r = load_into_game(file, reload, game_state());
         if r == 0 {
-            unmute(true, quiet)
+            unmute(None, true, quiet)
         } else {
             r
         }
@@ -325,7 +325,7 @@ pub fn ee_gamecpp_ps_load_from_directory(
     {
         r = load_into_game(core::ptr::from_mut(&mut file.0) as P, reload, game_state());
         if r == PF_OK {
-            r = unmute(true, quiet);
+            r = unmute(None, true, quiet);
         }
     } else {
         r = PF_FAILED;
@@ -337,7 +337,13 @@ pub fn ee_gamecpp_ps_load_from_directory(
 }
 
 /// `SaveGame`: the game saved to a file in a directory with the sound muted; the first error.
-pub fn ee_gamecpp_ps_save_game(name: &[u8], time: u32, quiet: bool, directory: &[u8]) -> i32 {
+pub fn ee_gamecpp_ps_save_game(
+    owner: &crate::sim_world::WorldCell,
+    name: &[u8],
+    time: u32,
+    quiet: bool,
+    directory: &[u8],
+) -> i32 {
     let mut file = new_spec();
     // the original reads the physics CT count into a local it never uses (0x14d080)
     let mut r = open_save_file(&mut file.0, false, name, directory);
@@ -346,7 +352,7 @@ pub fn ee_gamecpp_ps_save_game(name: &[u8], time: u32, quiet: bool, directory: &
     }
     mute(false, quiet);
     r = save_to_file(&mut file.0, time);
-    unmute(false, quiet);
+    unmute(Some(owner), false, quiet);
     r as i32
 }
 
@@ -446,10 +452,10 @@ fn mute(loading: bool, quiet: bool) -> i64 {
 
 /// UnmuteAfterSaveLoad: the volumes restored after a save or a load; after a save the selection areas shown again,
 /// after a host's non-quiet load the main game form opened and the next render waited for.
-fn unmute(loading: bool, quiet: bool) -> i64 {
+fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: bool) -> i64 {
     if !loading {
         ee_sim::units::group_obj::show_selection_areas(
-            &mut ee_sim::units::group_host::GameGroups,
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
             super::message::group(
                 crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
                     .mActiveGroup

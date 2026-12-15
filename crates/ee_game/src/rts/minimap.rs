@@ -3,12 +3,12 @@
 pub use ee_sim::app::minimap_state::EeRtsMiniMapFields;
 
 #[cfg(not(test))]
-pub(crate) fn install() {
-    crate::sim_world::shared().minimap.install();
+pub(crate) fn install(minimap: &ee_sim::app::minimap_state::MiniMap) {
+    minimap.install();
 }
 
-pub(crate) fn remove() {
-    crate::sim_world::shared().minimap.remove();
+pub(crate) fn remove(minimap: &ee_sim::app::minimap_state::MiniMap) {
+    minimap.remove();
 }
 
 pub(crate) fn installed() -> bool {

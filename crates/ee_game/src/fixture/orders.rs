@@ -972,9 +972,10 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
                 break;
             }
             host::sleep_ms(100);
-            idle = host::with_read_lock(|_| {
+            idle = host::with_read_lock(|scope| {
+                let Some(owner) = scope.owner else { return true };
                 units.iter().all(|&id| {
-                    crate::gamecpp::records::read_unit(order_key(id), |world, u| {
+                    crate::gamecpp::records::read_unit_in(owner, order_key(id), |world, u| {
                         Some(!is_own_complex(world, u) || u.complex.mGoalState.is_none())
                     })
                     .unwrap_or(true)
@@ -982,8 +983,9 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             })
             .unwrap_or(true);
         }
-        let (wx, wy) = host::with_read_lock(|_| {
-            crate::gamecpp::records::read_unit(order_key(worker_id), |world, u| {
+        let (wx, wy) = host::with_read_lock(|scope| {
+            let Some(owner) = scope.owner else { return (-1, -1) };
+            crate::gamecpp::records::read_unit_in(owner, order_key(worker_id), |world, u| {
                 is_own_complex(world, u).then_some((u.rts.mTileX as i64, u.rts.mTileY as i64))
             })
             .unwrap_or((-1, -1))
@@ -1123,8 +1125,11 @@ fn verify_click(kind: i32, plan: &mut OrderPlan) -> bool {
 }
 
 fn target_tile(id: i64) -> Option<(i64, i64)> {
-    host::with_read_lock(|_| {
-        crate::gamecpp::records::read_unit(order_key(id), |_, u| Some((u.rts.mTileX as i64, u.rts.mTileY as i64)))
+    host::with_read_lock(|scope| {
+        let owner = scope.owner?;
+        crate::gamecpp::records::read_unit_in(owner, order_key(id), |_, u| {
+            Some((u.rts.mTileX as i64, u.rts.mTileY as i64))
+        })
     })
     .flatten()
 }
@@ -1172,17 +1177,22 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point) -> i32 {
 
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64) {
-    host::with_write_lock(|_| {
+    host::with_write_lock(|scope| {
+        let Some(owner) = scope.owner else { return };
         let handle = crate::gamecpp::map::world_unit(id);
-        let half = crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(handle), |world, u| {
-            if !is_own_complex(world, u) {
-                return None;
-            }
-            let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats));
-            Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
-        });
+        let half = crate::gamecpp::records::read_unit_in(
+            owner,
+            crate::gamecpp::records::UnitKey::Handle(handle),
+            |world, u| {
+                if !is_own_complex(world, u) {
+                    return None;
+                }
+                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats));
+                Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
+            },
+        );
         if let Some(half) = half {
-            crate::gamecpp::records::with_unit_mut(handle, |u| {
+            crate::gamecpp::records::with_unit_mut_in(owner, handle, |u| {
                 if i64::from(u.unit.mHitPoints) > half {
                     u.unit.mHitPoints = half as i32;
                 }
@@ -1356,10 +1366,11 @@ pub fn pick_select(wanted: u64) -> &'static str {
         return "rejected";
     }
     std::thread::spawn(move || {
-        let found = host::with_read_lock(|_| {
+        let found = host::with_read_lock(|scope| {
+            let owner = scope.owner?;
             let (points, _) = scan(0);
             points.into_iter().find_map(|(id, at)| {
-                let matches = crate::gamecpp::records::read_unit(order_key(id), |world, u| {
+                let matches = crate::gamecpp::records::read_unit_in(owner, order_key(id), |world, u| {
                     let kind = u
                         .unit
                         .mUnitClass
