@@ -18,6 +18,8 @@
 use super::world_stack;
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::units::group_host::GameGroups;
+use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
@@ -402,10 +404,13 @@ pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
 pub(crate) fn selection_takes_facing() -> bool {
     WorldScope::with_current(|t| {
         let Some(player) = current(t) else { return false };
-        ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-            groups.selected_units().any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+        GameGroups.inspect(|world, _| {
+            PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
+                groups
+                    .selected_units()
+                    .any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+            })
         })
-        .unwrap_or(false)
     })
 }
 
@@ -603,10 +608,10 @@ impl ScreenWorld<'_> {
 
 /// Inspect the selection of the player already resolved by the game view.
 fn airport_selected(player: PlayerView<'_>) -> bool {
-    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
-        groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT)
+    GameGroups.inspect(|world, _| {
+        PlayerGroups::in_world(world, player.handle())
+            .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
     })
-    .unwrap_or(false)
 }
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
