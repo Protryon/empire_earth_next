@@ -491,10 +491,6 @@ pub(crate) fn civf_chat() {
     crate::screens::es_direct::send_local(m);
 }
 
-pub(crate) fn civf_random() {
-    let _ = crate::gamecpp::app_direct::random_long(0, 1);
-}
-
 pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     let p = player_handle(player as i64) as usize;
     if p == 0 {
