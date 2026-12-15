@@ -300,26 +300,34 @@ pub mod game {
         fn trigger_count(&mut self) -> usize {
             Cinematic::trigger_count(self)
         }
-        fn evaluate_trigger(&mut self, index: usize, time: f32) {
-            ee_scenario_en_trigger_evaluate::<G>(
-                self.at(lists::ScenarioElementKind::Triggers, index),
-                time,
-                self.difficulty(),
-                self.scene,
-            );
+        fn evaluate_trigger(&mut self, index: usize) {
+            let (trigger, time) = store::with_manager(self.manager, |m| {
+                (m.lists.list(lists::ScenarioElementKind::Triggers)[index], m.fields.mTime)
+            })
+            .expect("live manager");
+            ee_scenario_en_trigger_evaluate::<G>(elem_ptr(trigger), time, self.difficulty(), self.scene);
         }
-        fn effect_exists(&mut self, index: u32) -> bool {
-            self.element(lists::ScenarioElementKind::Effects, index as usize).is_some()
+        type Effect = crate::ids::ScenarioElementId;
+        fn next_due(&mut self, cursor: &mut i32) -> Option<(Self::Effect, bool)> {
+            let cinematic = self.world().in_cinematic();
+            store::with_manager_mut(self.manager, |manager| {
+                let effects = manager.lists.list(lists::ScenarioElementKind::Effects);
+                crate::scenario::round::next_due(&mut manager.timed, cursor, manager.fields.mTime, cinematic, |index| {
+                    effects.get(index as usize).copied()
+                })
+            })
+            .expect("live manager")
         }
-        fn execute(&mut self, index: u32, cinematic: bool) {
-            ee_scenario_en_effect_execute::<G>(
-                self.scene,
-                self.at(lists::ScenarioElementKind::Effects, index as usize),
-                cinematic,
-            );
+        fn execute(&mut self, effect: Self::Effect, cinematic: bool) {
+            ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(effect), cinematic);
         }
-        fn clear_chat(&mut self) {
-            store::with_manager_mut(self.manager, |mgr| elements::clear_wide(&mut mgr.data.mLastChatText));
+        fn finish_round(&mut self) {
+            store::with_manager_mut(self.manager, |mgr| {
+                mgr.timed.erase_run();
+                mgr.fields.mTriggerTimer = 0.0;
+                elements::clear_wide(&mut mgr.data.mLastChatText);
+            })
+            .expect("live manager");
         }
         fn capture(&mut self, human: bool) {
             if self.scene.capturing() {

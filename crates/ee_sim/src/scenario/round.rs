@@ -29,10 +29,11 @@ pub trait Round: ManagerState {
     fn in_cinematic(&mut self) -> bool;
     fn move_camera(&mut self);
     fn trigger_count(&mut self) -> usize;
-    fn evaluate_trigger(&mut self, index: usize, time: f32);
-    fn effect_exists(&mut self, index: u32) -> bool;
-    fn execute(&mut self, index: u32, cinematic: bool);
-    fn clear_chat(&mut self);
+    fn evaluate_trigger(&mut self, index: usize);
+    type Effect;
+    fn next_due(&mut self, cursor: &mut i32) -> Option<(Self::Effect, bool)>;
+    fn execute(&mut self, effect: Self::Effect, cinematic: bool);
+    fn finish_round(&mut self);
     fn capture(&mut self, human: bool);
     fn letterbox(&mut self) -> f32;
     fn exit_cinematic(&mut self);
@@ -49,15 +50,17 @@ pub fn update<H: Round>(h: &mut H) {
     if h.in_cinematic() {
         tick /= speed;
     }
-    h.fields(|f| {
+    let (moving, mut timer) = h.fields(|f| {
         f.mTime += tick;
         f.mTriggerTimer += tick;
+        (f.mIsMovingCamera, f.mTriggerTimer)
     });
     if human {
-        if h.fields(|f| f.mIsMovingCamera && f.mTriggerTimer >= 0.0) {
+        if moving && timer >= 0.0 {
             h.move_camera();
+            timer = h.fields(|f| f.mTriggerTimer);
         }
-        if h.fields(|f| f.mTriggerTimer >= TRIGGER_INTERVAL) {
+        if timer >= TRIGGER_INTERVAL {
             round(h, human);
         }
     }
@@ -86,34 +89,41 @@ pub fn show_dialog<H: Round>(h: &mut H) {
     h.hide_messages();
 }
 
-/// The trigger round: the triggers (their count read once, as a `long`), then the timed effects in order (the list's
-/// size read again each step: an effect may add or re-arm one), each due one (its time as a float at most the clock)
-/// whose effect exists, not run, and in the cinematic when one plays, marked run and executed; then the run ones
-/// erased, the timer reset and the chat text cleared.
-// the negated test is the original's: a NaN clock skips every entry
-#[allow(clippy::neg_cmp_op_on_partial_ord)]
+/// Scan until the next callback, releasing the queue before executing the effect.
+/// A callback can reorder the queue, rearm an entry, change the clock or start a
+/// cinematic. Resume at the next numeric index with fresh inputs each time.
+pub(super) fn next_due<E>(
+    queue: &mut EeScenarioTimedQueue,
+    cursor: &mut i32,
+    time: f32,
+    cinematic: bool,
+    resolve: impl Fn(u32) -> Option<E>,
+) -> Option<(E, bool)> {
+    while *cursor < queue.entries.len() as i32 {
+        let entry = &mut queue.entries[*cursor as usize];
+        *cursor += 1;
+        // A NaN clock makes no entry due.
+        if entry.mTime as f32 <= time && !entry.mHasRun && (!cinematic || entry.mIsInCinematic) {
+            if let Some(effect) = resolve(entry.mEffectIndex) {
+                entry.mHasRun = true;
+                return Some((effect, entry.mIsInCinematic));
+            }
+        }
+    }
+    None
+}
+
+/// The trigger count is fixed for this round, but each trigger observes the current time.
 fn round<H: Round>(h: &mut H, human: bool) {
     let count = h.trigger_count() as i32;
     for t in 0..count {
-        let time = h.fields(|f| f.mTime);
-        h.evaluate_trigger(t as usize, time);
+        h.evaluate_trigger(t as usize);
     }
-    let mut e: i32 = 0;
-    while e < h.queue(|q| q.entries.len() as i32) {
-        let entry = h.queue(|q| q.entries[e as usize]);
-        if !(entry.mTime as f32 <= h.fields(|f| f.mTime)) {
-            e += 1;
-            continue;
-        }
-        if h.effect_exists(entry.mEffectIndex) && !entry.mHasRun && (!h.in_cinematic() || entry.mIsInCinematic) {
-            h.queue(|q| q.entries[e as usize].mHasRun = true);
-            h.execute(entry.mEffectIndex, entry.mIsInCinematic);
-        }
-        e += 1;
+    let mut cursor = 0;
+    while let Some((effect, cinematic)) = h.next_due(&mut cursor) {
+        h.execute(effect, cinematic);
     }
-    h.queue(|q| q.erase_run());
-    h.fields(|f| f.mTriggerTimer = 0.0);
-    h.clear_chat();
+    h.finish_round();
     h.capture(human);
 }
 
@@ -283,17 +293,20 @@ mod tests {
         fn trigger_count(&mut self) -> usize {
             self.triggers as usize
         }
-        fn evaluate_trigger(&mut self, index: usize, time: f32) {
-            self.log.push(format!("trigger {index} {time}"))
+        fn evaluate_trigger(&mut self, index: usize) {
+            self.log.push(format!("trigger {index} {}", self.f.mTime))
         }
-        fn effect_exists(&mut self, index: u32) -> bool {
-            index != 9
+        type Effect = u32;
+        fn next_due(&mut self, cursor: &mut i32) -> Option<(u32, bool)> {
+            next_due(&mut self.q, cursor, self.f.mTime, self.cinematic, |index| (index != 9).then_some(index))
         }
         fn execute(&mut self, index: u32, cinematic: bool) {
             self.log.push(format!("execute {index} {}", cinematic as u8));
             (self.on_execute)(self, index as i64)
         }
-        fn clear_chat(&mut self) {
+        fn finish_round(&mut self) {
+            self.q.erase_run();
+            self.f.mTriggerTimer = 0.0;
             self.log.push("chat".into())
         }
         fn capture(&mut self, human: bool) {
@@ -367,6 +380,29 @@ mod tests {
         update(&mut m);
         assert_eq!(m.log, ["execute 3 1", "chat", "capture 1"]);
         assert_eq!(m.q.entries, vec![entry(1, 1000, false)]);
+    }
+
+    #[test]
+    fn timed_effects_refresh_the_clock_and_cinematic_after_a_callback() {
+        let mut m = Mock::new();
+        m.triggers = 0;
+        m.f.mTriggerTimer = 500.0;
+        m.f.mTime = 500.0;
+        m.q.entries = vec![entry(1, 100, false), entry(2, 200, false), entry(3, 1000, true)];
+        m.on_execute = |m, index| {
+            if index == 1 {
+                assert!(m.q.entries[0].mHasRun);
+                m.cinematic = true;
+                m.f.mTime = 1000.0;
+            }
+        };
+        update(&mut m);
+        assert_eq!(m.log, ["execute 1 0", "execute 3 1", "chat", "capture 1"]);
+        assert_eq!(m.q.entries, [entry(2, 200, false)]);
+        m.f.mTime = f32::NAN;
+        m.cinematic = false;
+        assert!(m.next_due(&mut 0).is_none());
+        assert!(!m.q.entries[0].mHasRun);
     }
 
     #[test]
