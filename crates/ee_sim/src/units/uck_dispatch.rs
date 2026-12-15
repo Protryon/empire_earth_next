@@ -343,7 +343,7 @@ pub mod game {
     /// may re-enter the class table and must start after the lookup releases the world.
     pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
         let (class, kind) =
-            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), creation_for_class)?;
+            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))?;
         Some(create_resolved(kind, class, 0, tile, player, false))
     }
 

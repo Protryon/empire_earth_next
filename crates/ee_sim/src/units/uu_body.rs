@@ -260,7 +260,7 @@ impl ClassSummary {
 
     #[cfg(not(test))]
     pub(super) fn lookup(key: impl Into<crate::units::rec::ClassRef>) -> Self {
-        crate::units::rec::with_class_ref(key, Self::read).unwrap_or_default()
+        crate::units::rec::with_class_ref(key, |c, _| Self::read(c)).unwrap_or_default()
     }
 
     pub(super) fn slot(unit_type: i64) -> Option<crate::units::rec::ClassRef> {

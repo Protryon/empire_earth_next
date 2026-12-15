@@ -390,8 +390,11 @@ impl ClassRef {
 
 /// Reads one registered class without retaining the world while using the result.
 #[inline]
-pub fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(f))
+pub fn with_class_ref<R>(
+    key: impl Into<ClassRef>,
+    f: impl FnOnce(&crate::world::UnitClass, &crate::World) -> R,
+) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(|class| f(class, w)))
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:

@@ -204,7 +204,7 @@ mod game {
         fn building(&mut self, unit: u64) -> bool {
             let k = rec::unit_class_handle(unit);
             crate::units::cls_dispatch::class_is_land_building(k)
-                || crate::units::host_fwd::with_class(k, |cf| cf.fields.mIsWall).unwrap_or(false)
+                || crate::units::host_fwd::with_class(k, |cf, _| cf.fields.mIsWall).unwrap_or(false)
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
             let mut io = rust_goal::EeUnitsGoalIo::default();

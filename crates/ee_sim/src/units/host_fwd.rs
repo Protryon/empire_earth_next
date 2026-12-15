@@ -45,7 +45,7 @@ pub(crate) use crate::units::rec::{with_complex_unit, with_unit_and_class};
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
-    with_class(class, |c| c.fields)
+    with_class(class, |c, _| c.fields)
 }
 
 pub(crate) use crate::units::player::with_player;
@@ -161,7 +161,7 @@ pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     if class == 0 {
         return 0;
     }
-    let Some(cat) = with_class(class, |c| c.fields.mCategory as usize) else {
+    let Some(cat) = with_class(class, |c, _| c.fields.mCategory as usize) else {
         return 0;
     };
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & kind != 0

@@ -210,11 +210,7 @@ impl PlayerRoster {
         let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
         let rts = view.rts().get();
         let fields = view.fields().get();
-        Self {
-            slots: rts.mPlayers.map(|p| p as P),
-            count: rts.mNumPlayers,
-            current_index: fields.mCurrentPlayer,
-        }
+        Self { slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index: fields.mCurrentPlayer }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -240,12 +236,12 @@ fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
 use ee_sim::units::rec::{with_class_ref, ClassRef};
 
 pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    with_class_ref(ClassRef::at(k)?, |class| read(ee_sim::world::ClassView::from_class(class)))
+    with_class_ref(ClassRef::at(k)?, |class, _| read(ee_sim::world::ClassView::from_class(class)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    with_class_ref(handle as u64, read)
+    with_class_ref(handle as u64, |c, _| read(c))
 }
 
 #[test]

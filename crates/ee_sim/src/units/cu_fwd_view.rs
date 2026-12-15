@@ -159,7 +159,9 @@ pub(crate) fn human(player: u64) -> i64 {
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    i64::from(crate::units::host_fwd::with_class(class, crate::units::cls_dispatch::is_aircraft).unwrap_or(false))
+    i64::from(
+        crate::units::host_fwd::with_class(class, |c, _| crate::units::cls_dispatch::is_aircraft(c)).unwrap_or(false),
+    )
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
