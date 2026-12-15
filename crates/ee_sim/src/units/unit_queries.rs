@@ -23,6 +23,10 @@ impl<'w> Target<'w> {
         self.world.units().get(self.unit?)
     }
 
+    pub(super) fn current_goal(&self) -> super::goal_obj::GoalLink<'w> {
+        super::goal_obj::GoalLink::read(self.world, self.unit().and_then(|u| u.complex.mGoalState))
+    }
+
     pub(super) fn owner(&self) -> Option<&'w crate::world::Player> {
         let id = self.unit()?.rts.mPlayer?;
         self.world.player(id).or_else(|| self.world.player_by_handle(self.world.player_handle(id)))
@@ -303,6 +307,41 @@ mod tests {
         world.units_mut().remove(id);
         assert!(q.resolve(&world).bomber());
         assert!(!q.resolve(&world).fleeing_bomber_needs_control());
+    }
+
+    #[test]
+    fn current_goal_resolves_the_bound_generation_and_never_a_reused_slot() {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        let mut world = World::new();
+        let id = world.goals_mut().alloc(K::kGoalLocation as u8, true, 9);
+        let point = [12.5, 0., -0.];
+        world.goals_mut().set_kind_state(
+            id.to_raw(),
+            crate::world::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
+                location: point,
+                yaw: 0.75,
+                ..Default::default()
+            }),
+        );
+        let mut object = Box::new(Unit::new(true));
+        object.complex.mGoalState = Some(id);
+        let (_, unit) = world.units_mut().insert(object, true);
+        let query = UnitQueries { unit, class: 0 };
+        let goal = query.resolve(&world).current_goal();
+        assert!(goal.is_kind(K::kGoalLocation));
+        let movement = goal.movement().unwrap();
+        assert_eq!(movement.location.map(f32::to_bits), point.map(f32::to_bits));
+        assert_eq!(movement.yaw, 0.75);
+        let prepared = goal.prepare(crate::units::rust_goal::GoalAction::Location);
+        world.goals_mut().remove(id);
+        let replacement = world.goals_mut().alloc(K::kGoalGather as u8, false, 11);
+        assert_ne!(id, replacement);
+        let stale = query.resolve(&world).current_goal();
+        assert!(!stale.is_kind(K::kGoalGather));
+        assert_eq!(stale.gather_resource(), 0);
+        assert!(stale.movement().is_none());
+        // A missing service leaves the dump's seeded point untouched.
+        assert_eq!(prepared.point([9.; 3]), [9.; 3]);
     }
 
     #[test]

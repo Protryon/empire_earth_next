@@ -214,13 +214,23 @@ impl MoveHost for ClsGame {
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
     }
-    fn gathers_wood(&mut self, goal: u64) -> bool {
-        if goal == 0 || goal_obj::goal_kind_at(goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
-            return false;
-        }
-        let resource = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64;
-        const RESOURCE_WOOD: u32 = 3;
-        resource != 0 && rec::with_unit(resource, |u| u.unit.mResourceType == RESOURCE_WOOD).unwrap_or(false)
+    fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
+        // The blocker callback may have changed the unit. The movement
+        // decision still uses the original goal generation.
+        crate::units::step::UnitStep::live(unit, |step| {
+            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }
+                    .stop_for_collision();
+            }
+            const RESOURCE_WOOD: u32 = 3;
+            let link = goal_obj::GoalLink::read(step.world, crate::ids::GoalId::from_raw(goal));
+            link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
+                && step
+                    .world
+                    .units()
+                    .get_by_handle(link.gather_resource())
+                    .is_some_and(|u| u.unit.mResourceType == RESOURCE_WOOD)
+        })
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);

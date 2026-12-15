@@ -521,6 +521,23 @@ impl<'w> GoalLink<'w> {
         }
     }
 
+    pub(super) fn is_kind(&self, kind: crate::unit_ids::EEUnitGoalKind) -> bool {
+        self.record.is_some_and(|record| record.kind == kind as u8)
+    }
+
+    /// GatherFields returns the held object without making callbacks. A
+    /// standalone arena without the goal service still returns zero.
+    pub(super) fn gather_resource(&self) -> u64 {
+        match self.record.map(|g| &g.state) {
+            Some(crate::world::GoalKind::Gather(gather)) if self.service.is_some() => gather.handles().0,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn movement(&self) -> Option<crate::units::location::EeUnitsLocationGoal> {
+        self.record.and_then(crate::units::location::movement_of)
+    }
+
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
         GoalCall::from_record(self.service, self.handle, action, self.record)
     }
@@ -594,8 +611,17 @@ pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
 #[cfg(not(test))]
 impl GoalCall {
     pub(super) fn location(self) -> [f32; 3] {
-        debug_assert!(self.action == GoalAction::Location);
+        self.point([0.; 3])
+    }
+}
+
+impl GoalCall {
+    /// The dump seeds the output with the preceding point. Some actions
+    /// only replace a subset of the three coordinates.
+    pub(super) fn point(self, seed: [f32; 3]) -> [f32; 3] {
+        debug_assert!(matches!(self.action, GoalAction::Location | GoalAction::CalamityTargetLocation));
         let mut io = EeUnitsGoalIo::default();
+        io.f[..3].copy_from_slice(&seed);
         if let Some(op) = self.service {
             let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
             self.run((0, 0), &mut io, &host);

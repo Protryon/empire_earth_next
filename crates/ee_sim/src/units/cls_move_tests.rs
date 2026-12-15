@@ -302,7 +302,8 @@ impl MoveHost for Mock {
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
     }
-    fn gathers_wood(&mut self, _goal: u64) -> bool {
+    fn stop_and_check_wood(&mut self, unit: u64, _goal: u64) -> bool {
+        self.motion(unit, |m| m.stop_for_collision());
         false
     }
     fn ignore_target(&mut self, _unit: u64, target: u64) {

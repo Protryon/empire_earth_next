@@ -85,15 +85,14 @@ impl CarrierHost for ClsGame {
         cls_host::air_control(unit).is_some()
     }
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        let goal = cls_host::current_goal(unit);
-        if cls_host::has_location(goal) {
+        if let Some((goal, _)) = cls_host::movement_goal(unit) {
             crate::units::goal_calls::ee_units_goal_set_location_point_any(goal, deck.x, deck.y, deck.z);
         } else {
             cls_host::set_flight_goal(unit, deck, false);
         }
     }
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
-        crate::units::goal_calls::ee_units_goal_location_point_any(cls_host::current_goal(unit))
+        cls_host::movement_goal(unit).map(|(_, point)| point).unwrap_or_default()
     }
     fn home_first_slot(&mut self, unit: u64) -> u64 {
         let airport = crate::units::rec::with_unit_and_class(unit, |world, u, class| {

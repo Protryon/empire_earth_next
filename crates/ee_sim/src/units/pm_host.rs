@@ -5,7 +5,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::unit_ids::EEUnitGoalKind;
-use crate::units::rust_goal::{EeUnitsGoalIo, GoalAction};
+use crate::units::rust_goal::GoalAction;
+use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
@@ -41,21 +42,17 @@ pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
     }
 }
 
-/// Finish resolving the goal before dispatching behavior on it.
-fn active_goal(obj: u64) -> Option<(u64, u8)> {
-    let goal = goal_state(obj);
-    (goal != 0).then(|| (goal, crate::units::goal_obj::goal_kind_at(goal as usize)))
-}
-
-fn goal_of_kind(obj: u64, kind: EEUnitGoalKind) -> Option<u64> {
-    let (goal, actual) = active_goal(obj)?;
-    (actual == kind as u8).then_some(goal)
-}
-
-fn goal_point(goal: u64, action: GoalAction) -> Ge3DPoint {
-    let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, action, (0, 0), &mut io);
-    Ge3DPoint::new(io.f[0], io.f[1], io.f[2])
+/// Copy a prepared call from the same generation as the unit's goal link.
+/// Its handler can replace or release the goal, so invoke it after the read.
+fn current_call(
+    unit: u64,
+    kind: Option<EEUnitGoalKind>,
+    action: GoalAction,
+) -> Option<crate::units::goal_obj::GoalCall> {
+    UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let goal = target.current_goal();
+        (goal.handle != 0 && kind.is_none_or(|kind| goal.is_kind(kind))).then(|| goal.prepare(action))
+    })
 }
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
@@ -93,11 +90,6 @@ pub fn is_swimming(obj: u64) -> bool {
     })
     .unwrap_or_default();
     deep && cruise > crate::terrain::ground::mesh_z(at[0], at[1])
-}
-
-/// The unit's `mGoalState` (0: none).
-fn goal_state(obj: u64) -> u64 {
-    with_unit(obj, |u| u.goal_handle())
 }
 
 /// The class's effects (`GetEffects()` indexes): the death, splash and shell hole effects
@@ -346,46 +338,55 @@ impl PmHost for Game<'_> {
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
     }
-    fn goal_kind(&mut self, obj: u64) -> u8 {
-        active_goal(obj).map_or(0, |(_, kind)| kind)
+    fn goal_kind(&mut self, unit: u64) -> u8 {
+        UnitQueries { unit, class: 0 }.inspect_target(|t| t.current_goal().record.map_or(0, |g| g.kind))
     }
-    fn attack_target(&mut self, obj: u64) -> u64 {
-        goal_of_kind(obj, EEUnitGoalKind::kGoalAttackUnit)
-            .map_or(0, |goal| crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+    fn attack_target(&mut self, unit: u64) -> u64 {
+        UnitQueries { unit, class: 0 }.inspect_target(|t| {
+            let goal = t.current_goal();
+            match goal.record.map(|g| &g.state) {
+                Some(crate::world::GoalKind::AttackUnit(a)) if goal.is_kind(EEUnitGoalKind::kGoalAttackUnit) => {
+                    a.target
+                }
+                _ => 0,
+            }
+        })
     }
-    fn heal_target(&mut self, obj: u64) -> u64 {
-        goal_of_kind(obj, EEUnitGoalKind::kGoalHealUnit).map_or(0, crate::combat::goal_heal::ee_combat_heal_target)
+    fn heal_target(&mut self, unit: u64) -> u64 {
+        UnitQueries { unit, class: 0 }.inspect_target(|t| {
+            let goal = t.current_goal();
+            match goal.record.map(|g| &g.state) {
+                Some(crate::world::GoalKind::Heal(h)) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) => h.target,
+                _ => 0,
+            }
+        })
     }
-    fn is_cast_goal(&mut self, obj: u64) -> bool {
-        goal_of_kind(obj, EEUnitGoalKind::kGoalCastCalamity).is_some()
+    fn is_cast_goal(&mut self, unit: u64) -> bool {
+        UnitQueries { unit, class: 0 }.inspect_target(|t| t.current_goal().is_kind(EEUnitGoalKind::kGoalCastCalamity))
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        let g = goal_state(obj);
-        if g == 0 {
-            return Ge3DPoint::default();
-        }
-        goal_point(g, GoalAction::Location)
+        let [x, y, z] = current_call(obj, None, GoalAction::Location).map_or([0.; 3], |call| call.location());
+        Ge3DPoint::new(x, y, z)
     }
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
-        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalCastCalamity) else { return Ge3DPoint::default() };
-        goal_point(goal, GoalAction::CalamityTargetLocation)
+        let [x, y, z] = current_call(obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
+            .map_or([0.; 3], |call| call.location());
+        Ge3DPoint::new(x, y, z)
     }
-    fn goal_facing(&mut self, obj: u64, yaw: &mut f32) -> bool {
-        // A location goal or a heal goal (yaw 0).
-        let Some((goal, kind)) = active_goal(obj) else { return false };
-        if kind != EEUnitGoalKind::kGoalLocation as u8 && kind != EEUnitGoalKind::kGoalHealUnit as u8 {
+    fn goal_facing(&mut self, unit: u64, yaw: &mut f32) -> bool {
+        let Some(movement) = (UnitQueries { unit, class: 0 }).inspect_target(|t| t.current_goal().movement()) else {
             return false;
-        }
-        *yaw = crate::units::goal_calls::ee_units_goal_location_yaw_any(goal);
+        };
+        *yaw = movement.yaw;
         true
     }
     fn gather_resource(&mut self, obj: u64) -> u64 {
-        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalGather) else { return 0 };
-        crate::units::goal_obj::invoke(goal, GoalAction::GatherFields, (0, 0)) as u64
+        current_call(obj, Some(EEUnitGoalKind::kGoalGather), GoalAction::GatherFields)
+            .map_or(0, |call| call.invoke((0, 0)) as u64)
     }
     fn build_target(&mut self, obj: u64) -> u64 {
-        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalBuildRepair) else { return 0 };
-        crate::units::goal_obj::invoke(goal, GoalAction::BuildFields, (0, 0)) as u64
+        current_call(obj, Some(EEUnitGoalKind::kGoalBuildRepair), GoalAction::BuildFields)
+            .map_or(0, |call| call.invoke((0, 0)) as u64)
     }
     fn resource_type(&mut self, unit: u64) -> u32 {
         with_unit(unit, |u| u.resource_type() as u32)
