@@ -440,6 +440,17 @@ pub trait PmHost {
         }
         shuffle
     }
+    /// The live implementation reads the unit's location and push velocities
+    /// together with its current store record. Keep trace inputs separate from
+    /// the values selected by the mirror.
+    fn push_motion(
+        &mut self,
+        unit: u64,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
+    /// Apply the stored roll decay, returning the actual value written for tracing.
+    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32;
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
     /// Snapshot the roll and the collision predicates before any collision callback.
@@ -1240,22 +1251,45 @@ fn speed_mode_for(
     mode
 }
 
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn push_motion(
+        self,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
+        let mut input = crate::units::motion::EeUnitsPushIn {
+            period: tick.collision_period,
+            max_velocity: speed,
+            tick_seconds: tick.tick_seconds,
+            ..Default::default()
+        };
+        if let Some(u) = self.key.and_then(|k| self.world.units().get(k)) {
+            input.loc_x = u.physical_model.location.x();
+            input.loc_y = u.physical_model.location.y();
+            input.push_x = u.complex.mPushVelocityX;
+            input.push_y = u.complex.mPushVelocityY;
+        }
+        let result = self
+            .world
+            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, self.id, self.handle, &input));
+        (input, result)
+    }
+
+    pub(super) fn level_roll(self, before: f32, elapsed: f32) -> f32 {
+        let roll = self.world.with_unit_store_ctx(|s, d| {
+            crate::units::motion::step_roll(s, &mut d.reads, self.id, self.handle, before, elapsed)
+        });
+        if let Some(u) = self.key.and_then(|k| self.world.units_mut().get_mut(k)) {
+            u.complex.mRoll = roll;
+            return roll;
+        }
+        0.
+    }
+}
+
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
 pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::units::motion::EeUnitsPush {
-    let location = c.h.location(u.obj);
-    let (push_x, push_y) = read_cx(c, u, |cx| (cx.mPushVelocityX, cx.mPushVelocityY));
-    let input = crate::units::motion::EeUnitsPushIn {
-        push_x,
-        push_y,
-        loc_x: location.x(),
-        loc_y: location.y(),
-        period: c.t.collision_period,
-        max_velocity: speed,
-        tick_seconds: c.t.tick_seconds,
-    };
-    let id = unit_id(c, u);
-    let p =
-        crate::units::step::with_step_store(|s, reads| crate::units::motion::step_push(s, reads, id, u.obj, &input));
+    let (input, p) = c.h.push_motion(u.obj, speed, &c.t);
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
@@ -1361,14 +1395,9 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
 pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let (before, mut collidable, mut needs_resolution) = c.h.after_step_inputs(u.obj);
     if before != 0.0 {
-        let id = unit_id(c, u);
         let step = c.t.tick_seconds;
-        let roll = crate::units::step::with_step_store(|s, reads| {
-            crate::units::motion::step_roll(s, reads, id, u.obj, before, step)
-        });
-        wr!(c, u, mRoll, roll);
+        let after = c.h.level_roll(u.obj, before, step);
         if c.h.noting() {
-            let after = rd!(c, u, mRoll);
             c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
         }
         // A roll write or diagnostic callback may have changed contacts.

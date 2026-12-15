@@ -305,7 +305,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
-        crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), self.queries.unit);
+        crate::units::cu_life::pulse_live_colors(self.queries.unit);
     }
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
         // The trace sign-extends the step count but zero-extends the original frame.

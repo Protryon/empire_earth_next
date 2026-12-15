@@ -40,6 +40,7 @@ struct MockUnit {
 
 #[derive(Default)]
 struct World {
+    mirror: Box<crate::World>,
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
     tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
@@ -335,6 +336,35 @@ impl PmHost for World {
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
     }
+    fn push_motion(
+        &mut self,
+        obj: u64,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
+        let unit = self.u(obj);
+        let id = unit.rts.mUnitID;
+        let input = crate::units::motion::EeUnitsPushIn {
+            period: tick.collision_period,
+            max_velocity: speed,
+            tick_seconds: tick.tick_seconds,
+            loc_x: unit.location.x(),
+            loc_y: unit.location.y(),
+            push_x: unit.cx.mPushVelocityX,
+            push_y: unit.cx.mPushVelocityY,
+        };
+        let result =
+            self.mirror.with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, id, obj, &input));
+        (input, result)
+    }
+    fn level_roll(&mut self, obj: u64, before: f32, elapsed: f32) -> f32 {
+        let id = self.u(obj).rts.mUnitID;
+        let roll = self
+            .mirror
+            .with_unit_store_ctx(|s, d| crate::units::motion::step_roll(s, &mut d.reads, id, obj, before, elapsed));
+        self.u(obj).cx.mRoll = roll;
+        roll
+    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
     }
@@ -446,6 +476,27 @@ fn the_kinds_are_the_singletons_order() {
         assert_eq!(model_kind_of_raw(address + 1), None);
     }
     assert!(Kind::SeaAnimal.is_submerged() && Kind::SubmergedNaval.is_submerged() && !Kind::Naval.is_submerged());
+}
+
+#[test]
+fn live_motion_reads_the_owner_and_records_unmirrored_members() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 13;
+    unit.physical_model.location = at(9., 7., 1., 0.);
+    unit.complex.mPushVelocityX = 3.;
+    unit.complex.mPushVelocityY = -1.;
+    unit.complex.mRoll = 0.25;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let tick = EeUnitsPmTick { tick_seconds: 0.025, collision_period: 2, ..Default::default() };
+    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(2., &tick);
+    assert_eq!([input.push_x, input.push_y, input.loc_x, input.loc_y], [3., -1., 9., 7.]);
+    assert_eq!(push, crate::units::motion::push(3., -1., 2, 2., 0.025, 9., 7.));
+    let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
+    assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
+    assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
+    assert_eq!(world.unit_diagnostics.reads.unrecorded, 2);
 }
 
 #[test]

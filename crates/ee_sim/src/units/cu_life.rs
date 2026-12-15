@@ -607,29 +607,10 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
         for (k, v) in p.iter_mut().enumerate() {
             *v = s.h.fanaticism_param(k as i64 + 1);
         }
-        c.cloaked = [p[0], p[1], p[2]];
-        c.base = [p[3], p[4], p[5]];
-        // (mCloaked - mGameTime) % (unsigned long)(period * 2), as a long
         let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit));
-        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
-        if phase > period {
-            phase = period * 2 - phase;
-        }
-        c.time = now;
-        let fraction = phase as f32 / period as f32;
-        let rest = 1.0 - fraction;
-        for k in 0..3 {
-            c.color[k] = c.base[k] * rest + c.cloaked[k] * fraction;
-        }
+        c = FanaticismColors::sample(now, left, period, p);
     }
-    s.h.edit_unit(
-        unit,
-        crate::units::uc_body::UnitEdit::Color(ee_base::math::types::GeColor {
-            red: c.color[0],
-            green: c.color[1],
-            blue: c.color[2],
-        }),
-    );
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::Color(c.tint()));
     changed.then_some(c)
 }
 
@@ -691,11 +672,80 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
 }
 
-/// Skip the world color read entirely when a unit is not pulsing.
+impl FanaticismColors {
+    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Self {
+        let cloaked = [p[0], p[1], p[2]];
+        let base = [p[3], p[4], p[5]];
+        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
+        if phase > period {
+            phase = period * 2 - phase;
+        }
+        let fraction = phase as f32 / period as f32;
+        let rest = 1.0 - fraction;
+        let color = std::array::from_fn(|k| base[k] * rest + cloaked[k] * fraction);
+        Self { cloaked, base, color, time: now }
+    }
+
+    fn tint(self) -> ee_base::math::types::GeColor {
+        let [red, green, blue] = self.color;
+        ee_base::math::types::GeColor { red, green, blue }
+    }
+}
+
+/// Only the first active pulse of a tick needs a sample from the effect catalog.
+/// Do not hold the world while reading the catalog's table lock.
+struct PulseSample {
+    key: crate::ids::UnitId,
+    now: u32,
+    left: u32,
+}
+
+impl PulseSample {
+    fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
+        let key = step.key?;
+        let unit = step.world.units().get(key)?;
+        let end = unit.complex.mCloaked;
+        if end == 0 {
+            return None;
+        }
+        if now > end {
+            let c = &mut step.world.units_mut().get_mut(key)?.complex;
+            c.mIsTinted = false;
+            c.mCloaked = 0;
+            return None;
+        }
+        let colors = step.world.fanaticism_colors;
+        if colors.time == now {
+            crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
+            return None;
+        }
+        Some(Self { key, now, left: end.wrapping_sub(now) })
+    }
+
+    fn finish(self, step: crate::units::step::UnitStep<'_>, period: i32, params: [f32; 6]) {
+        if Some(self.key) != step.key {
+            return;
+        }
+        let colors = FanaticismColors::sample(self.now, self.left, period, params);
+        crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
+        step.world.fanaticism_colors = colors;
+    }
+}
+
 #[cfg(not(test))]
-pub(crate) fn pulse_live_colors<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(colors) = fanaticism_pulse(h, unit, || crate::world::game_hooks::with_world(|w| w.fanaticism_colors)) {
-        crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
+pub(crate) fn pulse_live_colors(unit: u64) {
+    use crate::units::step::UnitStep;
+    let pending = UnitStep::live(unit, |step| {
+        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        PulseSample::begin(step, now)
+    });
+    if let Some(sample) = pending {
+        let effect = crate::world::game_hooks::shared()
+            .graphic_effects
+            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
+            .unwrap_or_default();
+        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
+        UnitStep::live(unit, |step| sample.finish(step, effect.mIntParam1, params));
     }
 }
 

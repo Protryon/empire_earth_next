@@ -181,12 +181,6 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
     }
 }
 
-/// Refresh the mirrored record and count its differences under the same world borrow.
-pub(crate) fn with_step_store<R>(f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut Reads) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.with_unit_store_ctx(|store, diagnostics| f(store, &mut diagnostics.reads))
-    })
-}
 /// Unit identity, diagnostics and the mutable store belong to one transaction.
 /// A step must finish before any gameplay callbacks can run.
 pub(super) struct UnitStep<'w> {
