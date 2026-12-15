@@ -350,14 +350,21 @@ pub fn outer_part_with_id_in(
     id: ee_sim::ids::UnitId,
     unit: P,
 ) -> (P, ee_sim::ids::UnitId) {
-    let Some(mut cur_id) = units.get(id).and_then(|u| u.unit.mComplexUnit) else {
+    let Some(complex) = units.get(id).and_then(|u| u.unit.mComplexUnit) else {
         return (unit, id);
     };
+    let carrier = outer_carrier(units, complex);
+    (units.handle_of(carrier).expect("live carrier") as P, carrier)
+}
+
+pub(super) fn outer_carrier(
+    units: &ee_sim::world::unit::Units,
+    mut cur_id: ee_sim::ids::UnitId,
+) -> ee_sim::ids::UnitId {
     while let Some(prev_id) = units.get(cur_id).expect("live carrier").complex.mPreviousPart {
         cur_id = prev_id;
     }
-    let cur = units.handle_of(cur_id).expect("live carrier") as P;
-    (cur, cur_id)
+    cur_id
 }
 
 /// Resolves an `Option<UnitId>` to its transitional handle (`0` when `None` or absent).
@@ -377,14 +384,6 @@ pub fn complex_of(u: P) -> P {
 /// `u->mComplexUnit` as an opaque pointer (`null` when `u == 0` or not a complex unit).
 pub fn complex_ptr(u: P) -> *mut core::ffi::c_void {
     core::ptr::with_exposed_provenance_mut(complex_of(u))
-}
-
-/// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
-pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
-    let Some(id) = unit_id_in(units, unit as u64) else {
-        return unit;
-    };
-    outer_part_with_id_in(units, id, unit).0
 }
 
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
