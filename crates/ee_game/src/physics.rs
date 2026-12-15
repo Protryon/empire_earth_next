@@ -1672,12 +1672,6 @@ pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
 }
 
-pub(crate) fn ee_physics_flush_world(p: *mut c_void) {
-    assert!(!p.is_null(), "network flush requires an installed physics worker");
-    let camera = object(this(p)).shared.camera.clone();
-    flush_with_camera(&camera);
-}
-
 pub(crate) fn flush_with_camera(camera: &ee_sim::world::camera_targets::CameraTargets) {
     WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope), camera))
 }

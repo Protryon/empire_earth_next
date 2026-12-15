@@ -1001,7 +1001,7 @@ pub fn msg_world_act(m: P, command: WorldCommand, shared: &ee_sim::world::game_h
             chat_game_line(text.0);
         }
         WorldCommand::Flush => {
-            crate::physics::ee_physics_flush_world(super::globals::get!(gPhysics));
+            crate::physics::flush_with_camera(&shared.camera);
         }
     }
 }
