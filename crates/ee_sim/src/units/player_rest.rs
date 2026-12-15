@@ -942,7 +942,7 @@ pub mod game {
             });
         }
         fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString> {
-            crate::units::player_lists::with_lists_mut(p, |l| l.warnings.clone())
+            crate::units::player_lists::with_player_lists(p, |l| l.warnings.clone()).expect("live player for mLists")
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));

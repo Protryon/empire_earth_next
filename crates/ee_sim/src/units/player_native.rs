@@ -29,6 +29,8 @@ pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world:
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    OffMapReason { unit: u64, reason: i32 },
+    RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
     DepleteTree { unit: u64 },
     WonderTimer { unit: u64, add: bool },
@@ -48,6 +50,8 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
+            Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
+            Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
                 let c = &mut super::rec::unit_mut_in(world, unit)?.complex;
                 let value = match target {
