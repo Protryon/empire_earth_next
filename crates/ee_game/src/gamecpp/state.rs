@@ -315,7 +315,7 @@ pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers(r.to_raw());
+                ee_sim::units::dop_calls::repair_pointers(r.to_raw(), &shared);
             }
         }
         i += 1;

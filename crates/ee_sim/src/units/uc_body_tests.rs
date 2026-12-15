@@ -134,7 +134,10 @@ impl UcHost for Mock {
     fn sound_active(&self, _: u64) -> bool {
         self.playing.is_some()
     }
-    fn playing_sample(&mut self, _: u64) -> u32 {
+    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+        Default::default()
+    }
+    fn playing_sample(&mut self, _: &crate::units::audio::UnitAudio) -> u32 {
         self.audio_samples += 1;
         self.playing.unwrap()
     }
@@ -145,7 +148,7 @@ impl UcHost for Mock {
     fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
         [70, 80]
     }
-    fn sample_id(&self, sound: u64) -> u32 {
+    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: u64) -> u32 {
         if sound == 80 {
             9
         } else {

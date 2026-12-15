@@ -29,7 +29,7 @@ class CensusTests(unittest.TestCase):
             static LOCK: Mutex<[Kind; 12]> = init();
         """})
         self.assertEqual({s['name']: s['category'] for s in sites}, {
-            'PLAYER_HOST': 'once', 'OTHER': 'ambiguous', 'MODELS': 'immutable',
+            'PLAYER_HOST': 'service', 'OTHER': 'ambiguous', 'MODELS': 'immutable',
             'EXTRA': 'ambiguous', 'LOCK': 'mutable',
         })
 
@@ -169,7 +169,7 @@ class CensusTests(unittest.TestCase):
             static THING: OnceLock<Arc<UnsafeCell<u32>>> = x;
         """)
         self.assertEqual([s['category'] for s in sites],
-                         ['once', 'once', 'ambiguous', 'ambiguous', 'mutable', 'mutable'])
+                         ['service', 'once', 'ambiguous', 'ambiguous', 'mutable', 'mutable'])
         self.assertEqual(sites[-2]['tags'], ['rwlock'])
 
     def test_only_callback_tables_are_immutable(self):
@@ -185,7 +185,7 @@ class CensusTests(unittest.TestCase):
             static B: OnceLock<Mixed> = x;
             static C: OnceLock<Locked> = x;
         """)
-        self.assertEqual([s['category'] for s in sites], ['once', 'ambiguous', 'mutable'])
+        self.assertEqual([s['category'] for s in sites], ['service', 'ambiguous', 'mutable'])
 
     def test_aliases_and_reviewed_wrappers(self):
         sites = rows("""
@@ -215,6 +215,7 @@ class CensusTests(unittest.TestCase):
                 for decl, expected in [
                     ('#[cfg(test)] static A: Mutex<X> = x;', 0),
                     ('static A: OnceLock<u64> = x;', 0),
+                    ('static A: OnceLock<fn()> = x;', 1),
                     ('static A: OnceLock<Unknown> = x;', 1),
                     ('static A: AtomicBool = x;', 1),
                 ]:

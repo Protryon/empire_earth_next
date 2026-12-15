@@ -91,17 +91,36 @@ fn prepare_unit_path(world: &mut crate::World, unit: u64) -> Option<UnitPath> {
     Some(UnitPath { attack, forced })
 }
 
-fn capture_facts_in(world: &crate::World, unit: u64) -> (u32, (f32, f32)) {
-    let Some(u) = world.units().get_by_handle(unit) else {
-        return Default::default();
-    };
+/// A PMRQ record must describe one unit generation and its current goal.
+/// Snapshot these together after the waypoint callback has returned.
+#[derive(Debug, PartialEq)]
+pub(super) struct PathCapture {
+    pub done: bool,
+    pub requests: i32,
+    pub bounded: u32,
+    pub queued: u32,
+    pub kind: i32,
+    pub xy: (f32, f32),
+}
+
+pub(super) fn capture_facts_in(world: &crate::World, unit: u64) -> Option<PathCapture> {
+    let u = world.units().get_by_handle(unit)?;
     let queued = u.owned_goal_queue(0).map_or(0, |queue| queue.len() as u32);
     use crate::world::goal::{Goal, GoalKind};
     let xy = match u.complex.mGoalState.and_then(|id| world.goals().get(id)) {
         Some(Goal { kind: GOAL_LOCATION, state: GoalKind::Location(l), .. }) => (l.location[0], l.location[1]),
         _ => (0.0, 0.0),
     };
-    (queued, xy)
+    // No handle is -1 on the wire. A stale nonzero handle was encoded as 0.
+    let kind = u.complex.mGoalState.map_or(-1, |id| i32::from(world.goals().kind_id(id.to_raw()).0));
+    Some(PathCapture {
+        done: u.complex.mIsPathDone,
+        requests: u.complex.mNumPathRequests,
+        bounded: u.complex.mBoundedPathTiles.len() as u32,
+        queued,
+        kind,
+        xy,
+    })
 }
 
 #[cfg(not(test))]
@@ -112,7 +131,7 @@ mod game {
 
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::world_view::{read_world, unit_id_in, write_world};
+    use crate::astar::world_view::{unit_id_in, write_world};
     use crate::units::goals;
     use crate::units::waypoints as wp;
 
@@ -188,11 +207,6 @@ mod game {
             }
         })
     }
-
-    /// The first goal queue's length and the location coordinates for PMRQ.
-    pub fn capture_facts(unit: u64) -> (u32, (f32, f32)) {
-        read_world(|world| capture_facts_in(world, unit))
-    }
 }
 
 #[cfg(test)]
@@ -221,7 +235,8 @@ mod tests {
             goals: vec![original.to_raw()],
             ..Default::default()
         }));
-        assert_eq!(capture_facts_in(&world, handle), (1, (1.25, -2.5)));
+        let captured = capture_facts_in(&world, handle).unwrap();
+        assert_eq!((captured.queued, captured.kind, captured.xy), (1, 1, (1.25, -2.5)));
         assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: false, forced: true }));
         location.auto_waypoint = true;
         world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(location));
@@ -230,9 +245,26 @@ mod tests {
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.insert(0, attack.to_raw());
         assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: true, forced: true }));
-        assert_eq!(capture_facts_in(&world, handle), (2, (0.0, 0.0)));
+        let captured = capture_facts_in(&world, handle).unwrap();
+        assert_eq!((captured.queued, captured.kind, captured.xy), (2, 2, (0.0, 0.0)));
         world.goals_mut().get_mut(attack).unwrap().b1c = true;
         assert_eq!(prepare_unit_path(&mut world, handle), None);
+    }
+
+    #[test]
+    fn path_capture_keeps_absent_and_stale_goals_distinct() {
+        let mut world = crate::World::new();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mIsPathDone = true;
+        u.complex.mNumPathRequests = -2;
+        u.complex.mBoundedPathTiles.push(Default::default());
+        let (id, handle) = world.units_mut().insert(u, false);
+        assert_eq!(capture_facts_in(&world, 0), None);
+        let facts = capture_facts_in(&world, handle).unwrap();
+        assert_eq!((facts.done, facts.requests, facts.bounded, facts.kind), (true, -2, 1, -1));
+        let other = crate::World::new().goals_mut().alloc(GOAL_LOCATION, false, 0);
+        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(other);
+        assert_eq!(capture_facts_in(&world, handle).unwrap().kind, 0);
     }
 
     #[test]

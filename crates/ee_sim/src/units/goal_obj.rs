@@ -217,7 +217,7 @@ impl GoalOrder {
     }
 
     #[inline]
-    fn read_in(goals: &Goals, goal: u64) -> Self {
+    pub(super) fn read_in(goals: &Goals, goal: u64) -> Self {
         if let Some(record) = goals.get_raw(goal) {
             return Self::from_record(record);
         }

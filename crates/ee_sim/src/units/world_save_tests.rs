@@ -32,12 +32,16 @@ struct World {
     ghosts: Vec<u64>,
     after: Vec<Pending>,
     ghost_cleanup_at: Option<usize>,
+    destination: Box<crate::World>,
     parts: Vec<(bool, WorldPart)>,
     debug: Vec<String>,
     links: Vec<(u64, u64)>,
 }
 
 impl World {
+    fn ghost_find(&self, id: u32) -> Option<EeUnitsWorldGhost> {
+        self.destination.world_save_ghosts.records.iter().find(|r| r.id == id).copied()
+    }
     fn exists(&self, u: u64) -> bool {
         self.chain.contains(&u) || self.players.iter().any(|p| p.contains(&u))
     }
@@ -190,7 +194,8 @@ impl WorldHost for World {
             is_complex: complex,
         }
     }
-    fn after_load_ghosts(&mut self) {
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
+        install_ghost_records(&mut self.destination, records);
         assert!(self.ghost_cleanup_at.replace(self.after.len()).is_none());
     }
     fn player_count(&self) -> u32 {
@@ -300,14 +305,31 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(pending[3], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
     assert_eq!(l.ghost_cleanup_at, Some(4));
     assert_eq!(pending[4], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
-    let found = ghost_find(41).expect("ghost 41");
+    let found = l.ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
     assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
-    let found = ghost_find(40).expect("ghost 40");
+    let found = l.ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
-    assert!(ghost_find(42).is_none());
-    crate::world::game_hooks::with_world_mut(clear_ghost_records);
-    assert!(ghost_find(40).is_none());
+    assert!(l.ghost_find(42).is_none());
+    clear_ghost_records(&mut l.destination);
+    assert!(l.ghost_find(40).is_none());
+}
+
+#[test]
+fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
+    let mut old = World::default();
+    let mut other = World::default();
+    let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
+    install_ghost_records(&mut old.destination, vec![ghost]);
+    old.file = VecDeque::from([1, 79]);
+    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(old.ghost_find(34), Some(ghost));
+    assert!(old.ghost_cleanup_at.is_none());
+    other.file.push_back(0);
+    assert_eq!(load_ghosts(&mut other, true, true), OK);
+    assert_eq!(other.ghost_cleanup_at, Some(0));
+    assert_eq!(old.ghost_find(34), Some(ghost));
+    assert!(other.ghost_find(34).is_none());
 }
 
 #[test]

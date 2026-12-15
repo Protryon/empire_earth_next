@@ -1,7 +1,7 @@
 """Census of ee_sim static storage. Run with python -I tools/port/sim_globals.py.
 
 --list gives source evidence, --files groups by file, --json OUT writes both
-summaries and evidence. --ratchet REV rejects production mutable or ambiguous
+summaries and evidence. --ratchet REV rejects production mutable, service or ambiguous
 growth against a Git tree, using today's classifier for both trees.
 
 One site per declaration, including function-local statics. Mechanism counts
@@ -27,7 +27,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CRATE = 'crates/ee_sim'
-KINDS = ('mutable', 'ambiguous', 'once', 'immutable')
+KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable')
 SCOPES = ('production', 'test')
 
 # Preserve offsets, including in nested block comments, lifetimes and raw strings.
@@ -292,6 +292,11 @@ def classify(path, ty, mutable, local, aliases, declaration=None):
                      if not re.fullmatch(r'[iuf](?:size|8|16|32|64|128)|[A-Z][A-Z0-9_]*_COUNT', w))
     if unknown or not words:
         return 'ambiguous', unknown or ['unknown']
+    # A write-once callback or trait object can still resolve the active
+    # game's mutable resources. Count these separately from immutable caches.
+    if (words & {'callback', 'dyn', 'GameHooks', 'TreeBodies'}
+            and words & {'OnceLock', 'OnceCell', 'LazyLock', 'Once'}):
+        return 'service', []
     return ('once' if any(ONCE.fullmatch(w) for w in words) else 'immutable'), []
 
 
@@ -406,7 +411,7 @@ def main(argv=None, root=ROOT):
         except (subprocess.CalledProcessError, ValueError) as exc:
             parser.error(str(exc))
         failed = False
-        for k in ('mutable', 'ambiguous'):
+        for k in ('mutable', 'ambiguous', 'service'):
             current = counts['production'][k]
             print(f'{k} {args.ratchet}={base[k]} working={current} delta={current-base[k]:+d}')
             if current > base[k]:

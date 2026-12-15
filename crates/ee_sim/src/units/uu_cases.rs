@@ -408,18 +408,16 @@ mod game {
             crate::astar::objects::with_path_area(area, |pa| pa.id).unwrap_or(0)
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-            let part = crate::world::game_hooks::shared().graphics.part(
-                host_fwd::unit_model(unit),
-                0,
-                crate::geom::graphic::Tags::Count,
-            );
+            let model = host_fwd::unit_model_state(unit);
+            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.is_some().then_some(part.top)
         }
         fn box_top(&mut self, unit: u64) -> [f32; 3] {
             let cxu = rec::complex_handle(unit);
             let anim = rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(host_fwd::unit_model(unit), anim);
+            let model = host_fwd::unit_model_state(unit);
+            let assets = &model.assets;
+            let source = assets.graphics.model(model.handle, anim);
             let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
         }

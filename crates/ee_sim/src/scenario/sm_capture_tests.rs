@@ -118,8 +118,9 @@ impl CaptureWorld for Table {
     fn location(&mut self, _complex: u64) -> [f32; 16] {
         [0.0; 16]
     }
-    fn upgrade_fields(&mut self, _upgrade: u64) -> EeUnitsUnitClassUpgradeFields {
-        EeUnitsUnitClassUpgradeFields::default()
+    fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields {
+        assert_eq!(upgrade.raw_u64(), 88);
+        EeUnitsUnitClassUpgradeFields { mAttack: -0.5, mMaxHitPoints: 42, mCameraFocus: 1.25, ..Default::default() }
     }
 }
 
@@ -395,6 +396,26 @@ fn nested_evaluations_and_rounds_are_local_to_the_world() {
 }
 
 #[test]
+fn class_change_preserves_signed_player_and_optional_upgrade_words() {
+    let mut w = Table { seed: 13, ..Default::default() };
+    let args = [1, 2, 3, 4, 5, 6, 7];
+    unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, 0);
+    unit_change(
+        &mut w,
+        ChangeTarget::Class { player_id: 4, upgrade: crate::ids::StatsHandle::from_u64(88) },
+        &args,
+        11,
+        0,
+    );
+    assert_eq!(words(&w.committed[0]), [1, 1, 2, 3, 4, 5, 6, 7, 11, 13, u32::MAX, 0]);
+    let data = words(&w.committed[1]);
+    assert_eq!(&data[..12], &[1, 1, 2, 3, 4, 5, 6, 7, 11, 13, 4, 1]);
+    assert_eq!(data[19], (-0.5f32).to_bits());
+    assert_eq!(data[25], 42);
+    assert_eq!(data.last(), Some(&1.25f32.to_bits()));
+}
+
+#[test]
 fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     let f = crate::world::view_tests::fixture();
     let unit = f.soldier_addr as u64;
@@ -419,7 +440,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     });
     let mut w = Table { seed: 13, ..Default::default() };
     w.links.insert(unit, (0xfabcde01, 0));
-    unit_change(&mut w, 0, &[1, 2, 3, 4, 5, 6, 7], unit, 0, 0, 11, 0);
+    unit_change(&mut w, ChangeTarget::Unit(unit), &[1, 2, 3, 4, 5, 6, 7], 11, 0);
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
         words(&w.committed[0]),

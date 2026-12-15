@@ -1213,12 +1213,12 @@ pub mod game {
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
                     .map_or(0, |p| p.handle());
-                grant.sender(&step, viewer)
+                grant.sender(&step, viewer).map(|sender| (sender, step.world.shared.clone()))
             });
-            if let Some((colour, name)) = sender {
+            if let Some(((colour, name), assets)) = sender {
                 let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
                 let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
-                crate::world::game_hooks::shared().ui.post_chat(message);
+                assets.ui.post_chat(message);
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {

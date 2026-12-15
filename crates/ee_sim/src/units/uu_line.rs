@@ -16,12 +16,13 @@ pub(crate) const TAG_CBWP: u32 = u32::from_le_bytes(*b"CBWP");
 pub(crate) const TAG_CBTL: u32 = u32::from_le_bytes(*b"CBTL");
 
 pub trait LfHost {
+    type Model;
     fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
-    fn model(&mut self, unit: u64) -> u64;
-    fn part(&mut self, model: u64, animation: usize) -> GraphicPart;
-    fn box_top(&mut self, model: u64, animation: usize, frame: u32) -> [f32; 3];
+    fn model(&mut self, unit: u64) -> Self::Model;
+    fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart;
+    fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3];
     fn sound_frame(&mut self, unit: u64) -> u32;
-    fn tag_chain(&mut self, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
+    fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
     /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
     /// `EESimCaptureRecord::Active()`
@@ -94,7 +95,7 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
                 u.physical_model.scale,
             )
         });
-        let part = h.part(model, slot);
+        let part = h.part(&model, slot);
         i.list_present = i32::from(part.tag_count.is_some());
         i.scale = scale;
         let tag = part.points.get(index).copied();
@@ -108,10 +109,10 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
             i.kind = EE_COMBAT_WEAPON_KIND_POINT;
         } else {
             i.kind = EE_COMBAT_WEAPON_KIND_BOX;
-            i.top = h.box_top(model, slot, frame);
+            i.top = h.box_top(&model, slot, frame);
         }
         if let Some(tag) = tag.filter(|_| i.kind != EE_COMBAT_WEAPON_KIND_BOX) {
-            let data = h.tag_chain(tag, frame);
+            let data = h.tag_chain(&model, tag, frame);
             i.point = data.point;
             chain = data.transforms;
             i.chain = chain.len() as i32;
@@ -167,7 +168,7 @@ fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
             },
         )
     });
-    top.box_top = h.box_top(model, slot, frame)[2];
+    top.box_top = h.box_top(&model, slot, frame)[2];
     top
 }
 
@@ -255,31 +256,31 @@ pub(crate) mod game {
 
     pub(super) struct Game;
     impl LfHost for Game {
+        type Model = crate::units::host_fwd::UnitModel;
         fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
             crate::combat::world_views::read_world(read)
         }
-        fn model(&mut self, unit: u64) -> u64 {
-            crate::units::host_fwd::unit_model(unit)
+        fn model(&mut self, unit: u64) -> Self::Model {
+            crate::units::host_fwd::unit_model_state(unit)
         }
-        fn part(&mut self, model: u64, animation: usize) -> GraphicPart {
-            crate::world::game_hooks::shared().graphics.part(
-                model,
-                animation,
-                crate::geom::graphic::Tags::WeaponWithTurrets,
-            )
+        fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart {
+            model.assets.graphics.part(model.handle, animation, crate::geom::graphic::Tags::WeaponWithTurrets)
         }
-        fn box_top(&mut self, model: u64, animation: usize, frame: u32) -> [f32; 3] {
-            let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(model, animation);
+        fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3] {
+            let assets = &model.assets;
+            let source = assets.graphics.model(model.handle, animation);
             let p = assets.models.frame(source, frame).bounds.top_right_back;
             [p.x, p.y, p.z]
         }
         fn sound_frame(&mut self, unit: u64) -> u32 {
             let model = self.model(unit);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as u32).unwrap_or(0)
+            if model.handle == 0 {
+                return 0;
+            }
+            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0] as u32)
         }
-        fn tag_chain(&mut self, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
-            crate::world::game_hooks::shared().models.tag_chain(tag, frame)
+        fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
+            model.assets.models.tag_chain(tag, frame)
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)

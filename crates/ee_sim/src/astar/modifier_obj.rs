@@ -24,16 +24,11 @@ use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
 use crate::astar::world_view::{self, EeAStarWorldView};
-use crate::world::{WorldRead, WorldView};
+use crate::world::WorldView;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex, Weak};
-
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = crate::astar::world_view::token();
-    f(&t)
-}
 
 /// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex
 /// unit: the groups' host's; was EEAIAStarBoundedPathGoalModifiers.cpp's own).
@@ -593,8 +588,11 @@ pub fn new_attackable(unit: u64, target: u64) -> Modifier {
     let refs = UnitReferences::default();
     refs.change(unit, true);
     refs.change(target, true);
-    let range =
-        with_read(|t| crate::astar::world_view::unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()));
+    let range = world_view::read_world(|world| {
+        let u = world.units().get_by_handle(unit)?;
+        Some(world.upgrade(u.unit.mStats?.raw_u64())?.fields.mRange)
+    })
+    .unwrap_or(0.0);
     new_with_references(Kind::Attackable { unit, target, range_squared: range * range }, refs)
 }
 

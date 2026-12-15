@@ -349,18 +349,15 @@ mod live {
             });
         }
         fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange) {
-            let AttributeChange { attribute, percent, amount, mode } = change;
-            if crate::world::game_hooks::world_address() == 0 {
+            if self.scene.view.is_none() {
                 return;
             }
             crate::scenario::entry::ee_scenario_en_change_unit::<G>(
-                attribute,
-                percent,
-                std::ptr::with_exposed_provenance_mut(id.map_or(0, world_unit) as usize),
-                amount,
+                self.scene,
+                id.map_or(0, world_unit),
+                change,
                 0,
                 false,
-                mode,
             );
         }
     }
