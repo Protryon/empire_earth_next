@@ -85,13 +85,13 @@ fn the_main_game() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_SELECTED_COMMAND, 2, 0, 0, 0), Some(0));
     assert_eq!(f.calls(), "main_group_selected_unit()\nunit_has_complex(5)");
     let mut f = Fake::default();
-    f.answer("formation_new", &[70]);
     run(&mut f, EE_SCREENS_GAME_MG_SET_FORMATION, 3, 0, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "formation_new(3)\nsend_change_formation(3)\nmain_form_group_disable(8)\n\
-         main_form_background_visible(152, false)\nselected_group_take_formation(70)"
-    );
+    let calls = f.calls();
+    let pending = calls.strip_prefix(
+        "send_change_formation(3)\nmain_form_group_disable(8)\nmain_form_background_visible(152, false)\nselected_group_take_formation(",
+    ).expect("post before closing the menu and handing off the formation");
+    assert!(pending.contains("mType: 3,"));
+    assert!(pending.contains("references: 1"));
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 1, 0, 0, 0);
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 0, 0, 0, 0);
