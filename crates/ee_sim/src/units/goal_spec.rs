@@ -175,23 +175,33 @@ impl GoalMutation for Order<'_> {
     }
 }
 
-fn make_from(order: Order<'_>) -> Option<u64> {
-    let (service, prepared) = order.commit();
+fn make_from(owner: Option<&dyn crate::world::game_hooks::GameWorld>, order: Order<'_>) -> Option<u64> {
+    let (service, prepared) = order.commit_for(owner);
     let (goal, deferred) = prepared?;
     if let Some(body) = deferred {
-        initialize(service, goal, &body);
+        initialize(owner, service, goal, &body);
     }
     Some(goal)
 }
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    make_from(Order::Spec(spec)).unwrap_or(0) as usize as *mut c_void
+    make_from(None, Order::Spec(spec)).unwrap_or(0) as usize as *mut c_void
+}
+
+/// Resolve all handles in `owner` and allocate before any constructor can re-enter the World.
+pub fn new_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, spec: &EeGoalSpec) -> u64 {
+    make_from(Some(owner), Order::Spec(spec)).unwrap_or(0)
 }
 
 /// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
 pub fn clone(goal: u64) -> u64 {
     crate::units::goal_obj::clone_goal(goal)
+}
+
+/// `goal->Clone()` in `owner`: the kind's clone with the goal's own argument.
+pub fn clone_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
+    crate::units::goal_obj::clone_goal_in(owner, goal)
 }
 
 /// The cargo test follows the saved ID index and its store fallback.
@@ -234,18 +244,33 @@ pub fn can_unload(goal: u64) -> bool {
     crate::units::goal_obj::invoke(goal, GoalAction::UnloadCanUnload, (0, 0)) != 0
 }
 
-/// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
-pub fn make(p: &GoalPlan) -> u64 {
-    make_from(Order::Plan(p)).expect("a resolved plan has no missing inputs")
+/// The unload goal's `CanUnloadAtDestination()` in `owner`.
+pub fn can_unload_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
+    crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0)) != 0
 }
 
-fn initialize(service: Option<goal_obj::GoalServiceFn>, goal: u64, p: &GoalPlan) {
+/// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
+pub fn make(p: &GoalPlan) -> u64 {
+    make_from(None, Order::Plan(p)).expect("a resolved plan has no missing inputs")
+}
+
+/// Carries out a plan in `owner`.
+pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan) -> u64 {
+    make_from(Some(owner), Order::Plan(p)).expect("a resolved plan has no missing inputs")
+}
+
+fn initialize(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    service: Option<goal_obj::GoalServiceFn>,
+    goal: u64,
+    p: &GoalPlan,
+) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::initialize(service, goal, p.kind, p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize_for_owner(owner, service, goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
-        crate::units::goal_calls::set_group_movement(goal, g);
+        crate::units::goal_calls::set_group_movement_for_owner(owner, goal, g);
     }
 }
 

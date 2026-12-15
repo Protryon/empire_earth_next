@@ -378,7 +378,7 @@ pub fn dump_state(path: &str) {
     o.push(&ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
-        dump_unit(&mut o, u);
+        dump_unit(&mut o, owner, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
     dump_calamities(&mut o, &session.environment.calamities);
@@ -472,8 +472,10 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
 }
 
 /// `(unsigned)goal->mKind`
-fn goal_kind(goal: usize) -> u32 {
-    u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
+fn goal_kind(owner: &crate::sim_world::WorldCell, goal: usize) -> u32 {
+    u32::from(
+        owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::goal_obj::goal_kind_at_in(world, goal)),
+    )
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -485,7 +487,7 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
     }
 }
 
-fn dump_unit(o: &mut Out, u: usize) {
+fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
     let player = h(O::DmUnitPlayerId, u, &[]);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
@@ -549,7 +551,7 @@ fn dump_unit(o: &mut Out, u: usize) {
     for q in 0..i64::from(queues) {
         for g in 0..h(O::DmCxQueueSize, x, &[q]) {
             let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(goal), x8(h(O::DmGoalOos, goal, &[]))));
+            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(owner, goal), x8(h(O::DmGoalOos, goal, &[]))));
         }
     }
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects

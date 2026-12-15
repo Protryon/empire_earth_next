@@ -81,24 +81,27 @@ impl UnloadState for crate::World {
 /// Consume the state copied while resolving the caller's order. The step
 /// command callback must run before fetching the transport, so that path
 /// starts without a snapshot. Any second read after a callback is live.
-struct UnloadOrder(Option<Unload>);
+struct UnloadOrder<'a> {
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    snapshot: Option<Unload>,
+}
 
-impl UnloadState for UnloadOrder {
+impl UnloadState for UnloadOrder<'_> {
     fn get(&mut self, goal: u64) -> Unload {
-        if let Some(state) = self.0.take() {
+        if let Some(state) = self.snapshot.take() {
             return state;
         }
-        match GoalOrder::read(goal).body {
+        match GoalOrder::read_for(self.owner, goal).body {
             BodySnapshot::Unload(u) => u,
             _ => EMPTY,
         }
     }
 
     fn put(&mut self, goal: u64, state: Unload) {
-        GoalUpdate::Unload(state).apply(goal);
+        GoalUpdate::Unload(state).apply_for(self.owner, goal);
     }
     fn take(&mut self, goal: u64) -> Option<Unload> {
-        match crate::units::goal_obj::detach(goal) {
+        match crate::units::goal_obj::detach_for(self.owner, goal) {
             Some(GoalKind::Unload(u)) => Some(u),
             _ => None,
         }
@@ -530,19 +533,31 @@ fn body_with(state: &mut impl UnloadState, req: BodyReq, io: &mut EeUnitsGoalIo,
 
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn UnloadHost) -> i64 {
-    body_with(&mut UnloadOrder(None), BodyReq { op, goal, a, b }, io, host)
+    body_in(None, op, goal, (a, b), io, host)
+}
+
+pub(super) fn body_in(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    op: GoalAction,
+    goal: u64,
+    (a, b): (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    host: &mut dyn UnloadHost,
+) -> i64 {
+    body_with(&mut UnloadOrder { owner, snapshot: None }, BodyReq { op, goal, a, b }, io, host)
 }
 
 impl Unload {
-    pub(super) fn run(
+    pub(super) fn run_in(
         self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
         op: GoalAction,
         goal: u64,
         (a, b): (u64, u64),
         io: &mut EeUnitsGoalIo,
         host: &mut dyn UnloadHost,
     ) -> i64 {
-        body_with(&mut UnloadOrder(Some(self)), BodyReq { op, goal, a, b }, io, host)
+        body_with(&mut UnloadOrder { owner, snapshot: Some(self) }, BodyReq { op, goal, a, b }, io, host)
     }
 }
 
@@ -728,7 +743,7 @@ mod tests {
         let mut host = world();
         let mut io = EeUnitsGoalIo::default();
         let order = Unload { transport: Held::Object(89), destination: (-9, 18), ..EMPTY };
-        assert_eq!(order.run(GoalAction::UnloadFields, 0, (0, 0), &mut io, &mut host), 89);
+        assert_eq!(order.run_in(None, GoalAction::UnloadFields, 0, (0, 0), &mut io, &mut host), 89);
         assert_eq!(io.i[..2], [-9, 18]);
     }
 
