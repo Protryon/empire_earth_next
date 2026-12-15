@@ -180,7 +180,11 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
 pub(crate) fn with_published_map<R>(f: impl FnOnce(crate::world::MapView<'_>) -> R) -> Option<R> {
-    with_read(|token| WorldView::global(token)?.map().map(f))
+    with_read(|token| published_map(token).map(f))
+}
+
+pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
+    WorldView::global(token)?.map()
 }
 
 /// Safe view of a live tile handle (returns `None` when `tile == 0`).
@@ -323,6 +327,7 @@ pub(crate) fn edit_before_live_update<R>(edit: impl FnOnce(&mut crate::World) ->
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
 pub(super) struct Tick {
+    pub game_time: i32,
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
@@ -335,7 +340,13 @@ pub(super) fn current_tick() -> Tick {
             return Tick::default();
         };
         let tick = record.get();
-        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone, random: tick.mTickRandom }
+        Tick {
+            game_time: tick.mGameTime,
+            ms: tick.mTickTimeMs,
+            seconds: tick.mTickSeconds,
+            number: tick.mNumTicksDone,
+            random: tick.mTickRandom,
+        }
     })
 }
 

@@ -637,7 +637,7 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
                 amount,
                 f64::from(bonus),
                 a_id,
-                crate::units::cu_view::game_time(),
+                i64::from(crate::units::rec::current_tick().game_time),
             );
             crate::ai::trace_line::trace_out(
                 crate::ai::CpHandle::from_ptr(p(player)),
@@ -890,7 +890,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         self.edit_unit(unit, UnitEdit::Height(height));
     }
     fn start_fanaticism(&mut self, unit: u64) {
-        let time = crate::units::cu_view::game_time() as u32;
+        let time = crate::units::goals::game_time_now();
         let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32));
         self.edit_unit(unit, UnitEdit::Cloaked(until));
     }

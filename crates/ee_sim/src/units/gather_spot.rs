@@ -173,7 +173,7 @@ mod game {
     use crate::astar::cm::EeAStarCmTable;
     use crate::units::uu::UuHost;
     use crate::units::uu_host::Game as UuGame;
-    use crate::world::{WorldRead, WorldView};
+    use crate::world::WorldRead;
 
     struct World<'t> {
         t: &'t WorldRead,
@@ -221,7 +221,7 @@ mod game {
             unit_terrain_flags(self.t, unit)
         }
         fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-            WorldView::global(self.t)?.map()?.tile(x.into(), y.into()).map(|t| t.height())
+            crate::units::rec::published_map(self.t)?.tile(x.into(), y.into()).map(|t| t.height())
         }
         fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool {
             let class = crate::units::rec::unit_view(self.t, unit).and_then(|u| u.class()).map_or(0, |c| c.handle());

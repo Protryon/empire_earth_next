@@ -190,12 +190,8 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 
 /// The world map's tile (x, y) (`GetTile`, 0 off the map).
 pub fn map_tile(x: i32, y: i32) -> u64 {
-    game!(crate::units::uu_host::read(|t| {
-        crate::world::WorldView::global(t)
-            .and_then(|w| w.map())
-            .and_then(|m| m.tile(x.into(), y.into()))
-            .map_or(0, |t| t.handle())
-    }))
+    game!(crate::units::rec::with_published_map(|map| { map.tile(x.into(), y.into()).map_or(0, |tile| tile.handle()) })
+        .unwrap_or(0))
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
