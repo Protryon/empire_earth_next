@@ -1113,7 +1113,7 @@ pub mod game {
                 .read(|world, handle| {
                     let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
                     let player = world.player(owner)?;
-                    let tables = &world.civ_tables;
+                    let tables = &world.tech().civ;
                     Some((
                         Purchases::copy_from(&player.civilization),
                         tables.powers.len() as u32,

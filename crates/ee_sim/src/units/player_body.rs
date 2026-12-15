@@ -982,7 +982,8 @@ pub mod game {
             // The power table also has entries for unloaded slots.
             let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
             let index = (id - crate::tech::civ::POWER_FIRST) as usize;
-            w.civ_tables
+            w.tech()
+                .civ
                 .powers
                 .get(index)
                 .map_or(0, |power| crate::app::unit_sets::set_handle_in(w, power.mUnitSet as u32 as usize))

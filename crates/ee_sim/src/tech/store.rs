@@ -80,6 +80,9 @@ impl TechNodeData {
 /// Every tech tree, node, epoch and node data of the game.
 #[derive(Debug, Default)]
 pub struct TechStore {
+    /// One immutable version for each open builder operation. Database reloads
+    /// detach the old catalog only when a reader still holds it.
+    pub(crate) civ: std::sync::Arc<super::civ::CivTables>,
     /// Database records referenced by researched-event IDs. These outlive
     /// individual trees, save loads and World::clear just like the epoch catalog.
     pub(crate) events: crate::scenario::event::EvTable,
@@ -91,6 +94,10 @@ pub struct TechStore {
 }
 
 impl TechStore {
+    pub(crate) fn civ_mut(&mut self) -> &mut super::civ::CivTables {
+        std::sync::Arc::make_mut(&mut self.civ)
+    }
+
     /// A new tech tree (`EETechTree`).
     pub fn new_tree(&mut self) -> TechTreeId {
         self.trees.insert(EeTechTreeFields::default())
