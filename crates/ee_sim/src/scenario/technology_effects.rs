@@ -102,7 +102,7 @@ mod live {
     use crate::ids::TechNodeId;
     use crate::scenario::{effect_bindings, entry, host::EeScenarioHost, world_views};
     use crate::tech::{
-        nodes::{active_tree, ActiveTree, BoundTree, EeTechNodeOp, PlayerTechnology},
+        nodes::{active_tree, ActiveTree, BoundTree, PlayerTechnology},
         store, tree_objects as trees,
     };
     use crate::units::player::PlayerQuery;
@@ -134,8 +134,18 @@ mod live {
             PlayerTechnology(tech).query(self.player_handle()).expect("the tree's tech node")
         }
 
+        fn action_node(&self) -> Option<(BoundTree, TechNodeId)> {
+            let player = self.player_handle();
+            let tech = self.technology();
+            world_views::read_world(|world| {
+                let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
+                Some((BoundTree::of_node(world.tech(), node)?, node))
+            })
+        }
         fn make_available(&self) {
-            trees::walk_node(self.node(), EeTechNodeOp::MakeAvailable, 0, false, 0);
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().make_available(node);
+            }
         }
 
         fn add<G: entry::ScenarioGame>(&self) {
@@ -165,8 +175,12 @@ mod live {
                 node.mEpoch = 0;
                 node.mObsoleteEpoch = count;
             });
-            trees::walk_node(self.node(), EeTechNodeOp::SetEditorObsoleted, 0, false, 0);
-            trees::walk_node(self.node(), EeTechNodeOp::SetObsolete, 0, false, 0);
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().set_editor_obsoleted(node, false, false);
+            }
+            if let Some((tree, node)) = self.action_node() {
+                tree.walk().set_obsolete(node, false);
+            }
             let node = self.media_node();
             if G::needs_media(node) && !store::fields(node).mIsUnitMediaLoaded {
                 let class = store::data_fields(self.media_node()).expect("a loaded tech node").mUnitClass;
