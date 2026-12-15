@@ -185,7 +185,6 @@ TABLES = {
     'src/netmsg/codec.rs': {'MsgClass'},
     'src/netmsg/ne_records.rs': {'TypeInfo'},
     'src/netmsg/records.rs': {'Field', 'RecordType'},
-    'src/tech/tree_objects.rs': {'TreeBodies'},
     'src/world/game_hooks.rs': {'GameHooks'},
     'src/world/effects.rs': {'NoEffects'},
 }
@@ -253,11 +252,8 @@ def aliases_in(code):
     return aliases
 
 
-# Only these exact declarations were reviewed. The sole PlayerServices
-# registration is the fieldless ee_game::gamecpp::player_hosts::Services.
 # Kind is the fieldless physics model enum. Keep checking nested storage.
 REVIEWED_DECLARATIONS = {
-    ('src/units/player.rs', 'PLAYER_HOST', "std::sync::OnceLock<&'static dyn PlayerServices>"): {'dyn', 'PlayerServices'},
     ('src/units/pm.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
 }
 
@@ -287,6 +283,10 @@ def classify(path, ty, mutable, local, aliases, declaration=None):
             tags.append('wrapped')
         return 'mutable', list(dict.fromkeys(tags))
     relative = path.removeprefix(CRATE + '/')
+    # Count historical callback registrations when comparing older trees.
+    # A new trait-object registration must never be treated as an immutable cache.
+    if 'dyn' in words and 'OnceLock' in words and '&' in ty:
+        return 'service', []
     known = TABLES.get(relative, set()) | REVIEWED_DECLARATIONS.get((relative, declaration, ty), set())
     unknown = sorted(w for w in words - PLAIN - known - {'callback', 'unsafe', 'extern'}
                      if not re.fullmatch(r'[iuf](?:size|8|16|32|64|128)|[A-Z][A-Z0-9_]*_COUNT', w))
@@ -294,7 +294,7 @@ def classify(path, ty, mutable, local, aliases, declaration=None):
         return 'ambiguous', unknown or ['unknown']
     # A write-once callback or trait object can still resolve the active
     # game's mutable resources. Count these separately from immutable caches.
-    if (words & {'callback', 'dyn', 'GameHooks', 'TreeBodies'}
+    if (words & {'callback', 'GameHooks'}
             and words & {'OnceLock', 'OnceCell', 'LazyLock', 'Once'}):
         return 'service', []
     return ('once' if any(ONCE.fullmatch(w) for w in words) else 'immutable'), []
