@@ -43,6 +43,53 @@ pub trait StatsHost {
     fn set_cap(&mut self, slot: usize, r: usize, value: i32);
 }
 
+/// Working data for scoring. Top-ups must be visible to subsequent score
+/// calculations. The caller publishes the results when scoring finishes.
+#[derive(Clone, Debug, Default)]
+pub struct ScoreData {
+    pub stats: crate::units::player_stats::EeUnitsPlayerStats,
+    pub caps: [i32; 7],
+}
+
+/// All series and resource operations use the same owned working data.
+/// Random draws occur in simulation order without a live player borrow.
+pub struct Scoring<F> {
+    pub slots: Vec<ScoreData>,
+    pub time: u32,
+    pub flags: u32,
+    pub random: F,
+}
+impl<F: FnMut(f32, f32) -> f32> StatsHost for Scoring<F> {
+    fn random(&mut self, lo: f32, hi: f32) -> f32 {
+        (self.random)(lo, hi)
+    }
+    fn max(&self, slot: usize, series: u32) -> u32 {
+        self.slots[slot].stats.max(series as usize)
+    }
+    fn last(&self, slot: usize, series: u32) -> u32 {
+        self.slots[slot].stats.last(series as usize)
+    }
+    fn count_increases(&self, slot: usize, series: u32) -> u32 {
+        self.slots[slot].stats.count_increases(series as usize)
+    }
+    fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
+        let s = &self.slots[slot].stats;
+        s.series.get(series as usize).map_or_else(Vec::new, |x| x.points.iter().map(|p| (p.time, p.value)).collect())
+    }
+    fn compact(&mut self, slot: usize) {
+        self.slots[slot].stats.compact_epochs();
+    }
+    fn set(&mut self, slot: usize, series: i32, value: i32) {
+        self.slots[slot].stats.set(series as usize, value as u32, self.time, self.flags);
+    }
+    fn cap(&self, slot: usize, r: usize) -> i32 {
+        self.slots[slot].caps[r]
+    }
+    fn set_cap(&mut self, slot: usize, r: usize, value: i32) {
+        self.slots[slot].caps[r] = value;
+    }
+}
+
 /// The world's part of the statistics.
 #[derive(Clone, Debug, Default)]
 pub struct StatsWorld {
