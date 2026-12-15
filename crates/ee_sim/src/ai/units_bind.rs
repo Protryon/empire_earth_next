@@ -184,7 +184,7 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 
 /// All world queries in a Lua call share the simulation thread's read token.
 /// Only the token and ephemeral views cross into a callback, never a locked
-/// World or a reference into its arenas. Reentrant calls receive a fresh input.
+/// World or a reference into its arenas. Reentrant calls share that immutable token.
 #[derive(Clone, Copy)]
 pub(super) struct BindingWorld<'t> {
     commands: Option<&'t dyn CommandExecutor>,
@@ -2851,11 +2851,10 @@ impl Binding {
     fn call(self, l: LuaCtx<'_>, commands: &dyn CommandExecutor) -> i32 {
         match self {
             Self::Local(f) => f(l),
-            Self::World(f) => {
-                // The simulation thread owns these views. WorldRead takes no lock.
-                let token = crate::ai::lua_host::world(l).expect("world binding installed on a game script").read();
-                f(l, BindingWorld { commands: Some(commands), ..BindingWorld::new(&token, me_of(l)) })
-            }
+            Self::World(f) => crate::ai::lua_host::with_binding_read(l, |world| {
+                let token = world.expect("world binding installed on a game script");
+                f(l, BindingWorld { commands: Some(commands), ..BindingWorld::new(token, me_of(l)) })
+            }),
         }
     }
 }
