@@ -1,6 +1,6 @@
 # Simulation input audit
 
-This audit covers production `ee_sim` through round 52. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit covers production `ee_sim` through round 53. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
@@ -14,6 +14,16 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 | Persistence and checks | Choose files, sinks, retry policy and exit status | Encode and restore state, emit records and report mismatches |
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
+
+## Rendering plan
+
+Keep renderer reads short while separating gameplay decisions from presentation. Measure lock wait times and identify the fields each render pass needs before choosing the snapshot layout. The proposed next step is to publish an immutable subset at a completed tick, keyed by stable IDs. Keep interpolation and frame pacing in the renderer. A skipped or delayed frame must leave the next simulation tick unchanged. Compare state and events with rendering disabled and with frames consumed at different rates. This snapshot path is planned work.
+
+## Changes in round 53
+
+- The game loads Lua modules when setting up the session. The configured override directory takes priority over stock modules. The module root can be a link. Nested links and Windows junctions are skipped. Restart the session to pick up edits.
+- Live orders and capture sweeps carry the simulation owner. Their unit views preserve the legacy saved-ID fallback. Scenario effects also receive the owner for placement and active-unit updates. Other operations inside these paths still use global lookups.
+- The game handles log files, stderr and media wait policy. Standalone media waits yield to the scheduler.
 
 ## Changes in round 52
 
@@ -35,5 +45,5 @@ The game signals shutdown on its own session before running the teardown callbac
 
 - Physics uses the session clock and shared random stream. Map generation and Lua have separate seeded generators. Lua fixes its hash seed and default sort order, and removes `math.random`. Pin script and map contents as well as seeds. Custom Lua comparators using string relations still need locale-independent keys.
 - AI response arrival is an external input. Keep live LLM transport disabled for deterministic runs unless the harness supplies identical responses at identical ticks. Network latency and reconnect timing are host inputs too. Replay the same ordered commands at the same ticks.
-- `ee_game` supplies presentation milliseconds on UI messages, interface updates and physics ticks. Selection changes and last-unit retirement use the latest session sample. Acknowledgements use that same sample for comparing and recording the delay. This can change sound timing within one input interval. Offline sessions default to zero. To compare presentation state, replay those timestamps in the original order. No production reader of `mLastUnitGoneTime` was found. Keep these timestamps out of gameplay decisions and checksums. Media release waits in `units/upgrade_media.rs` use a real sleep.
+- `ee_game` supplies presentation milliseconds on UI messages, interface updates and physics ticks. Selection changes and last-unit retirement use the latest session sample. Acknowledgements use that same sample for comparing and recording the delay. This can change sound timing within one input interval. Offline sessions default to zero. To compare presentation state, replay those timestamps in the original order. No production reader of `mLastUnitGoneTime` was found. Keep these timestamps out of gameplay decisions and checksums. The game sleeps during media release waits.
 - The game starts and stops the random map and AI profiling timers. Elapsed time feeds diagnostics. Exclude those durations when comparing runs.
