@@ -180,20 +180,11 @@ pub mod game {
         });
     }
 
-    pub(crate) fn current_element_in(
-        world: &crate::World,
-        kind: lists::ScenarioElementKind,
-        index: usize,
-    ) -> Option<crate::ids::ScenarioElementId> {
-        let manager = world.scenario().manager(current_manager_in(world)?)?;
-        manager.lists.list(kind).get(index).copied()
-    }
-
     pub(crate) fn current_element(
         kind: lists::ScenarioElementKind,
         index: usize,
     ) -> Option<crate::ids::ScenarioElementId> {
-        v::read_world(|world| current_element_in(world, kind, index))
+        store::current_lists(|lists| lists.list(kind).get(index).copied())
     }
     fn unit_id(unit: u64) -> i32 {
         if unit == 0 {

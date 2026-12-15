@@ -96,7 +96,15 @@ impl Mock {
 }
 
 impl UhHost for Mock {
-    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+    fn technology_calamity(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+        let node = self.tech_node(player, i64::from(technology));
+        if node == 0 {
+            return None;
+        }
         self.rust.push("node_calamity");
         (node == 50).then_some(crate::tech::calamity_class::ClassSnapshot {
             handle: 51,

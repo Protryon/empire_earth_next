@@ -143,7 +143,8 @@ fn evaluate(
     time: f32,
     cinematic: impl FnOnce() -> bool,
 ) -> Vec<trigger::EeScenarioTimedEffect> {
-    let (mut state, conditions, effects) = store::with(|s| {
+    let (mut state, conditions, effects) = super::world_views::read_world(|world| {
+        let s = world.scenario();
         let tr = s.trigger(t);
         let n = &tr.mFields;
         let state = EeScenarioTriggerState {

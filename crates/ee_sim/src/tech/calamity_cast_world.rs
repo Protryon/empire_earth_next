@@ -62,7 +62,8 @@ fn target_flags(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> u3
     flags
 }
 
-struct Cast {
+pub(crate) struct Cast {
+    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     class: ClassSnapshot,
     caster: u64,
     #[cfg(not(test))]
@@ -82,7 +83,7 @@ struct Cast {
 }
 
 impl Cast {
-    fn read(w: &World, class: ClassSnapshot, caster: u64, target: u64, lookup: bool) -> Self {
+    pub(crate) fn read(w: &World, class: ClassSnapshot, caster: u64, target: u64, lookup: bool) -> Self {
         let unit = rec::unit_in(w, caster);
         let player_id = unit.and_then(|u| u.rts.mPlayer);
         let player = rec::player_handle_in(w, player_id);
@@ -97,6 +98,7 @@ impl Cast {
         let resolved = if lookup { rec::unit_in(w, crate::units::uu_cases::world_unit_in(w, ids[1])) } else { direct };
         let placed = u16::try_from(class.unit_class).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
         Self {
+            owner: w.shared.clone(),
             class,
             caster,
             #[cfg(not(test))]
@@ -131,7 +133,7 @@ impl Cast {
         r
     }
 
-    fn valid_target(&mut self) -> bool {
+    pub(crate) fn valid_target(&mut self) -> bool {
         // Fire and plague use the contagion functor's unit set.
         if cc::targets_by_functor(self.class.kind) {
             return self.flags & EE_CALAMITY_TARGET_IN_SET != 0;
@@ -140,7 +142,7 @@ impl Cast {
         valid_target(self, &cast)
     }
 
-    fn location(&mut self, x: u32, y: u32) -> bool {
+    pub(crate) fn location(&mut self, x: u32, y: u32) -> bool {
         let cast = EeCalamityCast { x, y, has_caster: self.caster != 0, ..self.class.cast };
         valid_location(self, &cast)
     }
@@ -172,7 +174,9 @@ impl CalamityHost for Cast {
                 });
             }
             Op::AreaEffect => {
-                out.ok = crate::world::game_hooks::area_records()
+                out.ok = self
+                    .owner
+                    .areas
                     .find(
                         super::area_records::Search::Immunity(3),
                         ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 },
@@ -230,36 +234,26 @@ impl CalamityHost for Cast {
 }
 
 pub fn check([handle, caster, target]: [u64; 3], at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
-    let Some(env) = crate::world::game_hooks::environment() else { return 1 };
-    let Some(class) = env.calamities.class(ClassKey::Handle(handle)) else { return 1 };
-    let outermost = env.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-    let args = EeCalamityCast { x, y, check, has_caster: caster != 0, ..class.cast };
-    let mut host = read_world(|w| Cast::read(w, class, caster, target, true));
+    #[cfg(not(any(test, feature = "test-world")))]
+    if !crate::world::game_hooks::is_installed() {
+        return 1;
+    }
+    let Some((mut host, outermost)) = read_world(|w| {
+        let db = &w.shared.environment.calamities;
+        let class = db.class(ClassKey::Handle(handle))?;
+        let outermost = db.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
+        Some((Cast::read(w, class, caster, target, true), outermost))
+    }) else {
+        return 1;
+    };
+    let args = EeCalamityCast { x, y, check, has_caster: caster != 0, ..host.class.cast };
     let result = can_cast_at(&mut host, &args);
     if outermost && crate::app::capture::ee_app_capture_active() {
         let r = host.capture_record(at, &args, result);
         crate::app::capture::commit(super::capture_rec::tag(b"CCAS"), &r.0);
     }
-    env.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
+    host.owner.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
     result
-}
-
-pub fn target(handle: u64, caster: u64, target: u64) -> bool {
-    let Some(class) =
-        crate::world::game_hooks::environment().and_then(|env| env.calamities.class(ClassKey::Handle(handle)))
-    else {
-        return false;
-    };
-    read_world(|w| Cast::read(w, class, caster, target, false)).valid_target()
-}
-
-pub fn location(handle: u64, caster: u64, x: u32, y: u32) -> bool {
-    let Some(class) =
-        crate::world::game_hooks::environment().and_then(|env| env.calamities.class(ClassKey::Handle(handle)))
-    else {
-        return false;
-    };
-    read_world(|w| Cast::read(w, class, caster, 0, false)).location(x, y)
 }
 
 #[cfg(test)]
@@ -302,6 +296,8 @@ mod tests {
         };
         let class = ClassSnapshot::read(15, &fields);
         let host = Cast::read(&world, class, h, h, false);
+        assert!(std::sync::Arc::ptr_eq(&host.owner, &world.shared));
+        assert!(!std::sync::Arc::ptr_eq(&host.owner, &World::new().shared));
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);
         let args = EeCalamityCast { x: 10, y: 21, check: true, ..class.cast };

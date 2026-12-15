@@ -109,7 +109,8 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
     });
     let timed = evaluate(&mut Reader(t), t, 10., || true);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
-    store::with(|s| {
+    crate::scenario::world_views::read_world(|world| {
+        let s = world.scenario();
         assert!(s.trigger(t).mFields.mHasFired);
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });
