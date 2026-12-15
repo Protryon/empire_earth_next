@@ -282,9 +282,12 @@ impl GroupHost for GameGroups {
         crate::units::goal_obj::delete_goal(goal);
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
-        // SAFETY: a live goal's kind byte
-        let kind = crate::units::goal_obj::goal_kind_at(goal as usize);
-        kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
+        self.inspect(|world, _| {
+            world.goals().get_raw(goal).is_some_and(|g| {
+                g.kind == GOAL_LOCATION
+                    && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
+            })
+        })
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {
         use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};

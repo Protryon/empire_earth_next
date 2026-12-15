@@ -222,12 +222,20 @@ impl Goals {
     /// Resets the [`GoalKind`] state for a transitional `u64` goal handle to [`GoalKind::Empty`] and returns the
     /// previous state if any.
     pub fn take_kind_state(&mut self, raw: u64) -> Option<GoalKind> {
+        self.replace_kind_state(raw, None)
+    }
+
+    /// Install or clear a goal's state before returning the old references to the caller for release.
+    pub(crate) fn replace_kind_state(&mut self, raw: u64, state: Option<GoalKind>) -> Option<GoalKind> {
         if let Some(g) = self.get_raw_mut(raw) {
-            return Some(std::mem::take(&mut g.state));
+            return Some(std::mem::replace(&mut g.state, state.unwrap_or_default()));
         }
         #[cfg(test)]
         {
-            self.test_fallback.remove(&raw)
+            match state {
+                Some(state) => self.test_fallback.insert(raw, state),
+                None => self.test_fallback.remove(&raw),
+            }
         }
         #[cfg(not(test))]
         None
