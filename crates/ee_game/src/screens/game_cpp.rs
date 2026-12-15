@@ -1852,8 +1852,7 @@ shims! {
     fn civh_sound(kind: i64) -> usize = civ_direct2::civh_sound;
     fn civh_sound_load(sound: usize) = civ_direct2::civh_sound_load;
     fn civh_add_sound(player: i32, sound: usize) = civ_direct::civh_add_sound;
-    fn civh_effect(kind: i64) -> usize = civ_direct2::civh_effect;
-    fn civh_effect_load(effect: usize) = civ_direct2::civh_effect_load;
+    fn civh_load_effect(kind:i64)->usize=civ_direct2::civh_load_effect;
     fn civh_add_effect(player: i32, effect: usize) = civ_direct2::civh_add_effect;
     fn civh_pulse_sight(player: i32, radius: f32, kind: i64) = civ_direct::civh_pulse_sight;
     fn civh_camouflage(player: i32) = civ_direct::civh_camouflage;
@@ -2072,17 +2071,12 @@ shims! {
     fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = crate::screens::area_effect_ffi::ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = crate::screens::area_effect_ffi::ee_screens_ae_tick;
-    fn ael_t_effect(t: usize) -> usize = ae_direct::ael_t_effect;
-    fn ael_t_effect18(t: usize) -> usize = ae_direct::ael_t_effect18;
-    fn ael_t_media(t: usize) -> usize = ae_direct::ael_t_media;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = ae_direct::ae_template_dereference;
     fn aet_set_effect(t: usize, effect: usize) = ae_direct::aet_set_effect;
     fn aet_set_effect18(t: usize, effect: usize) = ae_direct::aet_set_effect18;
     fn aet_set_media(t: usize, media: usize) = ae_direct::aet_set_media;
-    fn ae_graphic_effect_get(id: i32) -> usize = ae_direct::ae_graphic_effect_get;
-    fn ae_graphic_effect_reference(effect: usize) = ae_direct::ae_graphic_effect_reference;
     fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
     fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = ae_direct::aem_apply_area_effects;
@@ -2101,7 +2095,6 @@ shims! {
     fn aec_checksum(effect: usize) -> i64 = civ_direct::aec_checksum;
     fn aec_template_count() -> usize = civ_direct::aec_template_count;
     fn aec_template_at(index: usize) -> usize = civ_direct::aec_template_at;
-    fn aec_effect_index(effect: usize) -> i32 = ae_direct::aec_effect_index;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;

@@ -187,6 +187,7 @@ pub struct CalHost {
 
 /// The active phase owns its input, including the time step only for updates.
 pub fn class_run(
+    table: &ee_sim::world::graphic_effects::GraphicEffects,
     phase: ee_sim::tech::calamity_class::Phase,
     class: P,
     calamity: P,
@@ -197,7 +198,7 @@ pub fn class_run(
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
+    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(table, &mut host, s, c);
     let r = match phase {
         Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
         Phase::Stop => {

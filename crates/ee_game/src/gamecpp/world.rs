@@ -1121,9 +1121,7 @@ fn world_load_media(w: P) {
     if media_loaded(w) {
         return;
     }
-    for e in LOAD_EFFECTS {
-        super::gfx_effect_load(e as u32, false);
-    }
+    crate::preload_media::effect_batch(LOAD_EFFECTS, true);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, true);
     }
@@ -1141,9 +1139,7 @@ fn world_unload_media(w: P) {
             unload_foundations(pl);
         }
     }
-    for e in UNLOAD_EFFECTS {
-        super::gfx_effect_unload(e as u32);
-    }
+    crate::preload_media::effect_batch(UNLOAD_EFFECTS, false);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, false);
     }
