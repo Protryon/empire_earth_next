@@ -676,7 +676,7 @@ impl<'a> StoreCtx<'a> {
     }
 
     pub(super) fn sync_map_link(&mut self, object: u64) {
-        let Some(u) = self.units.get_by_handle(object) else { return };
+        let u = self.units.get_by_handle(object).expect("live unit");
         if u.rts.mInUnitStore {
             let linked = crate::units::us_fill::tile_link(self.units, u).is_some_and(|link| link.prev != 0);
             self.store.set_on_map(u.rts.mUnitID, object, linked);
