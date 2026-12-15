@@ -5,17 +5,17 @@
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
 use crate::units::tile_sight::{self, SightWorld};
-use crate::world::{RecordRead, WorldView};
+use crate::world::{RecordRead, WorldRead};
 
 pub(crate) struct Game<'t> {
-    pub(crate) world: Option<WorldView<'t>>,
+    pub(crate) token: &'t WorldRead,
 }
 
 impl Game<'_> {
     fn notify_minimap(&self, x: i32, y: i32, on: bool) {
-        let Some(map) = self.world.and_then(|w| w.map()) else { return };
+        let Some(map) = self.token.view().and_then(|w| w.map()) else { return };
         if let Some(display) = map.as_map().sight_display.as_ref() {
-            crate::app::minimap::live::count_cell(display, self.world, x, y, on);
+            crate::app::minimap::live::count_cell(display, self.token.view(), x, y, on);
         }
     }
 
@@ -36,13 +36,13 @@ impl Game<'_> {
 
 impl SightWorld for Game<'_> {
     fn tile(&mut self, x: i64, y: i64) -> u64 {
-        self.world.and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map_or(0, |t| t.handle())
+        self.token.view().and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map_or(0, |t| t.handle())
     }
     fn map_size(&mut self) -> i64 {
-        self.world.and_then(|w| w.map()).map_or(0, |m| m.size())
+        self.token.view().and_then(|w| w.map()).map_or(0, |m| m.size())
     }
     fn map_players(&mut self) -> u64 {
-        self.world.and_then(|w| w.map()).map_or(0, |m| m.player_count())
+        self.token.view().and_then(|w| w.map()).map_or(0, |m| m.player_count())
     }
     fn word(&mut self, tile: u64, w: usize) -> u32 {
         crate::units::rec::with_tile(tile, |t| t.visibility_word(w)).flatten().unwrap_or(0)
@@ -66,10 +66,10 @@ impl SightWorld for Game<'_> {
         crate::units::rec::with_player(player, |p| p.ally_handle(i)).unwrap_or(0)
     }
     fn current_player(&mut self) -> u64 {
-        self.world.and_then(|w| w.current_player()).map_or(0, |p| p.handle())
+        self.token.view().and_then(|w| w.current_player()).map_or(0, |p| p.handle())
     }
     fn world_player(&mut self, i: usize) -> u64 {
-        self.world.and_then(|w| w.player(i)).map_or(0, |p| p.handle())
+        self.token.view().and_then(|w| w.player(i)).map_or(0, |p| p.handle())
     }
     fn tile_shown(&mut self, tile: u64, x: i64, y: i64, player: u64) {
         dm_body::tile_shown(&mut dm_body::game::Game::default(), tile, x as i32 as i64, y as i32 as i64, player);
@@ -92,13 +92,13 @@ pub(super) fn with_player(player: u64, f: impl FnOnce(&mut Game<'_>)) {
         crate::world::view::WorldPublication::for_player(crate::world::PlayerView::of(t, player))
     });
     let token = owner.read();
-    f(&mut Game { world: token.view() });
+    f(&mut Game { token: &token });
 }
 
 pub(super) fn tile(g: &mut Game<'_>, on: bool, tile: u64, player: u64) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
     Scope::tile(sight, player, tile, [-1, -1])
-        .run(map_recording(g.world).as_deref(), || tile_sight::tile_sight(g, on, tile, player));
+        .run(g.token, map_recording(g.token.view()).as_deref(), || tile_sight::tile_sight(g, on, tile, player));
 }
 
 pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
@@ -108,10 +108,14 @@ pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 
         (false, true) => Sight::OwnAdd,
         (false, false) => Sight::OwnRemove,
     };
-    Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(map_recording(g.world).as_deref(), || {
-        let [x, y] = if add { at } else { [0, 0] };
-        tile_sight::player_sight(g, add, shared, player, tile, x.into(), y.into());
-    });
+    Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(
+        g.token,
+        map_recording(g.token.view()).as_deref(),
+        || {
+            let [x, y] = if add { at } else { [0, 0] };
+            tile_sight::player_sight(g, add, shared, player, tile, x.into(), y.into());
+        },
+    );
 }
 
 pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
@@ -120,36 +124,48 @@ pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: boo
 
 /// A circle change and its capture share one set of arguments.
 pub(super) fn circle(g: &mut Game<'_>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
-    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(map_recording(g.world).as_deref(), || match sight {
-        Sight::CircleAdd | Sight::CircleRemove => {
-            tile_sight::circle(g, sight == Sight::CircleAdd, x0, y0, radius, player)
-        }
-        Sight::RingAdd | Sight::RingRemove => {
-            tile_sight::ring_step(g, sight == Sight::RingAdd, x0, y0, x1, y1, radius, player)
-        }
-        Sight::CircleMove => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
-        _ => unreachable!("expected a sight circle operation"),
-    });
+    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(
+        g.token,
+        map_recording(g.token.view()).as_deref(),
+        || match sight {
+            Sight::CircleAdd | Sight::CircleRemove => {
+                tile_sight::circle(g, sight == Sight::CircleAdd, x0, y0, radius, player)
+            }
+            Sight::RingAdd | Sight::RingRemove => {
+                tile_sight::ring_step(g, sight == Sight::RingAdd, x0, y0, x1, y1, radius, player)
+            }
+            Sight::CircleMove => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
+            _ => unreachable!("expected a sight circle operation"),
+        },
+    );
 }
 
 /// Clear the explored flags for every player on the save map.
-pub fn prepare_save(world: WorldView<'_>) {
-    tile_sight::prepare_save(&mut Game { world: Some(world) })
+pub fn prepare_save(token: &WorldRead) {
+    tile_sight::prepare_save(&mut Game { token })
 }
 
 pub fn fog_seen(player: u64) {
     with_player(player, |g| {
-        crate::app::sight_capture::whole(map_recording(g.world).as_deref(), Sight::FogSeen, player, || {
-            tile_sight::fog_or_explore(g, true, player)
-        })
+        crate::app::sight_capture::whole(
+            g.token,
+            map_recording(g.token.view()).as_deref(),
+            Sight::FogSeen,
+            player,
+            || tile_sight::fog_or_explore(g, true, player),
+        )
     });
 }
 
 pub fn explore_unseen(player: u64) {
     with_player(player, |g| {
-        crate::app::sight_capture::whole(map_recording(g.world).as_deref(), Sight::ExploreUnseen, player, || {
-            tile_sight::fog_or_explore(g, false, player)
-        })
+        crate::app::sight_capture::whole(
+            g.token,
+            map_recording(g.token.view()).as_deref(),
+            Sight::ExploreUnseen,
+            player,
+            || tile_sight::fog_or_explore(g, false, player),
+        )
     });
 }
 
@@ -198,10 +214,14 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
 /// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
 pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
     with_player(player, |game| {
-        Scope::near(player, [x, y], radius, shared, add).run(map_recording(game.world).as_deref(), || {
-            let map = game.world.and_then(|w| w.map()).map_or(0, |m| m.handle());
-            let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
-            crate::app::map::sight(&mut near, x, y, radius, shared, add);
-        })
+        Scope::near(player, [x, y], radius, shared, add).run(
+            game.token,
+            map_recording(game.token.view()).as_deref(),
+            || {
+                let map = game.token.view().and_then(|w| w.map()).map_or(0, |m| m.handle());
+                let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
+                crate::app::map::sight(&mut near, x, y, radius, shared, add);
+            },
+        )
     });
 }

@@ -848,34 +848,37 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::map::map_set_player_count(map(w), num_players(w) as u32);
     }
     if sf(st).mRevealMap == true {
-        ee_sim::app::sight_capture::whole(
-            Some(&session.recording),
-            ee_sim::app::sight_capture::Sight::Reveal,
-            0,
-            || {
-                let mut y: i32 = 0;
-                while (y as i64) < map_size(map(w)) as i64 {
-                    let mut x: i32 = 0;
-                    while (x as i64) < map_size(map(w)) as i64 {
-                        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-                        if tile == 0 {
+        crate::sim_world::WorldScope::with_current(|scope| {
+            ee_sim::app::sight_capture::whole(
+                scope.token(),
+                Some(&session.recording),
+                ee_sim::app::sight_capture::Sight::Reveal,
+                0,
+                || {
+                    let mut y: i32 = 0;
+                    while (y as i64) < map_size(map(w)) as i64 {
+                        let mut x: i32 = 0;
+                        while (x as i64) < map_size(map(w)) as i64 {
+                            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+                            if tile == 0 {
+                                x += 1;
+                                continue;
+                            }
+                            super::app_direct::mesh_reference_tile(x, y, false);
+                            super::app_direct::mesh_reference_tile(x, y, true);
+                            for p in 1..num_players(w) {
+                                use ee_sim::units::tile_sight_host as ts;
+                                let pl = player(w, p) as u64;
+                                ts::player_sight(pl, tile as u64, [x, y], false, true);
+                                ts::player_sight(pl, tile as u64, [x, y], false, false);
+                            }
                             x += 1;
-                            continue;
                         }
-                        super::app_direct::mesh_reference_tile(x, y, false);
-                        super::app_direct::mesh_reference_tile(x, y, true);
-                        for p in 1..num_players(w) {
-                            use ee_sim::units::tile_sight_host as ts;
-                            let pl = player(w, p) as u64;
-                            ts::player_sight(pl, tile as u64, [x, y], false, true);
-                            ts::player_sight(pl, tile as u64, [x, y], false, false);
-                        }
-                        x += 1;
+                        y += 1;
                     }
-                    y += 1;
-                }
-            },
-        );
+                },
+            )
+        });
     }
     super::minimap::ee_gamecpp_minimap_redraw_all();
     super::minimap::ee_gamecpp_minimap_redraw();

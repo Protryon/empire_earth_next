@@ -72,7 +72,7 @@ pub trait Game: Send + Sync {
     fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording);
     fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32);
-    fn capture_minute(&self, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_storms(&self, recording: &ee_sim::app::capture::Recording);
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording);
     fn end_sweep(&self, arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
@@ -207,8 +207,8 @@ impl Game for CppGame {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(&env, n);
         }
     }
-    fn capture_minute(&self, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::capture_minute(shared)
+    fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
+        super::sim_host::capture_minute(token, shared)
     }
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(world, recording)
