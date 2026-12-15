@@ -200,8 +200,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     if h.power(unit) < h.cost(unit) {
         return;
     }
-    let target = h.target(unit);
-    if !h.is_enemy(unit, target) {
+    let Some((target, state)) = h.enemy_target(unit) else {
         h.release(unit);
         h.clear_goals(unit);
         hide_conversion(h, class, unit);
@@ -210,8 +209,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         }
         h.class_action_changed(class, unit);
         return;
-    }
-    let state = h.conversion_effects(unit);
+    };
     if state.indicator == u32::MAX {
         let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
         let mut handle = 0;
@@ -284,6 +282,30 @@ struct ConversionEffects {
     catalog: Arc<GraphicEffects>,
 }
 
+impl ConversionEffects {
+    fn read(world: &crate::World, priest: Option<&crate::world::Unit>) -> Self {
+        Self {
+            indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
+            swirl: priest.map_or(0, |u| u.complex.mCloaked),
+            catalog: world.shared.graphic_effects.clone(),
+        }
+    }
+
+    fn enemy_target(source: super::unit_queries::Target<'_>) -> Option<(u64, Self)> {
+        let world = source.world;
+        let priest = source.unit()?;
+        let goal = world.goals().get(priest.complex.mGoalState?)?;
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
+        let owner = source.view()?.player_in(world)?;
+        let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
+        (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+            .then(|| (attack.target, Self::read(world, Some(priest))))
+    }
+}
+
 /// Everything needed to run and trace one attempt after releasing the world.
 /// A rule lookup may acquire a separate lock, so copy the purchased levels
 /// only for a fully resistant town centre with an eligible priest.
@@ -348,8 +370,7 @@ impl ConversionStep {
 trait ConversionHost: UcHost {
     fn power(&self, unit: u64) -> i32;
     fn cost(&mut self, unit: u64) -> i32;
-    fn target(&self, unit: u64) -> u64;
-    fn is_enemy(&self, unit: u64, target: u64) -> bool;
+    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)>;
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
@@ -684,23 +705,8 @@ pub mod game {
         fn cost(&mut self, unit: u64) -> i32 {
             crate::units::uc_host_fwd::conversion_cost(unit)
         }
-        fn target(&self, unit: u64) -> u64 {
-            let goal = rec::with_unit(unit, |u| u.complex.mGoalState).flatten().map_or(0, crate::ids::GoalId::to_raw);
-            if goal == 0
-                || crate::units::goal_obj::goal_kind_at(goal as usize)
-                    != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
-            {
-                return 0;
-            }
-            crate::combat::goal_attack::attack_of(goal).target
-        }
-        fn is_enemy(&self, unit: u64, target: u64) -> bool {
-            crate::world::RecordRead::scope(|t| {
-                let owner = rec::unit_view(t, unit)?.player()?;
-                let other = rec::unit_view(t, target)?.player()?;
-                Some(owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
-            })
-            .unwrap_or(false)
+        fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(ConversionEffects::enemy_target)
         }
         fn release(&mut self, unit: u64) {
             crate::units::cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
@@ -709,16 +715,7 @@ pub mod game {
             crate::units::cu_life::clear_goals(&mut cu_body::game::Game::default(), unit, 0);
         }
         fn conversion_effects(&self, unit: u64) -> ConversionEffects {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
-                    let record = rec::unit_in(world, handle);
-                    ConversionEffects {
-                        indicator: record.map_or(0, |u| u.complex.mConversionEffect.mValue),
-                        swirl: record.map_or(0, |u| u.complex.mCloaked),
-                        catalog: world.shared.graphic_effects.clone(),
-                    }
-                })
-                .expect("conversion on a registered game")
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(ConversionEffects::read)
         }
         fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
