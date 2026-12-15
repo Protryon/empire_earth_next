@@ -419,6 +419,12 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    /// Retain the transport's world for one message, without holding the
+    /// session table across dispatch or a reentrant disconnect.
+    pub(super) fn message_world(&self) -> Option<Arc<SharedWorld>> {
+        sessions().live.get(&self.comms)?.world.upgrade()
+    }
+
     /// Draw only from the game that registered this transport. A trace
     /// observer may inspect the session table or trigger a disconnect.
     pub(super) fn start_draw(&self) {
