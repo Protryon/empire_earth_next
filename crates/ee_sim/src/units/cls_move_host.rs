@@ -217,8 +217,9 @@ impl MoveHost for ClsGame {
         change.apply(attack);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
+        let target = crate::combat::goal_attack::attack_of(goal).target;
         (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-            .inspect(|w| rec::complex_handle_in(w, crate::combat::goal_attack::attack_of(goal).target))
+            .inspect(|w| rec::complex_handle_in(w, target))
     }
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
         // The blocker callback may have changed the unit. The movement
