@@ -106,23 +106,51 @@ pub fn store_checksums() -> (u64, u64) {
     with_store(|s| s.checksums())
 }
 
-/// The box selection's pick over the store (`EEPlayer::SelectUnits`; `select::select_pick`).
-pub fn select_pick(player: u64, ids: &[u32]) -> Vec<u32> {
-    let mut picked = Vec::with_capacity(ids.len());
-    if !ids.is_empty() {
-        with_store(|s| crate::units::select::select_pick(s, player, ids, &mut picked));
-    }
-    picked
+/// A pick returns unit IDs. A formation fill returns positions in the input list.
+pub(super) enum Selection {
+    Pick(u64),
+    Fill { player: Option<u64>, slot: i64 },
 }
 
-/// `EEActiveGroup::Fill`'s test over the store (`group::fill_members`): the indices into `ids` of the units an active
-/// group takes for `slot`, in order.
-pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
-    let mut taken = Vec::with_capacity(ids.len());
-    if !ids.is_empty() {
-        with_store(|s| crate::units::group::fill_members(s, ids, slot, &mut taken));
+impl Selection {
+    /// Read the selection and its optional capture metadata together. Dry fills
+    /// do not record, while live empty selections still emit case 100.
+    pub(super) fn collect(self, ids: &[u32]) -> Vec<u32> {
+        use crate::units::pick_sweep::{fill_record, pick_record, player_index, FILL_TAG, PICK_TAG};
+        let mut result = Vec::with_capacity(ids.len());
+        let capture_player = match self {
+            Self::Pick(player) => Some(player),
+            Self::Fill { player, .. } => player,
+        };
+        if ids.is_empty() && capture_player.is_none() {
+            return result;
+        }
+        let capture = crate::world::game_hooks::with_world_mut(|world| {
+            if !ids.is_empty() {
+                world.with_unit_store_ctx(|store, _| match self {
+                    Self::Pick(player) => crate::units::select::select_pick(store, player, ids, &mut result),
+                    Self::Fill { slot, .. } => crate::units::group::fill_members(store, ids, slot, &mut result),
+                });
+            }
+            let player = capture_player?;
+            if !world.recording.active() {
+                return None;
+            }
+            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
+            Some((world.recording.clone(), index))
+        });
+        if let Some((owner, index)) = capture {
+            match self {
+                Self::Pick(_) => owner.commit(PICK_TAG, &pick_record(100, index, ids, &result)),
+                Self::Fill { slot, .. } => owner.commit(FILL_TAG, &fill_record(100, index, slot, ids, &result)),
+            }
+        }
+        result
     }
-    taken
+}
+
+pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
+    Selection::Fill { player: None, slot }.collect(ids)
 }
 
 /// `EEMExplore::Execute`'s body (`group::explore`) for the sender `player` (an `EEPlayer*`) and its selection
@@ -544,8 +572,8 @@ mod tests {
             with_store(|store| store.insert(rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
-        assert_eq!(select_pick(0xfb00, &ids), &[0xfb00_0002, 0xfb00_0001]);
-        assert!(select_pick(0xfb00, &[]).is_empty());
+        assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
+        assert!(Selection::Pick(0xfb00).collect(&[]).is_empty());
         assert_eq!(clear_player(0xfb00), 2);
     }
 
@@ -567,6 +595,8 @@ mod tests {
         assert_eq!(fill_members(&ids, 2), &[2]);
         assert!(fill_members(&ids, 1).is_empty());
         assert!(fill_members(&[], 0).is_empty());
+        assert_eq!(Selection::Fill { player: Some(0xfb00), slot: 2 }.collect(&ids), &[2]);
+        assert!(Selection::Fill { player: Some(0xfb00), slot: 0 }.collect(&[]).is_empty());
         assert_eq!(clear_player(0xfa00), 2);
     }
 

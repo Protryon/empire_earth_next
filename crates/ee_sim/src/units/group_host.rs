@@ -17,9 +17,6 @@ use crate::units::group_obj::{
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::{UnitView, WorldRead, WorldView};
 
-// the fill's USFL record (TEST ONLY)
-use crate::units::pick_sweep::game::ee_units_fill_capture;
-
 /// The game's world for the groups.
 pub struct GameGroups;
 
@@ -320,9 +317,7 @@ impl GroupHost for GameGroups {
         })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        let taken = crate::units::ffi::fill_members(ids, slot);
-        ee_units_fill_capture(100, player, ids, slot, &taken);
-        taken
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
     fn clear_area_outlines(&mut self) {
         crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
@@ -431,9 +426,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let picked = crate::units::ffi::select_pick(player, ids);
-        crate::units::pick_sweep::game::ee_units_select_pick_capture(100, player, ids, &picked);
-        picked
+        crate::units::ffi::Selection::Pick(player).collect(ids)
     }
 }
 
