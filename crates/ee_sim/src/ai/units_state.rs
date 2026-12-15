@@ -138,6 +138,13 @@ pub struct UnitsStateId {
     gen: u32,
 }
 
+impl crate::cp::objects::EeCpObjects {
+    /// Resolve the script's generation alongside the player's next-engine state.
+    pub(super) fn units_state<'w>(&self, world: &'w crate::World) -> Option<&'w UnitsState> {
+        world.ai_units_states().get(self.mUnitsState?)
+    }
+}
+
 impl super::CpHandle {
     /// State lookup, including players under construction before slot assignment.
     pub(super) fn units_key(self, world: &crate::World) -> Option<UnitsStateId> {
@@ -1018,6 +1025,8 @@ mod tests {
         let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         assert!(cp.units_key(&world).is_none());
         let key = cp.ensure_units(&mut world);
+        let old = world.player_by_handle(cp.0).unwrap().computer().unwrap().objects.clone();
+        assert!(old.units_state(&world).is_some());
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
         assert!(!cp.held_for_reflex(&world, 42));
         world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
@@ -1030,6 +1039,7 @@ mod tests {
         assert!(cp.remove_units(&mut world).is_none());
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
+        assert!(old.units_state(&world).is_none());
         assert!(!cp.held_for_reflex(&world, 42));
     }
 

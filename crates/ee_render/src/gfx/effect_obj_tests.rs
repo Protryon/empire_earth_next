@@ -37,8 +37,9 @@ pub(crate) fn unused<F: Copy>() -> F {
     unsafe { std::mem::transmute_copy(&(never as fn())) }
 }
 
-fn unit_reference(u: u64) {
+fn unit_reference(u: u64) -> Option<UnitId> {
     log(format!("unit+ {u:x}"));
+    Some(UnitId::from_parts(u as u32, 3))
 }
 fn unit_release(u: u64) {
     log(format!("unit- {u:x}"));
@@ -230,6 +231,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let e = ee_gfx_effect_new();
     assert_eq!((head(e).references, rec(e).kind, rec(e).tile_x), (1, 0, -1));
     ee_gfx_effect_attach(e, 0x77, g.0 as u64, 0x24, true);
+    assert_eq!(head(e).unit_id, Some(UnitId::from_parts(0x77, 3)));
     let ge = g.0 as u64;
     assert_eq!(take(), vec!["unit+ 77".to_string(), format!("ge+ {ge:x}"), format!("ge load {ge:x} true")]);
     assert_eq!((rec(e).kind, rec(e).keeps_unit, head(e).is_2d), (0x24, true, false));
@@ -349,6 +351,8 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     head(e).unit = 0x10;
     head(e).target = 0x10;
     ee_gfx_effect_replace_unit(e, 0x10, 0x20);
+    assert_eq!(head(e).unit_id, Some(UnitId::from_parts(0x20, 3)));
+    assert_eq!(head(e).target_id, head(e).unit_id);
     assert_eq!(take(), vec!["unit- 10", "unit+ 20", "unit- 10", "unit+ 20"]);
     assert_eq!((head(e).unit, head(e).target), (0x20, 0x20));
     rec(e).keeps_unit = true;
@@ -370,6 +374,8 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     head(e).target = 5;
     assert_eq!(ee_gfx_effect_repair(e), 0);
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
+    assert_eq!(head(e).unit_id, Some(UnitId::from_parts(0x1003, 3)));
+    assert_eq!(head(e).target_id, Some(UnitId::from_parts(0x1005, 3)));
     assert_eq!((head(e).unit, head(e).target, head(e).unit_is_saved_id), (0x1003, 0x1005, false));
     let f = ee_gfx_effect_new();
     ee_gfx_effect_begin(f, kind::TRACER_BEAM);

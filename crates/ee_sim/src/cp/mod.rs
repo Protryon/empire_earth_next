@@ -89,7 +89,7 @@ pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
 
 /// Loading and save capture resolve slots in the installed roster only.
 /// Direct player handles (e.g. herd save) may also refer to a staged player.
-enum Owner {
+pub(crate) enum Owner {
     Player(u64),
     Installed(u64),
     Slot(u32),
@@ -104,7 +104,7 @@ impl Owner {
         }
     }
 
-    fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
+    pub(crate) fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
         cp_world(|w| self.in_world(w).map(|owner| read(w, owner)))
     }
 }

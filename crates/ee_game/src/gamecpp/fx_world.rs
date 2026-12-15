@@ -50,8 +50,8 @@ use super::P;
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
-fn unit_reference(u: u64) {
-    super::unit_reference(u as P);
+fn unit_reference(u: u64) -> Option<ee_sim::ids::UnitId> {
+    ee_sim::units::cu_fwd_view::unit_reference(u)
 }
 fn unit_release(u: u64) {
     super::unit_dereference(u as P);

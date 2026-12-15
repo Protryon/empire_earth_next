@@ -81,7 +81,7 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 }
 
 /// Produce a fresh list in the order emitted by each geometry query.
-pub(super) fn tiles(op: TileQuery) -> Vec<(i32, i32)> {
+pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
         TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(a, b, c, c, true),
         TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
@@ -96,11 +96,10 @@ pub(super) fn tiles(op: TileQuery) -> Vec<(i32, i32)> {
             list
         }
         TileQuery::Town(a, b) => {
-            let points = crate::units::player_lists::with_player_town(
-                crate::units::player_units::Roster::Slot(a as usize),
-                b as u32 as usize,
-                |town| crate::astar::area_ops::area_get_tiles(town, 0),
-            )
+            let points = crate::scenario::world_views::read_world(|w| {
+                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
+                Some(crate::astar::area_ops::area_get_tiles(area, 0))
+            })
             .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
@@ -139,10 +138,10 @@ mod tests {
         let mut expected = Vec::new();
         crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
         assert!(!expected.is_empty());
-        let near = tiles(TileQuery::NearPoint(3, 4, 2.5));
+        let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5));
         assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
-        assert!(tiles(TileQuery::Town(-1, 2)).is_empty());
-        assert!(tiles(TileQuery::Area(0)).is_empty());
+        assert!(tiles(Default::default(), TileQuery::Town(-1, 2)).is_empty());
+        assert!(tiles(Default::default(), TileQuery::Area(0)).is_empty());
     }
 
     #[test]

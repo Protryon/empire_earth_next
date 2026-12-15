@@ -720,14 +720,19 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             sys::ee_units_ghost_create(a[0] as i32 as i64, pl, f[2], 0);
             0
         }
-        O::GhostLocationToTile => {
+        O::GhostLocationToTile | O::GhostSetFarmSlot => {
             if p == 0 {
                 return Some(0);
             }
             // p is the ghost's id (`to_raw`): its tile worked out from a copy, then stored
-            let Some(g) = rec::ghost(p as u64) else { return Some(0) };
-            let (mut x, mut y) = (g.fields.mTileX, g.fields.mTileY);
-            ee_sim::units::uck_dispatch::game::location_to_tile(g.class.handle, [f[0], f[1], f[2]], &mut x, &mut y);
+            let ghost = rec::ghost(p as u64);
+            let [mut x, mut y] = ghost.as_ref().map_or([0, 0], |g| [g.fields.mTileX, g.fields.mTileY]);
+            if matches!(op, O::GhostSetFarmSlot) {
+                [x, y] = ee_sim::units::uu_ffi::slot_tile(x, y, a[0] as i32);
+            } else {
+                let Some(g) = ghost else { return Some(0) };
+                ee_sim::units::uck_dispatch::game::location_to_tile(g.class.handle, [f[0], f[1], f[2]], &mut x, &mut y);
+            }
             ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| (g.fields.mTileX, g.fields.mTileY) = (x, y));
             0
         }
@@ -747,13 +752,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         O::GhostUnitType => rec::ghost(p as u64).map_or(0, |g| g.class.kind),
         O::GhostTileSize => rec::ghost(p as u64).map_or(0, |g| g.class.size),
-        O::GhostSetFarmSlot => {
-            if p == 0 {
-                return Some(0);
-            }
-            ee_sim::units::ghost_more::move_to_farm_slot(p as u64, a[0] as i32);
-            0
-        }
         #[cfg(not(test))]
         O::SeaNew => {
             gc::editor_actions_host::sea_new(a[0] as u32, p, [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32])

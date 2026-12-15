@@ -269,21 +269,6 @@ pub struct Physical {
     pub frame: u32,
 }
 
-/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
-pub(crate) fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
-    ee_sim::world::game_hooks::with_world(|w| f(w.units()))
-}
-
-/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`] within an already-held `Units` borrow.
-pub(crate) fn resolve_unit_id_in(units: &ee_sim::world::unit::Units, unit: u64) -> Option<ee_sim::ids::UnitId> {
-    (unit != 0).then(|| units.id_of_handle(unit)).flatten()
-}
-
-/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
-pub(crate) fn resolve_unit_id(unit: u64) -> Option<ee_sim::ids::UnitId> {
-    (unit != 0).then(|| with_units(|units| resolve_unit_id_in(units, unit))).flatten()
-}
-
 /// Reads a complex unit's physical model within an already-held `Units` borrow, if registered.
 pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, id: ee_sim::ids::UnitId) -> Option<Physical> {
     units.get(id).map(|u| Physical {
@@ -309,15 +294,15 @@ pub(crate) fn animation(c: &UnitView<'_>) -> usize {
 
 /// `EEUnit::GetPosition` / `EEComplexUnit::GetPosition`
 pub(crate) fn unit_position_in(world: &ee_sim::World, u: &UnitView<'_>) -> Ge3DPoint {
+    try_unit_position_in(world, u).expect("the unit's tile")
+}
+
+pub(crate) fn try_unit_position_in(world: &ee_sim::World, u: &UnitView<'_>) -> Option<Ge3DPoint> {
     if u.is_complex() {
-        return position(&physical(u).location);
+        return Some(position(&physical(u).location));
     }
     let (x, y) = u.tile_xy();
-    Ge3DPoint {
-        x: x as i32 as f32 + 0.5,
-        y: y as i32 as f32 + 0.5,
-        z: u.tile_in(world).expect("the unit's tile").height(),
-    }
+    Some(Ge3DPoint { x: x as i32 as f32 + 0.5, y: y as i32 as f32 + 0.5, z: u.tile_in(world)?.height() })
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {

@@ -203,7 +203,7 @@ pub trait UnitServices {
     fn scenario_game(&mut self, unit: u64) -> bool;
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool;
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
@@ -414,6 +414,28 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(test)]
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
+
+    #[cfg(not(test))]
+    fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
+        crate::units::step::UnitStep::live(unit, |step| step.begin_copy(source))
+    }
+
+    #[cfg(test)]
+    fn begin_copy(&mut self, _unit: u64, _source: u64) -> Option<u64> {
+        panic!("unexpected complex unit copy")
+    }
+
+    fn copy_movement(&mut self, handles: [u64; 2]) -> crate::units::cu_life::PassengerTransfer {
+        #[cfg(not(test))]
+        {
+            crate::units::step::UnitStep::live(handles[0], |step| step.copy_movement(handles[1]))
+        }
+        #[cfg(test)]
+        {
+            self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
+            Default::default()
+        }
+    }
 
     #[cfg(not(test))]
     fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
