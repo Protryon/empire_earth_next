@@ -396,6 +396,12 @@ impl World {
         self.players[id.index()].replace(player)
     }
 
+    /// The same session serves staged and installed players across map setup.
+    /// Clone its handle before invoking game callbacks outside this borrow.
+    pub fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
+        &self.ai_session
+    }
+
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
     /// stable transitional handle address.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
@@ -868,8 +874,10 @@ mod tests {
         let mut first = World::new();
         let mut second = World::new();
         let slot = PlayerId::new(1).unwrap();
+        let setup = first.ai_session().clone();
+        first.clear();
         let handle = first.register_unplaced_player(Box::new(Player::new_computer()));
-        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &first.ai_session));
+        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &setup));
         first.install_player_from_handle(slot, handle);
         let player = first.take_player(slot).unwrap();
         second.set_player(slot, player);

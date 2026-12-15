@@ -84,9 +84,8 @@ fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
-pub fn ee_ai_new_game() {
-    let session = crate::ai::ai_world(|w| w.ai_session.clone());
-    with_stats(&session, Stats::reset);
+pub fn ee_ai_new_game(session: &Session) {
+    with_stats(session, Stats::reset);
     session.reflexes.reset();
 }
 
@@ -355,12 +354,14 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut acts = [0 as i32; 7];
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
-        for u in g.me.units() {
-            let Some(c) = u.complex_unit() else { continue };
+        let mut cursor = Scan::new(g.t, &g.me);
+        while let Some((u, c, k)) = cursor.next_matching(|world, u| {
+            let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0 {
-                continue;
+                return None;
             }
-            let Some(k) = u.class() else { continue };
+            Some((u, c, u.class_in(world)?))
+        }) {
             let category = k.category();
             if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
                 citizens += 1;
@@ -442,16 +443,14 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mut free = 0usize; // the citizens idle or gathering
-        for u in g.me.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if u.class().map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
-                && hp(&u) > 0
+        visit_living(g.t, &g.me, |world, u, c| {
+            if u.class_in(world).map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
                 && xy(&c).0 != NO_TILE
-                && c.active_goal().is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                && c.active_goal_in(world).is_none_or(|(gk, _)| gk == GOAL_GATHER)
             {
                 free += 1;
             }
-        }
+        });
         let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
         let saved = scope(session, "cp");
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
@@ -742,7 +741,8 @@ mod tests {
 
     #[test]
     fn new_game_clears_the_per_game_statics() {
-        let session = &crate::ai::ai_world(|w| w.ai_session.clone());
+        let world = crate::World::new();
+        let session = world.ai_session();
         counters(session, 5, |c| {
             c.lost[0] = 3;
             c.income[2] = 7;
@@ -755,7 +755,7 @@ mod tests {
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        ee_ai_new_game();
+        ee_ai_new_game(session);
         counters(session, 5, |c| {
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });

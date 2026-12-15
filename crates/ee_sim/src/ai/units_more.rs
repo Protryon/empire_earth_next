@@ -273,12 +273,12 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         );
         count += 1;
         l.raw_seti(-3, count);
-        for u in p.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            let Some(class) = c.class() else { continue };
-            if c.hit_points() <= 0 || !host_ops::land_building(&class) {
-                continue;
-            }
+        let mut cursor = crate::ai::next_scan::Scan::new(g.t, &p);
+        while let Some((c, class)) = cursor.next_matching(|world, u| {
+            let c = u.complex_unit_in(world)?;
+            let class = c.class_in(world)?;
+            (c.hit_points() > 0 && host_ops::land_building(&class)).then_some((c, class))
+        }) {
             let Some(node) = tree.node(class.technology()) else { continue };
             let kind: i32 = node_data(&node).map_or(0, |d| d.mKind);
             if kind != 4 {
