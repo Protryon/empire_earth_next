@@ -78,10 +78,7 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
 
 /// Reads a live player by stable address through the `cp` world boundary.
 fn with_player<R>(player: u64, f: impl FnOnce(&Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::cp::cp_world(|w| w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map(f))
+    super::Owner::Installed(player).read(|_, p| f(p))
 }
 
 impl EeCpPlaceScope {

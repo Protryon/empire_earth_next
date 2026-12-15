@@ -319,7 +319,12 @@ pub trait HerdHost: AreaHost {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve(&mut self, id: u32) -> u64;
+    fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]);
+    fn resolve(&mut self, id: u32) -> u64 {
+        let mut handle = [0];
+        self.resolve_members(&[id], &mut handle);
+        handle[0]
+    }
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
@@ -434,7 +439,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
     /// `mUnits` as a list of units (`assign(mUnits.begin(), mUnits.end())`).
     fn units(&mut self) -> Vec<u64> {
-        (0..self.unit_count()).map(|i| self.unit_at(i)).collect()
+        let ids = &self.f.mLists.units;
+        let mut handles = vec![0; ids.len()];
+        self.h.resolve_members(ids, &mut handles);
+        handles
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min

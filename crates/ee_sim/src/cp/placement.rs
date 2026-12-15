@@ -194,9 +194,8 @@ fn is_anti_air(class: i32) -> bool {
 /// `EECPCountOwn`: the player's living units of a class.
 pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
     let mut n = 0;
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.unit_type == unit_type && i.complex != 0 && i.hit_points > 0 {
+    for i in h.owned_placements() {
+        if i.unit_type == unit_type && i.complex && i.hit_points > 0 {
             n += 1;
         }
     }
@@ -743,13 +742,8 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     }
     let radius = float_to_long(h.range(class) * 0.5);
     let mut clusters: Vec<(Rect, u32)> = Vec::new();
-    for u in h.own_units() {
-        let i = h.unit(u);
-        if i.land_building == 0
-            || i.unit_type == CP_TYPE_AA_GUN_88MM
-            || i.unit_type == CP_TYPE_AA_MISSILE_TOWER
-            || i.wall != 0
-        {
+    for i in h.owned_placements() {
+        if !i.land_building || i.unit_type == CP_TYPE_AA_GUN_88MM || i.unit_type == CP_TYPE_AA_MISSILE_TOWER || i.wall {
             continue;
         }
         if let Some(c) = clusters.iter_mut().find(|c| c.0.contains(i.tile)) {
@@ -1056,8 +1050,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
             let mut tiles = h.shore_tiles(c);
             sort_by_key(h, &mut tiles, |t| distance_squared(town, *t));
             let mut own = Vec::new();
-            for u in h.own_units() {
-                let i = h.unit(u);
+            for i in h.owned_placements() {
                 if i.unit_type != CP_TYPE_SPACE_TURRET {
                     own.push(i.tile);
                 }
@@ -1525,8 +1518,7 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
         return false;
     };
     let mut docks: Vec<Tile> = Vec::new();
-    for u in h.own_units() {
-        let i = h.unit(u);
+    for i in h.owned_placements() {
         if i.unit_type == CP_TYPE_DOCK && i.hit_points > 0 {
             docks.push(i.tile);
         }

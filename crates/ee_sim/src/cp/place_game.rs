@@ -65,7 +65,7 @@ impl EeCpPlaceCtx {
     }
 }
 
-use super::{place_world as pw, player_world::Owner};
+use super::{place_world as pw, Owner};
 use crate::astar::{cm_queries::CmArea, world_view::registered as cm};
 
 struct Game<'a> {
@@ -140,6 +140,9 @@ impl PlaceHost for Game<'_> {
     fn claim_range(&mut self) -> i32 {
         crate::ai::personality::CLAIM_RANGE as i32
     }
+    fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
+        Owner::Player(self.ctx.player).read(pw::owned_placements_in).unwrap_or_default()
+    }
     fn own_units(&mut self) -> Vec<u64> {
         Owner::Player(self.ctx.player).units().unwrap_or_default()
     }
@@ -147,7 +150,7 @@ impl PlaceHost for Game<'_> {
         crate::units::uu_ffi::player_units_of_type(unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
-        Owner::Nature.units()
+        Owner::Slot(0).units()
     }
     fn towns(&mut self) -> Vec<Option<(u16, Tile)>> {
         Owner::Player(self.ctx.player).read(pw::towns_in).unwrap_or_default()
@@ -245,7 +248,7 @@ impl PlaceHost for Game<'_> {
         pc::scope_end(s, false);
     }
     fn has_player0(&mut self) -> bool {
-        Owner::Nature.read(|_, _| ()).is_some()
+        Owner::Slot(0).read(|_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
         crate::units::ffi::ee_units_resolve(id) as u64
@@ -257,7 +260,7 @@ impl PlaceHost for Game<'_> {
         if unit == 0 {
             return EeCpUnitInfo::default();
         }
-        super::cp_world(|w| pw::unit_info_in(w, unit))
+        super::read_unit(unit, pw::unit_info_in).unwrap_or_default()
     }
     fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
         pw::distance_squared_to_unit(a, b)
@@ -503,8 +506,7 @@ impl PlayerHost for Game<'_> {
         })
     }
     fn human_players(&mut self) -> Vec<u64> {
-        let count = super::player_game::player_count();
-        super::cp_world(|w| super::place_world::human_players_in(w, count))
+        super::cp_world(|w| super::place_world::human_players_in(w, super::player_game::player_count(w)))
     }
     fn player_population(&mut self, player: u64) -> i32 {
         super::player_world::total_population(player, true, true) as i32

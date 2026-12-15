@@ -92,7 +92,7 @@ impl Cp {
     /// Collect the list in owner order. Subsequent callbacks can change units,
     /// so keep only generational keys and refresh facts as each key is visited.
     fn own_units(&self) -> Vec<crate::ids::UnitId> {
-        pw::Owner::Player(self.me())
+        super::Owner::Player(self.me())
             .read(|w, owner| PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect())
             .unwrap_or_default()
     }
@@ -221,16 +221,9 @@ fn class_of<R>(key: impl Into<UnitKey>, f: impl FnOnce(ClassView<'_>) -> R) -> O
 }
 
 fn with_complex_mut(key: UnitKey, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::cp::cp_world_mut(|world| {
-        let units = world.units_mut();
-        let unit = match key {
-            UnitKey::Handle(h) => units.get_by_handle_mut(h),
-            UnitKey::Id(id) => units.get_mut(id),
-        };
-        if let Some(unit) = unit {
-            if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                f(&mut unit.complex);
-            }
+    key.edit(|unit| {
+        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            f(&mut unit.complex);
         }
     });
 }
@@ -1227,20 +1220,19 @@ impl Update {
                 }
                 scope.i(ops::civ_hash(&civ_name(&cp)) as i32 as i64);
             }
-            let bonus =
-                if cp.cheat_on(ops::CHEAT_EXTRA) { cp.ctx.read_fields(|f| f.mExtraResources) as i32 } else { 0 };
+            let extra = cp.cheat_on(ops::CHEAT_EXTRA);
             cp.with_player_mut(|p| {
+                let bonus =
+                    if extra { p.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
                 let caps = &mut p.saved.mResourceCaps;
                 caps[ops::RESOURCE_GOLD] = caps[ops::RESOURCE_GOLD].wrapping_add(bonus);
                 caps[ops::RESOURCE_IRON] = caps[ops::RESOURCE_IRON].wrapping_add(bonus);
+                p.computer_mut().expect("computer player").fields.mIsStarted = true;
             });
-            cp.ctx.edit_fields(|f| f.mIsStarted = true);
         }
-        let can_update = super::cp_world(|w| {
-            w.player_by_handle(player).is_some_and(|owner| {
-                !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some()
-            })
-        });
+        let can_update = super::Owner::Player(player)
+            .read(|w, owner| !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some())
+            .unwrap_or(false);
         if can_update {
             let outer = trace_manager(&cp, "next");
             next_update(&cp, time, scripts);
@@ -1553,7 +1545,7 @@ pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, 
     let mut sf = SaveFile::new(&mut stream);
     if !load {
         let running = world.cp_timers.running;
-        let n = player_count();
+        let n = player_count(world);
         let r = super::timers::save_resource_state(&mut sf, &running, n, |index| {
             crate::ids::PlayerId::new(index as u8)
                 .and_then(|pid| world.computer_player(pid))
@@ -1570,8 +1562,8 @@ pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, 
 }
 
 /// The runtime RTS player count, which may differ from occupied simulation slots during load.
-pub(super) fn player_count() -> u32 {
-    world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players() as u32))
+pub(super) fn player_count(world: &crate::World) -> u32 {
+    WorldView::from_world(world).map_or(0, |w| w.num_players() as u32)
 }
 
 /// `EEAfterLoad(f)` with `&mut World`: the game's first after-load list (ee_game physics.rs)
@@ -1678,58 +1670,57 @@ fn count_own(cp: &Cp, unit_type: i32) -> i32 {
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
-    crate::cp::cp_world(|w| {
-        let Some(owner) = w.player_by_handle(player) else {
-            return 0;
-        };
-        let hero = |class: i64| {
-            class > 0
-                && u16::try_from(class)
-                    .ok()
-                    .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                    .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
-        };
-        let makes_hero = |tech: i64| {
-            owner
-                .objects
-                .mTechnologies
-                .and_then(|tree| w.tech().tree_get(tree, tech as i32))
-                .and_then(|id| w.tech().node_data(id))
-                .is_some_and(|d| hero(i64::from(d.fields.mUnitClass)))
-        };
-        // The total is additive. Count each matching class once per live unit
-        // while walking the list, and query only the buildings' actual queues.
-        let mut count = 0i32;
-        for unit in PlayerView::from_player(owner).units_in(w) {
-            if by_class
-                && unit.class_in(w).is_some_and(|c| {
-                    ops::hero_walk_counts(
-                        unit.complex_unit_handle_in(w) != 0,
-                        unit.hit_points() as i32,
-                        c.category() as u32,
-                        c.unit_type() as u32,
-                    ) && hero(c.unit_type() as i64)
-                })
-            {
+    super::Owner::Player(player).read(|w, owner| count_heroes_in(w, owner, by_class, requests)).unwrap_or(0)
+}
+
+fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
+    let hero = |class: i64| {
+        class > 0
+            && u16::try_from(class)
+                .ok()
+                .and_then(|id| w.class(crate::ids::ClassId::new(id)))
+                .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
+    };
+    let makes_hero = |tech: i64| {
+        owner
+            .objects
+            .mTechnologies
+            .and_then(|tree| w.tech().tree_get(tree, tech as i32))
+            .and_then(|id| w.tech().node_data(id))
+            .is_some_and(|d| hero(i64::from(d.fields.mUnitClass)))
+    };
+    // The total is additive. Count each matching class once per live unit
+    // while walking the list, and query only the buildings' actual queues.
+    let mut count = 0i32;
+    for unit in PlayerView::from_player(owner).units_in(w) {
+        if by_class
+            && unit.class_in(w).is_some_and(|c| {
+                ops::hero_walk_counts(
+                    unit.complex_unit_handle_in(w) != 0,
+                    unit.hit_points() as i32,
+                    c.category() as u32,
+                    c.unit_type() as u32,
+                ) && hero(c.unit_type() as i64)
+            })
+        {
+            count = count.wrapping_add(1);
+        }
+        if !requests {
+            continue;
+        }
+        let Some(builder) = unit.complex_unit_in(w) else { continue };
+        if !builder.class_in(w).is_some_and(|k| k.land_building()) {
+            continue;
+        }
+        let current = builder.current_research();
+        if current != ops::TECH_NONE as i64 && makes_hero(current) {
+            count = count.wrapping_add(1);
+        }
+        for i in (0..builder.build_queue_len()).rev() {
+            if builder.build_queue_technology(i).is_some_and(makes_hero) {
                 count = count.wrapping_add(1);
-            }
-            if !requests {
-                continue;
-            }
-            let Some(builder) = unit.complex_unit_in(w) else { continue };
-            if !builder.class_in(w).is_some_and(|k| k.land_building()) {
-                continue;
-            }
-            let current = builder.current_research();
-            if current != ops::TECH_NONE as i64 && makes_hero(current) {
-                count = count.wrapping_add(1);
-            }
-            for i in (0..builder.build_queue_len()).rev() {
-                if builder.build_queue_technology(i).is_some_and(makes_hero) {
-                    count = count.wrapping_add(1);
-                }
             }
         }
-        count
-    })
+    }
+    count
 }

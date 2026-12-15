@@ -54,10 +54,15 @@ pub(crate) fn herd_filter(
 
 /// Capture tile occupants in traversal order. The caller runs IsPassableBy after
 /// this borrow ends, before considering whether the corresponding owner blocks us.
-fn stand_nodes(w: &crate::World, handle: u64, pos: crate::ids::TilePos, members: &[u64]) -> Option<Vec<(u64, bool)>> {
+fn stand_nodes(
+    w: &crate::World,
+    mover: &crate::world::Unit,
+    pos: crate::ids::TilePos,
+    members: &[u64],
+) -> Option<Vec<(u64, bool)>> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
-    let mover = units.get_by_handle(handle)?;
+    let handle = mover.as_handle();
     let class = w.class(mover.unit.mUnitClass?)?;
     let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(mover.unit.mStats));
     if !crate::units::cls_answers::can_move_on_terrain(&class.fields, stats.map(|s| &s.fields), tile.terrain_type()) {
@@ -122,7 +127,7 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 pub mod game {
 
-    use super::super::herd::*;
+    use super::super::{herd::*, Owner, UnitKey};
     use super::*;
     use crate::astar::objects;
     use crate::units::rec::MapSource;
@@ -176,13 +181,6 @@ pub mod game {
     fn map_at(x: i32, y: i32) -> Option<u64> {
         MapSource::Active(0).read(|map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
-    fn edit(unit: u64, f: impl FnOnce(&mut crate::world::Unit)) {
-        crate::cp::cp_world_mut(|w| {
-            if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
-                f(u)
-            }
-        });
-    }
 
     impl AreaHost for Game {
         fn has_map(&mut self) -> bool {
@@ -222,8 +220,13 @@ pub mod game {
             crate::cp::read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve(&mut self, id: u32) -> u64 {
-            with_unit(UnitRef::Registry(id), |_, u| u.as_handle()).unwrap_or(0)
+        fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]) {
+            // During reload a serialized ID may still refer to a shadowed unit.
+            crate::cp::cp_world(|w| {
+                for (&id, handle) in ids.iter().zip(handles) {
+                    *handle = crate::units::ffi::resolve_unit_in(w, id).map_or(0, |unit| unit.as_handle());
+                }
+            });
         }
         fn reference(&mut self, u: u64) {
             crate::units::unit_calls::shims::reference(u as usize);
@@ -232,13 +235,13 @@ pub mod game {
             crate::units::unit_calls::shims::dereference(u as usize);
         }
         fn set_herd(&mut self, u: u64, herd: u64) {
-            edit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
+            UnitKey::Handle(u).edit(|u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
         }
         fn set_graze(&mut self, u: u64, t: u32) {
-            edit(u, |u| u.complex.mGrazeTime = t)
+            UnitKey::Handle(u).edit(|u| u.complex.mGrazeTime = t)
         }
         fn set_grow_time(&mut self, u: u64, t: u32) {
-            edit(u, |u| u.complex.mGrowTime = t)
+            UnitKey::Handle(u).edit(|u| u.complex.mGrowTime = t)
         }
         fn set_growth(&mut self, u: u64, growth: f32) {
             crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::default(), u, growth);
@@ -337,7 +340,7 @@ pub mod game {
             crate::combat::damage_table::ee_combat_damage_factor(source, target)
         }
         fn clear_attacker(&mut self, u: u64) {
-            let attacker = take_complex_ptr(u, true);
+            let attacker = UnitKey::Handle(u).detach(|u| u.complex.mLastAttacker.take());
             if attacker != 0 {
                 self.dereference(attacker)
             }
@@ -345,7 +348,7 @@ pub mod game {
         fn release_holder(&mut self, u: u64) {
             let holder = with_unit(u, |w, u| w.units().handle_of_opt(u.complex.mHolder)).unwrap_or(0);
             crate::units::cu_world::release_held(&mut crate::units::cu_body::game::Game::default(), holder, u);
-            let holder = take_complex_ptr(u, false);
+            let holder = UnitKey::Handle(u).detach(|u| u.complex.mHolder.take());
             if holder != 0 {
                 self.dereference(holder)
             }
@@ -387,10 +390,12 @@ pub mod game {
             birth(parent, animal)
         }
         fn player_herds(&mut self, player: u64) -> Vec<u64> {
-            crate::cp::cp_world(|w| {
-                let Some(p) = crate::world::PlayerView::from_world_handle(w, player) else { return vec![] };
-                (0..p.herds_len()).rev().map(|i| p.herd_handle(i)).collect()
-            })
+            Owner::Installed(player)
+                .read(|_, owner| {
+                    let p = crate::world::PlayerView::from_player(owner);
+                    (0..p.herds_len()).rev().map(|i| p.herd_handle(i)).collect()
+                })
+                .unwrap_or_default()
         }
         fn goals(&mut self, u: u64) -> usize {
             crate::units::goals::queue_len(u, 0).unwrap_or(0) as usize
@@ -431,10 +436,10 @@ pub mod game {
             give_goal(u, goal, move_goal.keep, ACTION_PREPARE_TO_MOVE)
         }
         fn player(&mut self, index: u32) -> u64 {
-            PlayerRef::Slot(index).identity().0
+            Owner::Slot(index).read(|_, p| p.as_handle()).unwrap_or(0)
         }
         fn player_id(&mut self, player: u64) -> u32 {
-            PlayerRef::Handle(player).identity().1
+            Owner::Player(player).read(|_, p| p.raw_id()).unwrap_or(0)
         }
         fn unit_by_id(&mut self, id: u32) -> u64 {
             crate::world::game_hooks::world_complex(id)
@@ -444,59 +449,8 @@ pub mod game {
         }
     }
 
-    enum UnitRef {
-        Handle(u64),
-        Registry(u32),
-    }
-
-    impl From<u64> for UnitRef {
-        fn from(handle: u64) -> Self {
-            Self::Handle(handle)
-        }
-    }
-
-    // Validate both runtime handles and serialized references in the same
-    // arena as their linked records, including shadowed IDs during reload.
-    fn with_unit<R>(key: impl Into<UnitRef>, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
-        crate::cp::cp_world(|w| {
-            let unit = match key.into() {
-                UnitRef::Handle(handle) => w.units().get_by_handle(handle),
-                UnitRef::Registry(id) => crate::units::ffi::resolve_unit_in(w, id),
-            }?;
-            Some(read(w, unit))
-        })
-    }
-
-    enum PlayerRef {
-        Slot(u32),
-        Handle(u64),
-    }
-    impl PlayerRef {
-        // Loading requires an installed slot. Saving may see an unplaced player.
-        fn identity(self) -> (u64, u32) {
-            crate::cp::cp_world(|w| {
-                let player = match self {
-                    Self::Slot(index) => crate::ids::PlayerId::from_index(index as usize).and_then(|id| w.player(id)),
-                    Self::Handle(handle) => w.player_by_handle(handle),
-                };
-                player.map_or((0, 0), |p| (p.as_handle(), p.raw_id()))
-            })
-        }
-    }
-
-    fn take_complex_ptr(handle: u64, last_attacker: bool) -> u64 {
-        crate::cp::cp_world_mut(|w| {
-            let Some(id) = crate::cp::unit_id_in(w, handle) else { return 0 };
-            let taken = {
-                let Some(u) = w.units_mut().get_mut(id) else { return 0 };
-                if last_attacker {
-                    u.complex.mLastAttacker.take()
-                } else {
-                    u.complex.mHolder.take()
-                }
-            };
-            w.units().handle_of_opt(taken)
-        })
+    fn with_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
+        UnitKey::Handle(handle).read(|w, id| Some(read(w, w.units().get(id)?)))
     }
 
     fn formation(plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
@@ -540,7 +494,7 @@ pub mod game {
     fn stand(handle: u64, x: i32, y: i32, members: &[u64]) -> bool {
         let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else { return false };
         let pos = crate::ids::TilePos::new(x, y);
-        let Some(nodes) = crate::cp::cp_world(|w| stand_nodes(w, handle, pos, members)) else {
+        let Some(nodes) = with_unit(handle, |w, mover| stand_nodes(w, mover, pos, members)).flatten() else {
             return false;
         };
         nodes
@@ -595,7 +549,7 @@ pub mod game {
         );
         let now = crate::units::goals::game_time_now();
         let search = crate::units::rec::with_class(class, |c| c.unit_class().fields.mTargetSearchInterval).unwrap_or(0);
-        edit(young, |u| {
+        UnitKey::Handle(young).edit(|u| {
             u.complex.mGrowTime = now.wrapping_add(4000) as u32;
             u.complex.mTargetSearchTimer = search as i32;
         });
@@ -688,11 +642,14 @@ mod tests {
         tile.add_unit_raw(member);
         w.install_map(map);
         let pos = crate::ids::TilePos::new(0, 0);
-        assert_eq!(stand_nodes(&w, handle, pos, &[member]), Some(vec![(member, true), (0, false)]));
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), Some(vec![(member, true), (0, false)]));
         w.units_mut().get_mut(other).unwrap().complex.mHolder = Some(id);
-        assert_eq!(stand_nodes(&w, handle, pos, &[member]), Some(vec![(member, false), (0, false)]));
+        assert_eq!(
+            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]),
+            Some(vec![(member, false), (0, false)])
+        );
         w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
-        assert_eq!(stand_nodes(&w, handle, pos, &[member]), None);
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), None);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(other);
         let mut info = crate::cp::herd::EeHerdUnit::default();
         unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);
