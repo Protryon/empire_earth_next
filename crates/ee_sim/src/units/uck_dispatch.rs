@@ -305,9 +305,16 @@ pub mod game {
         }
     }
     pub fn simple_unit_created(class: u64, unit: u64) {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
+        let (resource, maximum) = (crate::units::unit_queries::UnitQueries { unit, class }).inspect_target(|target| {
+            let resource = target.world.unit_classes().by_handle(class).is_some_and(|c| {
+                crate::units::kinds::class_kinds_of(c.fields.mCategory) & crate::units::kinds::EE_CLASS_KIND_RESOURCE
+                    != 0
+            });
+            (resource, target.stats().map(|stats| i64::from(stats.mMaxHitPoints)))
+        });
+        if resource {
             crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-        } else if let Some(max) = crate::units::rec::with_unit_stats(unit, |stats| i64::from(stats.mMaxHitPoints)) {
+        } else if let Some(max) = maximum {
             crate::units::eu_body::game::set_hit_points(unit, max);
         }
     }

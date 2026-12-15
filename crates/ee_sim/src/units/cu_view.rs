@@ -191,7 +191,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
     }
     fn attack_of(&mut self, target: u64) -> f32 {
-        rec::with_unit_stats(target, |s| s.mAttack).unwrap_or(0.0)
+        crate::units::cu_records::FloatField::Attack.live(target)
     }
     fn category(&mut self, unit: u64) -> u32 {
         rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0)

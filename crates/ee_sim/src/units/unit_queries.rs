@@ -19,8 +19,12 @@ pub(super) struct Target<'w> {
 }
 
 impl<'w> Target<'w> {
-    fn unit(&self) -> Option<&'w crate::world::Unit> {
+    pub(super) fn unit(&self) -> Option<&'w crate::world::Unit> {
         self.world.units().get(self.unit?)
+    }
+
+    pub(super) fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
+        Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
     }
 
     pub(super) fn view(&self) -> Option<UnitView<'w>> {
@@ -240,6 +244,7 @@ mod tests {
         assert_eq!(target.dispatch().unwrap().class.as_handle(), action);
         assert_eq!(target.view().unwrap().class_in(&world).unwrap().handle(), current);
         assert_eq!(target.unit().unwrap().as_handle(), unit);
+        assert!(target.stats().is_none());
         let retained = world.units_mut().remove(id).unwrap();
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         assert_ne!(id, replacement);

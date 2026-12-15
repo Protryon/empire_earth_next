@@ -139,7 +139,7 @@ pub enum UnitEdit {
     PhysicsAction(u32),
     DisableCommands,
     Commandable(bool),
-    Ammunition(u32),
+    Refuel(u64),
     AnimationPaused(bool),
     AnimationTime(u32),
     NextFrame(i32),
@@ -392,7 +392,22 @@ impl UnitEdit {
             Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
             Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
             Self::Commandable(allowed) => c.mIsCommandable = allowed,
-            Self::Ammunition(count) => c.mAmmunition = count,
+            Self::Refuel(class) => {
+                let stats = u.unit.mStats;
+                let flight = stats.and_then(|s| world.upgrade(s.raw_u64())).map(|s| s.fields.mFlightTime);
+                let ammo = world
+                    .unit_classes()
+                    .by_handle(class)
+                    .filter(|c| !c.fields.mIsParatrooperBomber)
+                    .map(|c| c.fields.mAmmunition as u32);
+                let aircraft = &mut world.units_mut().get_mut(id)?.complex;
+                if let Some(time) = flight {
+                    aircraft.mFlightTime = time;
+                }
+                if let Some(amount) = ammo {
+                    aircraft.mAmmunition = amount;
+                }
+            }
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,

@@ -243,7 +243,8 @@ pub mod game {
             .unwrap_or(false)
         }
         fn calculate(&mut self, hit_points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut {
-            let max_hit_points = rec::with_unit_stats(self.0, |s| s.mMaxHitPoints).unwrap_or_default();
+            use crate::units::cu_records::{Query, RecordQuery};
+            let max_hit_points = Query::MaxHitPoints.live(self.0) as i32;
             crate::combat::captured::ee_combat_hit_points_captured(&crate::combat::EeCombatHitPointsIn {
                 hit_points,
                 damage,
