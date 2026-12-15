@@ -162,7 +162,7 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
 
 impl Records for View<'_> {
     fn utility_stream(&self) -> Option<super::notes::NoteStream<128>> {
-        self.0.unit_diagnostics.utilities.get().cloned()
+        self.0.shared.recording.utilities.existing()
     }
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
         let Some(unit) = self.0.units().get_by_handle(gate) else { return [[0.; 3]; 2] };
