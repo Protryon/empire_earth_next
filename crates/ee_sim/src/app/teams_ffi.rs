@@ -88,7 +88,7 @@ pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
         && players_in(w, team).iter().fold(0u32, |count, &id| count.wrapping_add(wonders(w, id).len() as u32)) >= needed
 }
 
-/// [`all`] operating directly on `world`.
+/// Borrow team membership in match order.
 pub fn all_in(world: &crate::World) -> &Teams {
     &world.teams
 }
@@ -99,9 +99,26 @@ pub fn save_snapshot() -> (Teams, crate::units::player_areas::AreaIds) {
     with_teams_read(|w| (all_in(w).clone(), w.area_ids))
 }
 
-/// The teams, copied.
-pub fn all() -> Teams {
-    with_teams_read(|w| all_in(w).clone())
+/// A Lua call must never skip the destructor of an owned team list. Keep
+/// the usual case on the stack and page longer overlapping lists in order.
+#[derive(Clone, Copy)]
+pub(crate) struct Allies {
+    pub slots: [u8; 32],
+    pub more: bool,
+}
+
+impl Allies {
+    pub fn read(world: &crate::World, player: u32, present: &[bool; PLAYERS], skip: usize) -> Self {
+        let mut members = all_in(world)
+            .iter()
+            .filter(|team| team.contains(&player))
+            .flatten()
+            .copied()
+            .filter(|&id| id != player && id != 0 && present.get(id as usize) == Some(&true))
+            .skip(skip);
+        let slots = std::array::from_fn(|_| members.next().unwrap_or(0) as u8);
+        Self { slots, more: members.next().is_some() }
+    }
 }
 
 /// Test membership in a specific team.
@@ -211,6 +228,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn player_allies_follow_team_order_across_pages_and_skip_missing_slots() {
+        let mut world = crate::World::new();
+        let mut present = [false; PLAYERS];
+        present[1..=3].fill(true);
+        world.teams = vec![vec![2, 3], vec![1, 0, 4, 3, u32::MAX], vec![1, 2, 3, 2]];
+        world.teams.extend((0..29).map(|_| vec![2, 1]));
+        let page = Allies::read(&world, 1, &present, 0);
+        assert!(page.more);
+        assert_eq!(&page.slots[..4], &[3, 2, 3, 2]);
+        assert!(page.slots[4..].iter().all(|&x| x == 2));
+        let next = Allies::read(&world, 1, &present, page.slots.len());
+        assert!(!next.more);
+        assert_eq!(&next.slots[..2], &[2, 0]);
+    }
+
+    #[test]
     fn the_store_answers_count_players_and_membership() {
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
@@ -218,7 +251,7 @@ mod tests {
         assert_eq!(summary().sole_team, None);
         assert!(standings(None, 0).is_empty());
         with_teams_read(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
-        assert_eq!(all(), vec![vec![1, 3], vec![2]]);
+        assert_eq!(save_snapshot().0, vec![vec![1, 3], vec![2]]);
         change(TeamChange::Clear);
         assert_eq!(summary().count, 0);
         change(TeamChange::Append(vec![vec![]]));
