@@ -656,11 +656,6 @@ pub fn current_player() -> usize {
     records::world_current_player(records::g_world())
 }
 
-/// `EEFormation::Create(kind)` (ee_sim formations units.rs).
-pub fn formation_new(kind: i32) -> usize {
-    ee_sim::formations::units::formation_new(kind as i32) as usize
-}
-
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
     ee_sim::units::group_obj::selected_formation_type(current_player() as u64) as i64

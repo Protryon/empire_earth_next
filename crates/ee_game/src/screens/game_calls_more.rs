@@ -151,11 +151,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             // the selected group's formation, posted; the formation menu closed
-            let formation = c.formation_new(a as i32);
+            let formation = ee_sim::formations::units::Formation::new(a as i32);
             c.send_change_formation(a as i32);
             c.main_form_group_disable(8);
             c.main_form_background_visible(0x98, false);
-            c.selected_group_take_formation(formation);
+            c.selected_group_take_formation(formation.expect("valid menu formation"));
             0
         }
         // the post-game summary's (post_game.rs)

@@ -140,7 +140,7 @@ pub struct EeFormationFields {
 /// its reference count, the object deleted at the last [`formation_dereference_in`]. The original's eight subclasses only
 /// gave a type its constructor's members (capture.rs `shape_of`).
 #[derive(Debug)]
-struct Formation {
+pub struct Formation {
     fields: EeFormationFields,
     references: u32,
 }
@@ -162,34 +162,35 @@ impl FormationStore {
     }
 }
 
-/// [`formation_new`] operating directly on `world`.
-pub fn formation_new_in(world: &mut crate::World, formation_type: i32) -> u64 {
-    if !(0..8).contains(&formation_type) {
-        return 0;
+impl Formation {
+    /// Build the initial reference without borrowing a world. A menu owns this
+    /// value until the send and close callbacks have selected the destination.
+    pub fn new(kind: i32) -> Option<Self> {
+        if !(0..8).contains(&kind) {
+            return None;
+        }
+        let fields = EeFormationFields {
+            mOrientation: GeTransformation::IDENTITY.m,
+            mCenter: [0.0; 3],
+            mHeading: 0.0,
+            mType: kind,
+            mB5C: true,
+            mMinRadius: 0.5,
+        };
+        Some(Self { fields, references: 1 })
     }
-    let fields = EeFormationFields {
-        mOrientation: GeTransformation::IDENTITY.m,
-        mCenter: [0.0; 3],
-        mHeading: 0.0,
-        mType: formation_type,
-        mB5C: true,
-        mMinRadius: 0.5,
-    };
-    let store = &mut world.formations;
-    let id = store.next_id;
-    store.next_id += 1;
-    store.entries.insert(id, Formation { fields, references: 1 });
-    id
+
+    fn install(self, store: &mut FormationStore) -> u64 {
+        let id = store.next_id;
+        store.next_id += 1;
+        store.entries.insert(id, self);
+        id
+    }
 }
 
-/// `EEFormation::Create(kind)`: types 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward,
-/// outward circle (one reference; the identity orientation, centre 0, heading 0, `mB5C` set, a circle's minimum
-/// radius 0.5); 0 for another type.
-pub fn formation_new(kind: i32) -> u64 {
-    if !(0..8).contains(&kind) {
-        return 0;
-    }
-    crate::world::game_hooks::with_world_mut(|world| formation_new_in(world, kind))
+/// Create and register a formation, or return zero for an unknown type.
+pub fn formation_new_in(world: &mut crate::World, formation_type: i32) -> u64 {
+    Formation::new(formation_type).map_or(0, |value| value.install(&mut world.formations))
 }
 
 /// Retain a live formation in its owning world.
@@ -238,7 +239,7 @@ pub enum FormationSource {
     /// Borrow the formation from another group in the same world.
     FromGroup(u64),
     /// Take over the reference created before the UI posted the menu command.
-    Menu(u64),
+    Menu(Formation),
 }
 
 fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
@@ -268,9 +269,9 @@ fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
             formation_fields_mut_in(w, next).mB5C = b5c;
             next
         }
-        FormationSource::Menu(handle) => {
-            formation_fields_mut_in(w, handle).mB5C = true;
-            handle
+        FormationSource::Menu(mut formation) => {
+            formation.fields.mB5C = true;
+            formation.install(&mut w.formations)
         }
         FormationSource::FromGroup(group) => {
             let handle = crate::units::group_obj::formation_of_in(w, group);
@@ -497,9 +498,11 @@ mod tests {
         let original = replace_group_in(&mut w, saved, FormationSource::New(2));
         assert_eq!(replace_group_in(&mut w, active, FormationSource::FromGroup(saved)), original);
         assert_eq!(w.formations.entries[&original].references, 2);
-        let pending = formation_new_in(&mut w, 5);
-        formation_fields_mut_in(&mut w, pending).mB5C = false;
-        assert_eq!(replace_group_in(&mut w, active, FormationSource::Menu(pending)), pending);
+        let mut menu = Formation::new(5).unwrap();
+        menu.fields.mB5C = false;
+        assert_eq!(w.formations.entries.len(), 1);
+        let pending = replace_group_in(&mut w, active, FormationSource::Menu(menu));
+        assert_eq!(formation_fields_in(&w, pending).mType, 5);
         assert_eq!(w.formations.entries[&original].references, 1);
         assert_eq!(w.formations.entries[&pending].references, 1);
         assert!(formation_fields_in(&w, pending).mB5C);

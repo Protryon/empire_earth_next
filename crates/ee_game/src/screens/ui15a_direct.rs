@@ -427,9 +427,9 @@ pub(crate) fn main_group_selected_unit() -> usize {
 }
 
 /// The group selected after posting takes the menu's initial reference.
-pub(crate) fn selected_group_take_formation(formation: usize) {
+pub(crate) fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) {
     use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
-    set_player_formation(es_direct::current_player() as u64, FormationOrder::Menu(formation as u64));
+    set_player_formation(es_direct::current_player() as u64, FormationOrder::Menu(formation));
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
