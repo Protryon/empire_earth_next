@@ -941,32 +941,43 @@ impl Cm {
 
 // ---- the choke points
 
-impl Cm {
-    /// `EEAIChokeGetTileInfo`: what the choke pass reads of a tile.
-    fn choke_tile_info(&mut self, tl: Option<TileView<'_>>, x: i32, y: i32) -> crate::astar::choke::EeChokeTileInfo {
-        let mut info = crate::astar::choke::EeChokeTileInfo::default();
-        let Some(tl) = tl else { return info };
-        info.tile = true;
-        let c = self.at(EeAStarCmTable::Continents, self.rec().continent_id_at(x as i32, y as i32) as usize);
-        info.category = objects::with_continent(c, |rec| rec.category).unwrap_or(0);
-        info.continent_serial = objects::with_area(c, |a, _| a.serial).unwrap_or(0);
-        if info.category != CATEGORY_LAND && info.category != CATEGORY_CLIFF {
-            return info;
-        }
-        // SAFETY: `tl` is a live tile view
-        info.resource = crate::astar::world_view::tile_resource_kind(Some(tl)) != 0;
-        if !info.resource {
-            return info;
-        }
-        let f = self.rec().area_at(crate::astar::cm_queries::CmArea::Forest, x as i32, y as i32);
-        let id = objects::with_forest(f, |fr| fr.id).unwrap_or(0);
-        let f = self.at(EeAStarCmTable::Forests, id as usize);
-        if let Some((serial, tiles)) = objects::with_area(f, |a, set| (a.serial, set.set.size())) {
-            info.forest = true;
-            info.forest_serial = serial;
-            info.forest_tiles = tiles;
-        }
-        info
+/// `EEAIChokeGetTileInfo`: the immutable part of a tile's classification.
+/// The recorded forest query runs only after this borrow has ended.
+fn choke_tile_info(
+    world: &crate::World,
+    tile: Option<TileView<'_>>,
+    continent: u64,
+) -> crate::astar::choke::EeChokeTileInfo {
+    let mut info = crate::astar::choke::EeChokeTileInfo::default();
+    let Some(tl) = tile else { return info };
+    info.tile = true;
+    if let Some(AreaPayload::Continent(c)) = world.areas().payload(continent) {
+        info.category = c.rec.category;
+        info.continent_serial = c.base.area.serial;
+    }
+    if matches!(info.category, CATEGORY_LAND | CATEGORY_CLIFF) {
+        info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0;
+    }
+    info
+}
+
+/// Forest handles must be resolved through the manager's ID table, including
+/// slot zero for a missing forest.
+fn choke_forest(
+    areas: &objects::AreaTable,
+    manager: &EeAStarCmRecord,
+    handle: u64,
+    info: &mut crate::astar::choke::EeChokeTileInfo,
+) {
+    let id = match areas.payload(handle) {
+        Some(AreaPayload::Forest(f)) => f.rec.id,
+        _ => 0,
+    };
+    let handle = manager.table_at(EeAStarCmTable::Forests, id as usize);
+    if let Some(area) = areas.payload(handle).and_then(AreaPayload::area_base) {
+        info.forest = true;
+        info.forest_serial = area.area.serial;
+        info.forest_tiles = area.tiles.set.size();
     }
 }
 
@@ -976,9 +987,33 @@ impl Cm {
         let size = p.size;
         let mut infos =
             vec![crate::astar::choke::EeChokeTileInfo::default(); (size.max(0) as usize) * (size.max(0) as usize)];
+        let manager = self.rec();
         for x in (0..size).rev() {
+            let row = &mut infos[(x * size) as usize..((x + 1) * size) as usize];
+            let by_grid = manager.continent_ids.is_some();
+            if by_grid {
+                crate::astar::world_view::read_world(|world| {
+                    for y in (0..size).rev() {
+                        let id = manager.grid_continent_id(x, y).unwrap_or(0);
+                        let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
+                        row[y as usize] = choke_tile_info(world, p.tile(x, y), continent);
+                    }
+                });
+            }
             for y in (0..size).rev() {
-                infos[(x * size + y) as usize] = self.choke_tile_info(p.tile(x, y), x, y);
+                let info = &mut row[y as usize];
+                if !by_grid {
+                    // Fallback containment emits hull records. Keep them in
+                    // order with each tile's forest query, outside the read.
+                    let Some(tile) = p.tile(x, y) else { continue };
+                    let id = manager.continent_id_at(x, y);
+                    let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
+                    *info = crate::astar::world_view::read_world(|w| choke_tile_info(w, Some(tile), continent));
+                }
+                if info.resource {
+                    let forest = manager.area_at(crate::astar::cm_queries::CmArea::Forest, x, y);
+                    crate::astar::world_view::read_world(|w| choke_forest(w.areas(), manager, forest, info));
+                }
             }
         }
         let grids = crate::astar::choke::Grids::build(size, passes, &infos);
@@ -1377,6 +1412,33 @@ impl Cm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choke_facts_use_the_continent_and_the_forest_registered_for_its_id() {
+        let mut world = crate::World::new();
+        let mut manager = EeAStarCmRecord::new();
+        let areas = world.areas_mut();
+        let (_, land) = areas.alloc(EeAStarCmTable::Continents);
+        let Some(AreaPayload::Continent(c)) = areas.payload_mut(land) else { panic!() };
+        c.rec.category = CATEGORY_LAND;
+        c.base.area.serial = 27;
+        let (_, source) = areas.alloc(EeAStarCmTable::Forests);
+        let Some(AreaPayload::Forest(f)) = areas.payload_mut(source) else { panic!() };
+        f.rec.id = 1;
+        let (_, mapped) = areas.alloc(EeAStarCmTable::Forests);
+        let Some(AreaPayload::Forest(f)) = areas.payload_mut(mapped) else { panic!() };
+        f.base.area.serial = 42;
+        f.base.tiles.set.create(&[EePoint { x: 1, y: 2 }]);
+        manager.tables_mut().tables[EeAStarCmTable::Forests as usize] = vec![0, mapped];
+        assert!(!choke_tile_info(&world, None, land).tile);
+        let tile = crate::world::map::Tile::default();
+        let mut info = choke_tile_info(&world, Some(TileView::from_tile(&tile)), land);
+        assert_eq!((info.tile, info.category, info.continent_serial, info.resource), (true, CATEGORY_LAND, 27, false));
+        choke_forest(world.areas(), &manager, 0, &mut info);
+        assert!(!info.forest);
+        choke_forest(world.areas(), &manager, source, &mut info);
+        assert_eq!((info.forest, info.forest_serial, info.forest_tiles), (true, 42, 1));
+    }
 
     #[test]
     fn chain_projection_keeps_table_order_and_rejects_a_recycled_continent() {
