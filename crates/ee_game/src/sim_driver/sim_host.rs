@@ -32,9 +32,9 @@ use ee_sim::app::sight_capture::Sight::Snapshot as SIGHT_SNAPSHOT;
 fn capture_only(recording: &cap::Recording, tag: i64) {
     let tag = tag as u32;
     if tag != 0 {
-        recording.only(recording, &[tag]);
+        recording.only(&[tag]);
     } else {
-        recording.only(recording, &[]);
+        recording.only(&[]);
     }
 }
 
@@ -421,7 +421,7 @@ fn tag(name: &[u8; 4]) -> i64 {
 
 fn capture_only_list(recording: &cap::Recording, tags: &[i64]) {
     let list: Vec<u32> = tags.iter().map(|&t| t as u32).collect();
-    recording.only(recording, &list);
+    recording.only(&list);
 }
 
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
@@ -709,11 +709,11 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
     sys::capture_unit_sweeps(&rates);
 }
 
-pub(super) fn capture_minute() {
+pub(super) fn capture_minute(recording: &cap::Recording) {
     if crate::rts::minimap::installed() {
         h(O::MiniMapSnapshot, 0, &[]);
     }
-    ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
+    ee_sim::app::sight_capture::whole(Some(recording), SIGHT_SNAPSHOT, 0, || {});
 }
 
 pub(super) fn close_scenario_dialog() {
