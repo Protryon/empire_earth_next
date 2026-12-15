@@ -205,7 +205,7 @@ pub(crate) mod game {
             Ok(Some(fields)) => fields,
         };
         ee_data::value_codecs::transform_save(&fields.mTransformation, file);
-        let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex as i32);
+        let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
         i64::from(write_tail(&mut file, &fields, media))
     }
 

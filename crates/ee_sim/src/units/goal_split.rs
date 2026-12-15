@@ -81,10 +81,7 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self {
-            ticks: ticks as i32,
-            variant: (kind != RESOURCE_STONE).then(|| crate::world::view::game_variant_id(world)),
-        }
+        Self { ticks, variant: (kind != RESOURCE_STONE).then(|| crate::world::view::game_variant_id(world)) }
     }
 
     fn scaled(self, scale: impl FnOnce(usize) -> f32) -> i32 {

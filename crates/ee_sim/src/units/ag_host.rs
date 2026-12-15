@@ -66,7 +66,7 @@ impl AgHost for AgGame {
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         let player = go::player_of(g);
-        let id = GameGroups.player_id(player) as u32;
+        let id = GameGroups.player_id(player);
         if let Some(send) = self.0 {
             send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
         }

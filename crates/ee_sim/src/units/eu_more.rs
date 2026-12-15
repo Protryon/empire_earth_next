@@ -461,8 +461,7 @@ pub mod game {
             self.records(|world| {
                 let area = world.areas().forest(forest)?;
                 let site = Regrowth::capture(world, unit, forest);
-                (area.rec.next_renewal <= site.game_time() as u32 && (area.base.tiles.set.size() as i32) > 1)
-                    .then_some(site)
+                (area.rec.next_renewal <= site.game_time() as u32 && (area.base.tiles.set.size()) > 1).then_some(site)
             })
         }
         fn citizen(&self, by: u64) -> bool {

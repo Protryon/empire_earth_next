@@ -167,7 +167,7 @@ impl ae::AreaEffectHost for Owner {
             let stats = || world.upgrade(unit.unit.mStats?.raw_u64());
             match call.op {
                 OwnerScale => r.x = stats().map_or(0., |s| s.fields.mAreaEffectScale),
-                OwnerHitPoints => r.value = unit.unit.mHitPoints as i32,
+                OwnerHitPoints => r.value = unit.unit.mHitPoints,
                 OwnerLeadership => r.x = stats().map_or(0., |s| s.fields.mLeadership),
                 OwnerGarrisonBonus => r.x = class.map_or(0., |c| c.fields.mGarrisonBonus),
                 _ => unreachable!("not an area owner query"),
