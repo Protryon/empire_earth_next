@@ -31,6 +31,7 @@ struct Mock {
     read_at: usize,
     fail_read_at: Option<usize>,
     refuse_select: Option<u64>,
+    release_during_detach: Option<u64>,
 }
 
 impl Mock {
@@ -403,7 +404,7 @@ impl PatrolGroupHost for ObjectHost {
         group_fields(group)
     }
     fn make_loop(&mut self, group: u64) {
-        with_group(by_handle(group), |_, g, _| g.fields.is_loop = true);
+        with_group(group, |entry| entry.route.fields.is_loop = true);
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
         load_group_fields(group, fields, next_id_floor);
@@ -421,6 +422,12 @@ impl PatrolGroupHost for ObjectHost {
         self.0.create_point(group, x, y, player)
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
+        if let Some(route) = self.0.release_during_detach.take() {
+            assert_eq!(group, 0);
+            assert_eq!(group_points(route), [unit]);
+            assert!(!dereference(route, self));
+            assert_eq!(group_points(route), [unit]);
+        }
         self.0.set_patrol_group(unit, group)
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
@@ -463,22 +470,6 @@ impl PatrolGroupHost for ObjectHost {
 }
 
 #[test]
-fn only_the_selected_patrol_is_retained() {
-    let mut host = ObjectHost(Mock::new());
-    let first = new_group();
-    let other = new_group();
-    assert_eq!(reference_matching(|_| None), None);
-    let chosen = reference_matching(|w| {
-        assert!(w.patrol_groups().get_raw(first).is_some());
-        PatrolGroupId::from_raw(other)
-    });
-    assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
-    assert!(dereference(first, &mut host));
-    assert!(!dereference(other, &mut host));
-    assert!(dereference(other, &mut host));
-}
-
-#[test]
 fn the_group_object_counts_references_and_kills_its_points_last() {
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
@@ -500,9 +491,13 @@ fn a_reference_given_back_during_the_body_wraps() {
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
     reference(group);
-    // two references: one given back, then the count would pass 0 the way the original's unsigned long did
+    let point = host.0.unit(3, 4);
+    set_group_points(group, &[point]);
+    host.0.release_during_detach = Some(group);
     assert!(!dereference(group, &mut host));
     assert!(dereference(group, &mut host));
+    assert!(host.0.release_during_detach.is_none());
+    assert!(try_group(group, |_, _| ()).is_none());
 }
 
 #[test]
@@ -553,4 +548,20 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     assert_eq!(route.neighbor(world.units(), b, Direction::Next), a);
     route.points.reverse();
     assert_eq!(route.closest(world.units(), [4, -3]), b);
+}
+
+#[test]
+fn only_the_selected_patrol_is_retained() {
+    let mut host = ObjectHost(Mock::new());
+    let first = new_group();
+    let other = new_group();
+    assert_eq!(reference_matching(|_| None), None);
+    let chosen = reference_matching(|w| {
+        assert!(w.patrol_groups().get_raw(first).is_some());
+        PatrolGroupId::from_raw(other)
+    });
+    assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
+    assert!(dereference(first, &mut host));
+    assert!(!dereference(other, &mut host));
+    assert!(dereference(other, &mut host));
 }
