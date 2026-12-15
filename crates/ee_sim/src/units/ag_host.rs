@@ -43,6 +43,12 @@ impl AgHost for AgGame {
     fn group_unit(&mut self, g: u64, i: u32) -> u64 {
         go::unit_at(g as usize as go::G, i as usize)
     }
+    fn member(&mut self, g: u64, i: u32) -> (u64, EeUnitsAgUnit) {
+        GameGroups.inspect(|world, _| {
+            let unit = world.groups().get_raw(g).and_then(|gr| gr.units.get(i as usize)).copied().unwrap_or(0);
+            (unit, ag_unit_fields(world, unit))
+        })
+    }
     fn remove(&mut self, g: u64, u: u64) {
         go::remove_unit(&mut GameGroups, g as go::G, u)
     }
@@ -93,22 +99,8 @@ impl AgHost for AgGame {
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
     }
-    fn cap_factor(&mut self) -> f32 {
-        ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
-        )
-        .mFloatValue
-    }
-    fn set_values(&mut self, g: u64, values: &[f32; 17]) {
-        with_group_fields(g, |f| f.set_values(values));
-    }
     fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
-        // the unit's fields over the world views
-        // SAFETY: a group body runs inside the C++ call that holds the world; `u` is a live unit
-        crate::units::host_fwd::with_world_read(|t| match crate::units::rec::unit_view(t, u) {
-            Some(v) => ag_unit_fields(&v),
-            None => EeUnitsAgUnit::default(),
-        })
+        GameGroups.inspect(|world, _| ag_unit_fields(world, u))
     }
     fn queued_goal(&mut self, u: u64, q: u32) -> u64 {
         crate::units::goals::ee_units_unit_queued_goal(u, q)
@@ -327,20 +319,20 @@ impl AgHost for AgGame {
         let l = crate::units::location::get(goal);
         crate::units::location::put(goal, crate::units::location::EeUnitsLocationGoal { group_path_state: 0, ..l });
     }
-    fn gather_storage(&mut self, goal: u64) -> u64 {
-        // `GetGatherStorage()`: the gather goal's record (another kind's answer: none)
-        if goal_kind_of(goal) == GOAL_GATHER {
-            crate::units::gather::storage_of(goal)
-        } else {
-            0
+    fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
+        if goal == 0 {
+            return None;
         }
-    }
-    fn gather_resource(&mut self, goal: u64) -> u64 {
-        if goal_kind_of(goal) == GOAL_GATHER {
-            crate::units::gather::resource_of(goal)
-        } else {
-            0
-        }
+        GameGroups.inspect(|world, _| {
+            let record = world.goals().get_raw(goal)?;
+            if i32::from(record.kind) != ag::GOAL_GATHER {
+                return None;
+            }
+            Some(match &record.state {
+                crate::world::goal::GoalKind::Gather(g) => g.handles(),
+                _ => (0, 0),
+            })
+        })
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         goal_call(
@@ -469,9 +461,6 @@ fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
     crate::units::rec::with_unit_mut(u, |unit| f(&mut unit.complex));
 }
 
-/// `kGoalGather`
-const GOAL_GATHER: i32 = 6;
-
 /// A goal's `mKind` (-1: no goal)
 fn goal_kind_of(goal: u64) -> i32 {
     if goal == 0 {
@@ -483,27 +472,28 @@ fn goal_kind_of(goal: u64) -> i32 {
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
-pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
-    let class = u.class();
+fn ag_unit_fields(world: &crate::World, unit: u64) -> EeUnitsAgUnit {
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return EeUnitsAgUnit::default() };
+    let class = u.class_in(world);
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         obj: u.handle(),
         class_obj: class.map_or(0, |c| c.handle()),
-        complex: u.complex_unit_handle(),
-        player: u.player().map_or(0, |p| p.handle()),
+        complex: u.complex_unit_handle_in(world),
+        player: u.player_in(world).map_or(0, |p| p.handle()),
         tile_x: x as i32,
         tile_y: y as i32,
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
         resource_type: u.resource_type() as u32,
         is_valid: u8::from(u.valid()),
-        tile_height: u.tile().map_or(0.0, |t| t.height()),
+        tile_height: u.tile_in(world).map_or(0.0, |t| t.height()),
         ..EeUnitsAgUnit::default()
     };
-    if let Some(x) = u.complex_unit() {
+    if let Some(x) = u.complex_unit_in(world) {
         let c = x.complex_fields();
         o.goal_state = x.goal_handle();
-        o.container = x.container_handle();
+        o.container = world.units().handle_of_opt(c.mContainer);
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;
         o.velocity = c.mVelocity;
@@ -548,16 +538,15 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    let Some(tf) = crate::units::host_fwd::class_fields_opt(class) else {
-        return false;
-    };
-    crate::units::goal_obj::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
-        let (Some(stats), Some(uclass)) = (u.stats(), u.class()) else { return false };
+    GameGroups.inspect(|world, _| {
+        let Some(target) = world.unit_classes().by_handle(class) else { return false };
+        let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+        let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
         stats.upgrade().fields.mAttack > 0.0
-            && !tf.mIsFlare
-            && crate::combat::damage_table::ee_combat_damage_factor(
-                tf.mFamily as i32,
+            && !target.fields.mIsFlare
+            && crate::combat::damage_table::damage_factor_in(
+                world,
+                target.fields.mFamily as i32,
                 uclass.unit_class().fields.mAmmoType,
             ) > 0.0
     })
