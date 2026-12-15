@@ -165,9 +165,6 @@ impl TechGame for Game {
     fn unload_unit_media(&self, tree: TechTreeId, class: i32) {
         h(O::PlUnloadClassMedia, tree_player(tree.to_raw() as P), &[class.into()]);
     }
-    fn enable_events(&self, enabled: bool) {
-        ee_sim::scenario::event_native::set_events_enabled(enabled);
-    }
     fn is_local(&self, tree: TechTreeId) -> bool {
         let roster = crate::gamecpp::records::PlayerRoster::capture();
         roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()

@@ -186,8 +186,12 @@ impl TechHost for World {
     fn capture_epochs(&mut self, change: EpochChange) {
         self.log.push(format!("epochs {change:?}"))
     }
-    fn begin_epoch_steps(&mut self) {
-        self.log.push("begin epochs".into())
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+        self.log.push("events false".into());
+        self.log.push("begin epochs".into());
+        let slots = self.epochs();
+        run(self, slots);
+        self.log.push("events true".into());
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         self.log.push(format!("epoch step {step} {epoch}"))
@@ -228,9 +232,6 @@ impl TechHost for World {
     }
     fn unload_unit_media(&mut self, class: i32) {
         self.log.push(format!("unload {class}"))
-    }
-    fn enable_events(&mut self, enabled: bool) {
-        self.log.push(format!("events {enabled}"))
     }
     fn is_local(&mut self) -> bool {
         self.local

@@ -141,8 +141,6 @@ pub struct World {
     /// Nested A* search events and path-manager capture records for this world.
     pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
-    /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
-    pub(crate) event_table: crate::scenario::event::EvTable,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
@@ -244,7 +242,6 @@ impl Default for World {
             cm_capturing: false,
             search_runs: Vec::new(),
             path_scopes: Vec::new(),
-            event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),
@@ -301,12 +298,12 @@ impl World {
         self.collision_period = 1;
     }
 
-    /// The tech trees' nodes, epochs and node data.
+    /// The tech trees' nodes, epochs, node data and event tables.
     pub fn tech(&self) -> &crate::tech::store::TechStore {
         &self.tech
     }
 
-    /// The tech trees' nodes, epochs and node data, mutably.
+    /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
     }
