@@ -912,13 +912,18 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     charge(l, s, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
-    let teams = crate::app::teams_ffi::all();
-    let np = g.world.num_players();
-    for p in 1..np.min(64) {
-        let Some(other) = g.world.player(p as usize) else { continue };
-        if other.observer() {
-            continue;
-        }
+    use crate::app::teams_ffi::Allies;
+    const N: usize = crate::world::view::EE_WORLD_PLAYER_SLOTS;
+    let (players, present, allies) = s.read(|world, _| {
+        let count = g.world.num_players().min(N as u64) as usize;
+        let players: [_; N] =
+            std::array::from_fn(|slot| if (1..count).contains(&slot) { g.world.player(slot) } else { None });
+        let present = players.map(|p| p.is_some());
+        let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
+        (players, present, allies)
+    });
+    for (player, list) in players.into_iter().zip(allies) {
+        let (Some(other), Some(mut page)) = (player, list) else { continue };
         let oid = other.id() as i32;
         let mine = other.handle() == g.me.handle();
         l.new_table();
@@ -926,29 +931,27 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         set_bool(l, c"me", mine);
         set_bool(l, c"ally", !mine && g.is_ally(&other));
         set_bool(l, c"enemy", !g.is_ally(&other));
-        set_bool(l, c"hostile", !mine && other.enemy(g.me.id() as usize) != 0); // their stance towards me
-                                                                                // the teams the player is in (both sides allied): the other players of those teams
+        set_bool(l, c"hostile", !mine && other.enemy(g.me.id() as usize) != 0);
         l.new_table();
-        let mut na: i64 = 0;
-        for team in &teams {
-            if !team.contains(&(oid as u32)) {
-                continue;
+        let mut na = 0;
+        loop {
+            for slot in page.slots.into_iter().take_while(|&id| id != 0) {
+                l.push_integer(i64::from(slot));
+                na += 1;
+                l.raw_seti(-2, na);
             }
-            for &q in team {
-                let q = u64::from(q);
-                if q != oid as u64 && q > 0 && q < np && g.world.player(q as usize).is_some() {
-                    l.push_integer(q as i64);
-                    na += 1;
-                    l.raw_seti(-2, na);
-                }
+            if !page.more {
+                break;
             }
+            page = s.read(|world, _| Allies::read(world, oid as u32, &present, na as usize));
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", !other.player().objects.mHumanPlayer.is_null());
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
-        let name = std::ffi::CString::new(other.player().names.mName.bytes_vec()).unwrap_or_default();
-        set_str(l, c"name", &name);
+        let name = other.player().names.mName.bytes();
+        l.push_bytes(if name.contains(&0) { b"" } else { name });
+        l.set_field(-2, c"name");
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
         let color = other.color();
         set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as i32);
