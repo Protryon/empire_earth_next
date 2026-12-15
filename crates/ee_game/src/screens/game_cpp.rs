@@ -917,7 +917,6 @@ shims! {
     fn gate_preview_at_mouse(direction: EeScreensShimLongOut) = ui15a_direct::gate_preview_at_mouse;
     fn mf_wall_start_x(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_x;
     fn mf_wall_start_y(rec: &FormCallHead) -> f32 = uit_direct::mf_wall_start_y;
-    fn team_wonder_countdown(team: u32, value: &mut u32) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: &FormCallHead) = tk_direct::mf_info_set_text;
     fn mf_info_has_button(rec: &FormCallHead) -> bool = ui15a_direct::mf_info_has_button;
     fn mf_info_portrait_id(rec: &FormCallHead) -> i64 = ui15a_direct::mf_info_portrait_id;
@@ -1570,7 +1569,6 @@ shims! {
     fn mf_preview_placement_mouse() = ui15a_direct::mf_preview_placement_mouse;
     fn mf_population() -> i64 = ui14a_direct::mf_population;
     fn mf_population_limit() -> i64 = ui15a_direct::mf_population_limit;
-    fn mf_num_teams() -> i64 = crate::gamecpp::teams::ee_screenscpp_mf_num_teams;
     fn mf_label_player_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_label_player_color;
     fn mf_wonder_format() = str_direct::mf_wonder_format;
     fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;
