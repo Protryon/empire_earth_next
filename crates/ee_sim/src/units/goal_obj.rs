@@ -257,7 +257,7 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    allocate(|_| Some((GoalSeed::Bare(kind), arg, ()))).expect("a resolved goal needs no targets").0
+    GoalSeed::Bare(kind).allocate(arg).expect("a resolved goal needs no targets")
 }
 
 /// Constructors with no external callbacks initialize the arena record at
@@ -300,14 +300,42 @@ impl GoalSeed {
     }
 }
 
-/// Resolve constructor inputs and stamp the new arena entry in one borrow.
-/// A missing required target or unknown save kind consumes no goal number.
-pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(GoalSeed, bool, T)>) -> Option<(u64, T)> {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let (seed, arg, inputs) = prepare(world)?;
-        let bound = world.goals().service.is_some();
-        Some((seed.insert_in(world, arg, bound)?, inputs))
-    })
+/// The arena owner binds a service once, alongside the mutation. Only
+/// owned callback inputs may leave the borrow. Dispatch happens afterwards
+/// even when a constructor or a reference release re-enters the same arena.
+pub(super) trait GoalMutation: Sized {
+    type Pending;
+    fn prepare_in(self, world: &mut World, registered: bool) -> Self::Pending;
+
+    fn bind_in(self, world: &mut World) -> (Option<GoalServiceFn>, Self::Pending) {
+        let service = world.goals().service;
+        (service, self.prepare_in(world, service.is_some()))
+    }
+
+    fn commit(self) -> (Option<GoalServiceFn>, Self::Pending) {
+        crate::world::game_hooks::with_world_mut(|world| self.bind_in(world))
+    }
+}
+
+impl GoalMutation for (GoalSeed, bool) {
+    type Pending = Option<u64>;
+    fn prepare_in(self, world: &mut World, registered: bool) -> Self::Pending {
+        self.0.insert_in(world, self.1, registered)
+    }
+}
+impl GoalSeed {
+    pub(super) fn allocate(self, arg: bool) -> Option<u64> {
+        (self, arg).commit().1
+    }
+}
+
+impl GoalMutation for (u64, GoalUpdate) {
+    type Pending = GoalEffect;
+    fn prepare_in(self, world: &mut World, registered: bool) -> Self::Pending {
+        let (goal, update) = self;
+        let edit = if !registered && matches!(update, GoalUpdate::Delete) { GoalUpdate::FreeSlot } else { update };
+        edit.apply_in(world.goals_mut(), goal)
+    }
 }
 
 /// Supplied by the owner of a goal arena. Copy it alongside the prepared
@@ -361,8 +389,8 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
 /// allocated kind, leaving all world borrows behind before the constructor.
 pub(super) fn construct_goal(spec: (u8, bool), action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> u64 {
     let (kind, arg) = spec;
-    let (goal, service) = allocate(|world| Some((GoalSeed::Bare(kind), arg, world.goals().service)))
-        .expect("a resolved goal needs no targets");
+    let (service, goal) = (GoalSeed::Bare(kind), arg).commit();
+    let goal = goal.expect("a resolved goal needs no targets");
     initialize(service, goal, kind, action, targets, io);
     goal
 }
@@ -655,7 +683,7 @@ pub(crate) fn delete_goal(goal: u64) {
     if goal == 0 {
         return;
     }
-    let (service, effect) = GoalUpdate::Delete.apply_with_service(goal);
+    let (service, effect) = (goal, GoalUpdate::Delete).commit();
     let Some(op) = service else { return };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
     match effect {
@@ -707,32 +735,44 @@ pub(super) fn clone_unit_order(goal: u64) -> u64 {
     clone_order(goal, true)
 }
 
-fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
-    let mut service = None;
-    let mut deferred = None;
-    let allocated = allocate(|world| {
-        service = world.goals().service;
-        service?;
-        let record = world.goals().get_raw(goal)?;
-        if let Some(seed) = copy_seed(record) {
-            return Some((seed, record.b1c, ()));
+struct CloneOrder {
+    goal: u64,
+    dispatch_missing: bool,
+}
+
+enum PreparedClone {
+    Copied(u64),
+    Dispatch(Dispatch, bool),
+}
+
+impl GoalMutation for CloneOrder {
+    type Pending = Option<PreparedClone>;
+    fn prepare_in(self, world: &mut World, registered: bool) -> Self::Pending {
+        if !registered {
+            return None;
         }
-        // Referenced bodies need the host. Prepare the original state now,
-        // but create the new goal only after releasing the world.
-        deferred = Some((GoalCall::from_record(service, goal, GoalAction::Clone, Some(record)), record.b1c));
-        None
-    });
-    if let Some((copy, ())) = allocated {
-        return copy;
+        let record = world.goals().get_raw(self.goal);
+        if record.is_none() && !self.dispatch_missing {
+            return None;
+        }
+        let arg = record.is_some_and(|r| r.b1c);
+        if let Some(seed) = record.and_then(copy_seed) {
+            return seed.insert_in(world, arg, registered).map(PreparedClone::Copied);
+        }
+        // Copy dispatch data before the reference-owning constructor can run.
+        Some(PreparedClone::Dispatch(resolve_dispatch(record, GoalAction::Clone), arg))
     }
-    let Some(op) = service else { return 0 };
-    let (call, arg) = match deferred {
-        Some(value) => value,
-        None if dispatch_missing => (GoalCall::from_record(service, goal, GoalAction::Clone, None), false),
-        None => return 0,
-    };
-    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-    call.run((0, u64::from(arg)), &mut EeUnitsGoalIo::default(), &host) as u64
+}
+
+fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
+    let (service, prepared) = CloneOrder { goal, dispatch_missing }.commit();
+    match prepared {
+        Some(PreparedClone::Copied(copy)) => copy,
+        Some(PreparedClone::Dispatch(dispatch, arg)) => {
+            GoalCall { service, goal, action: GoalAction::Clone, dispatch }.invoke((0, u64::from(arg))) as u64
+        }
+        None => 0,
+    }
 }
 
 pub use crate::units::gather::gather_units;
@@ -903,6 +943,21 @@ mod tests {
     }
 
     #[test]
+    fn cloning_missing_orders_keeps_unit_dispatch_distinct_and_never_allocates() {
+        let mut world = World::new();
+        let missing = |dispatch_missing| CloneOrder { goal: 0, dispatch_missing };
+        assert!(missing(true).bind_in(&mut world).1.is_none());
+        world.goals_mut().set_service(inner_op);
+        let before = world.goal_counter();
+        assert!(missing(false).bind_in(&mut world).1.is_none());
+        let (service, pending) = missing(true).bind_in(&mut world);
+        assert!(matches!(pending, Some(PreparedClone::Dispatch(_, false))));
+        assert_eq!(world.goal_counter(), before);
+        drop(world);
+        assert_eq!(service.unwrap()(crate::units::rust_goal::GoalService::RefreshGroup), 3042);
+    }
+
+    #[test]
     fn location_clone_preserves_flags_but_gets_a_new_base() {
         use crate::world::GoalKind;
         let mut world = World::new();
@@ -912,12 +967,15 @@ mod tests {
             auto_waypoint: true,
             ..Default::default()
         };
-        let source = GoalSeed::Location(state).insert_in(&mut world, true, true).unwrap();
+        world.goals_mut().set_service(inner_op);
+        let source = (GoalSeed::Location(state), true).bind_in(&mut world).1.unwrap();
         let original = world.goals_mut().get_raw_mut(source).unwrap();
         original.path_attempts = 77;
-        let seed = copy_seed(original).unwrap();
-        let arg = original.b1c;
-        let copy = seed.insert_in(&mut world, arg, true).unwrap();
+        let (_, Some(PreparedClone::Copied(copy))) =
+            (CloneOrder { goal: source, dispatch_missing: false }).bind_in(&mut world)
+        else {
+            panic!("location clone must not run a constructor callback")
+        };
         let copied = world.goals().get_raw(copy).unwrap();
         assert_ne!(copied.id, world.goals().get_raw(source).unwrap().id);
         assert_eq!((copied.b1c, copied.path_attempts), (true, 0));

@@ -465,7 +465,7 @@ mod game {
     use crate::astar::pm::{self, PathCall};
     use crate::units::cu_records::RecordQuery;
     use crate::units::dop_records::RecordUpdate;
-    use crate::units::goal_obj;
+    use crate::units::goal_obj::{self, GoalMutation};
     use crate::units::kinds::*;
     use crate::units::rec::{self, unit_view};
     use crate::world::RecordRead;
@@ -645,20 +645,29 @@ mod game {
         }
     }
 
-    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
-        goal_obj::allocate(|world| {
-            let (arg, forced_move) = waypoint_flags(world, unit, source);
+    struct AutoWaypoint {
+        unit: u64,
+        source: WaypointSource,
+        at: [f32; 3],
+    }
+
+    impl GoalMutation for AutoWaypoint {
+        type Pending = u64;
+        fn prepare_in(self, world: &mut crate::World, registered: bool) -> u64 {
+            let (arg, forced_move) = waypoint_flags(world, self.unit, self.source);
             let record = crate::units::location::EeUnitsLocationGoal {
-                location: at,
+                location: self.at,
                 forced_move,
                 auto_waypoint: true,
                 ..Default::default()
             };
-            Some((goal_obj::GoalSeed::Location(record), arg, ()))
-        })
-        .expect("waypoints need no target")
-        .0
+            goal_obj::GoalSeed::Location(record).insert_in(world, arg, registered).expect("waypoints need no target")
+        }
+    }
+
+    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
+    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
+        AutoWaypoint { unit, source, at }.commit().1
     }
 
     fn finish(unit: u64) {
