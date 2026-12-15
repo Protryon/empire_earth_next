@@ -25,8 +25,8 @@ impl UcxRust for Mock {
         *out = [4.0, 5.0, 1.0];
         true
     }
-    fn passengers(&self, _: u64) -> Vec<u64> {
-        self.transport.passengers.clone()
+    fn passengers(&mut self, unit: u64) -> (u64, Vec<u64>) {
+        (self.complex_handle(unit), self.transport.passengers.clone())
     }
     fn unload_now(&mut self, unit: u64, cargo: u64) {
         self.transport.passengers.clear();
@@ -101,6 +101,7 @@ fn a_badly_hurt_transport_unloads_everyone() {
     let mut h = Mock::default().with_complex(9);
     h.transport.passengers = vec![11, 0, 13];
     badly_hurt(&mut h, 2);
+    assert_eq!(h.complex_reads, [2]);
     assert_eq!(h.transport.released, [(9, 11), (9, 13)]);
 }
 

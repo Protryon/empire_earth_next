@@ -993,10 +993,10 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    let view = crate::units::uu_host::sound_camera(Some(at)).map_or_else(Default::default, |(pos, assets)| {
-        uu_world::sound_view(Some(pos), || uu_world::project_sound(&assets.camera, at))
-    });
-    let _n = Note::begin(82);
+    let (camera, assets) =
+        super::uu_cases::read_records(|view| (super::uu_host::sound_camera(view.0, Some(at)), view.0.shared.clone()));
+    let view = uu_world::sound_view(camera, || uu_world::project_sound(&assets.camera, at));
+    let _n = Note::for_session(82, Some(Session::borrowed(&assets.recording)));
     uu_world::sound_parameters(&view, volume, at)
 }
 
@@ -1006,29 +1006,32 @@ pub fn ee_units_uu_compute_sound(volume: f32, location: [f32; 3]) -> [f32; 3] {
     compute_sound(volume, location)
 }
 
-/// `EEGetDopplerPitch` (83)'s factor (`pitch` written unless silent or still).
-pub fn doppler_pitch(
-    unit: u64,
-    volume: f32,
-    velocity: f32,
-    location: &[[f32; 4]; 4],
-    camera: [f32; 3],
-    pitch: &mut f32,
-) {
-    let n = Note::begin(83);
-    n.u(unit).f(volume).f(*pitch);
-    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, camera) {
+/// A Doppler sample is captured from one arena, including the identity sent
+/// to the UUTL stream. Aircraft without their own UUTL entry still compute a
+/// factor with a zero camera if there is no published viewer.
+pub(super) fn doppler_pitch(unit: u64, volume: f32, pitch: &mut f32, noted: bool) {
+    let sample = super::uu_cases::read_records(|view| {
+        let world = view.0;
+        let camera = super::uu_host::sound_camera(world, None);
+        if noted && camera.is_none() {
+            return None;
+        }
+        let source = world.units().get_by_handle(unit);
+        let motion = source
+            .and_then(|u| world.units().get(u.unit.mComplexUnit?))
+            .map(|c| (c.complex.mVelocity, c.physical_model.location.m));
+        let (velocity, location) =
+            if noted { motion.expect("a unit's complex unit") } else { motion.unwrap_or_default() };
+        let id = source.map_or(-2, |u| i64::from(u.rts.mUnitID));
+        Some((camera.unwrap_or_default(), velocity, location, id, noted.then(|| Session::from_world(world))))
+    });
+    let Some((camera, velocity, location, id, session)) = sample else { return };
+    let n = Note::for_session(83, session);
+    n.i(id).f(volume).f(*pitch);
+    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: location }, camera) {
         *pitch = p;
     }
     n.f(*pitch);
-}
-
-/// `EEGetDopplerPitch`'s factor without its note: the air animal's and the landable's sound parameters (their own
-/// bodies in the original, never noted; round 8 made them call the shared Doppler pitch).
-pub fn doppler_pitch_unnoted(volume: f32, velocity: f32, location: &[[f32; 4]; 4], camera: [f32; 3], pitch: &mut f32) {
-    if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, camera) {
-        *pitch = p;
-    }
 }
 
 /// `EEEditorCanPlace` (72).

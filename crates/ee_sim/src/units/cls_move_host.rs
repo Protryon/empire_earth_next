@@ -34,9 +34,15 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 }
 
 impl MoveHost for ClsGame {
-    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
+    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
-        super::uu_cases::read_records(|records| (records.placed(unit, None).0.player_id, records.0.shared.clone()))
+        super::uu_cases::read_records(|records| {
+            let sight = (records.placed(unit, None).0.player_id != 0).then(|| {
+                let u = crate::world::UnitView::from_world_handle(records.0, unit).expect("a live unit");
+                crate::units::unit_geom::line_of_sight(&u)
+            });
+            (sight, records.0.shared.clone())
+        })
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
@@ -138,9 +144,6 @@ impl MoveHost for ClsGame {
             (tile(from), tile(to))
         });
         uu_ffi::tile_direction(Some(recording), a, b)
-    }
-    fn line_of_sight(&mut self, unit: u64) -> f32 {
-        crate::units::unit_geom::with_unit(unit, crate::units::unit_geom::line_of_sight).expect("a live unit")
     }
     fn path_stride(&mut self, unit: u64) -> mv::PathStride {
         crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
