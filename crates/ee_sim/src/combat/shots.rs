@@ -298,14 +298,21 @@ fn captured(
     run: impl FnOnce(&mut Shot),
 ) {
     let (capture, outer) = scope.shot(do_update);
-    let before = (outer && crate::app::capture_record::active()).then(|| {
-        crate::combat::world_views::read_world(|w| {
-            crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type())
+    let before = outer
+        .then(|| {
+            crate::combat::world_views::read_world(|w| {
+                w.shared.recording.active().then(|| {
+                    (
+                        w.shared.recording.clone(),
+                        crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
+                    )
+                })
+            })
         })
-    });
+        .flatten();
     run(&mut Shot { unit, class, capture });
-    if let Some(before) = before {
-        crate::combat::capture_units::ee_combat_capture_shot(func, unit, before);
+    if let Some((owner, before)) = before {
+        crate::combat::capture_units::ee_combat_capture_shot(&owner, func, unit, before);
     }
 }
 
