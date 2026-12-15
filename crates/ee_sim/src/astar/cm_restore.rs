@@ -61,48 +61,8 @@ pub(super) fn add_owners(world: &crate::World, owners: &mut BTreeMap<u64, (i32, 
     }
 }
 
-impl EeAStarCmRecord {
-    /// `EERestoreContinentRegions`: the regions of the save being loaded put back (its block taken: `cm_file.rs`);
-    /// false without one.
-    pub fn restore_loaded(&mut self) -> bool {
-        let bytes = crate::world::game_hooks::with_world_mut(|world| std::mem::take(&mut world.cm_loaded_regions));
-        !bytes.is_empty() && restore_regions(self, &bytes)
-    }
-}
-
-/// `EERestoreContinentRegions` after its block was taken: false when the block could not be read (the regions are
-/// built again).
-fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
-    let Some(info) = cm_io::read_regions(r, block) else {
-        debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-        crate::astar::cm_inline::clear_world(world_map());
-        crate::astar::cm_inline::build_regions_world(world_map());
-        let slots: Vec<_> =
-            crate::astar::world_view::read_world(|world| players(world).into_iter().map(|(p, _)| p).collect());
-        for p in slots {
-            // Reacquire the player after registering herds, before registering towns.
-            for herds in [true, false] {
-                let player = crate::astar::world_view::read_world(|world| {
-                    WorldView::from_world(world).and_then(|w| w.player(p)).map_or(0, |p| p.handle())
-                });
-                crate::units::player_rest::register(
-                    &mut crate::units::player_rest::game::Game,
-                    player,
-                    i64::from(herds),
-                );
-            }
-        }
-        return false;
-    };
-    if info.unknown_owners != 0 {
-        debug(&format!(
-            "EEAIContinentSave: {} serials named areas of no known owner in the saved game\n",
-            info.unknown_owners
-        ));
-    }
-    if info.unfiled_sub_sectors != 0 {
-        debug(&format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
-    }
+/// Restore live player areas in list order after all saved tables are decoded.
+fn register_areas(world: &mut crate::World, r: &mut EeAStarCmRecord, info: &cm_io::Loaded) -> (u32, usize, usize) {
     // the herds and towns the load made again: their saved serials (by player and id), else the load's
     let mut saved: [BTreeMap<(i64, i64), u32>; 2] = [BTreeMap::new(), BTreeMap::new()];
     for (map, list) in saved.iter_mut().zip([&info.towns, &info.herds]) {
@@ -111,40 +71,86 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
         }
     }
     let mut unmatched: u32 = 0;
-    let areas = crate::world::game_hooks::with_world(owned);
+    let areas = owned(world);
     for area in areas {
         if area.handle == 0 {
             continue;
         }
-        match saved[area.kind].remove(&(area.player, area.id)) {
-            Some(serial) => {
-                crate::astar::objects::with_area(area.handle, |a, _| a.serial = serial);
-            }
-            None => unmatched += 1,
+        let serial = saved[area.kind].remove(&(area.player, area.id));
+        if serial.is_none() {
+            unmatched += 1;
         }
-        r.add_object_area(area.handle);
+        if let Some(registered) = crate::astar::objects::restore_serial(world, area.handle, serial) {
+            r.tables_mut().add_area(registered, area.handle);
+        }
     }
-    if unmatched != 0 || !saved[0].is_empty() || !saved[1].is_empty() {
-        debug(&format!(
+    (unmatched, saved[0].len(), saved[1].len())
+}
+
+impl EeAStarCmRecord {
+    /// Decode a nonempty pending block. Release the simulation before any
+    /// diagnostics, region rebuilds, or callbacks into individual players.
+    pub fn restore_loaded(&mut self, block: &[u8]) -> bool {
+        if block.is_empty() {
+            return false;
+        }
+        let r = self;
+        let decoded = crate::world::game_hooks::with_world_mut(|world| {
+            let info = cm_io::read_regions(world, r, block)?;
+            let counts = register_areas(world, r, &info);
+            Some((info, counts))
+        });
+        let Some((info, (unmatched, towns_left, herds_left))) = decoded else {
+            debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
+            crate::astar::cm_inline::clear_world(world_map());
+            crate::astar::cm_inline::build_regions_world(world_map());
+            let slots: Vec<_> =
+                crate::astar::world_view::read_world(|world| players(world).into_iter().map(|(p, _)| p).collect());
+            for p in slots {
+                // Reacquire the player after registering herds, before registering towns.
+                for herds in [true, false] {
+                    let player = crate::astar::world_view::read_world(|world| {
+                        WorldView::from_world(world).and_then(|w| w.player(p)).map_or(0, |p| p.handle())
+                    });
+                    crate::units::player_rest::register(
+                        &mut crate::units::player_rest::game::Game,
+                        player,
+                        i64::from(herds),
+                    );
+                }
+            }
+            return false;
+        };
+        if info.unknown_owners != 0 {
+            debug(&format!(
+                "EEAIContinentSave: {} serials named areas of no known owner in the saved game\n",
+                info.unknown_owners
+            ));
+        }
+        if info.unfiled_sub_sectors != 0 {
+            debug(&format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
+        }
+        if unmatched != 0 || towns_left != 0 || herds_left != 0 {
+            debug(&format!(
             "EEAIContinentSave: {} herds and towns of the load are not the saved ones ({} saved towns, {} saved herds left)\n",
             unmatched,
-            saved[0].len(),
-            saved[1].len()
+            towns_left,
+            herds_left
         ));
-    }
-    let r = &mut *r;
-    r.clearing = info.clearing;
-    // an area of the load past the saved counter (a herd or town the saved game did not have) keeps the counter
-    let last = r.tables().areas.last().map(|a| a.serial);
-    match last {
-        Some(s) if s > info.last_serial => {
-            debug(&format!(
-                "EEAIContinentSave: an area of the load has serial {} past the saved {}: the counter stays\n",
-                s, info.last_serial
-            ));
-            r.last_serial = s;
         }
-        _ => r.last_serial = info.last_serial,
+        r.clearing = info.clearing;
+        // an area of the load past the saved counter (a herd or town the saved game did not have) keeps the counter
+        let last = r.tables().areas.last().map(|a| a.serial);
+        match last {
+            Some(s) if s > info.last_serial => {
+                debug(&format!(
+                    "EEAIContinentSave: an area of the load has serial {} past the saved {}: the counter stays\n",
+                    s, info.last_serial
+                ));
+                r.last_serial = s;
+            }
+            _ => r.last_serial = info.last_serial,
+        }
+        true
     }
-    true
 }

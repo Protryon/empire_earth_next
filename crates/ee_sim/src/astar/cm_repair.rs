@@ -176,10 +176,12 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
             create(single, &tiles);
             new_id = objects::with_path_area(single, |p| p.id).unwrap_or(0);
         } else {
-            let single = objects::new_object(EeAStarCmTable::PathAreas);
+            let mut path = Box::<objects::EeAStarPathAreaObj>::default();
             let id = r.new_path_area_id();
             r.last_serial = r.last_serial.wrapping_add(1);
             let serial = r.last_serial;
+            path.base.area.serial = serial;
+            let single = objects::publish(objects::AreaPayload::PathArea(path));
             let wall = if kind == TILE_UNIT_OBSTACLE { Some(crate::astar::cm_host::wall_id(x, y)) } else { None };
             let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
                 let found = adjacent_area_id(r, which as i32, x, y, kind);
@@ -231,7 +233,6 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
                     p.land_mass = lm;
                 }
             });
-            objects::with_area(single, |a, _| a.serial = serial);
             tiles.push(tile);
             create(single, &tiles);
             let areas_table = &mut r.tables_mut().tables[EeAStarCmTable::PathAreas as usize];

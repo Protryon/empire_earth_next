@@ -378,10 +378,7 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     }
     let found = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
     h.cargo_removed(unit, found);
-    h.write_record(unit, Change::Field(Field::RemoveCargo(index as usize)));
-    let room = long(h.read_record(unit, Query::CargoRoom));
-    let weight = long(h.read_peer(unit, found, Query::Class(ClassField::Weight)));
-    h.write_record(unit, Change::Field(Field::CargoRoom(room.wrapping_add(weight))));
+    h.write_record(unit, Change::UnloadCargo { cargo: found, index: index as usize });
     notice_if_selected(h, unit, 0);
     h.dereference(unit, found);
     h.unit_container_dereference(found);
@@ -470,17 +467,10 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
         drop_container(h, unit, cargo);
     }
-    h.write_record(unit, Change::Field(Field::RemoveCargo(index as usize)));
-    let room = long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(h.read_peer(
-        unit,
-        cargo,
-        Query::Class(ClassField::Weight),
-    )));
-    h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    let references = h.unit_reference_count(unit, cargo);
+    let retained = h.write_record(unit, Change::UnloadCargo { cargo, index: index as usize });
     notice_if_selected(h, unit, 0);
     h.dereference(unit, cargo);
-    if references > 1 {
+    if retained {
         cargo
     } else {
         0

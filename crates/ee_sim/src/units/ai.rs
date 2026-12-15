@@ -84,6 +84,7 @@ pub struct StepRead {
     unit: AIUnit,
     time: i64,
     action: Option<ActionStart>,
+    gather_action: Option<u32>,
 }
 
 struct ActionStart {
@@ -130,9 +131,11 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
     unit.state = world.with_unit_store_ctx(|store, diagnostics| {
         recorded_state(store, &mut diagnostics.reads, id, object, unit.state)
     });
-    let action = if previous_id.is_some()
-        || (unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER))
-    {
+    // The store may supply a different goal kind, but IsActive always
+    // consults the unit's current goal. No callback intervenes here.
+    let gather = unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER);
+    let gather_action = if previous_id.is_none() && gather { inactive_action(world, object) } else { None };
+    let action = if previous_id.is_some() || gather {
         None
     } else {
         let first = if command == 0 || unit.state.waiting(time) {
@@ -145,7 +148,7 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
         };
         Some(ActionStart { command, first })
     };
-    StepRead { words, unit, time, action }
+    StepRead { words, unit, time, action, gather_action }
 }
 
 impl EeUnitsAIState {
@@ -162,7 +165,6 @@ trait StepSource {
     fn command(&self) -> u64;
     fn unit_id(&self) -> u32;
     fn final_words(&self) -> [u32; 2];
-    fn gather_inactive(&self) -> Option<u32>;
     fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64;
     fn action_type(&self, action: u64) -> u32;
     fn start_action(&mut self, action: u32);
@@ -366,6 +368,7 @@ fn ai_step_with_state(
 /// released before it returns) and counts a record that differs in the world's step diagnostics.
 struct StoreHost<'a, O: StepSource + ?Sized> {
     ops: &'a mut O,
+    gather_action: Option<u32>,
     id: u32,
     object: u64,
 }
@@ -398,7 +401,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         self.ops.command()
     }
     fn gather_inactive(&mut self) -> Option<u32> {
-        self.ops.gather_inactive()
+        self.gather_action.take()
     }
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead {
         if action == 0 {
@@ -441,9 +444,14 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
 /// evaluations; the command and the next trigger time after).
 fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIStepOut {
     let noting = crate::units::notes::noting();
-    let StepRead { words: [command, next, time], unit: AIUnit { id, is_citizen, state }, time: game_time, action } =
-        ops.read_step(object, None);
-    let mut host = StoreHost { ops, id, object };
+    let StepRead {
+        words: [command, next, time],
+        unit: AIUnit { id, is_citizen, state },
+        time: game_time,
+        action,
+        gather_action,
+    } = ops.read_step(object, None);
+    let mut host = StoreHost { ops, id, object, gather_action };
     let out = ai_step_with_state(&mut host, state, is_citizen, game_time, action);
     if noting {
         let [final_command, final_next] = ops.final_words();
@@ -465,8 +473,14 @@ pub mod game {
             Some(self.0)
         }
         fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead {
-            let time = if previous_id.is_none() { crate::units::cu_view::game_time() } else { 0 };
-            crate::world::game_hooks::with_world_mut(|world| read_step_in(world, object, previous_id, time))
+            crate::world::game_hooks::with_world_mut(|world| {
+                let time = if previous_id.is_none() {
+                    crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time())
+                } else {
+                    0
+                };
+                read_step_in(world, object, previous_id, time)
+            })
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             let class = class.unwrap_or_else(|| uai_fwd_view::class_of(self.0));
@@ -485,9 +499,6 @@ pub mod game {
             })
             .flatten()
             .unwrap_or_default()
-        }
-        fn gather_inactive(&self) -> Option<u32> {
-            crate::world::game_hooks::with_world(|w| inactive_action(w, self.0))
         }
         fn action_type(&self, action: u64) -> u32 {
             crate::units::script::action_kind(action).unwrap_or(0)
@@ -852,6 +863,7 @@ mod ops_tests {
                 words: [self.state.command as u32, self.state.next_trigger_time as u32, self.time as u32],
                 time: self.time,
                 action: None,
+                gather_action: None,
             }
         }
         fn command(&self) -> u64 {
@@ -862,9 +874,6 @@ mod ops_tests {
         }
         fn final_words(&self) -> [u32; 2] {
             [self.state.command as u32, self.state.next_trigger_time as u32]
-        }
-        fn gather_inactive(&self) -> Option<u32> {
-            None
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             self.log.push(Event::Condition(trigger, class));
@@ -893,7 +902,7 @@ mod ops_tests {
         }
     }
     fn host(r: &mut Rec) -> StoreHost<'_, Rec> {
-        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555 }
+        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555, gather_action: None }
     }
     #[test]
     fn the_members_are_read_when_the_store_has_no_record() {
@@ -911,12 +920,19 @@ mod ops_tests {
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
         let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         assert_eq!(inactive_action(&world, object), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = crate::ids::GoalId::from_raw(goal);
         assert_eq!(inactive_action(&world, object), None);
         world.goals_mut().get_raw_mut(goal).unwrap().is_active = false;
         assert_eq!(inactive_action(&world, object), Some(EEUnitActionID::kActionIdle as u32));
+        assert_eq!(read_step_in(&mut world, object, None, 0).gather_action, None);
+        world.units_mut().get_mut(id).unwrap().complex.mIsCitizen = true;
+        let first = read_step_in(&mut world, object, None, 0);
+        assert_eq!(first.gather_action, Some(EEUnitActionID::kActionIdle as u32));
+        assert!(first.action.is_none());
+        assert_eq!(read_step_in(&mut world, object, Some(0), 0).gather_action, None);
         crate::units::goal_obj::dealloc_in(&mut world, goal);
         assert_eq!(inactive_action(&world, object), Some(0));
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;

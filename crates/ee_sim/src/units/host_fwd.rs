@@ -468,11 +468,6 @@ pub(super) fn node_kind(unit: u64) -> i32 {
     .unwrap_or(-1)
 }
 
-/// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
-fn behavior(i: i64) -> usize {
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
-}
-
 /// `GetGoal()`: the unit's `mGoalState`
 fn state(unit: u64) -> u64 {
     with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
@@ -772,11 +767,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         cm().continent_id_at(x as i32, y as i32)
     }
     fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-        crate::units::uu_body::waiting_gatherer(
-            &mut crate::units::uu_body::game::host(),
-            crate::units::rec::unit_handle(gathered),
-        )
+        let gathered =
+            crate::units::rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mGatheredResource))
+                .unwrap_or(0);
+        crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), gathered)
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -1013,13 +1007,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
         crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
-    }
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
-        let beh = with_unit(unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_handle(beh) as usize == self::behavior(behavior)
-    }
-    fn behavior_table(&mut self, _unit: u64, behavior: i64) -> u64 {
-        self::behavior(behavior) as u64
     }
     fn continent_by_id(&mut self, _unit: u64, continent: u16) -> u64 {
         continent_by_id(continent)

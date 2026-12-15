@@ -5,7 +5,7 @@
 
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
-use crate::units::dop_records::UnitEdit;
+use crate::units::dop_records::{RecordEdit, UnitEdit};
 use crate::units::dop_save;
 use crate::units::player_save::SaveCtx;
 use crate::units::rec::{with_unit, with_unit_mut};
@@ -105,10 +105,11 @@ impl Writer for Context {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let unit = self.unit;
-        let n = with_unit(unit, |u| u.complex.mCitizenBuildQueue.len()).unwrap_or_default();
-        dop_save::citizens(self, n, |slot| {
-            crate::world::game_hooks::with_world(|w| dop_save::citizen_id(w, unit, slot))
+        let counts = self
+            .project(|w, u| Some(dop_save::citizen_count(w, &u.complex_fields().mCitizenBuildQueue)))
+            .unwrap_or_default();
+        dop_save::citizens(self, counts, |ctx, slot| {
+            ctx.project(|w, u| dop_save::citizen_id(w, u.complex_fields().mCitizenBuildQueue[slot]))
         })
     }
     fn save_waypoints(&mut self) -> i32 {
@@ -206,37 +207,36 @@ impl Loader for Context {
         with_unit_mut(self.unit, f);
     }
     fn launcher_class(&mut self, index: u32) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(id) = w.units().id_of_handle(self.unit) {
-                restore_launcher_class(w, id, index);
-            }
-        });
+        RecordEdit::LauncherClass(index).commit(self.unit);
     }
     fn scale(&mut self, saved: f32) {
-        let scale = saved_scale(saved, self.loading_scenario, || {
-            crate::units::rec::with_unit_class(self.unit, |_, c| c.fields.mScale)
-        });
-        self.edit(UnitEdit::Scale(scale));
+        RecordEdit::Scale { saved, scenario: self.loading_scenario }.commit(self.unit);
     }
     fn start_action(&mut self, action: u32) {
         let unit = self.unit;
         if let Some(value) = saved_action(action, |id| {
-            with_unit(unit, |u| u.unit.mUnitClass.is_some()).unwrap_or(false)
-                && crate::units::goal_fwd_view::find_action(crate::units::uai_fwd_view::class_of(unit), i64::from(id))
-                    != 0
+            self.project(|world, u| {
+                let script = u.class_in(world)?.unit_class().links.mAIScript.raw() as u64;
+                Some(crate::units::script::find_action_in(&world.scripts, script, id as i32) != 0)
+            })
+            .unwrap_or(false)
         }) {
             crate::units::cu_body::start_action(&mut Game::default(), unit, value);
         }
     }
     fn release_attacker(&mut self) {
-        if let Some(id) = with_unit(self.unit, |u| u.complex.mLastAttacker).flatten() {
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        if let Some(handle) =
+            self.project(|w, u| u.complex_fields().mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or_default()))
+        {
+            crate::units::cu_fwd_view::unit_dereference(handle);
         }
         self.edit(UnitEdit::ClearLastAttacker);
     }
     fn release_owner(&mut self) {
-        if let Some(id) = with_unit(self.unit, |u| u.complex.mOwner).flatten() {
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        if let Some(handle) =
+            self.project(|w, u| u.complex_fields().mOwner.map(|id| w.units().handle_of(id).unwrap_or_default()))
+        {
+            crate::units::cu_fwd_view::unit_dereference(handle);
         }
         self.edit(UnitEdit::ClearOwner);
     }
@@ -295,17 +295,22 @@ impl Loader for Context {
         let mut r = load_queues(self, |ctx, index| {
             let unit = ctx.unit;
             let file = ctx.file.as_ptr();
-            if index as usize >= crate::units::goals::unit_queues(unit).len() {
+            // Take the owned queue before the first file callback. A save may
+            // contain more queues than the unit's class supplies.
+            let mut queued = None;
+            ctx.update(|u| {
+                if (index as usize) < u.goal_queues().len() {
+                    let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };
+                    queued = Some(match u.owned_goal_queue_mut(index as usize) {
+                        Some(slot) => std::mem::replace(slot, empty),
+                        None => empty,
+                    });
+                }
+            });
+            let Some(mut q) = queued else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
                 return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
-            }
-
-            let mut q = crate::units::goals::with_queue(unit, index as usize, |q| {
-                let taken = std::mem::take(q);
-                q.unit = unit;
-                taken
-            })
-            .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
+            };
             let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
             crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
             r

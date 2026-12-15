@@ -417,6 +417,7 @@ pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
 /// also identify a dying unit still held by the caller.
 pub(crate) enum UnitKey {
+    Id(ee_sim::ids::UnitId),
     Handle(P),
     Active(u32),
 }
@@ -429,6 +430,7 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
     }
     crate::sim_world::with_world(|world| {
         let unit = match key {
+            UnitKey::Id(id) => world.units().get(id),
             UnitKey::Handle(handle) => world.units().get_by_handle(handle as u64),
             UnitKey::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
         }?;

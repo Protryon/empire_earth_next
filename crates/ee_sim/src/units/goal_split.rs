@@ -146,24 +146,14 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
         }
         GoalOp::TileScreen => {
             let (x, y) = (io.i[0], io.i[1]);
-            let tile = op_ints(h, GoalOp::MapTile, 0, 0, &[x, y]) as u64;
-            if tile == 0
-                || op_ints(h, GoalOp::EdgeTile, 0, 0, &[x, y]) != 0
-                || op0(h, GoalOp::TileVisible, a, tile) != 0
-            {
+            let tile = op_ints(h, GoalOp::InteriorTile, 0, 0, &[x, y]) as u64;
+            if tile == 0 || op0(h, GoalOp::TileVisible, a, tile) != 0 {
                 return Some(1);
             }
             i64::from(
                 (op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) != 0
                     && (op0(h, GoalOp::SpaceMap, 0, 0) == 0 || op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) != 0),
             )
-        }
-        GoalOp::MapDimensions => {
-            io.i[0] = op0(h, GoalOp::MapWidth, 0, 0);
-            io.i[1] = op0(h, GoalOp::MapHeight, 0, 0);
-            io.i[2] = op0(h, GoalOp::MapL195614, 0, 0);
-            io.i[3] = op0(h, GoalOp::MapL195610, 0, 0);
-            0
         }
         GoalOp::ContinentPoint => {
             let ground = ((op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) == 0

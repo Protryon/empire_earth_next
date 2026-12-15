@@ -174,10 +174,6 @@ pub struct World {
     /// Computer-player update schedule (`EEArtificialIntelligence`; moved from `ai::next_schedule::SCHEDULE`).
     #[cfg(not(test))]
     pub(crate) ai_schedule: crate::ai::next_game::schedule::Schedule,
-    /// Server load-main-screen response tally (moved from `netmsg::bodies::LOAD_MAIN_SCREEN`).
-    pub(crate) netmsg_load_main_screen: (Vec<u8>, u8),
-    /// Server start-loading response tally (moved from `netmsg::bodies::START_LOADING`).
-    pub(crate) netmsg_start_loading: Vec<u8>,
     /// Scenario event name text buffer (`sEvText`; moved from `scenario::event_native::EV_TEXT`).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) scenario_ev_text: Vec<u8>,
@@ -269,8 +265,6 @@ impl Default for World {
             ai_naval_last: [0; 64],
             #[cfg(not(test))]
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
-            netmsg_load_main_screen: (Vec::new(), 0),
-            netmsg_start_loading: Vec::new(),
             scenario_ev_text: Vec::new(),
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
             damage_tables: None,
@@ -818,14 +812,21 @@ impl World {
         &mut self,
         f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
     ) -> R {
-        let mut ctx = crate::units::store::StoreCtx::new(
+        let (mut ctx, diagnostics) = self.unit_store_parts();
+        f(&mut ctx, diagnostics)
+    }
+
+    pub(crate) fn unit_store_parts(
+        &mut self,
+    ) -> (crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) {
+        let ctx = crate::units::store::StoreCtx::new(
             &mut self.unit_store,
             &self.goals,
             &mut self.units,
             &self.unit_classes,
             &self.scripts,
         );
-        f(&mut ctx, &mut self.unit_diagnostics)
+        (ctx, &mut self.unit_diagnostics)
     }
 }
 

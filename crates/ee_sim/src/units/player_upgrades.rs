@@ -36,8 +36,12 @@ pub(super) struct ClassSlot {
     pub(super) upgrade: u64,
 }
 
-pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
-    crate::world::game_hooks::with_world(|world| {
+pub(super) struct SlotAt(pub usize);
+
+impl PlayerQuery for SlotAt {
+    type Output = ClassSlot;
+    fn read(self, world: &crate::World, player: u64) -> ClassSlot {
+        let index = self.0;
         let table = world.unit_classes();
         let count = table.len();
         let class = u16::try_from(index).ok().and_then(|id| table.get(crate::ids::ClassId::new(id)));
@@ -52,10 +56,54 @@ pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
             details: class.map(|c| (c.fields.mUnitType, c.fields.mIsComplex)),
             upgrade,
         }
-    })
+    }
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
+
+/// Returns the next slot with live media. Re-enter at the following index
+/// after a media callback since the callback can change the table.
+pub(super) struct LoadedMedia(pub usize);
+impl PlayerQuery for LoadedMedia {
+    type Output = Option<(usize, u64)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let upgrades = &w.player_by_handle(player)?.objects.upgrades;
+        let end = w.unit_classes().len().min(upgrades.len());
+        upgrades
+            .get(self.0..end)?
+            .iter()
+            .enumerate()
+            .find_map(|(i, &handle)| (w.upgrade(handle)?.fields.mMediaCount != 0).then_some((self.0 + i, handle)))
+    }
+}
+
+pub(super) struct MissingMedia {
+    pub class: i32,
+    pub buttons: bool,
+}
+impl PlayerQuery for MissingMedia {
+    type Output = Option<Vec<u8>>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let index = self.class as u32 as usize;
+        let slot = SlotAt(index).read(w, player);
+        if slot.upgrade == 0 {
+            return None;
+        }
+        let count = w.upgrade(slot.upgrade).map_or(0, |up| {
+            if self.buttons {
+                up.fields.mButtonLoadCount
+            } else {
+                up.fields.mMediaCount
+            }
+        });
+        if count != 0 {
+            return None;
+        }
+        let name = w.unit_classes().by_handle(slot.handle).map_or(&[][..], |c| c.name_str().as_bytes());
+        let id = w.player_by_handle(player)?.raw_id();
+        Some(super::player_rest::media_warning(name, self.buttons, id))
+    }
+}
 
 /// Lookup by class table position. The linked class of an upgrade may differ
 /// from this class during reload, so the two are resolved independently.
@@ -192,9 +240,9 @@ impl PlayerQuery for UpgradeLink {
 
 /// Resolve a unit, class and player together. The reload's explicit player
 /// can be staged alongside a different player occupying its numbered slot.
-fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool) -> Option<u64> {
+fn class_upgrade_in(world: &crate::World, unit: u64, player: u64) -> Option<u64> {
     let u = crate::units::rec::unit_in(world, unit)?;
-    let class = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
+    let class = u.unit.mUnitClass?;
     let ty = world.class(class)?.fields.mUnitType as usize;
     let owner = if player == 0 { crate::units::rec::player_handle_in(world, u.rts.mPlayer) } else { player };
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().unwrap_or(0))
@@ -203,22 +251,37 @@ fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool
 /// Health scales with the owning player's upgrade, including a staged
 /// player whose world slot still contains the previous game.
 pub(super) fn max_hit_points_in(world: &crate::World, unit: u64) -> Option<i32> {
-    let handle = class_upgrade_in(world, unit, 0, false)?;
+    let handle = class_upgrade_in(world, unit, 0)?;
     Some(world.upgrade(handle)?.fields.mMaxHitPoints)
 }
 
 /// During reload use the owner supplied to Init, before it replaces the
 /// previous player in the world's slot.
 pub(super) fn assign_stats_in(world: &mut crate::World, unit: u64, owner: u64) -> Option<()> {
-    let upgrade = class_upgrade_in(world, unit, owner, false)?;
+    let upgrade = class_upgrade_in(world, unit, owner)?;
     crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
     Some(())
 }
 
-/// A shot's speed is the launcher's player-specific upgrade.
-pub(crate) fn launch_speed_in(world: &crate::World, unit: u64) -> Option<f32> {
-    let handle = class_upgrade_in(world, unit, 0, true)?;
-    Some(world.upgrade(handle)?.fields.mLaunchSpeed)
+/// The class remains usable before its player upgrade is installed.
+#[derive(Default)]
+pub(crate) struct Launcher {
+    pub unit_type: u64,
+    pub pitch: f32,
+    pub speed: Option<f32>,
+}
+
+pub(crate) fn launcher_in(world: &crate::World, unit: u64) -> Option<Launcher> {
+    let u = crate::units::rec::unit_in(world, unit)?;
+    let class = world.class(u.complex.mLauncherClass?)?;
+    let kind = class.fields.mUnitType;
+    let owner = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let speed = world
+        .player_by_handle(owner)
+        .and_then(|player| player.objects.upgrades.get(kind as usize))
+        .and_then(|handle| world.upgrade(*handle))
+        .map(|upgrade| upgrade.fields.mLaunchSpeed);
+    Some(Launcher { unit_type: u64::from(kind), pitch: class.fields.mLaunchPitch, speed })
 }
 
 #[cfg(test)]

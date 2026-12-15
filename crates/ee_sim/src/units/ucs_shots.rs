@@ -17,8 +17,7 @@ pub(crate) struct CargoLaunch {
 
 pub(crate) trait ShotHost: UcHost {
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
-    fn launch_speed(&mut self, unit: u64) -> f32;
-    fn launcher(&mut self, unit: u64) -> (u64, f32);
+    fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
     fn trail(&mut self, class: u64) -> u64;
     fn ripple(&mut self, class: u64) -> u64;
     fn detailed(&mut self, effect: u64) -> bool;
@@ -111,7 +110,7 @@ pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, uni
     s.h.read_transform(unit, &mut t.m);
     let (result, angle) = s.h.pitch(unit, position(&t), location);
     let (_, yaw) = forward(&t);
-    let speed = s.h.launch_speed(unit);
+    let speed = s.h.launcher(unit).speed.unwrap_or_default();
     launch(&mut s, &mut t, yaw, angle, um_cos(angle) * speed);
     result
 }
@@ -122,9 +121,10 @@ pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut s = UnitContext { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m);
-    let speed = s.h.launch_speed(unit);
+    let launcher = s.h.launcher(unit);
+    let speed = launcher.speed.unwrap_or_default();
     let (direction, yaw) = forward(&t);
-    let tilt = s.h.launcher(unit).1;
+    let tilt = launcher.pitch;
     // held to 0..-90 degrees (a NaN stays one, as in the original's two tests)
     let pitch = (um_arccos(-direction.z) - HALF_PI + tilt).clamp(-HALF_PI, 0.0);
     launch(&mut s, &mut t, yaw, pitch, um_cos(pitch) * speed);
@@ -135,7 +135,7 @@ pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 /// a 300 s lifetime started; true.
 pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let mut rotation = GeTransformation::IDENTITY;
-    let pitch = h.launcher(unit).1;
+    let pitch = h.launcher(unit).pitch;
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut here.m);
@@ -249,17 +249,9 @@ mod game {
             let ok = crate::units::uc_host_fwd::ballistic(unit, from, to, &mut pitch).unwrap_or(0) != 0;
             (ok, pitch)
         }
-        fn launch_speed(&mut self, unit: u64) -> f32 {
-            crate::world::game_hooks::with_world(|w| crate::units::player_upgrades::launch_speed_in(w, unit))
+        fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
+            crate::world::game_hooks::with_world(|w| crate::units::player_upgrades::launcher_in(w, unit))
                 .unwrap_or_default()
-        }
-        fn launcher(&mut self, unit: u64) -> (u64, f32) {
-            rec::with_read(|t| {
-                let class = rec::unit_view(t, unit)?.launcher_class_handle();
-                let launcher = rec::class_view(t, class)?;
-                Some((launcher.unit_type(), launcher.unit_class().fields.mLaunchPitch))
-            })
-            .unwrap_or_default()
         }
         fn trail(&mut self, class: u64) -> u64 {
             rec::with_class(class, |c| c.links().mTrailEffect.raw() as u64).unwrap_or_default()

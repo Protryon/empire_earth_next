@@ -27,7 +27,7 @@ use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeG
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
-use ee_render::gfx::walk::EeGfxDrawnHost;
+use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
@@ -982,8 +982,7 @@ fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::
 /// EERenderObject::FillUnit: a render unit for a unit, filed in the picker and the texture maps (the ambient
 /// counters, the media, the priest tower's circle in the original's order; ee_gfx fill.rs makes every read and field
 /// write between).
-fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
-    let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
+fn fill_unit(unit: P, complex: P, out: P, map: i64, info: &mut FrameInfo) {
     if complex != 0 {
         if info.ambient {
             super::ambient_io::game_count_unit(complex);
@@ -1275,82 +1274,95 @@ fn fill_ghost_records() {
     }
 }
 
-/// The unit picker's and the drawn set's questions of IsUnitDrawn (ee_gfx fill.rs, walk.rs).
+/// A candidate owns the small model snapshot needed by the viewport. Neither
+/// the renderer nor the picker's callbacks need a borrowed simulation unit.
 struct DrawnAsk<'a> {
     unit: P,
     scale: f32,
     drawn: &'a mut BTreeSet<P>,
+    physical: Option<(ee_render::model_cache::PlacedModel, Option<ee_sim::world::unit::ModelVolumes>)>,
 }
 
-fn drawn_ask<'a>(ask: *mut c_void) -> &'a mut DrawnAsk<'a> {
-    // SAFETY: the DrawnAsk of drawn_unit's call
-    super::records::at_head_mut(ask as usize, 0)
-}
+impl DrawnHost for DrawnAsk<'_> {
+    fn first_drawn(&mut self) -> bool {
+        self.drawn.insert(self.unit)
+    }
 
-fn drawn_first(ask: *mut c_void) -> bool {
-    let ask = drawn_ask(ask);
-    ask.drawn.insert(ask.unit)
-}
-
-fn drawn_complex(ask: *mut c_void) -> bool {
-    let (placed, volumes) = super::records::with_units(|units| {
-        let owner = units.get_by_handle(drawn_ask(ask).unit as u64).expect("live drawn unit");
-        let u = units.get(owner.unit.mComplexUnit.expect("complex unit")).expect("live complex part");
-        let pm = &u.physical_model;
-        let placed = ee_render::model_cache::PlacedModel {
-            location: pm.location,
-            model: pm.model,
-            scale: pm.scale,
-            frame: pm.frame,
-        };
-        (placed, pm.built_volumes)
-    });
-    match volumes {
-        // a built model's (the farm's ground)
-        Some(volumes) => {
-            let viewport = super::rast::game_viewport();
-            let cmd = RoCmd::VolumesVisible(&placed.location, placed.scale, &volumes, viewport, orthographic());
-            exec_ro(cmd) != 0
+    fn complex_in_view(&mut self) -> bool {
+        let (placed, volumes) = self.physical.as_ref().expect("complex unit");
+        match volumes {
+            Some(volumes) => {
+                let viewport = super::rast::game_viewport();
+                let cmd = RoCmd::VolumesVisible(&placed.location, placed.scale, volumes, viewport, orthographic());
+                exec_ro(cmd) != 0
+            }
+            None => placed_visible(placed),
         }
-        None => placed_visible(&placed),
+    }
+
+    fn model_in_view(&mut self, x: f32, y: f32) -> bool {
+        let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
+        let t = placed(camera_yaw(), x, y, z);
+        let model = ee_render::gfx::effect_reads::Gobj(
+            crate::gamecpp::gameops_direct::un_get_model(self.unit, &[], &[]) as usize,
+        )
+        .model(0);
+        model_in_view(model, &t, self.scale)
     }
 }
 
-fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
-    let unit = drawn_ask(ask).unit;
-    let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
-    let yaw = camera_yaw();
-    let t = placed(yaw, x, y, z);
-    let model =
-        ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize)
-            .model(0);
-    model_in_view(model, &t, drawn_ask(ask).scale)
+/// Follow each link only after the previous part's visibility and fill calls.
+enum Part {
+    Outer(P),
+    After(P),
+}
+
+impl Part {
+    fn resolve(self, units: &ee_sim::world::unit::Units) -> Option<P> {
+        match self {
+            Self::Outer(unit) => Some(super::records::outer_part_in(units, unit)),
+            Self::After(unit) => {
+                let cx = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
+                let next = units.get(cx)?.complex.mNextPart?;
+                units.handle_of(next).map(|handle| handle as P)
+            }
+        }
+    }
 }
 
 struct DrawnUnit {
+    unit: P,
     tree: bool,
-    complex: bool,
+    complex: P,
+    visible: bool,
 }
 
-/// EERenderObject::IsUnitDrawn: the unit is seen by the current player (or the free camera) and in the view; a unit
-/// whose footprint spans several tiles counts once (`drawn`).
-fn drawn_unit(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
+/// Resolve the next part, its draw facts and its physical model together.
+/// A unit whose footprint spans several tiles counts once (`drawn`).
+fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
-    let facts = crate::sim_world::with_world(|w| {
+    let (unit, facts, complex, physical) = crate::sim_world::with_world(|w| {
+        let unit = part.resolve(w.units())?;
         let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
         let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
         let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
-        ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects)
-    });
-    let mut ask = DrawnAsk { unit, drawn, scale: facts.scale };
-    let mut host = EeGfxDrawnHost {
-        context: core::ptr::from_mut(&mut ask).cast(),
-        first_drawn: drawn_first,
-        complex_in_view: drawn_complex,
-        model_in_view: drawn_model,
-    };
-    ee_render::gfx::walk::unit_drawn(&facts, &mut host)
-        .then_some(DrawnUnit { tree: facts.is_tree, complex: facts.has_complex })
+        let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
+        let complex = u.complex_unit_handle_in(w) as P;
+        let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
+            let pm = &c.physical_model;
+            let placed = ee_render::model_cache::PlacedModel {
+                location: pm.location,
+                model: pm.model,
+                scale: pm.scale,
+                frame: pm.frame,
+            };
+            (placed, pm.built_volumes)
+        });
+        Some((unit, facts, complex, physical))
+    })?;
+    let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
+    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask);
+    Some(DrawnUnit { unit, tree: facts.is_tree, complex, visible })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
@@ -1437,27 +1449,20 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             if !super::map::tile_visible_to(tile, player) && !free_camera {
                 continue;
             }
-            for mut unit in super::map::tile_units(tile) {
-                unit = crate::gamecpp::records::with_units(|units| {
-                    let has_cx = units.get_by_handle(unit as u64).is_some_and(|u| u.unit.mComplexUnit.is_some());
-                    if has_cx {
-                        crate::gamecpp::records::outer_part_in(units, unit)
-                    } else {
-                        unit
-                    }
-                });
-                loop {
-                    if let Some(visible) = drawn_unit(unit, tile, &mut drawn, player, free_camera)
-                        .filter(|_| !super::picker::contains(unit))
-                    {
-                        if !visible.tree {
-                            if visible.complex {
+            for first in super::map::tile_units(tile) {
+                let mut part = Part::Outer(first);
+                while let Some(candidate) = drawn_unit(part, tile, &mut drawn, player, free_camera) {
+                    let unit = candidate.unit;
+                    part = Part::After(unit);
+                    if candidate.visible && !super::picker::contains(unit) {
+                        if !candidate.tree {
+                            if candidate.complex != 0 {
                                 count += 1.0;
                             }
                             let idx = unit_count();
                             let out = unit_at(idx as usize) as P;
                             let translucent = unit_opacity(unit, &mut list_unit_at(out).head.opacity);
-                            fill_unit(unit, out, translucent as i64, &mut info);
+                            fill_unit(unit, candidate.complex, out, translucent as i64, &mut info);
                             set_unit_count(idx + 1);
                         } else {
                             let idx = object_count();
@@ -1466,15 +1471,6 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             fill_object(unit, out, translucent as i64, &mut info);
                             set_object_count(idx + 1);
                         }
-                    }
-                    unit = super::records::with_units(|units| {
-                        let cx_id = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-                        let next = units.get(cx_id)?.complex.mNextPart;
-                        Some(units.handle_of_opt(next) as P)
-                    })
-                    .unwrap_or(0);
-                    if unit == 0 {
-                        break;
                     }
                 }
             }
@@ -1655,6 +1651,27 @@ pub fn ee_gamecpp_ro_light_fade(down: bool, frames: u32) {
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn multipart_walk_starts_at_the_carrier_and_checks_each_link_generation() {
+        use ee_sim::world::unit::{Unit, Units};
+        let mut units = Units::new();
+        let (carrier, h) = units.insert(Box::new(Unit::new(true)), false);
+        let (part, p) = units.insert(Box::new(Unit::new(true)), false);
+        let cx = units.get_mut(carrier).unwrap();
+        cx.unit.mComplexUnit = Some(carrier);
+        cx.complex.mNextPart = Some(part);
+        let tail = units.get_mut(part).unwrap();
+        tail.unit.mComplexUnit = Some(part);
+        tail.complex.mPreviousPart = Some(carrier);
+        assert_eq!(Part::Outer(p as P).resolve(&units), Some(h as P));
+        assert_eq!(Part::After(h as P).resolve(&units), Some(p as P));
+        assert_eq!(Part::After(p as P).resolve(&units), None);
+        units.remove(part).unwrap();
+        let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
+        assert_ne!(replacement, part);
+        assert_eq!(Part::After(h as P).resolve(&units), None);
+    }
 
     #[test]
     fn resetting_scene_restarts_lighting_but_preserves_the_bar_clear_flag() {

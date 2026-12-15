@@ -186,8 +186,13 @@ fn evaluate(
 }
 
 #[cfg(not(test))]
-pub(super) fn evaluate_trigger(host: &mut impl Host, t: ScenarioElementId, time: f32) {
-    let timed = evaluate(host, t, time, super::world_views::in_cinematic);
+pub(super) fn evaluate_trigger(
+    host: &mut impl Host,
+    t: ScenarioElementId,
+    time: f32,
+    world: crate::world::WorldView<'_>,
+) {
+    let timed = evaluate(host, t, time, || world.in_cinematic());
     if timed.is_empty() {
         return;
     }

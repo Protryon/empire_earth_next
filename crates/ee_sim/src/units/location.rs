@@ -63,8 +63,25 @@ pub fn get(goal: u64) -> EeUnitsLocationGoal {
     })
 }
 
+/// Apply a single field change without releasing the arena between reading
+/// and writing the location. The empty constructor starts with zeroed fields.
+pub(super) fn edit(goal: u64, change: impl FnOnce(&mut EeUnitsLocationGoal)) {
+    with_goals_mut(|goals| {
+        if let Some(crate::world::Goal { state: GoalKind::Location(record), .. }) = goals.get_raw_mut(goal) {
+            change(record);
+        } else {
+            let mut record = match goals.kind_state(goal) {
+                Some(GoalKind::Location(record)) => *record,
+                _ => EeUnitsLocationGoal::default(),
+            };
+            change(&mut record);
+            goals.set_kind_state(goal, GoalKind::Location(record));
+        }
+    });
+}
+
 pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Location(x)));
+    edit(goal, |record| *record = x);
 }
 
 fn remove(goal: u64) {

@@ -412,16 +412,52 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
     out.add(b"RTSPlayer", value);
 }
 
-/// List order at the start of a utility query. Only handles cross the next callback.
-#[cfg(not(test))]
-pub fn player_unit_handles(player: crate::world::PlayerView<'_>, complex: bool) -> Vec<u64> {
-    crate::world::game_hooks::with_world(|w| {
+/// Resolve the header slot or staged player, then follow generational links
+/// in the same world. No borrowed unit escapes into the next callback.
+pub enum Roster {
+    Player(u64),
+    Slot(usize),
+}
+
+struct UnitList {
+    source: Roster,
+    complex: bool,
+}
+
+impl super::player::PlayerQuery for UnitList {
+    type Output = Vec<u64>;
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        let player = match self.source {
+            Roster::Player(handle) => w.player_by_handle(handle).map(crate::world::PlayerView::from_player),
+            Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
+        };
+        let Some(player) = player else { return Vec::new() };
         player
             .units_in(w)
-            .map(|u| if complex { u.complex_unit_handle_in(w) } else { u.handle() })
+            .map(|u| if self.complex { u.complex_unit_handle_in(w) } else { u.handle() })
             .filter(|&x| x != 0)
             .collect()
-    })
+    }
+}
+
+impl Roster {
+    pub fn handles(self, complex: bool) -> Vec<u64> {
+        use super::player::PlayerQuery;
+        UnitList { source: self, complex }.query(0)
+    }
+}
+
+pub(super) struct ImprovedUnits(pub u32);
+impl super::player::PlayerQuery for ImprovedUnits {
+    type Output = Vec<(u64, EeUnitsPlayerUnit)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let Some(p) = w.player_by_handle(player) else { return Vec::new() };
+        crate::world::PlayerView::from_player(p)
+            .units_in(w)
+            .map(|u| (u.handle(), crate::units::player_views::unit_info(w, u.handle())))
+            .filter(|(_, info)| info.unit_type == self.0)
+            .collect()
+    }
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
@@ -937,15 +973,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the player's units of unit type `unit_type`, in list order (taken before the walk's calls: none of them adds
     /// or removes a unit)
     fn units_of(&mut self, unit_type: u32) -> Vec<(u64, EeUnitsPlayerUnit)> {
-        let mut units = Vec::new();
-        let mut previous = 0;
-        while let Some((x, u)) = self.h.next_unit_info(previous) {
-            previous = x;
-            if u.unit_type == unit_type {
-                units.push((x, u));
-            }
-        }
-        units
+        self.h.improved_units(unit_type)
     }
     fn complex_sight(&mut self, unit_type: u32, on: bool) {
         for (x, u) in self.units_of(unit_type) {

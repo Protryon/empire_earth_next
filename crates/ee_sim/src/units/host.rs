@@ -13,6 +13,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+#[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
 
@@ -226,8 +227,8 @@ pub trait Host {
     fn unit_clear_goals(&mut self, unit: u32);
     /// `unit->mHitPoints` read on the object, for a unit the store does not hold
     fn object_hit_points(&mut self, unit: u32) -> i32;
-    /// A player object's diplomacy table (`players`), None when it has none.
-    fn player_record(&mut self, player: u64) -> Option<PlayerRecord>;
+    /// The target owner's stance towards the acting player, looked up in one table snapshot.
+    fn hostile_to(&mut self, owner: u64, player: u64) -> bool;
     /// `player->mActiveGroup` (null: none)
     fn player_selection(&mut self, player: HostRef) -> HostRef;
     /// `EEIsSeenBy(unit, player, true)`, read on the objects
@@ -452,10 +453,21 @@ pub mod game {
             crate::units::store::with_store(|s| s.get(id).copied())
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
-            // the group object's units as ids (0xffffffff for none)
-            // SAFETY: a live group the host handed out
-            let units = go::units(grp(group));
-            *out = units.into_iter().map(|u| if u == 0 { u32::MAX } else { GameGroups.unit(u).id }).collect();
+            // Freeze all IDs before an order can change membership.
+            *out = GameGroups.inspect(|world, _| {
+                let Some(group) = world.groups().get_raw(grp(group) as u64) else { return Vec::new() };
+                group
+                    .units
+                    .iter()
+                    .map(|&member| {
+                        if member == 0 {
+                            u32::MAX
+                        } else {
+                            world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+                        }
+                    })
+                    .collect()
+            });
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
@@ -819,8 +831,9 @@ pub mod game {
         fn object_hit_points(&mut self, unit: u32) -> i32 {
             view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
         }
-        fn player_record(&mut self, player: u64) -> Option<PlayerRecord> {
-            crate::units::players::with_players(|p| p.get(player).copied())
+        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
+            use crate::units::player::PlayerQuery;
+            crate::units::players::HostileTo(player).query(owner)
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
@@ -1692,8 +1705,8 @@ pub(crate) mod tests {
             self.calls.push(Call::ObjectHitPoints(unit));
             self.object_hp.get(&unit).copied().unwrap_or(0)
         }
-        fn player_record(&mut self, player: u64) -> Option<PlayerRecord> {
-            self.players.get(&player).copied()
+        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
+            crate::units::players::hostile_to(&self.players, owner, player)
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             self.calls.push(Call::PlayerSelection(player));

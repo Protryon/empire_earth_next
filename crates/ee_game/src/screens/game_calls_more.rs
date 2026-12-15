@@ -53,7 +53,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_HK_CENTER => {
             // the camera on the unit, the mini map refreshed, the camera no longer following
-            let (x, y, z) = (c.hot_key_unit_x(a), c.hot_key_unit_y(a), c.hot_key_unit_z(a));
+            let mut location = [0.; 3];
+            c.hot_key_location(a, &mut location);
+            let [x, y, z] = location;
             c.camera_set_changed();
             c.camera_set_location(x, y, z, false, true);
             c.mini_map_refresh();

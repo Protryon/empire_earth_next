@@ -1,5 +1,17 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
+use crate::units::player::PlayerQuery;
+
+struct StandInClass;
+impl PlayerQuery for StandInClass {
+    type Output = Option<u64>;
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        first_class(|index| {
+            let slot = upgrades::SlotAt(index).read(w, 0);
+            (index < slot.count).then_some(slot.handle)
+        })
+    }
+}
 use crate::tech::tree_objects as tree;
 use crate::units::{
     goal_obj, patrol_group, player, player_lists::*, player_save_members as members, player_upgrades as upgrades,
@@ -124,11 +136,7 @@ impl PlayerArchive for PlayerFile<'_> {
         self.save_off_map(index)
     }
     fn begin_upgrades(&mut self, line: u32) {
-        self.dummy = first_class(|index| {
-            let slot = upgrades::class_slot(index, 0);
-            (index < slot.count).then_some(slot.handle)
-        })
-        .map_or(0, upgrade_media::game::create_upgrade);
+        self.dummy = StandInClass.query(self.player).map_or(0, upgrade_media::game::create_upgrade);
         if self.dummy == 0 {
             verify(line);
         }
@@ -140,7 +148,7 @@ impl PlayerArchive for PlayerFile<'_> {
         self.dummy = 0;
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
-        let slot = upgrades::class_slot(index as usize, self.player);
+        let slot = upgrades::SlotAt(index as usize).query(self.player);
         read_upgrade(slot.upgrade, self.dummy, |upgrade| self.upgrade(upgrade, false))
     }
     fn upgrade_slots(&mut self) -> usize {
@@ -190,8 +198,9 @@ impl PlayerArchive for PlayerFile<'_> {
         let Some(tb) = tree::tree_bodies() else { return OK };
         (tb.file)(self.tree(), self.file.file, false, self.file.major, self.file.minor) as i32
     }
-    fn store_player_table(&mut self) {
-        crate::units::us_fill::game::ee_units_store_player_table(self.player);
+    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
+        debug_assert!(matches!(*rec, Rec::Player(p) if p == self.player));
+        crate::units::player_native::PlayerEdit::LoadStances { player: self.player, enemies, send_chat }.apply();
     }
     fn clear_patrols(&mut self) {
         player_op(self.player, PlayerList::Patrols, ListOp::Clear(false));
@@ -289,7 +298,7 @@ impl PlayerArchive for PlayerFile<'_> {
 impl UnitArchive for PlayerFile<'_> {
     fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
         use crate::units::{u12a_small, unit_calls};
-        let slot = upgrades::class_slot(ty as usize, 0);
+        let slot = upgrades::SlotAt(ty as usize).query(0);
         if class_fits(slot.details, complex) {
             let off = (-10000i32 as u32) as f32 + 0.5;
             let unit = crate::units::uc_create::create_at_point(

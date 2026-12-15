@@ -438,3 +438,22 @@ fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
     assert!(dereference(group, &mut host));
     reset_ids();
 }
+
+#[test]
+fn closest_world_point_keeps_the_first_equal_distance() {
+    let mut world = crate::World::new();
+    let mut point = |x| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.physical_model.location.m[0][3] = x;
+        unit.physical_model.location.m[1][3] = -3.0;
+        world.units_mut().insert(unit, true).1
+    };
+    let (a, b) = (point(3.0), point(5.0));
+    let mut route = EeUnitsPatrolGroup::default();
+    assert_eq!(route.closest(world.units(), [4, -3]), 0);
+    route.points.extend([a, b]);
+    assert_eq!(route.closest(world.units(), [4, -3]), a);
+    assert_eq!(route.closest(world.units(), [6, -3]), b);
+    route.points.reverse();
+    assert_eq!(route.closest(world.units(), [4, -3]), b);
+}

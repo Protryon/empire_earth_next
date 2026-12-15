@@ -61,15 +61,12 @@ impl UcRestRust for Mock {
     fn elevation_launcher(&mut self, _: u32) -> bool {
         self.rest.applies
     }
-    fn launcher_category(&mut self, unit: u64) -> u32 {
+    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
         self.rest.launcher_reads.push(unit);
-        7
+        (7, 6.)
     }
     fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
         (attacker, target) == (7, 11)
-    }
-    fn launch_height(&mut self, _: u64) -> f32 {
-        6.
     }
     fn elevation_value(&mut self, row: i64) -> f32 {
         self.rest.elevation_rows.push(row);
@@ -443,8 +440,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
-    let upgrade = new_upgrade(Some(crate::ids::ClassId::new(0)));
+    let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
+    let upgrade = new_upgrade(handles[0]);
     let mut h = Mock::default();
     crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.total_cost = 79).unwrap();
     upgrade_init(&mut h, upgrade);

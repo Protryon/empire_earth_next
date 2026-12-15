@@ -178,7 +178,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
     }
     fn queue_load(&mut self) {
         let cx = crate::units::rec::complex_handle(self.unit);
-        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
+        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &mut Vec::new());
         crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
     }
     fn wait_for_cost(&mut self) {

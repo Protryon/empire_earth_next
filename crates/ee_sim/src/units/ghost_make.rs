@@ -21,7 +21,10 @@ const ANIMATION_CORNER: i64 = 0xb;
 
 fn new_ghost<H: GhostHost + ?Sized>(h: &mut H, class: Class, player: u64, no_media: bool, rotation: f32) -> u64 {
     let g = h.create(class, player, no_media);
-    h.edit(g, |o| o.yaw(if class.fixed { 0. } else { rotation }));
+    h.edit(g, |o| {
+        o.fields.mNoMedia = no_media;
+        o.yaw(if class.fixed { 0. } else { rotation });
+    });
     g
 }
 

@@ -208,6 +208,15 @@ pub struct StepInputs {
 }
 
 impl StepInputs {
+    /// Class dispatch can specify an override. Resolve that exact class in the
+    /// same world as the unit and leave the unit's own class untouched.
+    pub(super) fn for_class(world: &crate::World, class: u64, unit: u64) -> Option<(Kind, Self)> {
+        let model = world.unit_classes().by_handle(class)?.links.mPhysicsModel.raw();
+        let kind = Kind::from_index(model_kind_of_raw(model)?)?;
+        let input = crate::units::rec::unit_in(world, unit).map(Self::from_unit).unwrap_or_default();
+        Some((kind, input))
+    }
+
     pub(super) fn from_unit(u: &crate::world::Unit) -> Self {
         let cx = &u.complex;
         let action = cx.mCurrentPhysicsAction;
@@ -1793,23 +1802,6 @@ fn with_game_host<R>(f: impl FnOnce(&mut dyn PmHost) -> R) -> R {
     f(&mut host)
 }
 
-/// `EEPhysicsModel::Step(unit)` of the kind's model, then (TEST ONLY) its PMST note while the capture runs.
-#[cfg(not(test))]
-pub fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
-    let obj = obj as u64;
-    let Some(k) = Kind::from_index(kind) else { return };
-    let action = with_game_host(|h| {
-        let unit = h.view(obj);
-        let (t, input) = crate::units::pm_host::tick_snapshot(Some(obj));
-        let mut ctx = Ctx { h, t };
-        step_action(&mut ctx, k, unit, input);
-        input.action
-    });
-    if crate::app::capture_record::active() {
-        crate::units::pm_host::note_step(kind, obj, action as u32);
-    }
-}
-
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
@@ -1869,9 +1861,13 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
 pub fn step_of_class(class: u64, unit: u64) {
-    let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
-    let Some(kind) = model_kind_of_raw(model) else {
-        return;
-    };
-    ee_units_pm_step(kind, unit as usize as *mut std::ffi::c_void)
+    let (t, step) = crate::units::pm_host::tick_snapshot(Some((class, unit)));
+    let Some((kind, input)) = step else { return };
+    with_game_host(|h| {
+        let u = h.view(unit);
+        step_action(&mut Ctx { h, t }, kind, u, input);
+    });
+    if crate::app::capture_record::active() {
+        crate::units::pm_host::note_step(kind as i32, unit, input.action);
+    }
 }

@@ -232,12 +232,7 @@ impl UuHost for Game {
         crate::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as i32 as u32)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
-        read(|t| {
-            let w = WorldView::global(t);
-            w.and_then(|w| w.player(index as usize))
-                .map(|p| crate::units::player_units::player_unit_handles(p, false))
-                .unwrap_or_default()
-        })
+        crate::units::player_units::Roster::Slot(index as usize).handles(false)
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
         read(|t| {

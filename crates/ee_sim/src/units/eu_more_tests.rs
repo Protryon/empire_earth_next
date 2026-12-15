@@ -219,7 +219,7 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let (id, u) = h.add();
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
-    construct(&mut h, u, false);
+    construct(&mut h, id, false);
     h.log.clear();
     clear(&mut h, u);
     assert!(!h.unit(u).rts.mIsValid);
@@ -234,8 +234,8 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     let cx = &mut h.world.units_mut().get_mut(id).unwrap().complex;
     cx.mDisabledReason = 4;
     cx.mFlightTime = 12;
-    construct(&mut h, u, false);
-    construct(&mut h, u, true);
+    construct(&mut h, id, false);
+    construct(&mut h, id, true);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
@@ -243,7 +243,10 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     UnitEdit::Tile(10, 20).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).complex.mFlightTime, 0);
     assert_eq!(h.unit(u).rts.mTile, None);
-    destroy(&mut h, u);
+    h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
+    destroy(&mut h, id);
+    assert!(h.world.units().get(id).is_none());
+    destroy(&mut h, id);
     assert_eq!(h.log, [RtsReset(EE_OBJECT_UNIT), RtsReset(EE_OBJECT_COMPLEX_UNIT), ComplexReset, Free(EE_OBJECT_UNIT)]);
 }
 #[test]

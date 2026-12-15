@@ -7,6 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::BehaviorId;
 use crate::units::cu_body::*;
 use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
@@ -30,8 +31,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnit
 
 // Init's
 
-/// The four maxima used to scale the replacement unit. Snapshot one
-/// upgrade at a time, before invoking the camouflage checks.
+/// The four maxima used to scale the replacement unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UpgradeLimits {
     pub hit_points: i32,
@@ -48,7 +48,7 @@ pub enum CopyStep {
     State { same_size: bool },
     Height,
     Angles { turrets: usize },
-    Scaled(EeUnitsComplexCopyIn),
+    Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
     Movement,
     BuildQueue,
     Production,
@@ -56,13 +56,56 @@ pub enum CopyStep {
 }
 
 impl CopyStep {
-    pub fn apply(self, dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields) {
+    pub(super) fn apply_in(self, world: &mut crate::World, handles: [u64; 2]) {
+        let limits = self.limits(|handle| {
+            world
+                .upgrade(handle)
+                .map(|u| UpgradeLimits {
+                    hit_points: u.fields.mMaxHitPoints,
+                    power: u.fields.mPower,
+                    flight_time: u.fields.mFlightTime,
+                    reload_time: u.fields.mReloadTime,
+                })
+                .unwrap_or_default()
+        });
+        if let Some((dst, src)) = world.units_mut().get2_by_handle_mut(handles) {
+            self.apply(&mut dst.complex, &src.complex, limits);
+        }
+    }
+
+    fn limits(self, get: impl Fn(u64) -> UpgradeLimits) -> [UpgradeLimits; 2] {
+        match self {
+            Self::Scaled { src_upgrade, dst_upgrade, .. } => [get(src_upgrade), get(dst_upgrade)],
+            _ => Default::default(),
+        }
+    }
+
+    fn apply(
+        self,
+        dst: &mut EeUnitsComplexUnitFields,
+        src: &EeUnitsComplexUnitFields,
+        [source, target]: [UpgradeLimits; 2],
+    ) {
         match self {
             Self::ProjectileStart => dst.mProjectileStart = src.mProjectileStart,
             Self::State { same_size } => copy_state(dst, src, same_size),
             Self::Height => dst.mHeight = src.mHeight,
             Self::Angles { turrets } => copy_part_angles(dst, src, turrets),
-            Self::Scaled(input) => crate::units::unit_bulk::copy_first(dst, src, &input),
+            Self::Scaled { copy_cloakable, .. } => crate::units::unit_bulk::copy_first(
+                dst,
+                src,
+                &EeUnitsComplexCopyIn {
+                    other_max_hit_points: source.hit_points,
+                    max_hit_points: target.hit_points,
+                    other_power: source.power,
+                    power: target.power,
+                    other_flight_time: source.flight_time,
+                    flight_time: target.flight_time,
+                    other_reload_time: source.reload_time,
+                    reload_time: target.reload_time,
+                    copy_cloakable,
+                },
+            ),
             Self::Movement => {
                 dst.mLastMapPosition = src.mLastMapPosition;
                 dst.mU0DC = src.mU0DC;
@@ -149,10 +192,9 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 
 /// `kGoalUnloadTransport`
 const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-/// the behaviour table's harass, cautious and default entries
-const BEHAVIOR_HARASS: i64 = 3;
-const BEHAVIOR_CAUTIOUS: i64 = 4;
-const BEHAVIOR_DEFAULT: i64 = 5;
+const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
+const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
+const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
 /// `kActionIdle`, `kActionWaitForOpenPosition`, `kActionGatherResource`, `kActionMoveToWaitingArea`,
 /// `kActionPrepareToMove`
 const ACTION_IDLE: i64 = 5000;
@@ -197,12 +239,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::CopyTransform(other));
     }
     s.h.copy_step(pair, CopyStep::State { same_size });
-    if (s.h.read_record(s.unit, Query::IsHuman) != 0)
-        && (s.h.behavior_is(s.unit, BEHAVIOR_HARASS) || s.h.behavior_is(s.unit, BEHAVIOR_CAUTIOUS))
-    {
-        s.h.set_behavior(s.unit, 0);
-    }
-    default_behavior(s);
+    s.h.write_record(unit, Change::RestoreBehavior);
     s.h.copy_step(pair, CopyStep::Height);
     let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
     if owner != 0 {
@@ -221,22 +258,10 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let stats = s.h.unit_upgrade(s.unit, unit);
     let other_stats = s.h.unit_upgrade(s.unit, other);
     let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
-    let src = s.h.upgrade_limits(other_stats);
-    let dst = s.h.upgrade_limits(stats);
-    let input = EeUnitsComplexCopyIn {
-        other_max_hit_points: src.hit_points,
-        max_hit_points: dst.hit_points,
-        other_power: src.power,
-        power: dst.power,
-        other_flight_time: src.flight_time,
-        flight_time: dst.flight_time,
-        other_reload_time: src.reload_time,
-        reload_time: dst.reload_time,
-        copy_cloakable: camouflage != 0
-            && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
-            && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0,
-    };
-    s.h.copy_step(pair, CopyStep::Scaled(input));
+    let copy_cloakable = camouflage != 0
+        && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
+        && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
+    s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
     s.h.update_camouflage_command(s.unit);
     s.h.copy_step(pair, CopyStep::Movement);
     transfer_passengers(s.h);
@@ -281,18 +306,28 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.unit_copy_from(s.unit, rts);
 }
 
-/// A unit without a behaviour takes its class's, else the table's default.
-fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
-    if s.h.behavior(s.unit) == 0 {
-        if s.h.read_record(s.unit, Query::HasClass) != 0 {
-            let b = s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64;
-            s.h.set_behavior(s.unit, b);
-        }
-        if s.h.behavior(s.unit) == 0 {
-            let b = s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT);
-            s.h.set_behavior(s.unit, b);
-        }
-    }
+/// Human replacements drop harass and cautious. A missing table row
+/// counts as no behaviour, even when a saved identifier is still present.
+pub(super) fn inherited_behavior(
+    current: Option<BehaviorId>,
+    human: bool,
+    class: Option<BehaviorId>,
+    available: impl Fn(&BehaviorId) -> bool,
+) -> Option<BehaviorId> {
+    current
+        .filter(|id| !human || !matches!(*id, BEHAVIOR_HARASS | BEHAVIOR_CAUTIOUS))
+        .filter(&available)
+        .or_else(|| class.filter(&available))
+        .or_else(|| Some(BEHAVIOR_DEFAULT).filter(available))
+}
+
+/// Reset falls back to the table default only for a classless unit.
+pub(super) fn reset_behavior(
+    has_class: bool,
+    class: Option<BehaviorId>,
+    available: impl Fn(&BehaviorId) -> bool,
+) -> Option<BehaviorId> {
+    (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
@@ -311,13 +346,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
     s.h.update_life(unit, LifeUpdate::ResetRecord(input));
-    let behavior = if has_class {
-        s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64
-    } else {
-        s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT)
-    };
-    s.h.set_behavior(s.unit, behavior);
-    s.h.update_life(unit, LifeUpdate::ResetLinks);
+    s.h.write_record(unit, Change::ResetLinks { has_class });
     s.h.clear_model(s.unit);
     s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
     s.h.edit_unit(
@@ -356,10 +385,7 @@ pub fn init<H: CuHost + ?Sized>(
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.h.read_record(s.unit, FloatField::ClassScale(class));
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(scale));
-    let properties = s.h.initial_properties(unit, class);
-    s.h.update_life(unit, LifeUpdate::Initialize(properties));
+    s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
         let template = s.h.upgrade_area_template(s.unit, player, i as usize);
         if template <= 0 {
@@ -722,14 +748,34 @@ pub(crate) fn pulse_live_colors(unit: u64) {
     }
 }
 
-/// Class fields sampled after setting the model scale. No callbacks occur
-/// between these assignments and the first area-effect lookup.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct InitialProperties {
-    pub cargo_room: i32,
-    pub collision_radius: f32,
-    pub category: u32,
-    pub deletable: bool,
+/// Class properties and model scale are installed in one edit after placement.
+#[derive(Default)]
+pub(super) struct InitialProperties {
+    scale: f32,
+    cargo_room: i32,
+    collision_radius: f32,
+    category: u32,
+    deletable: bool,
+}
+
+impl InitialProperties {
+    pub(super) fn read(class: &crate::world::UnitClass) -> Self {
+        Self {
+            scale: class.fields.mScale,
+            cargo_room: class.fields.mTransportCapacity,
+            collision_radius: class.fields.mInnerCollisionSphere,
+            category: class.fields.mCategory,
+            deletable: class.fields.mIsDeletable,
+        }
+    }
+    pub(super) fn install(self, unit: &mut crate::world::Unit) {
+        unit.physical_model.scale = self.scale;
+        let cx = &mut unit.complex;
+        cx.mCargoRoom = self.cargo_room;
+        cx.mCollisionRadius = self.collision_radius;
+        cx.mIsCitizen = matches!(i64::from(self.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
+        cx.mIsDeletable = self.deletable;
+    }
 }
 
 /// Media records copied under one graphic lock, detached before any unit edits.
@@ -747,10 +793,8 @@ pub enum LifeUpdate {
     ResetCollections,
     ResetMapState,
     ResetRecord(EeUnitsComplexResetIn),
-    ResetLinks,
     ResetAppearance { queues: usize },
     ResetAfterRelease,
-    Initialize(InitialProperties),
     FreeParts,
     LoadParts(GraphicComponents),
     Turrets { count: usize, old_count: usize },
@@ -803,15 +847,8 @@ impl LifeUpdate {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
             Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
-            Self::ResetLinks => reset_links(cx),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
-            Self::Initialize(props) => {
-                cx.mCargoRoom = props.cargo_room;
-                cx.mCollisionRadius = props.collision_radius;
-                cx.mIsCitizen = matches!(i64::from(props.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
-                cx.mIsDeletable = props.deletable;
-            }
             Self::LoadParts(mut parts) => {
                 cx.mTurretAngles = vec![0.; parts.turrets];
                 cx.mNumOrbitals = parts.orbitals.len() as u32;

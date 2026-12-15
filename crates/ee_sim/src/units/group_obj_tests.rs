@@ -3,7 +3,6 @@
 //! requests, the clusters, and the active groups' save and restore.
 
 use super::group_obj::*;
-use crate::formations::units::FormationSource;
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::group::GroupKind;
@@ -26,8 +25,6 @@ struct World {
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
-    formations: BTreeMap<u64, (i64, i32, [f32; 3])>,
-    next_formation: u64,
     paths: BTreeMap<u64, Path>,
     next_path: u64,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
@@ -85,9 +82,28 @@ impl World {
     }
 }
 
-impl GroupHost for World {
-    fn unit(&mut self, unit: u64) -> GroupUnit {
+impl GroupRecords for World {
+    fn class_count(&self) -> u64 {
+        2
+    }
+    fn player_upgrades(&self, _player: u64) -> &[u64] {
+        &[0, 0x900]
+    }
+    fn current_selection(&self) -> Option<(u64, u64)> {
+        (self.current != 0).then_some((self.current, self.selected))
+    }
+    fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
+        self.upgrade_values
+    }
+    fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
+    }
+}
+
+impl GroupHost for World {
+    type Records = Self;
+    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(world, self))
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -110,56 +126,12 @@ impl GroupHost for World {
     fn is_complex(&mut self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
-    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64 {
-        let old = group.map_or(0, formation_of);
-        let next = match source {
-            FormationSource::New(kind) => {
-                if !(0..8).contains(&kind) {
-                    return old;
-                }
-                self.next_formation += 1;
-                let f = 0x9000 + self.next_formation;
-                self.formations.insert(f, (kind as i64, 1, [0.0; 3]));
-                f
-            }
-            FormationSource::Shared(formation) => {
-                if formation != 0 {
-                    self.formations.get_mut(&formation).unwrap().1 += 1;
-                }
-                formation
-            }
-        };
-        if old != 0 {
-            self.formation_dereference(old);
-        }
-        if let Some(g) = group {
-            set_mock_formation(g, next);
-        }
-        next
-    }
-    fn formation_dereference(&mut self, formation: u64) {
-        self.formations.get_mut(&formation).unwrap().1 -= 1;
-    }
-    fn formation_kind(&mut self, formation: u64) -> i64 {
-        self.formations[&formation].0
-    }
-    fn formation_center(&mut self, formation: u64) -> [f32; 3] {
-        self.formations[&formation].2
-    }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        self.formations.get_mut(&formation).unwrap().2 = center;
+        crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
     }
     fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
         self.set_formation_center(formation, center);
-        let c = self.formations[&formation].2;
-        (0..units.len()).map(|i| [c[0] + i as f32, c[1], 0.0]).collect()
-    }
-    fn formation_state(&mut self, formation: u64) -> FormationState {
-        let c = self.formations[&formation].2;
-        FormationState { orientation: [0.5; 16], center: c, heading: 1.5, b5c: false }
-    }
-    fn set_formation_state(&mut self, formation: u64, state: &FormationState) {
-        self.formations.get_mut(&formation).unwrap().2 = state.center;
+        (0..units.len()).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -222,9 +194,6 @@ impl GroupHost for World {
     }
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
-    }
-    fn current_selection(&mut self) -> Option<(u64, u64)> {
-        (self.current != 0).then_some((self.current, self.selected))
     }
     fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
         self.slot_reads += 1;
@@ -307,7 +276,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_eq!(formation_of(g as usize as u64), 0x9001);
+        assert_ne!(formation_of(g as u64), 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
@@ -338,7 +307,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         assert_eq!(w.refs(b), 0);
         dereference(&mut w, g);
     }
-    assert_eq!(w.formations[&0x9001].1, 0, "the formation released with the group");
+    assert!(w.inspect(|world, _| world.formations.is_empty()), "the formation released with the group");
 }
 
 #[test]
@@ -462,7 +431,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        assert_eq!(load(&mut w, l, &mut f), 0);
+        assert_eq!(load(l, &mut f), 0);
         assert_eq!(units(l), vec![11, 12], "ids until RepairPointers");
         assert_eq!(saved_group_of(l as usize as u64) as usize, 1);
         repair_pointers(&mut w, l);
@@ -475,7 +444,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         save(&mut w, e, &mut f2);
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        load(&mut w, e2, &mut f2);
+        load(e2, &mut f2);
         repair_pointers(&mut w, e2);
         assert_eq!(saved_group_of(e2 as usize as u64), 0);
         for x in [g, l, e, e2, hot, hot2] {
@@ -575,6 +544,11 @@ fn path_requests_wait_follow_and_cancel() {
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
+        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+            f.mHeading = 1.5;
+            f.mB5C = false;
+            f.mOrientation = [[0.5; 4]; 4];
+        });
         set_goal_raw(g as usize as u64, 0x77);
         assert!(request_paths(&mut w, g, &units(g)));
         assert_eq!(w.log[0], "request 80 (2, 2) (9, 3)");
@@ -623,6 +597,11 @@ fn active_groups_save_load_and_restore() {
             f.mIsQueued = true;
         });
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
+        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+            f.mHeading = 1.5;
+            f.mB5C = false;
+            f.mOrientation = [[0.5; 4]; 4];
+        });
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
         w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
@@ -698,7 +677,7 @@ fn the_players_groups_finish_release_and_validate() {
         assert_eq!(w.slot_reads, 2);
     }
     assert_eq!(w.refs(a), 0);
-    assert!(w.formations.values().all(|f| f.1 == 0), "every group released its formation");
+    assert!(w.inspect(|world, _| world.formations.is_empty()), "every group released its formation");
 }
 
 impl crate::units::selection::SelectionHost for World {
@@ -795,15 +774,6 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
 }
 
 impl crate::units::selection::UpgradesHost for World {
-    fn class_count(&mut self) -> u64 {
-        1
-    }
-    fn upgrade(&mut self, _player: u64, _class: u64) -> u64 {
-        0x900
-    }
-    fn upgrade_values(&mut self, _upgrade: u64) -> (i32, i32, i32, i64) {
-        self.upgrade_values
-    }
     fn init_upgrade(&mut self, _upgrade: u64) {
         self.upgrade_values = (20, 30, 0, 7);
     }
@@ -932,21 +902,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn clear_statistics(&mut self, _player: u64) {
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-    }
-    fn copy_statistics_name(&mut self, _player: u64) {
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-    }
-    fn store_player_table(&mut self, _player: u64) {
-        self.log.push("body store_table 0x0 0 0".to_owned());
-    }
     fn unit_class_count(&mut self) -> usize {
         self.log.push("body class_count 0x0 0 0".to_owned());
         self.answer("class_count") as usize
-    }
-    fn upgrades_resize(&mut self, _player: u64, size: usize) {
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn create_upgrade(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body upgrade_new 0x0 {} 0", index));
@@ -969,12 +927,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn tech_null(&mut self, _player: u64) {
         self.log.push("body tech_null 0x0 0 0".to_owned());
     }
-    fn initialize_air_traffic(&mut self, _player: u64) {
+    fn reset_controls(&mut self, _player: u64) {
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
             let control = self.answer("atc_new") as u64;
             self.log.push(format!("body atc_set {:#x} {} 0", control, index));
         }
+        let starting_citizens = self.world_long(crate::units::player_body::WORLD_STARTING_CITIZENS);
+        let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
+        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
+        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn atc_delete(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body atc_delete 0x0 {} 0", index));
@@ -987,9 +949,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn world_long(&mut self, row: u32) -> i32 {
         self.log.push(format!("body world_long 0x0 {} 0", row));
         self.answer("world_long") as i32
-    }
-    fn healed_clear(&mut self, _player: u64) {
-        self.log.push("body healed_clear 0x0 0 0".to_owned());
     }
     fn graphic_effect(&mut self, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
@@ -1241,12 +1200,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn reset_record(&mut self, _: u64) {
         self.log.push("record".to_string());
+        self.log.push("body stats_clear 0x0 0 0".to_owned());
+        self.log.push("body stats_name 0x0 0 0".to_owned());
+        self.log.push("body store_table 0x0 0 0".to_owned());
+        let size = self.unit_class_count();
+        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
     }
     fn reset_trade_and_buildings(&mut self, _: u64) {
         self.log.push("record trade and buildings".to_string());
-    }
-    fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
-        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
     }
     fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {

@@ -44,6 +44,14 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 
 pub struct Network;
 impl MsgHost for Network {
+    type Server = P;
+    fn loading_server(&mut self) -> P {
+        super::globals::get!(gCommunications) as P
+    }
+    fn with_replies<R>(&mut self, server: P, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+        super::session_objs::with_replies(server, edit)
+    }
+
     fn executing_selection(&mut self) -> bool {
         let comms = super::net::global();
         let object = super::globals::get!(gCommunications) as P;

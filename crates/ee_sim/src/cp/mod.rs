@@ -80,17 +80,6 @@ pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
     crate::units::rec::with_read(f)
 }
 
-/// Towns and herds share the two runtime transition flags. Fetch the
-/// runtime record once, before changing patrol or herd membership.
-#[cfg(not(test))]
-fn transition_flags() -> i64 {
-    cp_world_read(|token| {
-        let Some(runtime) = crate::world::WorldView::global(token) else { return 0 };
-        let fields = runtime.fields().get();
-        i64::from(fields.mLoadingSavedGame) | (i64::from(fields.mClearing) << 1)
-    })
-}
-
 /// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 #[track_caller]

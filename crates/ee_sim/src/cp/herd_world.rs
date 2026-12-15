@@ -169,6 +169,7 @@ pub mod game {
 
     pub(crate) struct Game {
         pub(crate) herd: u64,
+        pub(crate) transition: (bool, bool),
     }
 
     fn bounds(area: u64) -> EeHerdRect {
@@ -306,8 +307,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn hull_distance(&mut self, a: u64, b: u64) -> f32 {
-            objects::with_two_areas(a, b, |aa, _, bb, _| crate::astar::area_ops::hull_distance_squared(aa, bb))
-                .unwrap_or(0.)
+            crate::astar::area_continent::hull_distance_squared(a, b)
         }
         fn tiles(&mut self) -> Vec<EeHerdPoint> {
             crate::astar::cm_io::area_tile_points(self.herd)
@@ -415,8 +415,7 @@ pub mod game {
             [x, y]
         }
         fn flags(&mut self) -> (bool, bool) {
-            let flags = crate::cp::transition_flags();
-            (flags & 1 != 0, flags & 2 != 0)
+            self.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64) -> bool {
             let goal = crate::units::goal_calls::attack(true, u, target, false);

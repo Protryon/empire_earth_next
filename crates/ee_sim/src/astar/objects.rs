@@ -41,6 +41,7 @@ pub struct EeAStarAreaObj {
 
 /// `EEAIContinent`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarContinentObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarContinentRecord,
@@ -48,6 +49,7 @@ pub struct EeAStarContinentObj {
 
 /// `EEAIPathArea`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarPathAreaObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarPathAreaRecord,
@@ -55,6 +57,7 @@ pub struct EeAStarPathAreaObj {
 
 /// `EEAIForest`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarForestObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarForestRecord,
@@ -62,6 +65,7 @@ pub struct EeAStarForestObj {
 
 /// `EEAIHill`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarHillObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarHillRecord,
@@ -69,6 +73,7 @@ pub struct EeAStarHillObj {
 
 /// `EEAIChokePoint`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarChokeObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarChokeRecord,
@@ -76,6 +81,7 @@ pub struct EeAStarChokeObj {
 
 /// `EEAIRectangleArea`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarRectObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarRectRecord,
@@ -83,12 +89,14 @@ pub struct EeAStarRectObj {
 
 /// `EEAIPathSector`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarSectorObj {
     pub rec: EeAStarSectorRecord,
 }
 
 /// `EEAIPathSubSector`: the record, then `mTiles`.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
     pub tiles: EeSparseArray,
@@ -109,7 +117,7 @@ pub const LAYOUT: EeAStarCmLayout = EeAStarCmLayout {
     sub_tiles: offset_of!(EeAStarSubSectorObj, tiles),
 };
 
-enum AreaPayload {
+pub(super) enum AreaPayload {
     Continent(Box<EeAStarContinentObj>),
     PathArea(Box<EeAStarPathAreaObj>),
     Forest(Box<EeAStarForestObj>),
@@ -121,6 +129,20 @@ enum AreaPayload {
 }
 
 impl AreaPayload {
+    fn new(table: EeAStarCmTable) -> Self {
+        use EeAStarCmTable as T;
+        match table {
+            T::Continents => AreaPayload::Continent(Box::default()),
+            T::PathAreas => AreaPayload::PathArea(Box::default()),
+            T::Forests => AreaPayload::Forest(Box::default()),
+            T::Hills => AreaPayload::Hill(Box::default()),
+            T::ChokePoints => AreaPayload::Choke(Box::default()),
+            T::RectangleAreas => AreaPayload::Rect(Box::default()),
+            T::PathSectors => AreaPayload::Sector(Box::default()),
+            T::PathSubSectors => AreaPayload::SubSector(Box::default()),
+        }
+    }
+
     fn kind(&self) -> EeAStarCmTable {
         match self {
             Self::Continent(_) => EeAStarCmTable::Continents,
@@ -147,7 +169,7 @@ impl AreaPayload {
         }
     }
 
-    fn area_base(&self) -> Option<&EeAStarAreaObj> {
+    pub(super) fn area_base(&self) -> Option<&EeAStarAreaObj> {
         match self {
             Self::Continent(b) => Some(&b.base),
             Self::PathArea(b) => Some(&b.base),
@@ -159,7 +181,7 @@ impl AreaPayload {
         }
     }
 
-    fn area_base_mut(&mut self) -> Option<&mut EeAStarAreaObj> {
+    pub(super) fn area_base_mut(&mut self) -> Option<&mut EeAStarAreaObj> {
         match self {
             Self::Continent(b) => Some(&mut b.base),
             Self::PathArea(b) => Some(&mut b.base),
@@ -187,38 +209,10 @@ impl std::fmt::Debug for Area {
 impl Area {
     /// Allocates a new area object of table `table`'s kind.
     pub fn new(table: EeAStarCmTable) -> Self {
-        use EeAStarCmTable as T;
-        let mut payload = match table {
-            T::Continents => AreaPayload::Continent(Box::new(EeAStarContinentObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarContinentRecord::new(),
-            })),
-            T::PathAreas => AreaPayload::PathArea(Box::new(EeAStarPathAreaObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarPathAreaRecord::new(),
-            })),
-            T::Forests => AreaPayload::Forest(Box::new(EeAStarForestObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarForestRecord::default(),
-            })),
-            T::Hills => AreaPayload::Hill(Box::new(EeAStarHillObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarHillRecord::default(),
-            })),
-            T::ChokePoints => AreaPayload::Choke(Box::new(EeAStarChokeObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarChokeRecord::new(),
-            })),
-            T::RectangleAreas => AreaPayload::Rect(Box::new(EeAStarRectObj {
-                base: EeAStarAreaObj::default(),
-                rec: EeAStarRectRecord::default(),
-            })),
-            T::PathSectors => AreaPayload::Sector(Box::new(EeAStarSectorObj { rec: EeAStarSectorRecord::new() })),
-            T::PathSubSectors => AreaPayload::SubSector(Box::new(EeAStarSubSectorObj {
-                rec: EeAStarSubSectorRecord::new(),
-                tiles: EeSparseArray::default(),
-            })),
-        };
+        Self::from_payload(AreaPayload::new(table))
+    }
+
+    fn from_payload(mut payload: AreaPayload) -> Self {
         let handle = payload.expose_mut_addr() as u64;
         Self { payload, handle }
     }
@@ -322,7 +316,10 @@ impl AreaTable {
 
     /// Allocates a new area of table `table`'s kind, returning its generational [`AreaId`] and handle.
     pub fn alloc(&mut self, table: EeAStarCmTable) -> (AreaId, u64) {
-        let area = Area::new(table);
+        self.insert(Area::new(table))
+    }
+
+    fn insert(&mut self, area: Area) -> (AreaId, u64) {
         let handle = area.as_handle();
         let id = self.arena.insert(area);
         self.by_handle.insert(handle, id);
@@ -379,6 +376,15 @@ impl AreaTable {
     #[inline]
     pub fn get(&self, id: AreaId) -> Option<&Area> {
         self.arena.get(id)
+    }
+
+    pub(super) fn payload(&self, handle: u64) -> Option<&AreaPayload> {
+        Some(&self.get(self.id_of(handle)?)?.payload)
+    }
+
+    pub(super) fn payload_mut(&mut self, handle: u64) -> Option<&mut AreaPayload> {
+        let id = self.id_of(handle)?;
+        Some(&mut self.arena.get_mut(id)?.payload)
     }
 
     pub(crate) fn path_area_mut(&mut self, id: AreaId) -> Option<&mut EeAStarPathAreaObj> {
@@ -515,9 +521,29 @@ const _: fn() = || {
     assert_send::<EeAStarSubSectorObj>();
 };
 
-/// Allocates a new area object of table `t`'s kind in [`World::areas`](crate::world::World::areas); returns its transitional handle.
+/// Publish the completed fill together with its parent link. Geometry,
+/// captures and sorting use the owned payload before the store is borrowed.
+pub(super) fn publish(payload: AreaPayload) -> u64 {
+    let parent = match &payload {
+        AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
+        _ => None,
+    };
+    crate::world::game_hooks::with_world_mut(|world| {
+        let store = world.areas_mut();
+        let (_, handle) = store.insert(Area::from_payload(payload));
+        if let Some((sector, id)) = parent {
+            if let Some(record) = store.sector_mut(sector) {
+                record.insert_sub(id, handle);
+            }
+        }
+        handle
+    })
+}
+
+/// Publish a fixture with the same defaults as a region load.
+#[cfg(test)]
 pub fn new_object(t: EeAStarCmTable) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.areas_mut().alloc(t).1)
+    publish(AreaPayload::new(t))
 }
 
 /// Releases a fixture object. Production teardown frees complete CM tables.
@@ -538,6 +564,20 @@ enum AreaMut<'a> {
 }
 
 impl<'a> AreaMut<'a> {
+    fn resolve(world: &'a mut crate::World, handle: u64) -> Option<Self> {
+        // Town and CM objects are boxed separately. Select the owner before
+        // borrowing its table mutably, then validate the arena generation.
+        if world.towns().contains(handle) {
+            return Some(AreaMut::Town(world.towns_mut().get_mut(handle)?));
+        }
+        let store = world.areas_mut();
+        if let Some(id) = store.id_of(handle) {
+            return Some(AreaMut::Cm(&mut store.arena.get_mut(id)?.payload));
+        }
+        let id = *store.herd_by_handle.get(&handle)?;
+        Some(AreaMut::Herd(store.herds.get_mut(id)?))
+    }
+
     fn base(self) -> Option<&'a mut EeAStarAreaObj> {
         match self {
             AreaMut::Cm(payload) => payload.area_base_mut(),
@@ -545,6 +585,15 @@ impl<'a> AreaMut<'a> {
             AreaMut::Town(town) => Some(&mut town.area),
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Option<u32>) -> Option<u32> {
+    let area = &mut AreaMut::resolve(world, handle)?.base()?.area;
+    if let Some(serial) = saved {
+        area.serial = serial;
+    }
+    Some(area.serial)
 }
 
 /// Read any shared inputs before borrowing the selected area mutably.
@@ -558,14 +607,8 @@ fn with_area_object<R, T>(
     }
     crate::world::game_hooks::with_world_mut(|world| {
         let inputs = inputs(world);
-        let store = world.areas_mut();
-        if let Some(id) = store.id_of(handle) {
-            return f(AreaMut::Cm(&mut store.arena.get_mut(id)?.payload), inputs);
-        }
-        if let Some(&id) = store.herd_by_handle.get(&handle) {
-            return f(AreaMut::Herd(store.herds.get_mut(id)?), inputs);
-        }
-        f(AreaMut::Town(world.towns_mut().get_mut(handle)?), inputs)
+        let selected = AreaMut::resolve(world, handle)?;
+        f(selected, inputs)
     })
 }
 
@@ -623,18 +666,6 @@ pub(super) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle
         return Some(&store.herds.get(id)?.area);
     }
     towns.get(handle).map(|o| &o.area)
-}
-
-pub(crate) fn with_two_areas<R>(
-    a: u64,
-    b: u64,
-    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray, &EeAStarAreaRecord, &EeSparseArray) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let oa = area_ref_in(w.areas(), w.towns(), a)?;
-        let ob = area_ref_in(w.areas(), w.towns(), b)?;
-        Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
-    })
 }
 
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
@@ -696,32 +727,124 @@ pub(crate) fn with_sub<R>(
     })
 }
 
-/// Allocates a new CP herd in [`World::areas`](crate::world::World::areas); returns its transitional handle.
+/// Player areas may call the simulation while changing their membership.
+/// Read the initial fields and transition flags together, then merge only
+/// the changed fields back into the original generation.
+pub(crate) trait PlayerArea: Clone + Default {
+    type Init;
+    type Object;
+    fn allocate(world: &mut crate::World, init: Self::Init) -> u64;
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)>;
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self);
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>>;
+}
+
+impl PlayerArea for EeTownFields {
+    type Init = u64;
+    type Object = EeCpTownObj;
+
+    fn allocate(world: &mut crate::World, player: u64) -> u64 {
+        let towns = world.towns_mut();
+        let (id, handle) = towns.alloc_town(player);
+        towns.towns.get_mut(id).unwrap().area.area.area_type = 5; // kAIAreaTown
+        handle
+    }
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
+        let towns = world.towns();
+        let id = *towns.town_by_handle.get(&handle)?;
+        Some((id, &towns.towns.get(id)?.town))
+    }
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
+        if let Some(obj) = world.towns_mut().towns.get_mut(id) {
+            obj.town.merge_changed(before, after);
+        }
+    }
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>> {
+        world.towns_mut().remove_town(handle)
+    }
+}
+
+impl PlayerArea for EeHerdFields {
+    type Init = i32;
+    type Object = EeCpHerdObj;
+
+    fn allocate(world: &mut crate::World, area_type: i32) -> u64 {
+        world.areas_mut().alloc_herd(area_type).1
+    }
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
+        let store = world.areas();
+        let id = *store.herd_by_handle.get(&handle)?;
+        Some((id, &store.herds.get(id)?.herd))
+    }
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
+        if let Some(obj) = world.areas_mut().herds.get_mut(id) {
+            obj.herd.merge_changed(before, after);
+        }
+    }
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>> {
+        world.areas_mut().remove_herd(handle)
+    }
+}
+
+pub(crate) enum AreaEdit<F: PlayerArea> {
+    Create(F::Init),
+    Update(u64),
+    Delete(u64),
+}
+
+impl<F: PlayerArea> AreaEdit<F> {
+    pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, (bool, bool)) -> R) -> R {
+        let deleting = matches!(self, Self::Delete(_));
+        let read = |world: &crate::World, h: u64| {
+            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
+            let flags = crate::world::WorldView::from_world(world).map_or((false, false), |view| {
+                let fields = view.fields().get();
+                (fields.mLoadingSavedGame, fields.mClearing)
+            });
+            (h, before, flags)
+        };
+        let (handle, before, flags) = match self {
+            Self::Create(init) => crate::world::game_hooks::with_world_mut(|world| {
+                let handle = F::allocate(world, init);
+                read(world, handle)
+            }),
+            Self::Update(h) | Self::Delete(h) => crate::world::game_hooks::with_world(|world| read(world, h)),
+        };
+        let Some((id, before)) = before else { return body(handle, &mut F::default(), flags) };
+        // The live record remains readable throughout the callback. A nested
+        // deletion may immediately recycle both its slot and heap address.
+        let mut fields = before.clone();
+        let result = body(handle, &mut fields, flags);
+        let removed = crate::world::game_hooks::with_world_mut(|world| {
+            if deleting {
+                if F::lookup(world, handle)?.0 == id {
+                    return F::remove(world, handle);
+                }
+            } else {
+                F::merge(world, id, &before, fields);
+            }
+            None
+        });
+        drop(removed);
+        result
+    }
+}
+
+#[cfg(test)]
 pub fn new_herd(area_type: i32) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.areas_mut().alloc_herd(area_type).1)
+    AreaEdit::<EeHerdFields>::Create(area_type).run(|h, _, _| h)
 }
-
-/// Removes a CP herd from [`World::areas`](crate::world::World::areas) and frees its area hull and tile set.
+#[cfg(test)]
 pub fn delete_herd_storage(h: u64) {
-    if h == 0 {
-        return;
-    }
-    let removed = crate::world::game_hooks::with_world_mut(|w| w.areas_mut().remove_herd(h));
-    drop(removed);
+    AreaEdit::<EeHerdFields>::Delete(h).run(|_, _, _| ());
 }
-
-/// Allocates a new CP town in [`World::towns`](crate::world::World::towns); returns its transitional handle.
+#[cfg(test)]
 pub fn new_town_storage(player: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.towns_mut().alloc_town(player).1)
+    AreaEdit::<EeTownFields>::Create(player).run(|h, _, _| h)
 }
-
-/// Removes a CP town from [`World::towns`](crate::world::World::towns) and frees its area hull and tile set.
+#[cfg(test)]
 pub fn delete_town_storage(h: u64) {
-    if h == 0 {
-        return;
-    }
-    let removed = crate::world::game_hooks::with_world_mut(|w| w.towns_mut().remove_town(h));
-    drop(removed);
+    AreaEdit::<EeTownFields>::Delete(h).run(|_, _, _| ());
 }
 
 /// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (null for 0 or a
@@ -740,19 +863,6 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
         let fields = store.herd_fields(handle)?;
         Some(f(fields))
     })
-}
-
-/// Runs `f` mutably on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
-#[cfg(not(test))]
-pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFields) -> R) -> Option<R> {
-    with_area_object(
-        handle,
-        |_| (),
-        |obj, ()| match obj {
-            AreaMut::Herd(herd) => Some(f(&mut herd.herd)),
-            _ => None,
-        },
-    )
 }
 
 /// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
@@ -824,6 +934,28 @@ mod tests {
     }
 
     #[test]
+    fn nested_area_updates_merge_and_a_recycled_slot_rejects_the_outer_edit() {
+        let h = new_town_storage(0);
+        AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+            outer.mTownID = 42;
+            AreaEdit::<EeTownFields>::Update(h).run(|_, inner, _| {
+                inner.mValue = 9;
+            });
+        });
+        assert_eq!(with_town_fields(h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
+        let replacement = AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+            outer.mTownID = 99;
+            delete_town_storage(h);
+            AreaEdit::<EeTownFields>::Create(0).run(|new, t, _| {
+                t.mTownID = 77;
+                new
+            })
+        });
+        assert_eq!(with_town_fields(replacement, |t| t.mTownID), Some(77));
+        delete_town_storage(replacement);
+    }
+
+    #[test]
     fn shared_area_access_rejects_cross_kind_and_released_handles() {
         let town = new_town_storage(0);
         let herd = new_herd(9);
@@ -846,9 +978,12 @@ mod tests {
     #[test]
     fn a_sector_frees_its_sub_sectors() {
         let s = new_object(EeAStarCmTable::PathSectors);
-        let sub = new_object(EeAStarCmTable::PathSubSectors);
+        let mut child = Box::<EeAStarSubSectorObj>::default();
+        child.rec.sector = s;
+        child.rec.id = 3;
+        let sub = publish(AreaPayload::SubSector(child));
         let sub_id = crate::world::game_hooks::with_world(|world| world.areas().id_of(sub)).unwrap();
-        with_sector(s, |sec| sec.lists.insert_sub(3, sub)).expect("sector");
+        assert_eq!(with_sector(s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
         free_object(s);
         assert_eq!(crate::world::game_hooks::with_world(|world| world.areas().handle_of(sub_id)), None);
         assert_eq!(LAYOUT.area_record, 0);

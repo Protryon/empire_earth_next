@@ -32,10 +32,8 @@ pub enum EeFixtureOp {
     Post,
     /// EEACenterCamera on tile (i0, i1)
     CenterCamera,
-    /// the world's lock: i0 0 read, 1 read unlock, 2 write, 3 write unlock -> 0 no lock
-    WorldLock = 21,
     /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, 0 none
-    Physics,
+    Physics = 22,
     /// the communications -> 1 and i0 the CTs processed, i1 the last received, i2 paused, i3 multiplayer, 0 none
     Comms,
     /// the camera -> 1 with a map: f0..f2 its focus, f3, f4 its move's end, f5 its zoom, i0 its mode, i1 the map's
@@ -243,34 +241,17 @@ pub fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// The world's read lock taken for the closure's time (none when the world has no lock: the closure is not run).
-pub fn with_read_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            Call::new(EeFixtureOp::WorldLock).i(&[1]).go();
-        }
-    }
-    if Call::new(EeFixtureOp::WorldLock).i(&[0]).go() == 0 {
-        return None;
-    }
-    let _guard = Guard;
-    Some(f())
+/// Fixtures are inactive before configuration and between worlds.
+fn world_ready() -> bool {
+    CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
 }
 
-/// The world's write lock taken for the closure's time.
-pub fn with_write_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            Call::new(EeFixtureOp::WorldLock).i(&[3]).go();
-        }
-    }
-    if Call::new(EeFixtureOp::WorldLock).i(&[2]).go() == 0 {
-        return None;
-    }
-    let _guard = Guard;
-    Some(f())
+pub(super) fn with_read_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
+    world_ready().then(|| f(&crate::sim_world::WorldScope::read()))
+}
+
+pub(super) fn with_write_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
+    world_ready().then(|| f(&crate::sim_world::WorldScope::write()))
 }
 
 /// The UI's copy lock taken for the closure's time.

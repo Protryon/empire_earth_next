@@ -189,7 +189,6 @@ pub enum GoalOp {
     PathAreaBounds,
     TileScreen,
     CellTaken,
-    MapDimensions,
     ContinentPoint,
     NoticeForeign,
     CanUnloadAt,
@@ -305,10 +304,8 @@ pub enum GoalOp {
     AreaLeft,
     /// `.mRight`
     AreaRight,
-    /// `gWorld.mMap->GetTile(i[0], i[1])`
-    MapTile,
-    /// `gWorld.mMap->IsEdgeTile(i[0], i[1])`
-    EdgeTile,
+    /// The published tile at (x,y), excluding the active map's border.
+    InteriorTile,
     /// tile `b`'s `IsVisibleTo(a->mPlayer)`
     TileVisible,
     /// `a->mUnitClass->mDomains`
@@ -317,14 +314,6 @@ pub enum GoalOp {
     SpaceMap,
     /// `a->mUnitClass->CanMoveOnTerrain(a, i[0])`
     CanMoveOnTerrain,
-    /// `gMapWidth`
-    MapWidth,
-    /// `gMapHeight`
-    MapHeight,
-    /// `gWorld.mMap->mL195614`
-    MapL195614,
-    /// `gWorld.mMap->mL195610`
-    MapL195610,
     /// `a->mUnitClass->mUnitType`
     ClassUnitType,
     /// `gContinentManager.GetContinentAt(a)` (as an `EEAIArea*`)
@@ -1205,9 +1194,12 @@ impl ExploreHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.path_area_id(x, y))
     }
     fn map_dimensions(&mut self) -> [i32; 4] {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(GoalOp::MapDimensions, 0, 0, &mut io);
-        [io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32]
+        // The dimensions belong to the continent manager, but the limits
+        // come from the active map, which can differ during editor loads.
+        let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
+        let (span, edge) =
+            crate::units::rec::MapSource::Active(0).read(|m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
+        [width, height, span, edge]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
         let mut io = EeUnitsGoalIo::default();

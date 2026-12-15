@@ -368,14 +368,16 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
-    crate::world::game_hooks::with_world(|w| {
-        w.scripts
-            .by_name
-            .values()
-            .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
-            .and_then(|s| s.actions.get(&id))
-            .map_or(0, |a| action_addr(a))
-    })
+    crate::world::game_hooks::with_world(|w| find_action_in(&w.scripts, script, id))
+}
+
+pub(crate) fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
+    scripts
+        .by_name
+        .values()
+        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
+        .and_then(|s| s.actions.get(&id))
+        .map_or(0, |a| action_addr(a))
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
@@ -427,11 +429,9 @@ pub fn trigger_view(world: &crate::World, action: u64, index: u32) -> Option<(Ee
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
-pub fn delete_all() {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.scripts.by_name.clear();
-        w.scripts.by_action.clear();
-    });
+pub(crate) fn delete_all(scripts: &mut Scripts) {
+    scripts.by_name.clear();
+    scripts.by_action.clear();
 }
 
 /// One script lookup owns its file until close, including on failed opens.
@@ -461,11 +461,6 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
 /// The script's action of an id (0: none).
 pub fn ee_units_script_find(script: u64, id: i32) -> u64 {
     find_action(script, id)
-}
-
-/// Every script freed (the game's end).
-pub fn ee_units_script_delete_all() {
-    delete_all()
 }
 
 #[cfg(test)]
@@ -593,6 +588,22 @@ mod tests {
         assert_eq!(instruction.distance, 120.);
         assert_eq!(instruction.flight_time_ms, 800);
         assert_eq!((instruction.transfer_to_neutral)(8), 25);
+    }
+
+    #[test]
+    fn release_drops_both_script_indexes() {
+        let mut scripts = Scripts::default();
+        let name = b"worker".to_vec();
+        let mut script = Box::new(Script::default());
+        ensure_action(&mut script, ACTION_IDLE);
+        let handle = std::ptr::from_ref(script.as_ref()) as u64;
+        let action = action_addr(&script.actions[&ACTION_IDLE]);
+        scripts.by_action.insert(action, (name.clone(), ACTION_IDLE));
+        scripts.by_name.insert(name, script);
+        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), action);
+        delete_all(&mut scripts);
+        assert_eq!(find_action_in(&scripts, handle, ACTION_IDLE), 0);
+        assert_eq!(action_kind_in(&scripts, action), None);
     }
 
     #[test]

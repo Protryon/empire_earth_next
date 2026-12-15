@@ -14,7 +14,7 @@ use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_units, with_units_mut};
+use crate::units::rec::{with_unit, with_units_mut};
 use crate::units::uc_body::UnitEdit;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -30,11 +30,6 @@ fn with_unit_id_mut<R>(
         let id = units.id_of_handle(unit)?;
         Some(f(units, id))
     })
-}
-
-/// `mReferenceCount` of a unit (arena holder count).
-pub(crate) fn reference_count(unit: u64) -> u32 {
-    with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
@@ -165,19 +160,7 @@ pub(crate) fn human(player: u64) -> i64 {
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    crate::units::host_fwd::with_class(class, |c| {
-        let (air_type, category) = (c.fields.mAirTrafficType, c.fields.mCategory);
-        if air_type == 0
-            || category == kUnitCategoryNavalBuilding as u32
-            || category == kUnitCategorySpaceBuilding as u32
-        {
-            0
-        } else {
-            i64::from(!crate::units::cls_dispatch::is_land_building(category as usize))
-        }
-    })
-    .unwrap_or(0)
+    i64::from(crate::units::host_fwd::with_class(class, crate::units::cls_dispatch::is_aircraft).unwrap_or(false))
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
@@ -270,11 +253,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         );
     }
     fn set_off_map_reason(&mut self, other: u64, reason: i64) {
-        let _ = crate::units::player_lists::with_player_lists_mut(owner(other), |l| {
-            if let Some(info) = l.off_map_find(other) {
-                info.mReason = reason as i32;
-            }
-        });
+        crate::units::player_lists::set_off_map_reason(other, reason as i32);
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))
@@ -556,9 +535,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
-    }
-    fn unit_reference_count(&mut self, _unit: u64, cargo: u64) -> u32 {
-        reference_count(cargo)
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight_here(unit, true);

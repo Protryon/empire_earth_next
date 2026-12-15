@@ -413,6 +413,7 @@ impl UnitLookup for Game {
     }
 }
 
+#[cfg(not(test))]
 fn flush(changes: Vec<RefChange>) {
     for change in changes {
         Game.change(change);
@@ -508,49 +509,64 @@ pub fn active_group(p: u64) -> super::player_objects::SelectedGroupHandle {
     with_player_data(p, |pl, _| pl.objects.mActiveGroup).unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
-/// Runs `f` mutably on player `p`'s owned lists (`None` if `p` has no live lists).
-pub fn with_player_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(p)?.lists.as_deref_mut().map(f))
+/// The owner can be staged during reload. Resolve the unit and the most
+/// recent matching record using the same generation of the player table.
+pub(super) fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
+    let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
+    let player = world.player_handle(id);
+    let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
+    lists.off_map_find(unit)?.mReason = reason;
+    Some(())
 }
 
-/// Runs `f` mutably on player `p`'s lists (`mLists`).
+#[cfg(not(test))]
+pub fn set_off_map_reason(unit: u64, reason: i32) {
+    super::player_native::PlayerEdit::OffMapReason { unit, reason }.apply();
+}
+
+/// One exclusive borrow covers the saved ID walk, arena retains and list
+/// repair. Retaining a unit only increments its holder count. Releases, which
+/// can run game callbacks, belong to the separate remove/clear paths.
+pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()> {
+    let records = &world.player_by_handle(player)?.lists.as_deref()?.off_map;
+    let mut repaired = Vec::with_capacity(records.len());
+    for record in records.iter().rev() {
+        let unit = super::uu_cases::world_unit_in(world, record.mUnit.raw() as u32);
+        if let Some(id) = world.units().id_of_handle(unit) {
+            let mut record = *record;
+            record.mUnit = RtsUnitHandle::from_raw(unit as usize);
+            repaired.push((id, record));
+        }
+    }
+    for &(id, _) in &repaired {
+        world.units_mut().add_holder(id);
+    }
+    let records = &mut world.player_by_handle_mut(player)?.lists.as_deref_mut()?.off_map;
+    records.clear();
+    records.extend(repaired.into_iter().rev().map(|(_, record)| record));
+    Some(())
+}
+
 #[cfg(not(test))]
 pub(crate) fn with_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) -> R) -> R {
-    with_player_lists_mut(p, f).expect("live player for mLists")
+    super::player::with_player_mut(p, |pl| pl.lists.as_deref_mut().map(f)).flatten().expect("live player for mLists")
 }
 
 /// Runs an off-map operation on player `p`'s lists, deferring reference/dereference calls outside the `World` borrow.
+#[cfg(not(test))]
 pub fn player_off_map(p: u64, op: OffMapOp) {
-    let mut resolved = Vec::new();
     if matches!(op, OffMapOp::Repair) {
-        let Some(ids): Option<Vec<u32>> =
-            with_player_lists(p, |l| l.off_map.iter().map(|r| r.mUnit.raw() as u32).collect())
-        else {
-            return;
-        };
-        let mut host = Game;
-        resolved.resize(ids.len(), 0);
-        for i in (0..ids.len()).rev() {
-            let unit = host.unit_by_id(ids[i]);
-            if unit != 0 {
-                host.change(RefChange::Retain(ListReference::Unit(unit)));
-            }
-            resolved[i] = unit;
-        }
+        super::player_native::PlayerEdit::RepairOffMap { player: p }.apply();
+        return;
     }
     let mut host = Vec::new();
-    let _ = with_player_lists_mut(p, |l| match op {
-        OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
-        OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
-        OffMapOp::Clear => l.off_map_clear(&mut host),
-        OffMapOp::Repair => {
-            for i in (0..resolved.len().min(l.off_map.len())).rev() {
-                let unit = resolved[i];
-                l.off_map[i].mUnit = RtsUnitHandle::from_raw(unit as usize);
-                if unit == 0 {
-                    l.off_map.remove(i);
-                }
-            }
+    super::player::with_player_mut(p, |pl| {
+        let Some(l) = pl.lists.as_deref_mut() else { return };
+        match op {
+            OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
+            OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
+            OffMapOp::Clear => l.off_map_clear(&mut host),
+            OffMapOp::Repair => unreachable!(),
         }
     });
     flush(host);

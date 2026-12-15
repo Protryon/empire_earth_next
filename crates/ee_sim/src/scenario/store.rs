@@ -638,9 +638,59 @@ pub fn with_message_mut<R>(id: ScenarioMessageId, f: impl FnOnce(&mut EESMDialog
     with_mut(|s| s.message_mut(id).map(f))
 }
 
+/// Resolve the dialog's class and its current player's portrait together.
+/// Callers can fetch the button's art after releasing the simulation borrow.
+pub fn dialog_portrait(message: Option<ScenarioMessageId>) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+    super::world_views::read_world(|world| {
+        let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+        dialog_portrait_for(world, message, player)
+    })
+}
+
+fn dialog_portrait_for(
+    world: &crate::World,
+    message: Option<ScenarioMessageId>,
+    player: u64,
+) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+    let kind = message.and_then(|id| world.scenario().message(id)).map_or(0, |m| m.mFields.mUnitType as usize);
+    world.unit_classes().handle_at(kind)?;
+    let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
+    let button = world.upgrade(upgrade)?.links.mButton;
+    (!button.is_null()).then_some(button)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_portrait_validates_class_slot_and_live_upgrade_in_its_world() {
+        use crate::ids::{ClassId, PlayerId};
+        use crate::world::unit_class_fields::ButtonHandle;
+        use crate::world::{Player, UnitClass, UnitClassUpgrade};
+        let mut world = crate::World::new();
+        let message = world.scenario_mut().new_message();
+        let class = ClassId::new(2);
+        world.unit_classes_mut().insert(class, UnitClass::new());
+        let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+        let mut player = Box::new(Player::new());
+        let handle = player.as_handle();
+        player.objects.upgrades = vec![upgrade; 3];
+        world.set_player(PlayerId::new(1).unwrap(), player);
+        let portrait =
+            |world: &crate::World| dialog_portrait_for(world, Some(message), handle).map(|button| button.raw());
+        world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = 2;
+        assert_eq!(portrait(&world), None);
+        world.upgrade_mut(upgrade).unwrap().links.mButton = ButtonHandle::from_raw(123);
+        assert_eq!(portrait(&world), Some(123));
+        for invalid in [1, u32::MAX] {
+            world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = invalid;
+            assert_eq!(portrait(&world), None);
+        }
+        world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = 2;
+        world.remove_upgrade(upgrade);
+        assert_eq!(portrait(&world), None);
+    }
 
     #[test]
     fn queued_dialog_is_detached_and_stale_ids_are_ignored() {

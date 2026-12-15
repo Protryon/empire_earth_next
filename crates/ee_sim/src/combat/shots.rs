@@ -24,6 +24,15 @@ const TYPE_ICBM: i32 = 0x2ee;
 const TYPE_BOMB_FOR_SAS: i32 = 0x305;
 const OFF_MAP: i32 = -10000;
 
+/// The draw is made once, before looking up the power's current chance.
+pub(super) struct IgnitionRoll(f32);
+
+impl IgnitionRoll {
+    pub(super) fn succeeds(self, chance: f32) -> bool {
+        self.0 <= chance
+    }
+}
+
 /// One consistent read of the shot's live unit state. Re-read after callbacks
 /// that can change its order, target, contents, model or health.
 #[derive(Clone, Copy, Default)]
@@ -79,7 +88,7 @@ fn hit(shot: &mut Shot, flight: Flight) {
         shot.splash(impact.splash, [x, y, 0.0]);
     } else if impact.death != 0 {
         shot.place_for_death(impact.position, z < impact.tile_height);
-        shot.death_effect();
+        shot.death_effect(impact.death);
     }
     shot.death_sound();
     shot.physics_action(2);
@@ -118,10 +127,8 @@ fn projectile_action(shot: &mut Shot) {
                 shot.sight_here(true);
             }
             if shot.flight().unit_type == TYPE_FLAMING_ARROW && shot.flammable() {
-                let roll = shot.random() * 100.;
-                if roll <= shot.flame_chance() {
-                    shot.cast_fire();
-                }
+                let roll = IgnitionRoll(shot.random() * 100.);
+                shot.try_fire(roll);
             }
             let action = if shot.flight().goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);

@@ -438,8 +438,12 @@ pub mod game {
                 let planet = land_continent_of(&mut Game, complex);
                 rec::with_unit_mut(complex, |u| u.complex.mPlanetID = planet);
             }
-            let node = rec::with_unit(unit, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            unit = rec::tile_node_links(node).0;
+            unit = rec::with_units(|units| {
+                units
+                    .get_by_handle(unit)
+                    .and_then(|u| crate::units::us_fill::tile_link(units, u))
+                    .map_or(0, |link| link.next as u64)
+            });
         }
     }
 }

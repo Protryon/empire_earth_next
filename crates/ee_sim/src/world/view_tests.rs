@@ -387,7 +387,7 @@ fn fold(words: &[u32]) -> u64 {
 fn the_check_digests_the_cpp_list_in_its_order() {
     // an empty world: the counts, the 17 empty slots, no map
     let w0 = Box::<FakeWorld>::default();
-    let d = digest(&WorldView::fixture(&w0));
+    let d = digest(&crate::World::new(), &WorldView::fixture(&w0));
     let mut want = vec![0u32, 0];
     want.extend([0u32; 17]);
     want.push(0);
@@ -395,7 +395,7 @@ fn the_check_digests_the_cpp_list_in_its_order() {
 
     // the fixture, word by word as EEWorldViewCheck.cpp lists them
     let f = fixture();
-    let d = digest(&WorldView::fixture(&f.world));
+    let d = crate::world::game_hooks::with_world(|world| digest(world, &WorldView::fixture(&f.world)));
     let b = |v: f32| v.to_bits();
     let mut w: Vec<u32> = vec![2, 1, 0, 1];
     // the player
@@ -634,4 +634,18 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::global(&read_token()).is_none());
+}
+
+#[test]
+fn player_view_validates_staged_slots_before_install() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.stage_player(slot, 1);
+    assert!(PlayerView::from_slot_in(&world, slot).is_none());
+    let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
+    world.stage_player(slot, addr as usize);
+    assert!(PlayerView::from_world(&world, slot).is_none());
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
+    world.install_player_from_handle(slot, addr);
+    assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
 }

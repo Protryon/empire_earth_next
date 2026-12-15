@@ -118,8 +118,6 @@ pub trait UnitProperties {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn goal_is_build(&mut self, unit: u64) -> bool;
     fn goal_kind(&mut self, unit: u64) -> u8;
-    fn behavior(&mut self, unit: u64) -> u64;
-    fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -130,7 +128,6 @@ pub trait UnitProperties {
     fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn held_sort(&mut self, unit: u64);
     fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
     fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
@@ -212,7 +209,6 @@ pub trait UnitServices {
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
@@ -308,8 +304,6 @@ pub trait UnitActions {
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
@@ -431,31 +425,11 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         if handles[0] == handles[1] || handles.contains(&0) {
             return;
         }
-        crate::units::rec::with_units_mut(|units| {
-            if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
-                step.apply(&mut dst.complex, &src.complex);
-            }
-        });
+        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
-
-    #[cfg(not(test))]
-    fn upgrade_limits(&mut self, handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        crate::world::unit_class_upgrade::with_upgrade(handle, |u| crate::units::cu_life::UpgradeLimits {
-            hit_points: u.fields.mMaxHitPoints,
-            power: u.fields.mPower,
-            flight_time: u.fields.mFlightTime,
-            reload_time: u.fields.mReloadTime,
-        })
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn upgrade_limits(&mut self, _handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        Default::default()
-    }
 
     /// The random draw has completed. Borrow the class and upgrade together,
     /// then release the world before calling the land-building predicate.
@@ -477,27 +451,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(test)]
     fn reset_defaults(&mut self, _unit: u64, _has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
-    fn initial_properties(&mut self, unit: u64, class: u64) -> crate::units::cu_life::InitialProperties {
-        let read = |class: &crate::world::UnitClass| crate::units::cu_life::InitialProperties {
-            cargo_room: class.fields.mTransportCapacity,
-            collision_radius: class.fields.mInnerCollisionSphere,
-            category: class.fields.mCategory,
-            deletable: class.fields.mIsDeletable,
-        };
-        if class == 0 {
-            crate::units::rec::with_unit_class(unit, |_, cls| read(cls))
-        } else {
-            crate::units::rec::with_class_ref(class, read)
-        }
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn initial_properties(&mut self, _unit: u64, _class: u64) -> crate::units::cu_life::InitialProperties {
         Default::default()
     }
 

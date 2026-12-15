@@ -29,6 +29,13 @@ pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world:
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    Detach { player: u64, unit: u64 },
+    ResetRecord { player: u64 },
+    ResetControls { player: u64 },
+    Stance { player: u64, target: usize, stance: u32 },
+    LoadStances { player: u64, enemies: [u32; 17], send_chat: [bool; 17] },
+    OffMapReason { unit: u64, reason: i32 },
+    RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
     DepleteTree { unit: u64 },
     WonderTimer { unit: u64, add: bool },
@@ -48,6 +55,23 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
+            Self::Detach { player, unit } => super::player_kind::detach_in(world, player, unit),
+            Self::ResetRecord { player } => super::players::reset_record(world, player),
+            Self::ResetControls { player } => {
+                super::atc::initialize_player(world, player);
+                let starting =
+                    ee_data::tables::ee_data_world_entry(super::player_body::WORLD_STARTING_CITIZENS).mLongValue;
+                let limit = ee_data::tables::ee_data_world_entry(super::player_body::WORLD_GATHERERS_MAX).mLongValue;
+                let pl = world.player_by_handle_mut(player)?;
+                super::player::reset_fields(&mut pl.fields, starting, limit);
+                pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
+            }
+            Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
+            Self::LoadStances { player, enemies, send_chat } => {
+                super::players::load_stances(world, player, enemies, send_chat)
+            }
+            Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
+            Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
                 let c = &mut super::rec::unit_mut_in(world, unit)?.complex;
                 let value = match target {

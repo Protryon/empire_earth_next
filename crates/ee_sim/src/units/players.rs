@@ -67,9 +67,52 @@ impl Players {
     }
 }
 
-/// Runs `f` over the world's diplomacy tables.
-pub fn with_players<R>(f: impl FnOnce(&mut Players) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_players))
+/// Publish while the same player and its saved record are still owned by
+/// the same World. No call into the selection or sight systems occurs here.
+pub(super) fn set_stance(world: &mut crate::World, player: u64, target: usize, stance: u32) {
+    let p = world.player_by_handle_mut(player).expect("player handle not in World");
+    if let Some(slot) = p.saved.mEnemies.get_mut(target) {
+        *slot = stance;
+    }
+    super::us_fill::publish_player(world, player);
+}
+
+pub(super) fn load_stances(world: &mut crate::World, player: u64, enemies: [u32; 17], send_chat: [bool; 17]) {
+    if let Some(p) = world.player_by_handle_mut(player) {
+        p.saved.mEnemies = enemies;
+        p.saved.mSendChatMessage = send_chat;
+    }
+    super::us_fill::publish_player(world, player);
+}
+
+pub(super) fn reset_record(world: &mut crate::World, player: u64) {
+    if let Some(p) = world.player_by_handle_mut(player) {
+        let id = p.raw_id();
+        super::player_tick::reset(&mut p.saved, id);
+        super::player_objects::clear_statistics(p);
+        p.statistics.mName.assign(&p.names.mName);
+    }
+    super::us_fill::publish_player(world, player);
+    let classes = world.unit_classes().len();
+    if let Some(p) = world.player_by_handle_mut(player) {
+        p.objects.upgrades.resize(classes, 0);
+    }
+}
+
+pub(super) fn hostile_to(records: &BTreeMap<u64, PlayerRecord>, owner: u64, player: u64) -> bool {
+    let Some(me) = records.get(&player) else { return false };
+    records.get(&owner).and_then(|p| p.enemies.get(me.id as usize)).is_some_and(|&value| value != 0)
+}
+
+#[cfg(not(test))]
+pub(super) struct HostileTo(pub u64);
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for HostileTo {
+    type Output = bool;
+    fn read(self, w: &crate::World, owner: u64) -> bool {
+        hostile_to(&w.unit_players.players, owner, self.0)
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +125,30 @@ mod tests {
             *e = u32::from(i as u32 != id);
         }
         r
+    }
+
+    #[test]
+    fn staged_players_publish_stances_without_touching_the_installed_player() {
+        let mut w = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let mut p = Box::new(crate::world::Player::new());
+        p.rts.mPlayerID = 1;
+        w.set_player(slot, p);
+        let live = w.player_handle(slot);
+        let mut staged = Box::new(crate::world::Player::new());
+        staged.rts.mPlayerID = 1;
+        let staged = w.register_unplaced_player(staged);
+        reset_record(&mut w, staged);
+        assert_eq!(w.unit_players.enemy(staged, 1), Some(0));
+        assert_eq!(w.unit_players.enemy(staged, 2), Some(1));
+        load_stances(&mut w, staged, [9; 17], [false; 17]);
+        set_stance(&mut w, staged, 2, 7);
+        set_stance(&mut w, staged, 17, 99);
+        assert_eq!(w.unit_players.enemy(staged, 2), Some(7));
+        assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
+        assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.mEnemies);
+        assert!(!w.player_by_handle(staged).unwrap().saved.mSendChatMessage[2]);
+        assert!(w.unit_players.get(live).is_none());
     }
 
     #[test]

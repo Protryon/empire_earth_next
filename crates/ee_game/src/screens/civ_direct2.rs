@@ -12,47 +12,35 @@ use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::ustring::startup_path;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
-use ee_sim::world::{ClassView, PlayerView, StatsView, WorldRead};
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
 
-fn token() -> WorldRead {
-    // SAFETY: these calls come from hosts that hold the world (the module's threads)
-    crate::gamecpp::records::world_read()
-}
-
-fn player_view(t: &WorldRead, index: i64) -> Option<PlayerView<'_>> {
-    PlayerView::of(t, player_handle(index))
-}
-
 fn player_handle(index: i64) -> u64 {
     crate::gamecpp::records::PlayerRoster::capture().at(index) as u64
 }
 
-/// Take copies of class data before acquiring mutable access to the upgrade.
+/// Each upgrade and its class tables belong to the same world. Resolve
+/// both sides in one edit, including the optional projectile class.
 pub(crate) fn civh_put_range(up: usize, v: f32) {
-    let (class, projectile) = {
-        let t = token();
-        let Some(class) = StatsView::of(&t, up as u64).and_then(|stats| stats.class()) else {
-            return;
-        };
-        let projectile = ClassView::of(&t, class.projectile_class_handle()).map(|p| p.unit_class().fields);
-        (class.unit_class().fields, projectile)
-    };
-    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade| {
-        ee_sim::units::improve::ee_units_upgrade_set_range(&mut upgrade.fields, &class, projectile.as_ref(), v);
+    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(up as u64, |upgrade, (class, projectile)| {
+        if let Some(class) = class {
+            ee_sim::units::improve::ee_units_upgrade_set_range(
+                &mut upgrade.fields,
+                &class.fields,
+                projectile.map(|c| &c.fields),
+                v,
+            );
+        }
     });
 }
 
 pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
-    use ee_sim::world::unit_class_upgrade::{with_upgrade_class, with_upgrade_mut};
-    let Some(class) = with_upgrade_class(up as u64, |_, c| c.map(|c| c.fields)).flatten() else {
-        return;
-    };
-    with_upgrade_mut(up as u64, |upgrade| {
-        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class, v);
+    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(up as u64, |upgrade, (class, _)| {
+        if let Some(class) = class {
+            ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+        }
     });
 }
 
@@ -81,7 +69,9 @@ pub(crate) fn civh_sight_off(unit: usize) {
 
 /// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
 pub(crate) fn civh_show_selection_areas(player: i32) {
-    let Some(group) = player_view(&token(), player as i64).map(|p| p.selected_group_handle()) else {
+    let Some(group) =
+        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.objects.mSelectedGroup.raw())
+    else {
         return;
     };
     ee_sim::units::group_obj::show_selection_areas(&mut ee_sim::units::group_host::GameGroups, group as *mut _);
@@ -334,11 +324,11 @@ pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
 
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
-    let t = token();
-    let Some(p) = player_view(&t, player as i64) else {
+    let Some(mut name) =
+        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.names.mCivilizationFile.bytes_vec())
+    else {
         return false;
     };
-    let mut name = p.player().names.mCivilizationFile.bytes_vec();
     name.extend_from_slice(b".civ");
     name == text_bytes(file)
 }

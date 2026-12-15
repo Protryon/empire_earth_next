@@ -60,22 +60,10 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
 }
 
 pub(super) fn sim_hash() -> [u32; 3] {
-    crate::ai::ai_world_read(|t| {
-        let mut current = crate::world::game_hooks::world_units_first();
-        let (mut count, mut units) = (0u32, 0u32);
-        // The world chain uses the tile node, not the owning player's mNext.
-        // Finish a unit's checksum before following the link.
-        while let Some(unit) = crate::world::UnitView::of(t, current) {
-            if unit.kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                let checksum =
-                    crate::units::cu_life::get_checksum(&mut crate::units::cu_body::game::Game::default(), current, 3);
-                units = units.wrapping_add(checksum as u32);
-            }
-            count = count.wrapping_add(1);
-            current = crate::units::rec::tile_node_links(unit.unit_id().expect("live unit").to_raw()).0;
-        }
+    crate::ai::ai_world(|w| {
+        let (count, units) = crate::units::us_check::chain_hash(w);
         let tick =
-            crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
+            crate::world::WorldView::from_world(w).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
         [tick, count, units]
     })
 }

@@ -45,8 +45,8 @@ pub trait CarrierHost: MoveHost {
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
     /// `mOrientation = o`
     fn set_orientation(&mut self, unit: u64, o: GeOrientation);
-    /// the current command's type (0: none)
-    fn command_type(&mut self, unit: u64) -> i32;
+    /// Cruise altitude of the dispatch class and the plane's current command.
+    fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32);
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
     fn set_position(&mut self, unit: u64, p: Ge3DPoint);
     fn set_scale(&mut self, unit: u64, s: f32);
@@ -146,9 +146,9 @@ pub fn approach_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64,
     if h.tag(carrier, unit, 0).is_none() {
         return;
     }
-    let cruise = class(h, cls).mCruiseAltitude;
+    let (cruise, command) = h.cruise_and_command(cls, unit);
     let deck;
-    if h.command_type(unit) != ACTION_BRAKE {
+    if command != ACTION_BRAKE {
         deck = h.tag(carrier, unit, 0).expect("tags");
         let mut t = h.location(carrier);
         set_position(&mut t, deck);
@@ -197,8 +197,8 @@ pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit:
         Some(start) => (start, h.tag(carrier, unit, 2).expect("tags")),
         None => (at(x, y, 1.0), at(x, y, 1.0)),
     };
-    let cruise = class(h, cls).mCruiseAltitude;
-    if h.command_type(unit) == ACTION_TAKEOFF {
+    let (cruise, command) = h.cruise_and_command(cls, unit);
+    if command == ACTION_TAKEOFF {
         h.set_position(unit, start);
         let scale = stats(h, unit).mScale;
         if start.z >= cruise {
@@ -232,9 +232,9 @@ pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool 
 fn with_cx_mut<H: CarrierHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    mut f: impl FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
+    f: impl FnOnce(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
 ) {
-    h.edit_cx(unit, &mut f);
+    h.edit_cx(unit, f);
 }
 
 /// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).

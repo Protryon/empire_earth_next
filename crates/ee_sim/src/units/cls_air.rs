@@ -318,29 +318,31 @@ pub fn take_off_from_runway<H: FlightHost + ?Sized>(
     h.fly_to_goal(class, Ge3DPoint { x: end_x, y: end_y, z: cruise * 0.75 }, unit);
 }
 
-/// The condition host already holds this World. Follow the class ID directly,
-/// since converting it back to a handle would borrow the global World again.
-pub(super) fn projectile_category_in(world: &crate::World, class: u64) -> Option<i64> {
+/// The dispatch class can differ from the unit's own class. Read the
+/// projectile link, capacity and remaining shots from a single simulation.
+pub(super) fn bomb_spent(world: &crate::World, class: u64, unit: Option<&crate::world::unit::Unit>) -> Option<bool> {
     let source = world.unit_classes().by_handle(class)?;
-    let projectile = source.links.mProjectileClass.and_then(|id| world.class(id));
-    Some(projectile.map_or(-1, |p| i64::from(p.fields.mCategory)))
+    let projectile = world.class(source.links.mProjectileClass?)?;
+    if projectile.fields.mCategory != CATEGORY_BOMB {
+        return None;
+    }
+    let remaining = unit.map_or(0, |u| u.complex.mAmmunition as u32);
+    Some(remaining < source.fields.mAmmunition as u32)
 }
 
 /// The landing kinds' trigger questions (the game's: cls_host.rs).
 pub trait ConditionHost: FlightHost {
-    /// the unit's current command's type (0: none)
-    fn command_type(&mut self, unit: u64) -> i32;
     /// `GetNextWaypointPoint(out)`: the point when it answers 0
     fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint>;
     /// `GetPosition(out)` (virtual)
     fn position(&mut self, unit: u64) -> Ge3DPoint;
     /// `GetGroundHeight(point)`: the point's tile's height (the closest tile's off the map), 0 under water
     fn ground_height(&mut self, point: Ge3DPoint) -> f32;
-    /// the class's `IsBombOnTarget(unit)`, `IsAwayFromGoal(unit)` (C++ members with their UCBD notes), its
-    /// `mProjectileClass`'s category (-1: none)
+    /// The class's `IsBombOnTarget(unit)` and `IsAwayFromGoal(unit)`.
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool;
     fn away_from_goal(&mut self, class: u64, unit: u64) -> bool;
-    fn projectile_category(&mut self, class: u64) -> i32;
+    /// None for a class without a bomb projectile.
+    fn bomb_spent(&mut self, class: u64, unit: u64) -> Option<bool>;
     /// the unit's attack goal has a living target; its goal has a location (`EEGoalHasLocation`); its landing or
     /// take-off request is queued at its air traffic control
     fn attack_target_alive(&mut self, unit: u64) -> bool;
@@ -349,7 +351,7 @@ pub trait ConditionHost: FlightHost {
 }
 
 const ACTION_BRAKE: i32 = 1014;
-const CATEGORY_BOMB: i32 = 0xb;
+const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
 const CATEGORY_SPACE_BUILDING: u32 = 0x20;
 const MOVEMENT_SPACE: u8 = 8;
@@ -376,7 +378,6 @@ pub struct Plain {
     pub tile: u64,
     pub velocity: f32,
     pub arrived: bool,
-    pub ammunition: u32,
     pub flight_time: i32,
     pub clearance: bool,
     pub hit_points: i32,
@@ -389,40 +390,55 @@ fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
     h.plain(unit)
 }
 
-/// `LandableHasArrived` (`animal` false) and `AirAnimalHasArrived`: within 0.5 of its next waypoint; braking onto
-/// its last one (not a carrier plane's), whether it has (nearly) stopped.
-pub fn landing_has_arrived<H: ConditionHost + ?Sized>(
-    h: &mut H,
-    cls: &EeUnitsUnitClassFields,
-    unit: u64,
-    value: f32,
-    animal: bool,
-) -> bool {
-    let traffic = cls.mAirTrafficType as i32;
-    let count = h.waypoints(unit);
-    let at = h.location(unit);
-    let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: 0.0 };
-    let mut target = h.next_waypoint(unit);
-    target.z = 0.0;
-    if animal {
-        if h.command_type(unit) == ACTION_BRAKE && count <= 1 && traffic != 2 {
-            return value == 0.0;
-        }
-    } else if h.command_type(unit) == ACTION_BRAKE && count <= 1 && traffic != 2 && traffic != 4 {
-        return value <= 0.05;
+pub(super) fn flight_command(world: &crate::World, handle: u64) -> i32 {
+    crate::world::UnitView::from_world_handle(world, handle)
+        .filter(|u| u.is_complex())
+        .map_or(0, |u| u.command_type() as i32)
+}
+
+/// All values used by HasArrived are read before any host call.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Approach {
+    traffic: i32,
+    count: i32,
+    position: Ge3DPoint,
+    target: Ge3DPoint,
+    command: i32,
+}
+
+impl Approach {
+    pub(super) fn read(world: &crate::World, class: u64, unit: &crate::world::unit::Unit) -> Self {
+        let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mAirTrafficType as i32);
+        let path = unit.waypoints.as_deref();
+        let count = path.map_or(0, |p| p.len() as i32);
+        let m = &unit.physical_model.location.m;
+        let position = Ge3DPoint { x: m[0][3], y: m[1][3], z: 0.0 };
+        let target = path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |p| Ge3DPoint {
+            x: p.location[0],
+            y: p.location[1],
+            z: 0.0,
+        });
+        let command = flight_command(world, unit.as_handle());
+        Self { traffic, count, position, target, command }
     }
-    target.distance_to_squared(position) <= 0.25
+
+    /// The horizontal threshold is half a tile. A braking non-carrier plane
+    /// can also arrive by slowing down at its final waypoint.
+    pub(super) fn arrived(self, value: f32, animal: bool) -> bool {
+        let Self { traffic, count, position, target, command } = self;
+        if animal {
+            if command == ACTION_BRAKE && count <= 1 && traffic != 2 {
+                return value == 0.0;
+            }
+        } else if command == ACTION_BRAKE && count <= 1 && traffic != 2 && traffic != 4 {
+            return value <= 0.05;
+        }
+        target.distance_to_squared(position) <= 0.25
+    }
 }
 
 /// `LandableEvaluateCondition`: the plane's flight triggers; None for the others (the common unit class's).
-pub fn landable_condition<H: ConditionHost + ?Sized>(
-    h: &mut H,
-    class: u64,
-    cls: &EeUnitsUnitClassFields,
-    unit: u64,
-    event: u32,
-) -> Option<i32> {
-    let ammunition = cls.mAmmunition as u32;
+pub fn landable_condition<H: ConditionHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> Option<i32> {
     let flag = match event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
             let p = plain(h, unit);
@@ -476,13 +492,7 @@ pub fn landable_condition<H: ConditionHost + ?Sized>(
                 }
             }
         }
-        TRIGGER_UNIT_IN_WEAPON_RANGE => {
-            if h.projectile_category(class) == CATEGORY_BOMB {
-                plain(h, unit).ammunition < ammunition || h.bomb_on_target(class, unit)
-            } else {
-                return None;
-            }
-        }
+        TRIGGER_UNIT_IN_WEAPON_RANGE => h.bomb_spent(class, unit)? || h.bomb_on_target(class, unit),
         TRIGGER_FLIGHT_TIME_ALARM => {
             let p = plain(h, unit);
             let z = h.location(unit).m[2][3];
@@ -564,7 +574,8 @@ mod tests {
         let mut aircraft = UnitClass::new();
         aircraft.links.mProjectileClass = Some(ClassId::new(1));
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = CATEGORY_BOMB as u32;
+        bomb.fields.mCategory = CATEGORY_BOMB;
+        aircraft.fields.mAmmunition = 3;
         let mut missing = UnitClass::new();
         missing.links.mProjectileClass = Some(ClassId::new(3));
         let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![
@@ -577,10 +588,14 @@ mod tests {
 
         // A second global read here would panic, just as it does in the live host.
         crate::world::game_hooks::with_world(|world| {
-            assert_eq!(projectile_category_in(world, handles[0]), Some(i64::from(CATEGORY_BOMB)));
-            assert_eq!(projectile_category_in(world, handles[2]), Some(-1));
-            assert_eq!(projectile_category_in(world, handles[4]), Some(-1));
-            assert_eq!(projectile_category_in(world, 0), None);
+            let mut unit = crate::world::unit::Unit::new(true);
+            unit.complex.mAmmunition = 2;
+            assert_eq!(bomb_spent(world, handles[0], Some(&unit)), Some(true));
+            unit.complex.mAmmunition = 3;
+            assert_eq!(bomb_spent(world, handles[0], Some(&unit)), Some(false));
+            for class in [handles[2], handles[4], 0] {
+                assert_eq!(bomb_spent(world, class, Some(&unit)), None);
+            }
         });
     }
 
@@ -596,14 +611,11 @@ mod tests {
         base_class: Box<EeUnitsUnitClassFields>,
         base_at: GeTransformation,
         log: Vec<String>,
-        command: i32,
+        spent: Option<bool>,
         bomb: bool,
     }
 
     impl ConditionHost for Mock {
-        fn command_type(&mut self, _unit: u64) -> i32 {
-            self.command
-        }
         fn next_flight_point(&mut self, _unit: u64) -> Option<Ge3DPoint> {
             self.waypoints.first().copied()
         }
@@ -620,8 +632,8 @@ mod tests {
         fn away_from_goal(&mut self, _class: u64, _unit: u64) -> bool {
             true
         }
-        fn projectile_category(&mut self, _class: u64) -> i32 {
-            CATEGORY_BOMB
+        fn bomb_spent(&mut self, _class: u64, _unit: u64) -> Option<bool> {
+            self.spent
         }
         fn attack_target_alive(&mut self, _unit: u64) -> bool {
             false
@@ -669,7 +681,6 @@ mod tests {
             Plain {
                 velocity: self.cx.mVelocity,
                 arrived: self.cx.mHasArrived,
-                ammunition: self.cx.mAmmunition as u32,
                 flight_time: self.cx.mFlightTime as i32,
                 clearance: self.cx.mIsClearanceGranted,
                 domains: self.base_class.mDomains,
@@ -731,7 +742,7 @@ mod tests {
             base_class: class(2, 0.0),
             base_at: at(10.5, 10.5, 0.0),
             log: Vec::new(),
-            command: 0,
+            spent: Some(false),
             bomb: false,
         }
     }
@@ -847,38 +858,49 @@ mod tests {
 
     #[test]
     fn a_plane_arrives_within_half_a_tile_or_braking_when_slow() {
-        let mut m = mock(5);
-        let c = class(3, 4.0);
-        m.waypoints = vec![Ge3DPoint { x: 2.9, y: 3.5, z: 9.0 }];
-        assert!(landing_has_arrived(&mut m, &c, 1, 1.0, false));
-        m.waypoints = vec![Ge3DPoint { x: 3.1, y: 3.5, z: 0.0 }];
-        assert!(!landing_has_arrived(&mut m, &c, 1, 1.0, false));
-        m.command = ACTION_BRAKE;
-        assert!(landing_has_arrived(&mut m, &c, 1, 0.05, false));
-        assert!(!landing_has_arrived(&mut m, &c, 1, 0.05, true), "an animal stops at 0");
-        assert!(landing_has_arrived(&mut m, &c, 1, 0.0, true));
+        let mut world = crate::World::new();
+        let mut u = Box::new(crate::world::unit::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.physical_model.location.m = at(2.5, 3.5, 4.0).m;
+        let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+        path.push_back(crate::units::waypoints::EeUnitsWaypoint { location: [2.9, 3.5, 9.], ..Default::default() });
+        u.waypoints = Some(Box::new(path));
+        let (id, _) = world.units_mut().insert(u, false);
+        let mut approach = Approach::read(&world, 0, world.units().get(id).unwrap());
+        assert!(approach.arrived(1.0, false));
+        approach.target.x = 3.1;
+        assert!(!approach.arrived(1.0, false));
+        approach.command = ACTION_BRAKE;
+        assert!(approach.arrived(0.05, false));
+        assert!(!approach.arrived(0.05, true), "an animal stops at 0");
+        assert!(approach.arrived(0.0, true));
+        approach.traffic = 2;
+        assert!(!approach.arrived(0.0, false));
     }
 
     #[test]
     fn the_landing_triggers_read_the_next_waypoint_and_the_plane() {
         let mut m = mock(5);
-        let c = class(3, 4.0);
         // the unit at height 4, its next waypoint at 6 over ground 1: higher, in the air
         m.waypoints = vec![Ge3DPoint { x: 2.5, y: 3.5, z: 6.0 }];
         m.cx.mHasArrived = true;
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IN_AIR), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_ON_GROUND), Some(0));
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IS_LOWER_ELEVATION), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_WAYPOINT_IN_AIR), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_WAYPOINT_ON_GROUND), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_WAYPOINT_IS_LOWER_ELEVATION), Some(0));
         assert_eq!(air_animal_condition(&mut m, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
         // the bomb: ammunition spent, else the drop test
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(0));
+        m.spent = Some(true);
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(1));
+        m.spent = None;
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), None);
         assert_eq!(m.log, vec!["bomb"]);
         // the unit's own class (the mock's view class) answers the space domain test of a dying plane
         m.cx.mVelocity = 1.0;
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_DYING_ANIMATION_FINISHED), Some(0));
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &c, 1, 4242), None);
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_DYING_ANIMATION_FINISHED), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, 1, 4242), None);
         assert_eq!(air_animal_condition(&mut m, 1, TRIGGER_FLIGHT_TIME_ALARM), None);
     }
 }

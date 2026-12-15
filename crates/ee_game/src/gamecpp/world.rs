@@ -818,7 +818,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct::continents_clear(map(w));
     // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
     // below)
-    let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
+    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
@@ -914,8 +914,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::minimap::ee_gamecpp_minimap_redraw();
     super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
-    if saved_regions {
-        super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+    if let Some(block) = saved_regions {
+        super::app_direct::continents_restore(&block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
         super::app_direct::continents_build_regions(map(w));
     }
@@ -1562,20 +1562,19 @@ pub(crate) mod direct {
         panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn scenario_host() -> ee_sim::scenario::round::EeScenarioRoundHost<crate::gamecpp::scenario_host::Game> {
-        let m = crate::gamecpp::records::g_fields().mScenarioManager;
-        ee_sim::scenario::entry::round_host(ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager"))
-    }
     pub fn apply_pending() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::apply_pending(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::apply_pending(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]
-        ee_sim::scenario::cinematic::end_cinematic(&mut scenario_host());
+        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+            ee_sim::scenario::cinematic::end_cinematic(host)
+        });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }

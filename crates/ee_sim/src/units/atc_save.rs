@@ -65,36 +65,80 @@ pub fn load<H: SaveIo + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
     result
 }
 
-/// `EEAirTrafficControl::Save`: the airports (unit id, item count, then each landing's and takeoff's unit id and
-/// kind), then the cargo totals; the first write error. `ids` gives a unit's id.
-pub fn save<H: SaveIo + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn FnMut(Unit) -> u32) -> i32 {
-    let mut result = h.write_ulong(a.slots.len() as u32);
-    for slot in &a.slots {
-        if result != OK {
-            break;
-        }
-        result = h.write_ulong(ids(slot.airport_ptr()));
-        if result != OK {
-            break;
-        }
-        result = h.write_ulong((slot.landing.len() + slot.takeoff.len()) as u32);
-        for item in slot.landing.iter().chain(slot.takeoff.iter()) {
+struct SavedSlot {
+    airport: u32,
+    requests: Vec<(u32, u32)>,
+}
+
+/// Resolve the owner, control and all unit IDs before any file operations.
+/// No live unit handles are needed when the archive writer runs.
+pub(super) struct Snapshot {
+    slots: Vec<SavedSlot>,
+    max_cargo: i32,
+    used_cargo: i32,
+}
+
+pub(super) struct AirTraffic(pub usize);
+
+impl super::player::PlayerQuery for AirTraffic {
+    type Output = Snapshot;
+    fn read(self, world: &crate::World, player: u64) -> Snapshot {
+        let id =
+            world.player_by_handle(player).and_then(|p| p.objects.mAirTraffic[self.0]).expect("player air traffic");
+        let control = world.atcs().get(id).expect("live air traffic");
+        Snapshot::capture(control, |u| super::rec::unit_in(world, u as u64).map_or(0, |u| u.rts.mUnitID as u32))
+    }
+}
+
+impl Snapshot {
+    fn capture(control: &EeUnitsAtc, ids: impl Fn(Unit) -> u32) -> Self {
+        let slots = control
+            .slots
+            .iter()
+            .map(|slot| SavedSlot {
+                airport: ids(slot.airport_ptr()),
+                requests: slot
+                    .landing
+                    .iter()
+                    .chain(slot.takeoff.iter())
+                    .map(|item| (ids(item.unit_ptr()), item.kind))
+                    .collect(),
+            })
+            .collect();
+        Self { slots, max_cargo: control.max_cargo, used_cargo: control.used_cargo }
+    }
+
+    /// Airports in slot order, landings before takeoffs, cargo totals last.
+    pub(super) fn save(&self, h: &mut impl SaveIo) -> i32 {
+        let mut result = h.write_ulong(self.slots.len() as u32);
+        for slot in &self.slots {
             if result != OK {
-                break;
+                return result;
             }
-            result = h.write_ulong(ids(item.unit_ptr()));
-            if result == OK {
-                result = h.write_ulong(item.kind);
+            result = h.write_ulong(slot.airport);
+            if result != OK {
+                return result;
+            }
+            result = h.write_ulong(slot.requests.len() as u32);
+            for &(unit, kind) in &slot.requests {
+                if result != OK {
+                    return result;
+                }
+                result = h.write_ulong(unit);
+                if result != OK {
+                    return result;
+                }
+                result = h.write_ulong(kind);
             }
         }
-    }
-    if result == OK {
-        result = h.write_long(a.max_cargo);
         if result == OK {
-            result = h.write_long(a.used_cargo);
+            result = h.write_long(self.max_cargo);
         }
+        if result == OK {
+            result = h.write_long(self.used_cargo);
+        }
+        result
     }
-    result
 }
 
 // ---- FFI
@@ -175,9 +219,33 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_resolves_live_units_and_survives_world_teardown() {
+        use crate::units::player::PlayerQuery;
+        let mut world = crate::World::new();
+        let [airport, plane] = [41, 72].map(|id| {
+            let mut u = Box::new(crate::world::unit::Unit::new(true));
+            u.rts.mUnitID = id;
+            world.units_mut().insert(u, false).1 as usize
+        });
+        let control = world.atcs_mut().insert(EeUnitsAtc {
+            slots: vec![slot(airport, &[(plane, 1)], &[(0, 2)])],
+            max_cargo: 14,
+            used_cargo: 2,
+        });
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.mAirTraffic[0] = Some(control);
+        let player = world.register_unplaced_player(p);
+        let snapshot = AirTraffic(0).read(&world, player);
+        drop(world);
+        let mut f = File::default();
+        assert_eq!(snapshot.save(&mut f), OK);
+        assert_eq!(f.words, [1, 41, 2, 72, 1, 0, 2, 14, 2]);
+    }
+
+    #[test]
     fn save_writes_the_original_layout_and_load_reads_it_back() {
         let mut f = File::default();
-        assert_eq!(save(&sample(), &mut f, &mut ids), OK);
+        assert_eq!(Snapshot::capture(&sample(), ids).save(&mut f), OK);
         let words: Vec<i64> = f.words.iter().copied().collect();
         assert_eq!(
             words,
@@ -191,7 +259,7 @@ mod tests {
     #[test]
     fn a_failed_item_keeps_its_airport_and_ends_the_load() {
         let mut f = File::default();
-        save(&sample(), &mut f, &mut ids);
+        Snapshot::capture(&sample(), ids).save(&mut f);
         let words = f.words.clone();
         // reads: slots, id, items, unit 1, kind 1, unit 2 (fails)
         let mut b = EeUnitsAtc::default();
@@ -220,7 +288,7 @@ mod tests {
     #[test]
     fn a_failed_write_stops_the_save() {
         let mut f = File { fail_write: Some(2), ..Default::default() };
-        assert_eq!(save(&sample(), &mut f, &mut ids), 4);
+        assert_eq!(Snapshot::capture(&sample(), ids).save(&mut f), 4);
         assert_eq!(f.writes, 2);
         assert_eq!(f.words.len(), 1);
     }
