@@ -830,46 +830,112 @@ impl Cm {
 
 // ---- the continental chains
 
-impl ChainGraph for Cm {
+/// A graph run records search events through the world. Keep links and
+/// counters local across the six searches so no live area borrow spans a note.
+struct ContinentChains {
+    order: Vec<u64>,
+    vertices: BTreeMap<u64, ChainVertex>,
+    next_ids: [u16; 7],
+}
+
+struct ChainVertex {
+    generation: crate::ids::AreaId,
+    id: i32,
+    category: u8,
+    center: EePoint,
+    neighbors: Vec<u64>,
+    counts: [u16; 7],
+}
+
+impl ContinentChains {
+    fn read(areas: &objects::AreaTable, order: Vec<u64>, next_ids: [u16; 7]) -> Self {
+        let mut pending = order.clone();
+        let mut vertices = BTreeMap::new();
+        while let Some(h) = pending.pop() {
+            if h == 0 || vertices.contains_key(&h) {
+                continue;
+            }
+            let Some(AreaPayload::Continent(c)) = areas.payload(h) else { continue };
+            let generation = areas.id_of(h).expect("resolved continent");
+            let center = c.base.area.hull_center;
+            let neighbors = c.rec.lists().map_or_else(Vec::new, |l| l.neighbors().to_vec());
+            pending.extend_from_slice(&neighbors);
+            vertices.insert(
+                h,
+                ChainVertex {
+                    generation,
+                    id: c.rec.id as i32,
+                    category: c.rec.category,
+                    center: EePoint { x: center.x as i32, y: center.y as i32 },
+                    neighbors,
+                    counts: c.rec.counts,
+                },
+            );
+        }
+        Self { order, vertices, next_ids }
+    }
+
+    fn publish(self, areas: &mut objects::AreaTable) {
+        for (h, node) in self.vertices {
+            if areas.id_of(h) != Some(node.generation) {
+                continue;
+            }
+            if let Some(AreaPayload::Continent(c)) = areas.payload_mut(h) {
+                c.rec.counts = node.counts;
+            }
+        }
+    }
+}
+
+impl ChainGraph for ContinentChains {
     fn count(&self) -> i32 {
-        self.rec().tables().tables[EeAStarCmTable::Continents as usize].len() as i32
+        self.order.len() as i32
     }
     fn continent(&self, i: i32) -> usize {
-        self.rec().table_at(EeAStarCmTable::Continents, i as usize) as usize
+        self.order[i as usize] as usize
     }
     fn category(&self, o: usize) -> u8 {
-        objects::with_continent(o as u64, |c| c.category).unwrap_or(0)
+        self.vertices.get(&(o as u64)).map_or(0, |c| c.category)
     }
     fn id(&self, o: usize) -> i32 {
-        objects::with_continent(o as u64, |c| c.id as i32).unwrap_or(0)
+        self.vertices.get(&(o as u64)).map_or(0, |c| c.id)
     }
-    fn chain_id(&self, o: usize, chain_kind: u32) -> u16 {
-        objects::with_continent(o as u64, |c| c.counts[chain_kind as usize]).unwrap_or(0)
+    fn chain_id(&self, o: usize, slot: flood::ChainSlot) -> u16 {
+        self.vertices.get(&(o as u64)).map_or(0, |c| c.counts[slot.index()])
     }
-    fn set_chain_id(&mut self, o: usize, chain_kind: u32, id: u16) {
-        objects::with_continent(o as u64, |c| c.counts[chain_kind as usize] = id);
+    fn set_chain_id(&mut self, o: usize, slot: flood::ChainSlot, id: u16) {
+        if let Some(node) = self.vertices.get_mut(&(o as u64)) {
+            node.counts[slot.index()] = id;
+        }
     }
     fn center(&self, o: usize) -> EePoint {
-        let c = objects::with_area(o as u64, |a, _| a.hull_center).unwrap_or_default();
-        EePoint { x: c.x as i32, y: c.y as i32 }
+        self.vertices.get(&(o as u64)).map(|c| c.center).unwrap_or_default()
     }
     fn num_neighbors(&self, o: usize) -> u32 {
-        objects::with_continent(o as u64, |c| c.lists().map_or(0, |l| l.neighbors().len() as u32)).unwrap_or(0)
+        self.vertices.get(&(o as u64)).map_or(0, |c| c.neighbors.len() as u32)
     }
     fn neighbor(&self, o: usize, i: u32) -> usize {
-        objects::with_continent(o as u64, |c| c.lists().map_or(0, |l| l.neighbors()[i as usize]) as usize).unwrap_or(0)
+        self.vertices[&(o as u64)].neighbors[i as usize] as usize
     }
-    fn next_chain_id(&mut self, chain_kind: u32) -> u16 {
-        let r = self.rec_mut();
-        r.next_ids[chain_kind as usize] = r.next_ids[chain_kind as usize].wrapping_add(1);
-        r.next_ids[chain_kind as usize]
+    fn next_chain_id(&mut self, slot: flood::ChainSlot) -> u16 {
+        let next = &mut self.next_ids[slot.index()];
+        *next = next.wrapping_add(1);
+        *next
     }
 }
 
 impl Cm {
-    /// `NumberContinentChains(kind)`.
-    fn number_chains(&mut self, kind: u32) {
-        flood::number_chains(kind, self);
+    fn number_chains(&mut self) {
+        let manager = self.rec();
+        let order = manager.table(EeAStarCmTable::Continents).to_vec();
+        let next_ids = manager.next_ids;
+        let mut graph =
+            crate::astar::world_view::read_world(|world| ContinentChains::read(world.areas(), order, next_ids));
+        for kind in 1..=6 {
+            flood::number_chains(kind, &mut graph);
+        }
+        self.rec_mut().next_ids = graph.next_ids;
+        crate::astar::world_view::write_world(|world| graph.publish(world.areas_mut()));
     }
 }
 
@@ -1160,9 +1226,7 @@ pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]
     if !scenario.is_empty() {
         cm.create_scenario_areas(scenario, scenario_ids, p.region);
     }
-    for kind in 1..=6 {
-        cm.number_chains(kind);
-    }
+    cm.number_chains();
     cm.rec().capture(CNTB);
     let rec = cm.rec_mut();
     rec.set_grid(EeAStarCmGrid::TileValues, None);
@@ -1313,6 +1377,33 @@ impl Cm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chain_projection_keeps_table_order_and_rejects_a_recycled_continent() {
+        let mut areas = objects::AreaTable::new();
+        let (first_id, first) = areas.alloc(EeAStarCmTable::Continents);
+        let (_, second) = areas.alloc(EeAStarCmTable::Continents);
+        let (_, last) = areas.alloc(EeAStarCmTable::Continents);
+        for (id, handle, links) in [(1, first, vec![second]), (2, second, vec![first]), (3, last, vec![])] {
+            let Some(AreaPayload::Continent(c)) = areas.payload_mut(handle) else { panic!() };
+            c.rec.category = CATEGORY_LAND;
+            c.rec.id = id;
+            *c.rec.lists_mut().neighbors_mut() = links;
+        }
+        let mut graph = ContinentChains::read(&areas, vec![0, first, second, last], [0; 7]);
+        for kind in 1..=6 {
+            flood::number_chains(kind, &mut graph);
+        }
+        assert_eq!(graph.next_ids, [0, 2, 2, 2, 2, 2, 2]);
+        assert!(areas.free(first_id));
+        let (replacement_id, replacement) = areas.alloc(EeAStarCmTable::Continents);
+        assert_ne!(replacement_id, first_id);
+        graph.publish(&mut areas);
+        for (handle, count) in [(second, 2), (last, 1), (replacement, 0)] {
+            let Some(AreaPayload::Continent(c)) = areas.payload(handle) else { panic!() };
+            assert_eq!(c.rec.counts[1..], [count; 6]);
+        }
+    }
 
     #[test]
     fn the_sector_tiles_are_sorted_and_unique_before_they_are_queued() {
