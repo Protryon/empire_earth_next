@@ -112,6 +112,22 @@ pub fn cm() -> Option<&'static EeAStarCmRecord> {
     with_manager(|_, manager| manager.record())
 }
 
+/// The dimensions, active terrain limits and draw stream used by map searches.
+/// During editor loads the terrain can differ from the continent manager.
+pub(crate) struct SearchMap {
+    pub dimensions: Option<(u32, u32)>,
+    pub limits: [i32; 2],
+    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+pub(crate) fn search_map() -> SearchMap {
+    with_manager(|world, manager| SearchMap {
+        dimensions: manager.record().map(|r| (r.width as u32, r.height as u32)),
+        limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
+        random: world.shared.random.clone(),
+    })
+}
+
 /// The registered record, once the game has made it (its queries' callers run after).
 pub fn registered() -> &'static EeAStarCmRecord {
     cm().expect("the continent manager's record is registered")
