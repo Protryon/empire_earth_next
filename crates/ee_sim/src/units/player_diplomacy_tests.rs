@@ -31,6 +31,9 @@ impl PlayerHost for World {
 }
 
 impl Diplomacy for World {
+    fn reconcile(&self, other: u64, change: TeamChange) -> bool {
+        self.view(other, change.toward()).stance == 0
+    }
     fn view(&self, p: u64, _: usize) -> View {
         let other = p == 7;
         View {
@@ -302,4 +305,32 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     assert_eq!(allies(a), &[c, b]);
     assert!(allies(b).is_empty());
     assert_eq!(allies(c), &[a]);
+}
+
+#[test]
+fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_live() {
+    use crate::app::teams_ffi::all_in;
+    let mut w = crate::World::new();
+    let first = Box::new(crate::world::Player::new());
+    let mut second = Box::new(crate::world::Player::new());
+    let (a, b) = (first.as_handle(), second.as_handle());
+    second.saved.mEnemies[1] = 1;
+    w.set_player(crate::ids::PlayerId::from_index(1).unwrap(), first);
+    w.set_player(crate::ids::PlayerId::from_index(2).unwrap(), second);
+    let join = || Reconcile { other: b, change: TeamChange::Ally(1, 2) };
+    assert!(!join().apply_in(&mut w));
+    assert!(all_in(&w).is_empty());
+    w.player_by_handle_mut(b).unwrap().saved.mEnemies[1] = 0;
+    assert!(join().apply_in(&mut w));
+    assert_eq!(all_in(&w), &[vec![1, 2]]);
+    LeaveTeam { player: a, slot: 1, reason: Departure::Finished { reveal: true, time: 93 } }.apply_in(&mut w);
+    assert_eq!(all_in(&w), &[vec![2]]);
+    let former = w.player_by_handle(a).unwrap();
+    assert!(former.rts.mSeesAll);
+    assert_eq!(former.statistics.mEndTime, 93);
+    assert!(!former.saved.mDisconnected);
+    LeaveTeam { player: b, slot: 2, reason: Departure::Disconnected }.apply_in(&mut w);
+    assert!(w.player_by_handle(b).unwrap().saved.mDisconnected);
+    // Removing the final player keeps an empty team in the retail list.
+    assert_eq!(all_in(&w), &[Vec::<u32>::new()]);
 }

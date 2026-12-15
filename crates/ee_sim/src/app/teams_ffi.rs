@@ -186,8 +186,6 @@ pub fn rebuild_in(world: &mut crate::World, player_count: u32) {
 /// Team edits requested by the game. A rebuild reads its players and installs
 /// the ordered result under a single borrow. Follow-up game actions run afterwards.
 pub enum TeamChange {
-    Ally(u32, u32),
-    Break(u32, u32),
     Remove(u32),
     Rebuild(u32),
     Append(Teams),
@@ -196,8 +194,6 @@ pub enum TeamChange {
 
 pub fn change(edit: TeamChange) {
     with_world_mut(|world| match edit {
-        TeamChange::Ally(a, b) => ally_in(world, (a, b)),
-        TeamChange::Break(a, b) => break_alliance_in(world, (a, b)),
         TeamChange::Remove(p) => remove_player_in(world, p),
         TeamChange::Rebuild(n) => rebuild_in(world, n),
         TeamChange::Append(teams) => Arc::make_mut(&mut world.teams).extend(teams),

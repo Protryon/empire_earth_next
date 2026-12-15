@@ -12,10 +12,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::app::teams_ffi::TeamChange;
+use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
-#[cfg(not(test))]
-use crate::units::player_native::PlayerMutation;
 
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: u64 = 5;
@@ -72,10 +70,89 @@ pub struct View {
     stance: u32,
 }
 
+/// The local stance just crossed the alliance boundary. Recheck the other
+/// player's current stance before editing membership.
+#[derive(Clone, Copy)]
+pub enum TeamChange {
+    Ally(u32, u32),
+    Break(u32, u32),
+}
+
+impl TeamChange {
+    fn toward(self) -> usize {
+        match self {
+            Self::Ally(a, _) | Self::Break(a, _) => a as usize,
+        }
+    }
+}
+
+struct Reconcile {
+    other: u64,
+    change: TeamChange,
+}
+
+impl PlayerMutation for Reconcile {
+    type Output = bool;
+    fn apply_in(self, world: &mut crate::World) -> bool {
+        let stance = world
+            .player_by_handle(self.other)
+            .and_then(|other| other.saved.mEnemies.get(self.change.toward()))
+            .copied()
+            .unwrap_or(0);
+        if stance != 0 {
+            return false;
+        }
+        match self.change {
+            TeamChange::Ally(a, b) => crate::app::teams_ffi::ally_in(world, (a, b)),
+            TeamChange::Break(a, b) => crate::app::teams_ffi::break_alliance_in(world, (a, b)),
+        }
+        true
+    }
+}
+
+/// A disconnect sets the flag before removing the seat. A completed game
+/// records the player's end time after removal, before cinematic callbacks.
+pub enum Departure {
+    Disconnected,
+    Finished { reveal: bool, time: u32 },
+}
+
+struct LeaveTeam {
+    player: u64,
+    slot: u32,
+    reason: Departure,
+}
+impl PlayerMutation for LeaveTeam {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        if matches!(self.reason, Departure::Disconnected) {
+            let player = world.player_by_handle_mut(self.player).expect("live disconnected player");
+            if !player.rts.mObserverMode {
+                player.saved.mDisconnected = true;
+            }
+        }
+        crate::app::teams_ffi::remove_player_in(world, self.slot);
+        if let Departure::Finished { reveal, time } = self.reason {
+            let player = world.player_by_handle_mut(self.player).expect("live departing player");
+            if reveal {
+                player.rts.mSeesAll = true;
+            }
+            player.statistics.mEndTime = time;
+        }
+    }
+}
+
+impl Departure {
+    pub fn record(self, player: u64, slot: u32) {
+        LeaveTeam { player, slot, reason: self }.apply()
+    }
+}
+
 /// Sight changes can issue unit actions, so each link is read only after the
 /// previous action finishes. Ally lists and the stance are updated separately.
 pub trait Diplomacy {
     fn view(&self, player: u64, toward: usize) -> View;
+    fn reconcile(&self, other: u64, change: TeamChange) -> bool;
     fn ally(&mut self, player: u64, other: u64, add: bool);
     fn events(&mut self, player: u64, show: bool);
     fn sight(&mut self, player: u64, on: bool, land_only: bool);
@@ -152,6 +229,9 @@ fn walk_sight(mut step: impl FnMut(u64) -> Option<(u64, bool)>, mut apply: impl 
 
 #[cfg(not(test))]
 impl Diplomacy for super::player::EeUnitsPlayerRefs {
+    fn reconcile(&self, other: u64, change: TeamChange) -> bool {
+        Reconcile { other: self.resolve(other), change }.apply()
+    }
     fn view(&self, player: u64, toward: usize) -> View {
         self.read(Stance { player, toward })
     }
@@ -235,10 +315,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let [a, b] = ids;
         let allied = self.stance(b as usize) == 0;
         self.set_diplomatic_stance(other, stance, map, redraw);
-        if allied == (stance == 0) || self.h.diplomacy().view(other, a as usize).stance != 0 {
+        if allied == (stance == 0) {
             return None;
         }
-        Some(if stance == 0 { TeamChange::Ally(a, b) } else { TeamChange::Break(a, b) })
+        let change = if stance == 0 { TeamChange::Ally(a, b) } else { TeamChange::Break(a, b) };
+        self.h.diplomacy().reconcile(other, change).then_some(change)
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
@@ -330,10 +411,9 @@ impl WorldStance {
     pub fn apply(self, redraw: impl FnOnce()) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(players[0]).expect("live player");
-        if let Some(change) = with_ref(&refs, |player| player.change_stance(ids, players[1], stance, map, |_| redraw()))
-        {
-            crate::app::teams_ffi::change(change);
-        }
+        with_ref(&refs, |player| {
+            player.change_stance(ids, players[1], stance, map, |_| redraw());
+        });
     }
 }
 

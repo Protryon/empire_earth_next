@@ -25,7 +25,7 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 use crate::app::game_options::EeAppOptionsFields;
@@ -63,11 +63,6 @@ fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
     // SAFETY: a live player's record, as rts
     crate::gamecpp::records::pl_rts_mut(pl)
-}
-
-fn psaved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    // SAFETY: as prts
-    crate::gamecpp::records::saved(pl)
 }
 
 fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
@@ -622,17 +617,10 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     }
     let pl = player(w, id);
     world_mark_out(w, id);
-    remove_from_teams(w, id);
     let reveal = !options(w).mIsScenarioGame || won;
     let now =
         if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
-    ee_sim::units::player::with_player_mut(pl as u64, |player| {
-        if reveal {
-            player.rts.mSeesAll = true;
-        }
-        player.statistics.mEndTime = now;
-    })
-    .expect("live departing player");
+    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(pl as u64, id);
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1274,10 +1262,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
 pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: u32) {
     let w = w as P;
     let pl = player(w, id);
-    if !prts(pl).mObserverMode {
-        psaved(pl).mDisconnected = true;
-    }
-    remove_from_teams(w, id);
+    ee_sim::units::player_diplomacy::Departure::Disconnected.record(pl as u64, id);
     world_mark_out(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
     prts(pl).mSlot = SLOT_NONE;
 }
