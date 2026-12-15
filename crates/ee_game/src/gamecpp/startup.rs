@@ -1348,6 +1348,19 @@ const TABLES_3: [TableLoad; 5] = [
 const TABLES_4: [TableLoad; 4] =
     [(load_upgrade, 1114), (load_cp_behavior, 1122), (load_game_variant, 1130), (load_premade_civs, 1138)];
 
+/// File the startup media in database order in the same session as the
+/// graphic objects and their effect definitions.
+fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl IntoIterator<Item = usize>) {
+    let rows: Vec<_> = handles
+        .into_iter()
+        .map(|handle| {
+            let kind = session.graphics.lookup(handle).map(|row| row.storage.lock().unwrap().record.fields.mKind);
+            (handle, kind)
+        })
+        .collect();
+    session.graphic_effects.file_media(&rows);
+}
+
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
 fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) {
@@ -1425,7 +1438,7 @@ fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) 
             true,
         );
     }
-    super::app_direct_ops::gfx_effects_sort_media();
+    sort_effect_media(shared, ee_data::db_tables::media().snapshot().into_iter().map(|p| p as usize));
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models();
     ee_gamecpp_startup_game_pools();
@@ -1598,6 +1611,38 @@ pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_indexes_effects_in_the_session_that_owns_the_graphics() {
+        use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicMedia, GraphicTable};
+        use ee_sim::world::graphic_effects::GraphicKind;
+        struct TestMedia;
+        impl GraphicMedia for TestMedia {
+            fn load_media(&self, _: bool) -> i32 {
+                unreachable!()
+            }
+        }
+        let session = ee_sim::World::new();
+        let other = ee_sim::World::new();
+        let mut table = GraphicTable::default();
+        for index in 1..=2 {
+            let mut row = GraphicAllocation {
+                record: Default::default(),
+                names: Box::new(std::array::from_fn(|_| Box::default())),
+                parts: Default::default(),
+            };
+            row.record.fields.mMediaIndex = index;
+            row.record.fields.mKind = 7;
+            table.push(row, |_| TestMedia);
+        }
+        let handles: Vec<_> = table.indices().keys().copied().collect();
+        session.shared.graphics.replace(table, |_| {});
+        let input = [handles[1], 0, handles[0]];
+        sort_effect_media(&other.shared, input);
+        sort_effect_media(&session.shared, input);
+        assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());
+        assert_eq!(session.shared.graphic_effects.kind_list(GraphicKind(7)), [handles[1], handles[0]]);
+    }
 
     #[test]
     fn pending_sound_lookup_keeps_the_path_until_the_last_copy_drops() {
