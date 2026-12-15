@@ -31,7 +31,9 @@ impl LevelHost for ClsGame {
         }
     }
     fn mesh_z(&mut self, mesh: u64, x: i64, y: i64) -> f32 {
-        crate::units::rec::MapSource::Installed(mesh).read(|m| m.terrain.z(x as u32, y as u32)).expect("level terrain")
+        crate::units::rec::MapSource::Installed(mesh)
+            .read(|_, m| m.terrain.z(x as u32, y as u32))
+            .expect("level terrain")
     }
     fn set_mesh_z(&mut self, mesh: u64, x: i64, y: i64, z: f32) {
         crate::units::rec::MapSource::Installed(mesh)

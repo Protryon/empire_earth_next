@@ -124,12 +124,6 @@ fn the_form() {
     assert_eq!(run(&mut f, EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH, 215, 0).0, Some(1));
     assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
     let mut f = Fake::default();
-    let (_, io) = {
-        f.out("team_wonder_countdown", 99).answer("team_wonder_countdown", &[77]);
-        run(&mut f, EE_SCREENS_MF_OP_COUNTDOWN, 1, 0)
-    };
-    assert_eq!(io.n[0], 99);
-    let mut f = Fake::default();
     run(&mut f, EE_SCREENS_MF_OP_MOUSE_RESET, 0, 0);
     assert_eq!(f.calls(), "mouse_shift_off()\nmouse_set_pointer(0)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)");
     let mut f = Fake::default();

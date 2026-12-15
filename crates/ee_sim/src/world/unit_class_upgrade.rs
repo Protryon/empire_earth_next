@@ -116,23 +116,6 @@ pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade, &crate::Wo
     crate::world::game_hooks::with_world(|w| w.upgrade(handle).map(|u| f(u, w)))
 }
 
-/// Read an upgrade and the class registered for it under the same world borrow.
-/// A missing class is distinct from a stale upgrade handle.
-pub fn with_upgrade_class<R>(
-    handle: u64,
-    visit: impl FnOnce(&UnitClassUpgrade, Option<&crate::world::UnitClass>) -> R,
-) -> Option<R> {
-    with_upgrade(handle, |upgrade, world| {
-        let class = upgrade.class_id().and_then(|id| world.class(id));
-        visit(upgrade, class)
-    })
-}
-
-/// Resolves the owning [`UnitClass`](crate::world::UnitClass) handle of a live [`UnitClassUpgrade`] in one lock.
-pub fn upgrade_class_handle(handle: u64) -> Option<u64> {
-    with_upgrade_class(handle, |_, class| class.map_or(0, crate::world::UnitClass::as_handle))
-}
-
 /// Mutate the upgrade with read-only access to the disjoint class table.
 /// A media-only edit never needs to follow the upgrade's links.
 #[track_caller]

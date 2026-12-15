@@ -376,12 +376,11 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
 pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let start = h.tick_snapshot(unit);
-    let frame = if let Some(t) = start {
+    let (frame, physics) = if let Some((t, physics)) = h.armed_tick(class, unit) {
         if t.skip_armed() {
             return;
         }
-        t.frame
+        (t.frame, physics)
     } else {
         let frame = h.animation_frame(unit);
         if h.disabled(unit) && h.living(unit) {
@@ -390,9 +389,9 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         if h.foundation(unit) && h.living(unit) && !h.moving(unit) {
             return;
         }
-        frame
+        (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
     };
-    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+    if physics {
         h.step_physics(class, unit);
         h.turn_turrets(unit);
     }
@@ -413,8 +412,8 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
 pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let (frame, start) = UnitTick::remember(h, unit);
-    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+    let (frame, physics) = UnitTick::remember(h, class, unit);
+    if physics {
         h.step_physics(class, unit);
         h.turn_turrets(unit);
         h.advance_orbitals(unit);

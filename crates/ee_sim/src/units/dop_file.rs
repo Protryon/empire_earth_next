@@ -91,13 +91,11 @@ pub(crate) fn restore_loaded_contacts(
     saved: Vec<(u64, u32, Vec<u32>)>,
     mut find: impl FnMut(u32) -> u64,
     mut resolve: impl FnMut(u32) -> u64,
-    mut clear: impl FnMut(u64),
+    mut clear_if_current: impl FnMut(u64, u32),
     mut add: impl FnMut(u64, u64),
 ) {
     for &(unit, id, _) in &saved {
-        if find(id) == unit {
-            clear(unit);
-        }
+        clear_if_current(unit, id);
     }
     for (unit, id, ids) in saved {
         if find(id) != unit {

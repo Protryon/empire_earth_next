@@ -809,23 +809,44 @@ pub(super) fn initialize_player(world: &mut crate::World, player: u64) {
     }
 }
 
-/// The destructor's body over the live units (every queued plane and airport released), then the state
-/// removed from the arena. A control that is gone does nothing.
-pub fn delete(id: AtcId) {
-    let mut s = 0;
-    // Recheck the arena key and remaining slots after every airport callback.
-    // Remove the controller in the same borrow that observes the end.
-    while crate::world::game_hooks::with_world_mut(|w| {
-        let controls = w.atcs_mut();
-        let Some(control) = controls.get(id) else { return false };
-        if s < control.slots.len() {
-            return true;
+/// Keep the original controller's generation across airport callbacks.
+/// Look up its owner together with the first slot. Only clear the player's
+/// link once the last callback has finished releasing the controller.
+struct RetireControl {
+    player: u64,
+    index: usize,
+    controller: Option<AtcId>,
+    slot: usize,
+}
+
+impl super::player::PlayerMutation for &mut RetireControl {
+    type Output = Option<AtcId>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let id = match self.controller {
+            Some(id) => id,
+            None => world.player_by_handle(self.player)?.objects.mAirTraffic[self.index]?,
+        };
+        if let Some(control) = world.atcs().get(id) {
+            if self.slot < control.slots.len() {
+                self.controller = Some(id);
+                return Some(id);
+            }
+            world.atcs_mut().remove(id);
         }
-        controls.remove(id);
-        false
-    }) {
-        release_slot(AtcRef(id), &mut Live, s);
-        s += 1;
+        if let Some(player) = world.player_by_handle_mut(self.player) {
+            player.objects.mAirTraffic[self.index] = None;
+        }
+        None
+    }
+}
+
+pub(super) fn delete(player: u64, index: usize) {
+    use super::player::PlayerMutation;
+    let mut state = RetireControl { player, index, controller: None, slot: 0 };
+    while let Some(id) = state.apply() {
+        release_slot(AtcRef(id), &mut Live, state.slot);
+        state.slot += 1;
     }
 }
 

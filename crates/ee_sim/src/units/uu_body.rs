@@ -1467,7 +1467,7 @@ pub mod game {
             crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
         }
         fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
-            crate::units::rec::MapSource::Active(0).read(|m| m.tile(x.into(), y.into()).is_some()).unwrap_or(false)
+            crate::units::rec::MapSource::Active(0).read(|_, m| m.tile(x.into(), y.into()).is_some()).unwrap_or(false)
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
             crate::units::eu_body::game::move_to(unit, (x.into(), y.into()), true);

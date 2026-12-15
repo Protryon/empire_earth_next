@@ -580,7 +580,7 @@ impl PmHost for Game {
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)` (0 off the map)
         crate::units::rec::MapSource::Active(0)
-            .read(|m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
+            .read(|_, m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
             .unwrap_or(0)
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
@@ -596,7 +596,7 @@ impl PmHost for Game {
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         crate::units::rec::MapSource::terrain(0)
-            .read(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+            .read(|_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
             .unwrap_or(false)
     }
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
@@ -621,7 +621,7 @@ impl PmHost for Game {
     }
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
         crate::units::rec::MapSource::terrain(0)
-            .read(|m| crate::terrain::ground::ground_point(&m.terrain, &p))
+            .read(|_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
             .expect("terrain map")
     }
     fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
@@ -641,7 +641,7 @@ impl PmHost for Game {
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
         crate::units::rec::MapSource::terrain(0)
-            .read(|m| {
+            .read(|_, m| {
                 let [front, back, left, right] = *m.terrain.planes();
                 [left, right, front, back]
             })

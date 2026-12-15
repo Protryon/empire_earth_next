@@ -236,17 +236,17 @@ pub(super) enum TileSource {
 impl TileSource {
     /// Preserve one position per entry, including null and stale handles.
     pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
-        crate::world::game_hooks::with_world(|world| {
-            let collect =
-                |tile: crate::world::TileView<'_>| tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
-            match self {
-                Self::Handle(tile) => with_tile(tile, collect),
-                Self::Published(x, y) => {
-                    let tile = MapSource::Published.select(world)?.tile(x, y)?;
-                    Some(collect(crate::world::TileView::from_tile(tile)))
-                }
-            }
-        })
+        let source = match self {
+            Self::Handle(handle) => MapSource::ContainingTile(handle),
+            Self::Published(..) => MapSource::Published,
+        };
+        source.read(|world, map| {
+            let tile = match self {
+                Self::Handle(handle) => map.tile_by_array_index(map.array_index_of_handle(handle)? as usize)?,
+                Self::Published(x, y) => map.tile(x, y)?,
+            };
+            Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
+        })?
     }
 }
 
@@ -285,6 +285,7 @@ pub(crate) enum MapSource {
     /// different map while the editor is testing a game.
     Published,
     Installed(u64),
+    ContainingTile(u64),
 }
 
 impl MapSource {
@@ -305,23 +306,54 @@ impl MapSource {
         match self {
             Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
+            Self::ContainingTile(tile) => world.map_for_tile(tile),
             Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
         }
     }
 
-    pub(crate) fn read<R>(self, f: impl FnOnce(&crate::world::Map) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| self.select(world).map(f))
+    pub(crate) fn read<R>(self, f: impl FnOnce(&crate::World, &crate::world::Map) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| self.select(world).map(|map| f(world, map)))
     }
 
     pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let map = match self {
-                Self::Published => world.map_by_handle_mut(Self::published_handle(world)?),
-                Self::Installed(handle) => world.map_by_handle_mut(handle),
-                Self::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
-            }?;
-            Some(f(map))
-        })
+        MapWrite::Plain(self).edit(f)
+    }
+}
+
+/// Drawing selection outlines can cross an arbitrary number of continent
+/// queries. Complete the visibility change together with the final map edit,
+/// including when the original map has gone away.
+pub(super) enum MapWrite {
+    Plain(MapSource),
+    ShowOutlines(Option<u64>),
+    ClearOutlines,
+}
+
+impl MapWrite {
+    fn target(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
+        let source = match self {
+            Self::Plain(source) => source,
+            Self::ShowOutlines(handle) => {
+                world.groups_mut().areas_shown = true;
+                MapSource::Installed(handle?)
+            }
+            Self::ClearOutlines => {
+                if !std::mem::take(&mut world.groups_mut().areas_shown) {
+                    return None;
+                }
+                MapSource::Active(0)
+            }
+        };
+        match source {
+            MapSource::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
+            MapSource::Installed(handle) => world.map_by_handle_mut(handle),
+            MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.as_handle()),
+            MapSource::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
+        }
+    }
+
+    pub(super) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world_mut(|world| self.target(world).map(f))
     }
 }
 
@@ -453,12 +485,38 @@ pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicO
 
 #[cfg(test)]
 mod terrain_tests {
-    use super::MapSource;
+    use super::{MapSource, MapWrite};
+
+    #[test]
+    fn selection_publication_targets_the_drawn_map_but_clears_the_active_map_once() {
+        use crate::world::map_fields::EeMapTileRun;
+        let mut w = crate::World::new();
+        let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
+        let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
+        let run = EeMapTileRun::default();
+        w.map_mut().unwrap().tile_runs.push(run);
+        MapWrite::ShowOutlines(Some(first)).target(&mut w).unwrap().tile_runs.push(run);
+        assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
+        let clear = MapWrite::ClearOutlines.target(&mut w).unwrap();
+        assert_eq!(clear.as_handle(), second);
+        clear.tile_runs.clear();
+        assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
+        assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
+        w.remove_map(first);
+        for dropped in [Some(first), None] {
+            assert!(MapWrite::ShowOutlines(dropped).target(&mut w).is_none());
+            assert!(MapWrite::ClearOutlines.target(&mut w).is_some());
+            assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
+        }
+    }
 
     #[test]
     fn editor_and_test_maps_keep_independent_terrain_handles() {
         let mut w = crate::World::new();
         let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
+        let editor = w.map_by_handle_mut(first).unwrap();
+        editor.reserve_tiles(1);
+        let (_, tile) = editor.take_next_tile(0.0).unwrap();
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         // No RTS world has been published. A terrain request without a
         // specific handle must not silently use the last installed map.
@@ -467,7 +525,11 @@ mod terrain_tests {
         assert_eq!(named.select(&w).unwrap().as_handle(), first);
         assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
         assert!(MapSource::Active(first).select(&w).is_none());
+        let by_tile = MapSource::ContainingTile(tile);
+        assert_eq!(by_tile.select(&w).unwrap().as_handle(), first);
+        assert!(MapSource::ContainingTile(tile + 1).select(&w).is_none());
         w.remove_map(first);
+        assert!(by_tile.select(&w).is_none());
         assert!(named.select(&w).is_none());
     }
 }
