@@ -16,7 +16,6 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     let read = |name: &str| std::env::var(name).ok();
     let flag = |name: &str| read(name).is_some_and(|v| v.starts_with('1'));
     ee_sim::ai::Inputs {
-        scripts_dir: read("EE_AI_SCRIPTS").filter(|v| !v.is_empty()),
         scripts: read("EE_AI_NEXT_SCRIPT")
             .filter(|v| !v.is_empty())
             .map_or_else(Vec::new, |v| v.split([',', '/']).map(str::to_owned).collect()),

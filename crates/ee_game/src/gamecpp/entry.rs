@@ -592,6 +592,7 @@ pub fn run(command_line: &str) -> i32 {
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             PlatPathEnterDataRoot();
+            session.ai.configure_modules(crate::cp_engine::lua_modules());
             let empty = ee_base::ustring::OwnedUString::with_capacity(0);
             ee_base::fs::spec::ee_fs_initialize(
                 &empty,

@@ -6,6 +6,8 @@
 //! stays with the computer player (EECPNext.cpp).
 
 use std::sync::OnceLock;
+mod modules;
+pub(crate) use modules::lua_modules;
 
 use ee_sim::ai::json;
 use ee_sim::ai::manifest::{self, Entry};

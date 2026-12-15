@@ -4,7 +4,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::units::rust_goal::GoalAction;
-use std::ffi::CStr;
 
 use crate::ai::CpHandle;
 use crate::astar::cm::EeAStarCmTable;
@@ -82,14 +81,6 @@ pub(super) fn forest_point(index: usize, tile: [i32; 2], hull: bool) -> (i32, i3
         }
     })
     .unwrap_or((0, 0))
-}
-
-pub(super) fn read_file(path: &CStr) -> Option<Vec<u8>> {
-    ee_base::plat_sys::file::safe::read_bytes(path.to_bytes())
-}
-
-pub(super) fn file_exists(path: &CStr) -> bool {
-    ee_base::plat_sys::file::safe::file_exists(path.to_bytes())
 }
 
 pub(super) fn town_tile_raw(me: CpHandle) -> Option<(i32, i32)> {

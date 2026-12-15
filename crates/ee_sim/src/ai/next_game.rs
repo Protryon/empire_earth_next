@@ -1772,27 +1772,6 @@ fn trace_incidents(session: &Session, me: CpHandle, id: u32, now: i32) {
 const STATUS_NO_FILE: u32 = 3;
 const STATUS_BAD_VALUE: u32 = 8;
 
-fn read_file(path: &str) -> Option<Vec<u8>> {
-    let p = cstr(path.as_bytes());
-    next_host::read_file(&p)
-}
-
-/// `EECPNextReadScript`: `path` is "ai\<module path>.lua"
-fn read_script(dir: Option<&str>, path: &str) -> Option<Vec<u8>> {
-    if let (Some(dir), Some(rest)) = (dir, path.strip_prefix("ai\\")) {
-        let sep = if dir.ends_with(['\\', '/']) { "" } else { "\\" };
-        let mut p = format!("{dir}{sep}{rest}");
-        if cfg!(not(windows)) {
-            p = p.replace('\\', "/");
-        }
-        let c = cstr(p.as_bytes());
-        if next_host::file_exists(&c) {
-            return read_file(&p);
-        }
-    }
-    read_file(&format!("Data\\{path}"))
-}
-
 /// print(...) from a script: a next.print trace line
 fn print(me: CpHandle, text: &CStr) {
     trace_line(me, None, "next.print", &next_value::one_line(text.to_bytes()));
@@ -1855,13 +1834,13 @@ fn choose_script(session: &Session, id: u32, s: &mut NextState, entries: &[crate
 
 fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
     let play = scripts.is_some();
-    let dir = session.inputs().scripts_dir.clone();
+    let source = session.clone();
     let config = Config {
         session: session.clone(),
         seed,
         memory_limit: 32 << 20,
         budget: 2_000_000,
-        read: Some(Box::new(move |path: &str| read_script(dir.as_deref(), path))),
+        read: Some(Box::new(move |path: &str| source.module(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.owner)),
