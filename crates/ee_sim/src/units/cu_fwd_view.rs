@@ -698,18 +698,22 @@ impl UnitLife for LiveUnit {
             );
         }
         sight_here(unit, false);
-        if is_foundation(unit) != 0 {
-            let id = crate::units::unit_geom::with_unit(unit, |u| u.player().map_or(0, |p| p.id() as i32)).unwrap_or(0);
-            if dm_body::get_doppelganger(&mut dm_body::game::Game::default(), tile, unit, i64::from(id)) != 0 {
-                let (x, y) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-                dm_body::tile_shown(
-                    &mut dm_body::game::Game::default(),
-                    tile,
-                    i64::from(x),
-                    i64::from(y),
-                    rec::unit_player_handle(unit),
-                );
+        // Sight updates can change the image list. Keep the original tile,
+        // but resolve the dying unit and its owner again after the update.
+        use dm_body::DmHost;
+        let mut manager = dm_body::game::Game::default();
+        let reveal = manager.read(|world| {
+            let u = rec::unit_in(world, unit)?;
+            if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
+                return None;
             }
+            let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
+            let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
+            dm_body::get_doppelganger(world, tile, unit, id)?;
+            Some((u.rts.mTileX, u.rts.mTileY, owner.map_or(0, |p| p.handle())))
+        });
+        if let Some((x, y, owner)) = reveal {
+            dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), owner);
         }
     }
     fn complex(&self) -> bool {
