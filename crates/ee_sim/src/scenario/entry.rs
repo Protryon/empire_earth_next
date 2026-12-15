@@ -1320,7 +1320,10 @@ mod tests {
 
     #[test]
     fn context_record_sizes_and_defaults() {
-        assert_eq!(std::mem::size_of::<EeScenarioHostContext>(), 6 * std::mem::size_of::<usize>());
-        assert!(EeScenarioHostContext::default().unit.is_null());
+        assert_eq!(std::mem::size_of::<EeScenarioHostContext>(), 5 * std::mem::size_of::<usize>());
+        let context = EeScenarioHostContext::default();
+        assert!(context.condition.is_null() && context.unit.is_null());
+        assert!(context.effect.is_null() && context.object.is_null());
+        assert_eq!(context.difficulty, 0);
     }
 }
