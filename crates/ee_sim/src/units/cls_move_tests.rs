@@ -262,21 +262,15 @@ impl MoveHost for Mock {
         self.u(unit).last_attacker = 0;
         self.say("clear_last_attacker".into());
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        self.g(goal).kind
+    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
+        let g = self.g(goal);
+        crate::units::goal_obj::GoalBaseSnapshot { kind: g.kind as u8, b1c: g.b1c, b1d: g.b1d, ..Default::default() }
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         self.g(goal).location
     }
     fn goal_destination(&mut self, goal: u64, _unit: u64, _from: Ge3DPoint) -> Ge3DPoint {
         self.g(goal).location
-    }
-    fn goal_flag(&mut self, goal: u64, b1d: bool) -> bool {
-        if b1d {
-            self.g(goal).b1d
-        } else {
-            self.g(goal).b1c
-        }
     }
     fn add_path_attempts(&mut self, goal: u64, n: i32) {
         self.g(goal).path_attempts += n;
@@ -290,11 +284,13 @@ impl MoveHost for Mock {
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
     }
-    fn auto_waypoint(&mut self, goal: u64) -> bool {
-        self.g(goal).auto_waypoint
-    }
-    fn group_path_state(&mut self, goal: u64) -> u8 {
-        self.g(goal).group_path_state
+    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
+        let g = self.g(goal);
+        crate::units::location::EeUnitsLocationGoal {
+            auto_waypoint: g.auto_waypoint,
+            group_path_state: g.group_path_state,
+            ..Default::default()
+        }
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
         self.g(goal).group_path_state = state;
@@ -640,6 +636,15 @@ fn path_to_goal_requests_or_cancels() {
     m.g(g).auto_waypoint = true;
     path_to_goal(&mut m, c, u);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
+    m.log.clear();
+    m.g(g).auto_waypoint = false;
+    m.g(g).b1d = true;
+    path_to_goal(&mut m, c, u);
+    assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
+    m.log.clear();
+    m.g(g).kind = MV_GOAL_EXPLORE;
+    path_to_goal(&mut m, c, u);
+    assert_eq!(m.log, ["drop_path", "request 8 3 -1 false false"]);
 }
 
 #[test]
