@@ -729,7 +729,7 @@ fn installing_a_map_rebinds_its_minimap_and_camera() {
 #[cfg(not(test))]
 pub mod live {
     use super::*;
-    use crate::units::tile_sight_host;
+    use crate::world::{view::WorldPublication, WorldView};
 
     /// A dot is visible if its tile is absent, visible to the local player,
     /// or the camera is unconstrained. Read these without entering game code.
@@ -753,12 +753,15 @@ pub mod live {
         }
     }
 
-    fn edit(state: &SightDisplay, f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
-        state.minimap.visit(|map| {
-            tile_sight_host::with_game(|g| {
-                f(&mut map.layers, &mut Viewer { world: g.world, free: state.camera.free() })
-            });
-        });
+    fn edit(state: &SightDisplay, world: Option<WorldView<'_>>, f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
+        state.minimap.visit(|map| f(&mut map.layers, &mut Viewer { world, free: state.camera.free() }));
+    }
+
+    struct Item {
+        dot: EeAppMiniMapItem,
+        at: [i32; 2],
+        display: SightDisplay,
+        publication: WorldPublication,
     }
 
     pub(crate) enum Building {
@@ -768,7 +771,7 @@ pub mod live {
 
     /// A building may be drawn at a different unit's tile. Resolve its
     /// image, source class and placement together before entering the renderer.
-    fn item(handle: u64, building: Option<(Building, bool)>) -> Option<(EeAppMiniMapItem, [i32; 2], SightDisplay)> {
+    fn item(handle: u64, building: Option<(Building, bool)>) -> Option<Item> {
         use crate::units::rec::{with_unit_and_class, UnitKey};
         let (key, dot, site) = match building {
             Some((change, wall)) => {
@@ -777,7 +780,7 @@ pub mod live {
             }
             None => (UnitKey::Handle(handle), Dot::Unit, None),
         };
-        let (snapshot, at, display) = with_unit_and_class(key, |world, unit, class| {
+        let (snapshot, at, display, publication) = with_unit_and_class(key, |world, unit, class| {
             let at = match site {
                 Some(Building::AddAt(source)) => {
                     world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
@@ -785,13 +788,18 @@ pub mod live {
                 Some(Building::RemoveAt(at)) => at,
                 None => [0, 0],
             };
-            Some((Snapshot::from_class(world, unit, class?, dot)?, at, SightDisplay::new(world)))
+            Some((
+                Snapshot::from_class(world, unit, class?, dot)?,
+                at,
+                SightDisplay::new(world),
+                WorldPublication::from_world(world),
+            ))
         })??;
-        Some((snapshot.finish(), at, display))
+        Some(Item { dot: snapshot.finish(), at, display, publication })
     }
 
-    pub(crate) fn count_cell(display: &SightDisplay, x: i32, y: i32, on: bool) {
-        edit(display, |map, viewer| map.count_cell(viewer, x, y, on));
+    pub(crate) fn count_cell(display: &SightDisplay, world: Option<WorldView<'_>>, x: i32, y: i32, on: bool) {
+        edit(display, world, |map, viewer| map.count_cell(viewer, x, y, on));
     }
 
     pub enum Movement {
@@ -801,7 +809,7 @@ pub mod live {
         Place([i32; 2]),
     }
     pub fn move_unit(unit: u64, movement: Movement) {
-        let Some((item, _, display)) = item(unit, None) else { return };
+        let Some(Item { dot: item, display, publication, .. }) = item(unit, None) else { return };
         let current = [item.x, item.y];
         let (from, to) = match movement {
             Movement::Show => ([OFF_MAP; 2], current),
@@ -809,12 +817,14 @@ pub mod live {
             Movement::MoveTo(to) => (current, to),
             Movement::Place(to) => ([OFF_MAP; 2], to),
         };
-        edit(&display, |map, viewer| map.move_unit(viewer, &item, from, to));
+        edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
     }
 
     pub(crate) fn building(handle: u64, change: Building, wall: bool) {
         let add = matches!(change, Building::AddAt(_));
-        let Some((item, [x, y], display)) = item(handle, Some((change, wall))) else { return };
-        edit(&display, |map, viewer| map.building(viewer, &item, x, y, add));
+        let Some(Item { dot: item, at: [x, y], display, publication }) = item(handle, Some((change, wall))) else {
+            return;
+        };
+        edit(&display, publication.read().view(), |map, viewer| map.building(viewer, &item, x, y, add));
     }
 }

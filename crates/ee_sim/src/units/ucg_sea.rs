@@ -30,8 +30,6 @@ const SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR: f32 = 0.81;
 
 /// The unit utilities' Rust these bodies call (as the C++ called it).
 pub trait UcgSeaRust {
-    fn world_line(&mut self) -> Ge3DLine;
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     fn place(&mut self, unit: u64, at: [f32; 3]);
     fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
@@ -58,55 +56,50 @@ fn solve_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
     }
 }
 
-/// The view line through `location` (`gWorld.mLine` started there)
-fn line_from(h: &mut (impl UcgSeaRust + ?Sized), location: [f32; 3]) -> Ge3DLine {
-    let mut line = h.world_line();
-    line.start = Ge3DPoint { x: location[0], y: location[1], z: location[2] };
-    line
+/// Classes with a cursor projection, in the original LocationToTile precedence.
+pub(crate) enum Projection {
+    Plane(f32),
+    Submerged(f32),
 }
 
-/// The out tile of a `LocationToTile` body: its `long& outX`, `long& outY`
-pub struct OutTile<'a> {
-    pub x: &'a mut i32,
-    pub y: &'a mut i32,
-}
-
-fn write_tile(out: OutTile<'_>, point: &Ge3DPoint) {
-    *out.x = floor(point.x) as i32;
-    *out.y = floor(point.y) as i32;
-}
-
-/// `AmbientLocationToTile(location, x, y)`: for cattails, the tile where the view line through `location` meets the
-/// water plane; nothing for the others.
-pub fn ambient_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-) {
-    let mut point = Ge3DPoint::default();
-    if h.class_profile(class).unit_type != UNIT_TYPE_AMB_CATTAILS_1 {
-        return;
+impl Projection {
+    pub(crate) fn for_class(kinds: u64, unit_type: i64, cruise: f32) -> Option<Self> {
+        use super::kinds::*;
+        if kinds & (super::uck_dispatch::SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
+            Some(Self::Plane(0.0))
+        } else if kinds & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+            Some(Self::Plane(cruise))
+        } else if kinds & EE_CLASS_KIND_AMBIENT != 0 {
+            (unit_type == UNIT_TYPE_AMB_CATTAILS_1).then_some(Self::Plane(0.0))
+        } else if kinds & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+            Some(Self::Submerged(-cruise))
+        } else {
+            None
+        }
     }
-    let line = line_from(h, location);
-    solve_z(&line, 0.0, &mut point);
-    write_tile(out, &point);
-}
 
-/// `NavalCitizenLocationToTile(location, x, y)` (`z` 0, the water plane) / `SpaceBuildingLocationToTile` (`z` the
-/// class's cruise altitude): the tile where the view line through `location` meets that height.
-pub fn location_to_tile_at<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-    cruise: bool,
-) {
-    let mut point = Ge3DPoint::default();
-    let line = line_from(h, location);
-    let z = if cruise { h.class_profile(class).cruise } else { 0.0 };
-    solve_z(&line, z, &mut point);
-    write_tile(out, &point);
+    /// Intersect the view line with the chosen plane. Submarines must
+    /// also clear the sea floor underneath that first intersection.
+    pub(crate) fn tile(
+        self,
+        mut line: Ge3DLine,
+        [x, y, z]: [f32; 3],
+        ground: impl FnOnce(&Ge3DPoint) -> f32,
+    ) -> [i32; 2] {
+        line.start = Ge3DPoint { x, y, z };
+        let height = match self {
+            Self::Plane(h) | Self::Submerged(h) => h,
+        };
+        let mut point = Ge3DPoint::default();
+        solve_z(&line, height, &mut point);
+        if let Self::Submerged(_) = self {
+            let bottom = ground(&point);
+            if bottom > height {
+                solve_z(&line, bottom, &mut point);
+            }
+        }
+        [floor(point.x), floor(point.y)]
+    }
 }
 
 /// `NavalCitizenCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`) on the water plane.
@@ -156,25 +149,6 @@ pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &m
     if z >= location[2] {
         location[2] = z;
     }
-}
-
-/// `SubmergedNavalLocationToTile(location, x, y)`: the tile where the view line through `location` meets the cruise
-/// depth, or the sea floor above it.
-pub fn submerged_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-) {
-    let mut point = Ge3DPoint::default();
-    let z = -h.class_profile(class).cruise;
-    let line = line_from(h, location);
-    solve_z(&line, z, &mut point);
-    let ground = h.ground_point([point.x, point.y, point.z]);
-    if ground[2] > z {
-        solve_z(&line, ground[2], &mut point);
-    }
-    write_tile(out, &point);
 }
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
@@ -321,12 +295,6 @@ pub(crate) mod game {
 
     use crate::units::uc_body::game::Game;
     impl UcgSeaRust for Game {
-        fn world_line(&mut self) -> Ge3DLine {
-            crate::units::rec::with_read(|token| token.view().expect("active world").rts().get().mLine)
-        }
-        fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-            crate::terrain::ground::project(0, point)
-        }
         fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)
         }

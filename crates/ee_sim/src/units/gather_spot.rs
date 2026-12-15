@@ -268,7 +268,7 @@ mod game {
 
     /// The goal host's `GATHER_SPOT`.
     pub fn game_find_spot(unit: u64, resource: u64) -> Option<[f32; 3]> {
-        crate::units::goal_obj::with_world_read(|t| find_spot(&mut World { t }, unit, resource))
+        crate::units::rec::with_read(|t| find_spot(&mut World { t }, unit, resource))
     }
 
     /// The goal host's `ACCESSIBLE`.

@@ -476,19 +476,20 @@ pub mod game {
         }
     }
 
-    pub(crate) type Game = Preview<NoCursor>;
+    pub(crate) type Game = Preview<'static, NoCursor>;
 
-    pub struct Preview<C> {
+    pub struct Preview<'a, C> {
+        pub(crate) session: Option<&'a crate::world::game_hooks::SharedWorld>,
         pub(crate) queries: C,
     }
-    impl Default for Preview<NoCursor> {
+    impl Default for Preview<'_, NoCursor> {
         fn default() -> Self {
-            Self::new(NoCursor)
+            Self::new(NoCursor, None)
         }
     }
-    impl<C> Preview<C> {
-        pub fn new(queries: C) -> Self {
-            Self { queries }
+    impl<'a, C> Preview<'a, C> {
+        pub fn new(queries: C, session: Option<&'a crate::world::game_hooks::SharedWorld>) -> Self {
+            Self { queries, session }
         }
     }
 }

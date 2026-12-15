@@ -62,7 +62,7 @@ mod live {
         obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
-    impl<C: PlacementQueries> Preview<C> {
+    impl<C: PlacementQueries> Preview<'_, C> {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
@@ -83,10 +83,13 @@ mod live {
             });
         }
     }
-    impl<C: PlacementQueries> GhostHost for Preview<C> {
+    impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
         type Guard = ee_base::ts::safe::SectionGuard;
         fn lock(&self) -> Self::Guard {
-            crate::world::game_hooks::shared().ghost_units.lock()
+            match self.session {
+                Some(session) => session.ghost_units.lock(),
+                None => crate::world::game_hooks::shared().ghost_units.lock(),
+            }
         }
         fn changed(&mut self, on: bool) {
             ghosts::set_changed(on);
@@ -214,9 +217,7 @@ mod live {
             crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let p = self.placement(g);
-            let [mut x, mut y] = p.tile;
-            crate::units::uck_dispatch::game::location_to_tile(p.class.handle, position, &mut x, &mut y);
+            let Some([x, y]) = ghosts::location_to_tile(g, position) else { return };
             self.edit(g, |o| o.tile(x, y));
         }
         fn pick(&self) -> u64 {

@@ -35,7 +35,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     super::step::UnitStep::live(unit, |mut step| {
         super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, unit);
         step.drop_path();
-        Change::Field(Field::ClearCollision).apply(step.world, unit);
+        step.change(Change::Field(Field::ClearCollision));
     });
     #[cfg(test)]
     {
