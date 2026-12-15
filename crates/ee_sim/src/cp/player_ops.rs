@@ -47,10 +47,35 @@ pub(super) fn base_tiles(world: &crate::World, owner: crate::world::PlayerView<'
         .collect()
 }
 
-/// `DetachUnitFromAI` on an already resolved complex unit.
-pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
-    unit.mIsDetachedFromAI = true;
-    unit.mAIState = 290008;
+/// The transport is detached even if the queue was missing. Relink only
+/// after a successful insertion and its goal owner callback.
+pub(super) struct ReturnToBase {
+    pub unit: u64,
+    pub queued: bool,
+}
+impl crate::units::player::PlayerMutation for ReturnToBase {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        if self.queued {
+            crate::units::goals::refresh_both_in(world, self.unit);
+        }
+        let Some(id) = super::unit_id_in(world, self.unit) else { return };
+        let Some(unit) = world.units_mut().get_mut(id) else { return };
+        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            unit.complex.mIsDetachedFromAI = true;
+            unit.complex.mAIState = 290008;
+        }
+    }
+}
+
+/// A held unit keeps its AI detachment. Both kinds leave their active group
+/// after the borrow ends. The generation here predates transport callbacks.
+pub(super) fn finish_idle(world: &mut crate::World, id: crate::ids::UnitId, held: bool) -> Option<crate::ids::GroupId> {
+    let unit = world.units_mut().get_mut(id)?;
+    if !held && unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        unit.complex.mIsDetachedFromAI = false;
+    }
+    crate::world::UnitView::from_world_id(world, id)?.active_group_id()
 }
 
 /// CPEV's method ids (TEST ONLY; ee/EECPPlaceCapture.h had them as `kCpev*`).
@@ -317,6 +342,24 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transport_without_a_queue_is_detached_until_unheld_and_idle() {
+        use crate::units::player::PlayerMutation;
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        ReturnToBase { unit: handle, queued: false }.apply_in(&mut world);
+        assert_eq!(world.units().get(id).unwrap().complex.mAIState, 290008);
+        assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+        assert!(finish_idle(&mut world, id, true).is_none());
+        assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+        assert!(finish_idle(&mut world, id, false).is_none());
+        assert!(!world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+        world.units_mut().remove(id);
+        assert!(finish_idle(&mut world, id, false).is_none());
+    }
 
     #[test]
     fn active_and_skipped_turns_advance_exactly_one_seat() {

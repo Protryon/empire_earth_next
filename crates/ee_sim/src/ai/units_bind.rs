@@ -706,8 +706,8 @@ pub(crate) fn on_dealt(attacker: crate::ids::PlayerId, amount: i32, victim: u64)
 }
 
 /// Placed, completed (buildings only) and idle (held only).
-pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind))).apply();
+pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerMutation<Output = ()> {
+    Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind)))
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
