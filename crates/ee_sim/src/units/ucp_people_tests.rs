@@ -20,9 +20,6 @@ impl UcHost for Citizen {
     fn living(&mut self, unit: u64) -> bool {
         self.base.living(unit)
     }
-    fn unit_number(&self, unit: u64) -> u32 {
-        self.base.unit_number(unit)
-    }
     fn instant_build(&self, unit: u64) -> bool {
         self.base.instant_build(unit)
     }
@@ -38,9 +35,6 @@ impl UcHost for Citizen {
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.base.tick_seconds()
     }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
@@ -87,8 +81,8 @@ impl CitizenHost for Citizen {
             effects: Default::default(),
         }
     }
-    fn thunder_sound(&self, _: u64) -> crate::units::audio::Cue {
-        crate::units::audio::Cue::mock(6)
+    fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
+        thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
     fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
         self.placed.push(id);
@@ -99,8 +93,8 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         self.sounds.push((sound.handle, params));
     }
-    fn work_timer(&self, _: u64) -> i32 {
-        self.timer
+    fn work_timer(&self, _: u64) -> (i32, i32) {
+        (self.timer, self.base.clock.ms)
     }
     fn work(&mut self, goal: u64, unit: u64) {
         assert_eq!((goal, unit), (9, 2));
@@ -110,9 +104,9 @@ impl CitizenHost for Citizen {
     fn fanaticism(&mut self, _: u64) {
         self.fanaticism = true;
     }
-    fn current_research(&self, _: u64) -> i64 {
+    fn research_step(&self, unit: u64) -> Option<(i32, i32)> {
         assert!(self.fanaticism);
-        self.research
+        (self.research != TECH_NONE).then(|| (self.base.production_time(unit), self.base.clock.ms))
     }
     fn due_research(&mut self, _: u64) -> Option<(i64, bool)> {
         self.due_reads += 1;
@@ -223,9 +217,6 @@ impl UcHost for Priest {
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn tick_seconds(&mut self) -> f32 {
-        self.base.tick_seconds()
-    }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
     }
@@ -296,9 +287,9 @@ impl ConversionHost for Priest {
     fn too_soon(&self, _: u64, _: u64) -> bool {
         !self.late
     }
-    fn elapsed(&mut self, _: u64) -> i32 {
+    fn elapsed(&mut self, _: u64) -> (i32, f32) {
         self.events.push(Timer);
-        60
+        (60, self.base.clock.seconds)
     }
     fn attempt(
         &self,

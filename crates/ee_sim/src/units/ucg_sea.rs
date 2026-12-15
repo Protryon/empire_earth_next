@@ -288,8 +288,7 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
 
 /// `EEComplexUnit::UpdateWheels()`: each wheel's update.
 pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
-    let tick_seconds = h.tick_seconds();
-    h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
+    h.edit_unit(unit, UnitEdit::AdvanceWheels);
 }
 
 #[cfg(not(test))]

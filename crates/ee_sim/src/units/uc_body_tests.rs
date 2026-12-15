@@ -290,8 +290,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn unit_number(&self, _unit: u64) -> u32 {
-        self.number
+    fn sound_schedule(&self, _unit: u64) -> (u32, u32) {
+        (self.clock.number, self.number)
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -311,12 +311,6 @@ impl UcHost for Mock {
     }
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.clock.seconds
-    }
-    fn ticks_done(&mut self) -> u32 {
-        self.clock.number
     }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.started.push((u, a))

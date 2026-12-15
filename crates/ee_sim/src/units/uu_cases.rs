@@ -468,17 +468,6 @@ mod game {
     }
 }
 
-/// The hosts' cases that read the world, the physics or a player through the world views (ee_sim world view.rs).
-/// cbindgen:ignore
-#[cfg(not(test))]
-pub(crate) mod views {
-
-    /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.
-    pub(crate) fn ticks() -> u32 {
-        crate::units::rec::current_tick().number
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
