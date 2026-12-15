@@ -120,7 +120,7 @@ pub fn ee_sim_driver_start() {
 
 /// The physics thread advances audio and driver state on the same session clock.
 pub fn ee_sim_driver_after_tick(d: &driver::Driver, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime as i32));
+    ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime));
     d.after_tick(shared);
 }
 
