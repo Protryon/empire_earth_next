@@ -248,12 +248,12 @@ fn overlapping_reads_can_end_in_either_order() {
     let f = fixture();
     let first = read_token();
     let second = read_token();
-    let soldier = UnitView::of_id(&second, f.soldier_id).unwrap();
+    let soldier = UnitView::of(&second, f.soldier_id).unwrap();
     drop(first);
     assert_eq!(soldier.hit_points(), 90);
     {
         let nested = read_token();
-        assert!(UnitView::of_id(&nested, f.tree_id).is_some());
+        assert!(UnitView::of(&nested, f.tree_id).is_some());
     }
     assert_eq!(soldier.id(), 0x0100_0002);
 }
@@ -262,7 +262,7 @@ fn overlapping_reads_can_end_in_either_order() {
 fn a_unit_view_reads_its_records_and_pointer_members() {
     let f = fixture();
     let t = read_token();
-    let s = UnitView::of_id(&t, f.soldier_id).unwrap();
+    let s = UnitView::of(&t, f.soldier_id).unwrap();
     assert!(s.is_unit() && s.is_complex());
     assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
     assert!(s.is_built(), "the byte 2 is true");
@@ -291,7 +291,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     let flags: u32 = s.complex().get().mFacing;
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
-    let tree = UnitView::of_id(&t, f.tree_id).unwrap();
+    let tree = UnitView::of(&t, f.tree_id).unwrap();
     assert!(tree.is_unit() && !tree.is_complex());
     assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
     assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
@@ -353,7 +353,11 @@ fn players_world_map_and_tiles() {
         ([0.25, 0.5, 0.75], 0x77, 1, 0, 0)
     );
     assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
-    let ids: Vec<u32> = p.units().map(|u| u.id()).collect();
+    let ids: Vec<u32> = crate::world::game_hooks::with_world(|world| {
+        let ids = p.units_in(world).map(|u| u.id()).collect();
+        assert!(p.units_in(world).nth(1).unwrap().class().is_some());
+        ids
+    });
     assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
     assert_eq!(player_view(&t, &f.player).id(), 1);
     let m = w.map().unwrap();
@@ -363,9 +367,10 @@ fn players_world_map_and_tiles() {
     assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
     // the players' counts, two to a word, masked to a byte as GetVisibility does
     assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
-    let on_tile: Vec<Option<u32>> = t0.units().map(|u| u.map(|u| u.id())).collect();
+    let on_tile: Vec<Option<u32>> =
+        crate::world::game_hooks::with_world(|world| t0.units_in(world).map(|u| u.map(|u| u.id())).collect());
     assert_eq!(on_tile, [Some(0x0100_0001), None]);
-    assert_eq!(m.tile(1, 1).unwrap().units().count(), 0);
+    assert_eq!(crate::world::game_hooks::with_world(|world| m.tile(1, 1).unwrap().units_in(world).count()), 0);
     // SAFETY: the fixture's
     assert_eq!({ TileView::of(&t, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
     // SAFETY: as above
@@ -435,17 +440,17 @@ fn a_unit_by_id_is_the_stores_object() {
         })
     });
     let t = read_token();
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
-    assert!(UnitView::by_id(&t, id + 1).is_none());
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
+    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id + 1)).is_none());
     // Simulate a disagreement between the saved index and the plain-state
     // store, then an absent index and finally a stale store entry.
     let saved = crate::ids::SavedUnitId::new(id);
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().register_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(f.tree_addr as u64));
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(f.tree_addr as u64));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().unregister_saved_id(saved, f.tree_id));
-    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
+    assert_eq!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).map(|u| u.handle()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
-    assert!(UnitView::by_id(&t, id).is_none());
+    assert!(UnitView::of(&t, crate::ids::SavedUnitId::new(id)).is_none());
     crate::world::game_hooks::with_world_mut(|world| world.with_unit_store_ctx(|s, _| s.remove(id, object)));
 }
 
@@ -635,6 +640,19 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 }
 
 #[test]
+fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
+    let record = FakeWorld::default();
+    let mut owner = crate::World::new();
+    let standalone = crate::World::new();
+    owner.published_rts = addr(&record) as u64;
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), owner.published_rts);
+    assert!(WorldView::from_world(&standalone).is_none());
+    owner.clear();
+    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
+    assert!(read_token().view().is_none());
+}
+
+#[test]
 fn simultaneous_world_views_keep_their_own_records_and_options() {
     let mut first = FakeWorld::default();
     first.rts.mNumPlayers = 4;
@@ -649,7 +667,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!b.game_options().get().mIsScenarioGame);
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
-    assert!(WorldView::global(&read_token()).is_none());
+    assert!(read_token().view().is_none());
 }
 
 #[test]

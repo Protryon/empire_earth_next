@@ -490,6 +490,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
 
 mod area_collect;
 
+#[cfg(test)]
 fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
     use ee_base::math::types::Ge2DPoint;
     let s = &mut S { h, unit };
@@ -512,9 +513,13 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
-pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(area) = collection(h, unit) {
-        area.run();
+pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    use crate::units::player_units::UnitQuery;
+    let records = crate::world::game_hooks::area_records();
+    let source =
+        UnitQuery::Unit(unit).read(|world, source| area_collect::Collection::read(world, source, &records)).flatten();
+    if let Some((area, count)) = source {
+        area.run(&records, count);
     }
 }
 
@@ -601,14 +606,49 @@ pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.write_record(s.unit, Change::Field(Field::ClearHeld));
 }
 
-/// `ClearBuildTargets()`: the citizen's build queue emptied, each building released.
-pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    while s.h.read_record(s.unit, Query::TargetCount) != 0 {
-        s.h.citizen_front_dereference(s.unit);
-        s.h.write_record(s.unit, Change::Field(Field::RemoveTarget(0)));
+/// The production queue and the citizen's build targets are separate.
+/// Only a production reset clears both.
+#[derive(Clone, Copy)]
+pub enum BuildQueueStep {
+    Start,
+    ResetProduction,
+    RemoveFront,
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn build_queue(self, step: BuildQueueStep) -> Option<u64> {
+        let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
+        match step {
+            BuildQueueStep::Start => {}
+            BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
+            BuildQueueStep::RemoveFront => {
+                cx.mCitizenBuildQueue.remove(0);
+            }
+        }
+        let Some(&target) = cx.mCitizenBuildQueue.first() else {
+            cx.mHasShiftQueuedBuild = false;
+            return None;
+        };
+        // Even a missing link still occupies a slot that must be removed.
+        Some(self.world.units().handle_of_opt(target))
     }
-    s.h.write_record(s.unit, Change::Field(Field::ClearShiftQueued));
+}
+
+/// Release can reenter gameplay. The front stays linked until release returns,
+/// then its removal and selection of the next live entry share a borrow.
+fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
+    while let Some(target) = h.build_queue(unit, step) {
+        h.citizen_front_dereference(unit, target);
+        step = BuildQueueStep::RemoveFront;
+    }
+}
+
+pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::Start);
+}
+
+pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
 }
 
 /// A detached list still owns each peer reference. We can unlink its

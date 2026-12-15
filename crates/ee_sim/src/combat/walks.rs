@@ -199,6 +199,19 @@ pub struct EeCombatFindTargetIn {
     pub skip_kind: i32,
 }
 
+/// Pure eligibility checks before any attack query or targeting callback.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TargetCheck {
+    pub enemy: bool,
+    pub nature: bool,
+    pub kind_six: bool,
+}
+impl TargetCheck {
+    pub(super) fn acceptable(self, attacked: impl FnOnce() -> bool) -> bool {
+        self.enemy && (!self.nature || attacked()) && !self.kind_six
+    }
+}
+
 /// The world `find_new_target` walks.
 pub trait TargetHost {
     /// `mUnitRegions->GetRegions(area)`: the regions' rectangle (left, top, right, bottom).
@@ -215,13 +228,8 @@ pub trait TargetHost {
     fn multiple(&mut self, unit: EeCombatHandle) -> bool;
     /// The unit's id (`mUnitID`).
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32;
-    /// `EETechnology::mData->mKind` of the candidate class's technology in the unit's tree is 6 (asked only when the
-    /// call's `inArg6` is false; no technology: -1).
-    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
-    /// An enemy unit that is enabled or protected.
-    fn enabled_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is player 0 (nature).
-    fn nature(&mut self, unit: EeCombatHandle) -> bool;
+    /// Check the observer's technology tree unless skipped, excluding disabled enemies.
+    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
     /// `EEIsAttackedBy(unit, candidate)`.
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
     /// `EECanTargetClass(unit, candidate's class)`.
@@ -281,19 +289,9 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
 /// animal that did not attack the unit), not of a kind-6 technology, targetable, no foundation, seen, not a part
 /// left out, of a class the unit attacks and not ignored. Returns its index.
 pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut dyn TargetHost) -> Option<usize> {
-    // `theKind` keeps its last value: -1 until asked, never asked with inArg6
-    let mut kind_6 = false;
     for (n, &unit) in candidates.iter().enumerate() {
-        if !skip_kind {
-            kind_6 = host.tech_kind_6(unit);
-        }
-        if !host.enabled_enemy(unit) {
-            continue;
-        }
-        if host.nature(unit) && !host.attacked_by(unit) {
-            continue;
-        }
-        if kind_6 || !host.can_target_class(unit) {
+        let check = host.check_target(unit, skip_kind);
+        if !check.acceptable(|| host.attacked_by(unit)) || !host.can_target_class(unit) {
             continue;
         }
         if host.foundation(unit) || !host.seen(unit) || host.part_left_out(unit) || !host.can_attack_class(unit) {

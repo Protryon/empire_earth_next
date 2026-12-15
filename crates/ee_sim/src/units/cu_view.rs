@@ -24,19 +24,6 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
-/// `IsSeenBy`: 1; false for no tile).
-pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
-    crate::world::game_hooks::with_world(|w| {
-        let p = w.player_by_handle(player);
-        let t = w.map().and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)));
-        match (t, p) {
-            (Some(tile), Some(p)) => tile.visibility(p.raw_id() as usize) > above || p.rts.mSeesAll,
-            _ => false,
-        }
-    })
-}
-
 use crate::ids::{GoalId, PatrolGroupId};
 use crate::units::rec::with_unit;
 
@@ -146,9 +133,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
 pub(crate) fn current_player() -> Option<u64> {
-    crate::units::goal_obj::with_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    })
+    crate::units::goal_obj::with_world_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
@@ -360,8 +345,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::BuildTarget(index as usize).live(unit) as u64;
         crate::units::cu_fwd_view::unit_dereference(target);
     }
-    fn citizen_front_dereference(&mut self, unit: u64) {
-        let target = crate::units::cu_records::Query::BuildTarget(0).live(unit) as u64;
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
+        crate::units::step::UnitStep::live(unit, |u| u.build_queue(step))
+    }
+    fn citizen_front_dereference(&mut self, _unit: u64, target: u64) {
         crate::units::cu_fwd_view::unit_dereference(target);
     }
     fn cargo_dereference_at(&mut self, unit: u64, index: i64) {

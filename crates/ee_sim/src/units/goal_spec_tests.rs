@@ -155,3 +155,29 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     assert!(l.forced_move && l.should_face && l.auto_waypoint && l.group_movement);
     assert_eq!(l.group_path_state, 255);
 }
+
+#[test]
+fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
+    use crate::ids::{ClassId, SavedUnitId};
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class_id = ClassId::new(8);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0x10;
+    world.unit_classes_mut().insert(class_id, class);
+    let (live, actor) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (loaded, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().get_mut(live).unwrap().unit.mComplexUnit = Some(live);
+    world.unit_ids.register(42, actor as usize);
+    world.units_mut().register_saved_id(SavedUnitId::new(42), loaded);
+    let unit = world.units_mut().get_mut(loaded).unwrap();
+    unit.unit.mComplexUnit = Some(loaded);
+    unit.unit.mUnitClass = Some(class_id);
+    assert!(!can_unload_in(&world, 42));
+    world.units_mut().get_mut(loaded).unwrap().complex.mCargo.push(Some(live));
+    assert!(can_unload_in(&world, 42));
+    assert!(!can_unload_in(&world, u32::MAX));
+    assert_eq!(transport_assignment(&world, 0, 42).1, actor);
+    world.units_mut().remove(live);
+    assert_eq!(transport_assignment(&world, 0, 42).1, 0);
+}

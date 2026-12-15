@@ -16,7 +16,7 @@ mod game {
     use super::combine_rings;
     use crate::combat::world::Obstruction;
     use crate::combat::world_views::{read_unit, read_world};
-    use crate::world::view::{TileView, UnitView};
+    use crate::world::view::UnitView;
     use ee_base::math::types::Ge3DPoint;
 
     pub(crate) fn obstruction(unit: u64, target: u64) -> Option<Obstruction> {
@@ -51,18 +51,8 @@ mod game {
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn sees_tile(player: u64, [x, y]: [i32; 2], explored: bool) -> bool {
-        let tile = crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64;
-        if tile == 0 {
-            return false;
-        }
-        if explored {
-            return crate::units::cu_view::tile_seen(tile, player, 1);
-        }
-        read_world(|w| {
-            let id = w.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID as usize);
-            TileView::from_world_handle(w, tile).is_some_and(|k| k.visibility(id) > 1)
-        })
+    pub(crate) fn sees_tile(player: u64, point: [i32; 2], explored: bool) -> bool {
+        read_world(|world| crate::units::tile_sight::sees_tile_in(world, player, point, explored))
     }
     pub(crate) fn hit_position(target: u64) -> Ge3DPoint {
         let [x, y, z] = read_world(|w| {

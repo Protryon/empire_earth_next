@@ -156,8 +156,8 @@ pub trait Host {
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
     /// mComplexUnit->GetNumCargoUnits() > 0`, read on the object
     fn unit_can_unload(&mut self, unit: u32) -> bool;
-    /// `goal->SetTransport(unit->mComplexUnit)` on an unload goal not yet given
-    fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32);
+    /// Select the first carrier with cargo, and assign it to the goal if present.
+    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32>;
     /// `goal->CanUnloadAtDestination()` on an unload goal not yet given
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
@@ -435,7 +435,7 @@ pub mod game {
             return None;
         }
         read_world_view(|t| {
-            let u = crate::world::UnitView::by_id(t, id)?;
+            let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })
     }
@@ -630,19 +630,20 @@ pub mod game {
             crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
         }
         fn unit_can_unload(&mut self, unit: u32) -> bool {
-            // `(IsTransport() || mIsParatrooperBomber) && GetNumCargoUnits() > 0`
-            view_of(unit, |u| {
-                let carries = u.class().is_some_and(|c| {
-                    matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
-                        || c.unit_class().fields.mIsParatrooperBomber
-                });
-                carries && u.complex_unit().is_some_and(|c| c.cargo_len() > 0)
-            })
-            .unwrap_or(false)
+            GameGroups.inspect(|world, _| crate::units::goal_spec::can_unload_in(world, unit))
         }
-        fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-            // SAFETY: a goal the host created and nothing consumed yet
-            crate::units::goal_spec::set_transport(goal.as_ptr() as usize as u64, unit)
+        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+            let (unit, assignment) = GameGroups.inspect(|world, _| {
+                let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
+                let assignment =
+                    goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.as_ptr() as usize as u64, id));
+                Some((id, assignment))
+            })?;
+            // SetTransport can release the old transport and re-enter the world.
+            if let Some((call, complex)) = assignment {
+                call.invoke((complex, 0));
+            }
+            Some(unit)
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             // SAFETY: as above
@@ -829,12 +830,13 @@ pub mod game {
             if object == 0 {
                 return false;
             }
-            crate::units::rec::with_unit_class(object, |_, cls| (cls.fields.mIsFlare, cls.fields.mFamily)).is_some_and(
-                |(is_flare, family)| {
-                    !is_flare
-                        && crate::combat::damage_table::ee_combat_damage_factor(family as i32, damage_index as i32) > 0.
-                },
-            )
+            crate::units::rec::with_unit_and_class(object, |world, _, cls| {
+                cls.is_some_and(|c| {
+                    !c.fields.mIsFlare
+                        && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
+                })
+            })
+            .unwrap_or(false)
         }
         fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
             crate::units::grp_fwd_view::rally_targetable(unit, seen)
@@ -1045,8 +1047,7 @@ pub mod game {
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
             crate::units::host_fwd::placement_upgrade(
                 player_id,
-                crate::units::uh_body::Creation::Unit(unit_type),
-                Some(center),
+                crate::units::host_fwd::Placement::Origin(unit_type, center),
             )
             .origin
         }
@@ -1530,9 +1531,13 @@ pub(crate) mod tests {
             self.calls.push(Call::CanUnload(unit));
             self.cargo.contains(&unit)
         }
-        fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-            let kind = self.goal_kind(goal);
-            self.calls.push(Call::SetTransport(kind, unit));
+        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+            let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id))?;
+            if let Some(goal) = goal {
+                let kind = self.goal_kind(goal);
+                self.calls.push(Call::SetTransport(kind, unit));
+            }
+            Some(unit)
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             let kind = self.goal_kind(goal);

@@ -257,9 +257,6 @@ impl UbHost for Mock {
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
     }
-    fn upgrade_model(&self, _player: u64, unit_type: i64) -> u64 {
-        unit_type as u64
-    }
     fn resource_neighbors(&mut self, _unit: u64) -> Option<(Vec<u64>, f32)> {
         self.neighbors.take()
     }
@@ -311,7 +308,7 @@ impl UbHost for Mock {
     fn class_at(&self, unit_type: i64) -> ClassSummary {
         self.class_ids
             .get(&unit_type)
-            .map(|&handle| ClassSummary { handle, kind: unit_type, model: unit_type as u64, ..Default::default() })
+            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
             .unwrap_or_default()
     }
     fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
@@ -679,14 +676,34 @@ fn production_revisits_accumulated_units_only_after_a_successful_search() {
 
 #[test]
 fn the_class_graphic_follows_the_tile_size() {
-    for (size, upgrade) in [(1, FOUNDATION_1), (2, FOUNDATION_2), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)] {
-        let mut h = Mock::default().with_class(ClassSummary { handle: CLASS, tile_size: size, ..Default::default() });
-        assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), upgrade as u64);
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    for index in [FOUNDATION_1, FOUNDATION_2, FOUNDATION_3, UNIT_TYPE_FOUNDATION6X6, UNIT_TYPE_FOUNDATION_AIRPORT] {
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.links.mModel = GraphicObjectHandle::from_raw(index as usize);
+        let slot = index as usize;
+        if p.objects.upgrades.len() <= slot {
+            p.objects.upgrades.resize(slot + 1, 0);
+        }
+        p.objects.upgrades[slot] = w.register_upgrade(stats);
     }
-    let mut h =
-        Mock::default().with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ROBOTIC_FARM, ..Default::default() });
-    h = h.with_class_at(UNIT_TYPE_SPACE_FALLOW_FARM, 21);
-    assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), UNIT_TYPE_SPACE_FALLOW_FARM as u64);
+    w.set_player(id, p);
+    let mut class = crate::world::UnitClass::new();
+    for (size, upgrade) in
+        [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
+    {
+        class.fields.mTileSize = size;
+        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), upgrade as usize);
+    }
+    class.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
+    assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), UNIT_TYPE_FOUNDATION_AIRPORT as usize);
+    assert!(foundation_graphic(&w, None, Some(&class)).is_null());
+    class.fields.mUnitType = UNIT_TYPE_ROBOTIC_FARM as u32;
+    let mut fallow = crate::world::UnitClass::new();
+    fallow.links.mModel = GraphicObjectHandle::from_raw(21);
+    w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
+    assert_eq!(foundation_graphic(&w, None, Some(&class)).raw(), 21);
 }
 
 #[test]

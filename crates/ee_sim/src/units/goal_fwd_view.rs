@@ -412,7 +412,11 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::astar::objects::with_area(a, |area, _| area.hull_bounds.right as i64).unwrap_or(0)
             }
             GoalOp::ContinentAt => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
-            GoalOp::TileVisible => i64::from(tile_visible_to(b, crate::units::rec::unit_player_handle(a))),
+            GoalOp::TileVisible => i64::from(
+                crate::units::player_units::UnitQuery::Unit(a)
+                    .read(|world, unit| crate::units::tile_sight::VisibleTile(b).for_owner(world, unit))
+                    .unwrap_or(false),
+            ),
             GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map()),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
@@ -438,10 +442,4 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             _ => return None,
         })
     }
-}
-
-/// `tile->IsVisibleTo(player)` (EEARust.cpp's body): the player's visibility count of the tile above 0, or the player
-/// sees everything.
-pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
-    crate::units::cu_view::tile_seen(tile, player, 0)
 }

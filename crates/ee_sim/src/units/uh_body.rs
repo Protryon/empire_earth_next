@@ -21,7 +21,7 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
-    Unit(i32),
+    Unit { kind: i32, handle: u64 },
     Building(u64),
 }
 
@@ -93,7 +93,6 @@ pub trait UnitOrders {
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn load_goal(&mut self, id: u32) -> u64;
-    fn restore_combat_readiness(&mut self, unit: u64);
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
     fn load_tile(&mut self, goal: u64) -> [i32; 2];
@@ -103,7 +102,8 @@ pub trait UnitOrders {
 }
 
 pub trait PlacementServices {
-    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64;
+    /// Complete unit readiness and return any sound for the local player.
+    fn finish_placement(&mut self, source: Creation, player: i64) -> u64;
     fn play_sound(&mut self, sound: u64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
@@ -426,7 +426,7 @@ pub(crate) fn targetable_input(
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
-/// UnitView::by_id's saved index and store fallback, even across reload.
+/// UnitView::of's saved index and store fallback, even across reload.
 pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
     if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
         return false;
@@ -540,10 +540,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         row[3] = coordinate;
     }
     let unit = h.create_at(unit_type, player_id as i32, transform.m);
-    if h.has_tile_node(unit) {
-        h.restore_combat_readiness(unit);
-    }
-    let sound = h.local_creation_sound(Creation::Unit(unit_type), player_id);
+    let sound = h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
     if sound != 0 {
         h.play_sound(sound);
     }
@@ -563,7 +560,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    let sound = h.local_creation_sound(Creation::Building(unit), player_id);
+    let sound = h.finish_placement(Creation::Building(unit), player_id);
     if sound != 0 {
         h.play_sound(sound);
     }

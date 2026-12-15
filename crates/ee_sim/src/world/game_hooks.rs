@@ -97,7 +97,7 @@ pub struct GameHooks {
     /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
     pub world_write: WorldWriteHook,
     /// `&gWorld` (0 if none).
-    pub world_address: fn() -> u64,
+    pub world_address: u64,
     /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object.
     pub world_rts_fields: fn(u64) -> *const crate::records::EeRtsWorldFields,
     /// `EEWorld`'s record (`EeWorldFields`) of a world object.
@@ -333,14 +333,12 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     let mut session = None;
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
-        (hooks.world_read)(
-            Location::caller(),
-            ReadRequest::State(&mut |world| {
-                session = Some(Arc::clone(&world.ai_session));
-                enabled = world.recording.active();
-            }),
-        );
-        assert!(session.is_some(), "world_read hook must invoke callback once");
+        (hooks.world_write)(Location::caller(), &mut |world| {
+            world.published_rts = hooks.world_address;
+            session = Some(Arc::clone(&world.ai_session));
+            enabled = world.recording.active();
+        });
+        assert!(session.is_some(), "world_write hook must invoke callback once");
         (hooks, enabled)
     });
     if session.is_none() {
@@ -361,7 +359,7 @@ pub fn is_installed() -> bool {
 
 /// `&gWorld` (0 if unregistered).
 pub fn world_address() -> u64 {
-    hooks().map_or(0, |h| (h.world_address)())
+    hooks().map_or(0, |h| h.world_address)
 }
 
 /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).

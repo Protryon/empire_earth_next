@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
+use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query};
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -350,10 +350,7 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         let last = h.read_record(unit, Query::CargoCount) - 1;
         let cargo = h.read_record(unit, Query::Cargo(last as u32 as usize)) as u64;
         h.kill_unit(cargo);
-        if h.read_peer(unit, cargo, Query::PreviousPart) != 0 || h.shutting_down(unit) {
-            continue;
-        }
-        let kind = h.swap_kind(unit);
+        let Some(kind) = h.read_record(unit, DeathSwap(Some(cargo))) else { continue };
         if kind == 1 {
             continue;
         }

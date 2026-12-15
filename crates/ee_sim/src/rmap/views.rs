@@ -6,41 +6,58 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec;
-use crate::world::view::{MapView, TileView, WorldRead};
+use crate::units::rec::MapSource;
 
-/// `f` over a read token.
-fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = WorldRead::begin();
-    f(&t)
-}
-
-/// `f` on the map `map` (default when `map` is 0).
-fn with_map<R: Default>(map: usize, f: impl FnOnce(MapView<'_>) -> R) -> R {
-    read(|t| MapView::of(t, map as u64).map_or_else(R::default, f))
-}
-
-/// The map `map`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
-pub fn tile(map: usize, x: i64, y: i64) -> usize {
-    with_map(map, |m| m.tile(x, y).map_or(0, |k| k.handle() as usize))
-}
-
-/// The map's `mL195610`, `mL195614` (its rows and columns of tiles) and `mSize`.
+/// The installed map can be distinct from the most recently created one when
+/// the editor tests a scenario. Resolve the requested handle on every pass.
 pub fn dimensions(map: usize) -> (i64, i64, i64) {
-    with_map(map, |m| {
-        let r = m.rts().get();
-        (r.mL195610 as i64, r.mL195614 as i64, m.size())
-    })
+    MapSource::Installed(map as u64)
+        .read(|m| (m.rts.mL195610 as i64, m.rts.mL195614 as i64, m.size()))
+        .unwrap_or_default()
 }
 
-/// The tile `tile`'s `mTerrainType`, `GetHeight()`, and its first unit (`mUnits ? mUnits->mUnit : 0`; None: no
-/// unit node).
-pub fn tile_state(tile: usize) -> (i32, f32, Option<usize>) {
-    read(|t| {
-        TileView::of(t, tile as u64).map_or((0, 0.0, None), |k| {
-            let first = k.units().next().map(|u| u.map_or(0, |u| u.handle() as usize));
-            (k.terrain_type() as i32, k.height(), first)
+#[derive(Debug, PartialEq)]
+pub(super) struct TileSample {
+    pub terrain_type: i32,
+    pub height: f32,
+    /// Preserve an occupied tile even if its first unit has gone stale.
+    /// The wall pass resolves the unit before using any of its fields.
+    pub first: Option<usize>,
+}
+
+pub(super) fn tile(map: usize, x: i64, y: i64) -> Option<TileSample> {
+    MapSource::Installed(map as u64).read(|m| {
+        let tile = m.tile(x, y)?;
+        Some(TileSample {
+            terrain_type: tile.terrain_type(),
+            height: tile.height(),
+            first: tile.units().first().map(|&unit| unit as usize),
         })
-    })
+    })?
+}
+
+/// A specific player's tile centre, or the map centre for player zero.
+/// The centre is rounded differently when looking up its elevation.
+pub(super) fn start_location(map: usize, position: Option<[f32; 2]>) -> [f32; 3] {
+    let point = |size: i32| match position {
+        Some([x, y]) => {
+            let (x, y) = (x + 0.5, y + 0.5);
+            (x, y, super::math::floor_unsigned(x) as i64, super::math::floor_unsigned(y) as i64)
+        }
+        None => {
+            let middle = (size as f32 + 1.0) * 0.5;
+            (middle, middle, (size / 2) as i64, (size / 2) as i64)
+        }
+    };
+    MapSource::Installed(map as u64)
+        .read(|m| {
+            let (x, y, i, j) = point(m.size() as i32);
+            [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
+        })
+        .unwrap_or_else(|| {
+            let (x, y, _, _) = point(0);
+            [x, y, 0.0]
+        })
 }
 
 /// The generator uses the table size, including empty slots. Keep script
@@ -110,12 +127,15 @@ mod tests {
         let f = fixture();
         let map = f.map_addr;
         assert_eq!(dimensions(map), (7, 8, 2));
-        assert_eq!(tile(map, 1, 0), 0);
-        assert_eq!(tile(map, -1, 0), 0);
-        let t0 = tile(map, 0, 0);
-        assert_eq!(t0, f.tile_array[0]);
-        assert_eq!(tile_state(t0), (1, 0.0, Some(f.tree_addr)));
-        assert_eq!(tile_state(tile(map, 1, 1)), (3, 1.0, None));
+        assert_eq!(tile(map, 1, 0), None);
+        assert_eq!(tile(map, -1, 0), None);
+        assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0, first: Some(f.tree_addr) }));
+        assert_eq!(tile(map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0, first: None }));
+        assert_eq!(start_location(map, None), [1.5, 1.5, 1.0]);
+        assert_eq!(start_location(map, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
+        assert_eq!(start_location(map, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
+        assert_eq!(tile(usize::MAX, 0, 0), None);
+        assert_eq!(dimensions(usize::MAX), (0, 0, 0));
         let k = f.class_addr;
         let c = class(0).unwrap();
         assert_eq!((c.handle, c.placement.is_wall, c.placement.tile_size), (k, 1, 0));

@@ -61,7 +61,7 @@ fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
 
 /// Invalidation removes the live ID. Final release clears its deferred entry.
 /// A failed check can reenter and replace the unit. Only retry on the same generation.
-fn release_node(
+pub(super) fn release_node(
     w: &mut crate::World,
     unit: u64,
     verified: Option<crate::ids::UnitId>,
@@ -92,9 +92,13 @@ fn release_node(
 
 pub(super) fn rts_free_node(h: &mut impl UnitRecords, unit: u64) {
     if let Err(id) = h.records(|w| release_node(w, unit, None)) {
-        ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
-        h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
+        verify_release(h, unit, id);
     }
+}
+
+pub(super) fn verify_release(h: &mut impl UnitRecords, unit: u64, id: crate::ids::UnitId) {
+    ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+    h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
 }
 
 fn reset_in(w: &mut crate::World, unit: u64) {

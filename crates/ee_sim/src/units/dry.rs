@@ -634,8 +634,12 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CAN_UNLOAD, unit, u32::from(r)]);
         r
     }
-    fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
-        self.log(&[SET_TRANSPORT, self.goal_of(goal.as_ptr()).ctor, unit]);
+    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
+        let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id))?;
+        if let Some(goal) = goal {
+            self.log(&[SET_TRANSPORT, self.goal_of(goal.as_ptr()).ctor, unit]);
+        }
+        Some(unit)
     }
     fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
         self.log(&[CAN_UNLOAD_THERE, self.goal_of(goal.as_ptr()).ctor]);

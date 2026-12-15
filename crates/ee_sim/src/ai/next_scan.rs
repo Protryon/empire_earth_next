@@ -29,7 +29,7 @@ impl<'t> Scan<'t> {
         if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
             return None;
         }
-        crate::ai::ai_world(|world| {
+        crate::world::game_hooks::with_world(|world| {
             let mut cursor = match *self {
                 Self::Head(token, handle) => UnitView::of_handle_in(token, world, handle),
                 Self::Next(next) => next,
@@ -64,12 +64,12 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
         let player = PlayerView::of(token, f.player_addr as u64).unwrap();
         let mut cursor = Scan::new(token, &player);
         assert_eq!(cursor.next_matching(|_, u| Some(u.handle())), Some(f.tree_addr as u64));
-        crate::ai::ai_world_mut(|world| {
+        crate::world::game_hooks::with_world_mut(|world| {
             let units = world.units_mut();
             units.get_mut(f.tree_id).unwrap().rts.mNext = None;
             units.get_mut(f.soldier_id).unwrap().rts.mNext = Some(f.cargo_id);
         });
-        let cargo = UnitView::of_id(token, f.cargo_id).unwrap().handle();
+        let cargo = UnitView::of(token, f.cargo_id).unwrap().handle();
         let mut visited = Vec::new();
         let found = cursor.next_matching(|_, u| {
             visited.push(u.handle());

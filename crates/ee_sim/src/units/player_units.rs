@@ -347,6 +347,12 @@ impl UnitQuery {
     }
 }
 
+pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
+    crate::world::UnitView::from_world_handle(world, unit)
+        .and_then(|u| u.complex_unit_in(world))
+        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
+}
+
 fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
 }
@@ -765,6 +771,40 @@ impl super::player::PlayerQuery for CountHeroes {
     }
 }
 
+/// The limit has already been published. Population reads no host data
+/// and calls no player methods, so the whole roster can be recounted in
+/// slot order without releasing the world between a scan and its writes.
+struct RecountRoster<'a>(&'a [u64]);
+
+impl RecountRoster<'_> {
+    fn update(self, world: &mut crate::World) {
+        use super::player::PlayerQuery;
+        for &handle in self.0 {
+            if handle != 0 {
+                let count = CountPopulation.read(world, handle);
+                let player = world.player_by_handle_mut(handle).expect("roster player");
+                count.save(&mut player.saved);
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for RecountRoster<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        self.update(world);
+    }
+}
+
+#[cfg(not(test))]
+pub fn recount_roster(players: &[u64]) {
+    // The old per-player path did nothing until the player host was installed.
+    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+        RecountRoster(players).apply();
+    }
+}
+
 struct CountPopulation;
 impl super::player::PlayerQuery for CountPopulation {
     type Output = Population;
@@ -911,11 +951,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.h.allow(TECH_CAPITOL, false);
             }
         }
-        let u = self.unit(x);
-        if u.complex == 0 || self.h.swapped_out(u.complex) {
-            return;
+        if self.h.counts_death(x) {
+            self.h.changes().reset_deaths(x);
         }
-        self.h.changes().reset_deaths(x);
     }
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the

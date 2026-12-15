@@ -337,15 +337,19 @@ pub mod game {
     }
 
     pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {
-        if let Err(line) = objects {
-            ee_base::error::verify("EEUnitClass.cpp", line, "verify");
-            return;
-        }
-        let count = ee_data::tables::ee_data_objects_count() as usize;
+        // If verification is ignored, keep the previous classes and still
+        // build the global tree's media index, as the startup caller did.
+        let count = match objects {
+            Ok(()) => ee_data::tables::ee_data_objects_count() as usize,
+            Err(line) => {
+                ee_base::error::verify("EEUnitClass.cpp", line, "verify");
+                0
+            }
+        };
         let specs: Vec<_> = (0..count)
             .filter_map(|i| ClassRow::get(ee_data::tables::ee_data_objects_get(i) as u64)?.enabled())
             .collect();
-        let mut slots = Some(slot_count(count, &specs));
+        let mut slots = objects.ok().map(|()| slot_count(count, &specs));
         let mut remaining = specs.iter();
         let mut resume: Option<(Pending<'_>, Box<crate::units::script::Script>)> = None;
         loop {
@@ -367,14 +371,19 @@ pub mod game {
                         apply_unit_sets(world, handle);
                     }
                 }
-                world.unit_classes_mut().sort_types_by_resource_name();
+                if objects.is_ok() {
+                    world.unit_classes_mut().sort_types_by_resource_name();
+                }
+                crate::tech::nodes::build_class_info(world);
                 None
             });
             let Some(pending) = missing else { break };
             let script = prepare_script(pending.name.as_bytes(), scripts);
             resume = Some((pending, script));
         }
-        ee_data::tables::ee_data_objects_clear();
+        if objects.is_ok() {
+            ee_data::tables::ee_data_objects_clear();
+        }
     }
 }
 

@@ -331,7 +331,7 @@ impl WorldScope {
     }
 
     fn new(guard: Option<AccessMode>) -> Self {
-        Self { token: crate::gamecpp::records::world_read(), _guard: guard }
+        Self { token: ee_sim::world::WorldRead::begin(), _guard: guard }
     }
 
     pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {
@@ -339,7 +339,7 @@ impl WorldScope {
     }
 
     pub(crate) fn view(&self) -> Option<ee_sim::world::WorldView<'_>> {
-        ee_sim::world::WorldView::global(self.token())
+        self.token().view()
     }
 }
 

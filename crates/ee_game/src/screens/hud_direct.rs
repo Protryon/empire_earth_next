@@ -69,17 +69,17 @@ pub struct EeScreensFormCallObjects {
     pub mGate: Option<super::mouse_modes::Placement<super::mouse_modes::EeScreensBuildGateFields>>,
 }
 
-/// One synchronous form action owns the read token and text. Re-resolve
-/// IDs after callbacks, since they may replace the underlying records.
-pub(crate) struct FormCallHead {
+/// All commands within this form action share the enclosing access scope.
+/// Re-resolve IDs after callbacks since they can replace the underlying records.
+pub(crate) struct FormCallHead<'a> {
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CallText,
-    pub(super) token: ee_sim::world::WorldRead,
+    pub(super) scope: &'a crate::sim_world::WorldScope,
 }
 
-impl Default for FormCallHead {
-    fn default() -> Self {
-        Self { o: Default::default(), text: Default::default(), token: super::hud_views::token() }
+impl<'a> FormCallHead<'a> {
+    pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
+        Self { o: Default::default(), text: Default::default(), scope }
     }
 }
 
