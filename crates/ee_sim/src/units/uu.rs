@@ -1557,19 +1557,25 @@ pub(super) fn collect_standing<H: UuHost + ?Sized>(
     !out.is_empty()
 }
 
+/// Terrain and ordered occupants from the same tile, including null nodes.
+#[derive(Default)]
+pub(super) struct TileOccupancy {
+    pub terrain: i32,
+    pub units: Vec<u64>,
+}
+
 /// `EEIsTileUnblocked` (0x24f86d): not space, and no unit but trees blocks the class there.
-pub fn is_tile_unblocked<H: UuHost + ?Sized>(
+pub(super) fn is_tile_unblocked<H: UuHost + ?Sized>(
     h: &mut H,
     player: u64,
     unit_class: i32,
-    terrain: i32,
-    occupants: Vec<u64>,
+    tile: TileOccupancy,
 ) -> bool {
-    if terrain == UU_TERRAIN_SPACE {
+    if tile.terrain == UU_TERRAIN_SPACE {
         return false;
     }
     let mut count = 0;
-    for u in occupants {
+    for u in tile.units {
         if u != 0 && !UuView(h.unit(u)).class().is_tree() && tile_unit_standing(h, u, player, unit_class, true) == 2 {
             count += 1;
         }
