@@ -287,12 +287,11 @@ impl Drop for Note {
     }
 }
 
-/// A write made by a utility body, in the order it occurred.
-pub(crate) fn event(a: i64, b: i64, c: i64) {
-    if let Some(source) = Session::current(None).filter(Session::active) {
-        if let Some(stream) = source.utilities.get() {
-            stream.event(&[a as u32, b as u32, c as u32]);
-        }
+/// A utility write only appends to an already open call on this thread.
+/// Grab its stream alongside the operands and release the world first.
+pub(super) fn event(stream: Option<NoteStream<128>>, words: [i32; 3]) {
+    if let Some(stream) = stream {
+        stream.event(&words.map(|word| word as u32));
     }
 }
 
@@ -355,11 +354,6 @@ fn class_type(class: u64) -> i64 {
     unit_id(class)
 }
 
-/// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
-pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
-    event(i64::from(a), i64::from(b), i64::from(c));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,6 +398,10 @@ mod tests {
         let clock = notes::with(|_, shared| shared.clock.clone());
         clock.update(|data| data.mNumTicksDone = tick);
         clock.publish();
+    }
+
+    fn utilities() -> Option<NoteStream<128>> {
+        notes::with(|d, _| d.utilities.get().cloned())
     }
 
     fn records() -> Vec<[u32; 4]> {
@@ -479,7 +477,7 @@ mod tests {
                 assert!(!inner.on(), "a nested note never records");
                 inner.i(1);
             }
-            event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
             n.b(true);
         }
         {
@@ -534,7 +532,7 @@ mod tests {
             n.i(4);
             let inner = Note::begin(8);
             assert!(!inner.on());
-            ee_units_uu_note_event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
         }
         set_tick(10);
         drop(Note::begin(1));

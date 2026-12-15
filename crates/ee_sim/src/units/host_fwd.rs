@@ -566,11 +566,16 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
 }
 
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-    crate::units::uu_note::ee_units_uu_note_event(amount, i32::from(near), 3);
-    let (player, res_type) = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
-        let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
-        (player, target.unit().map_or(0, |u| u.unit.mResourceType))
-    });
+    let (player, res_type, stream) =
+        super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
+            let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
+            (
+                player,
+                target.unit().map_or(0, |u| u.unit.mResourceType),
+                target.world.unit_diagnostics.utilities.get().cloned(),
+            )
+        });
+    super::uu_note::event(stream, [amount, i32::from(near), 3]);
     crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, amount);
     let traced = crate::units::player::with_player(player, |pl| {
         (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())

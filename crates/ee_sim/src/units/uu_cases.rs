@@ -161,6 +161,9 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
 }
 
 impl Records for View<'_> {
+    fn utility_stream(&self) -> Option<super::notes::NoteStream<128>> {
+        self.0.unit_diagnostics.utilities.get().cloned()
+    }
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
         let Some(unit) = self.0.units().get_by_handle(gate) else { return [[0.; 3]; 2] };
         let tail = gate_tail(self.0, unit);
@@ -458,9 +461,6 @@ mod game {
             let source = assets.graphics.model(model.handle, anim);
             let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
-        }
-        fn note_event(&mut self, a: i32, b: i32, c: i32) {
-            crate::units::uu_note::ee_units_uu_note_event(a, b, c);
         }
         fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
             crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);
