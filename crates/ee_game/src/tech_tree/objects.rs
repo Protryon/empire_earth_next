@@ -157,7 +157,7 @@ pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P)
 }
 
 /// `EETechTree::Walk`.
-pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
+pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) {
     ee_tech_walk_tree(&super::host::Game, op, live_tree(tree), a, b, None)
 }
 

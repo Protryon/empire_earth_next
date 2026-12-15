@@ -852,6 +852,16 @@ pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32
 #[cfg(not(test))]
 pub mod game {
     use super::super::player_native::PlayerMutation;
+    struct PlayerTechChecksum;
+    impl crate::units::player::PlayerQuery for PlayerTechChecksum {
+        type Output = crate::tech::nodes::TreeChecksum;
+        fn read(self, world: &crate::World, player: u64) -> Self::Output {
+            crate::tech::nodes::active_tree(world, player)
+                .map(|tree| world.tech().tree_checksum(tree))
+                .unwrap_or_default()
+        }
+    }
+
     struct FinishGoal {
         player: u64,
         unit: u64,
@@ -903,7 +913,8 @@ pub mod game {
             });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
-            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
+            use crate::units::player::PlayerQuery;
+            PlayerTechChecksum.query(player).verified()
         }
         fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
             if let Some(id) = tree_for(player) {
