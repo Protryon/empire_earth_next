@@ -86,15 +86,17 @@ mod tests {
     use super::*;
     #[test]
     fn class_queries_preserve_holes_negative_indices_and_signed_type_ids() {
-        let mut row = crate::world::UnitClass::new();
-        row.fields.mUnitType = u32::MAX;
-        row.fields.mEpoch = -2;
-        row.fields.mTileSize = 4;
-        row.fields.mIsScenarioSelectable = true;
-        let (_guard, _) = crate::world::unit_class::install_test_classes(vec![None, Some(row)]);
+        let owner = crate::scenario::world_views::TestOwner::new();
+        owner.update(|world| {
+            let mut row = crate::world::UnitClass::new();
+            row.fields.mUnitType = u32::MAX;
+            row.fields.mEpoch = -2;
+            row.fields.mTileSize = 4;
+            row.fields.mIsScenarioSelectable = true;
+            world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
+        });
         use ScenarioRead::*;
-        let query =
-            |op| read(crate::scenario::world_views::fixture_scene(None), &mut |_| panic!("unexpected host read"), op);
+        let query = |op| read(owner.scene(), &mut |_| panic!("unexpected host read"), op);
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
@@ -105,8 +107,8 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        crate::scenario::world_views::read_world(|world| {
-            assert_eq!(query(ContextUnit), None);
+        assert_eq!(query(ContextUnit), None);
+        owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);
         });
@@ -115,18 +117,19 @@ mod tests {
     #[test]
     fn trigger_attribute_reads_do_not_reenter_the_registered_world() {
         use crate::ids::{ClassId, StatsHandle};
-
-        use crate::scenario::world_views::write_world;
         use crate::world::{Unit, UnitClass, UnitClassUpgrade};
 
         // Carrier Strike and The Meat Grinder evaluate a unit attribute on the first tick.
-        // Resolve both classes through the registered World so a second global read panics.
-        let mut base = UnitClass::new();
-        base.fields.mHitPoints = 90;
-        let mut current = UnitClass::new();
-        current.fields.mHitPoints = 60;
-        let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base), Some(current)]);
-        let (id, handle, upgrade) = write_world(|w| {
+        // Resolve both classes through the locked owner so a nested world read panics.
+        let owner = crate::scenario::world_views::TestOwner::new();
+        let (id, handle, upgrade) = owner.update(|w| {
+            let mut base = UnitClass::new();
+            base.fields.mHitPoints = 90;
+            w.unit_classes_mut().insert(ClassId::new(0), base);
+            let mut current = UnitClass::new();
+            current.fields.mHitPoints = 60;
+            w.unit_classes_mut().insert(ClassId::new(1), current);
+
             let mut stats = UnitClassUpgrade::new(Some(ClassId::new(0)));
             stats.fields.mMaxHitPoints = 120;
             let upgrade = w.register_upgrade(stats);
@@ -138,22 +141,15 @@ mod tests {
             (id, handle, upgrade)
         });
 
-        crate::scenario::world_views::read_world(|w| {
+        owner.inspect(|w| {
             assert_eq!(read_attribute(w, 0, 33, false), 0);
             assert_eq!(read_attribute(w, handle, 33, false), 30);
             // Attribute 33 is the upgrade bonus as a percentage of the current class.
             assert_eq!(read_attribute(w, handle, 33, true), 50);
         });
-        assert_eq!(
-            read(
-                crate::scenario::world_views::fixture_scene(None),
-                &mut |_| handle as i64,
-                ScenarioRead::UnitHasComplex
-            ),
-            Some(0)
-        );
+        assert_eq!(read(owner.scene(), &mut |_| handle as i64, ScenarioRead::UnitHasComplex), Some(0));
 
-        write_world(|w| {
+        owner.update(|w| {
             w.units_mut().remove(id);
             w.remove_upgrade(upgrade);
         });

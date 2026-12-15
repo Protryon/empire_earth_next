@@ -138,7 +138,7 @@ pub(crate) mod game {
             crate::units::cu_small::reach(&mut Game::default(), self.unit, self.target(), true)
         }
         fn line_blocked(&mut self) -> bool {
-            crate::units::uu_line::line_blocked_in_game(self.unit, self.target())
+            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target())
         }
         fn gate_closed(&mut self) -> bool {
             gate_closed_for(self.owner, self.unit, self.goal)

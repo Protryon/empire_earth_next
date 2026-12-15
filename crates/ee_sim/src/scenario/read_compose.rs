@@ -1,8 +1,6 @@
 //! Resolve indexed scenario elements and text tokens. A token uses a saved
 //! element ID, not its position in a list. Release the store before evaluation.
 
-#[cfg(test)]
-use super::store;
 use super::{lists::ScenarioElementKind as Kind, store::ScenarioStore};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::unit_arrays::VecMember;
@@ -130,33 +128,29 @@ mod tests {
 
     #[test]
     fn object_tokens_evaluate_by_saved_id_before_reading_units() {
-        let manager = store::new_manager();
-        let id = store::new_element(Kind::Objects);
-        store::with_manager_mut(manager, |m| m.lists.list_mut(Kind::Objects).push(id));
-        store::set_element_id(id, 42);
-        let lookup = |number, check| {
-            crate::scenario::world_views::read_world(|world| token_object(world.scenario(), manager, number, check))
-        };
-        assert!(lookup(0, false).is_none());
-        assert!(lookup(42, true).is_none());
+        let mut world = crate::World::new();
+        let manager = world.scenario_mut().new_manager();
+        let id = world.scenario_mut().new_element(Kind::Objects);
+        world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Kind::Objects).push(id);
+        *world.scenario_mut().element_mut(id).unwrap().id_mut() = 42;
+        assert!(token_object(world.scenario(), manager, 0, false).is_none());
+        assert!(token_object(world.scenario(), manager, 42, true).is_none());
         assert_eq!(first_unit_id(None), None);
-        assert_eq!(store::with_object(id, |o| first_unit_id(Some(o))), Some(None));
-        store::with_object_mut(id, |o| o.mFields.mHasAttributeCheck = 1);
-        let object = lookup(42, true).unwrap();
+        assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), None);
+        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mHasAttributeCheck = 1;
+        let object = token_object(world.scenario(), manager, 42, true).unwrap();
         assert_eq!(object, id);
-        store::with_object_mut(object, |o| {
+        {
+            let o = world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap();
             o.mFields.mAttribute = 12;
             o.mFields.mIsAttributePercent = true;
             o.mUnits.push(0x8000_0055);
             o.mUnits.push(9);
-        });
-        assert_eq!(crate::scenario::world_views::read_world(|world| token_count(world.scenario(), object)), Some(2));
-        assert_eq!(
-            crate::scenario::world_views::read_world(|world| token_value(world.scenario(), manager, 42)),
-            (12, true, 0x8000_0055)
-        );
-        assert_eq!(store::with_object(id, |o| first_unit_id(Some(o))), Some(Some(0x8000_0055)));
-        store::remove_manager(manager);
+        }
+        assert_eq!(token_count(world.scenario(), object), Some(2));
+        assert_eq!(token_value(world.scenario(), manager, 42), (12, true, 0x8000_0055));
+        assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), Some(0x8000_0055));
+        world.scenario_mut().remove_manager(manager);
     }
 
     #[test]

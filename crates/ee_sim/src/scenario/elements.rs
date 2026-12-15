@@ -618,25 +618,26 @@ mod tests {
     #[test]
     fn a_trigger_starts_with_one_entry_of_each_and_copies() {
         use crate::scenario::trigger_members::TriggerList;
-        let p = store::new_element(ScenarioElementKind::Triggers);
-        let q = store::new_element(ScenarioElementKind::Triggers);
-        store::with_trigger(p, |t| {
+        let mut world = crate::World::new();
+        let p = world.scenario_mut().new_element(ScenarioElementKind::Triggers);
+        let q = world.scenario_mut().new_element(ScenarioElementKind::Triggers);
+        {
+            let t = world.scenario().element(p).unwrap().as_trigger().unwrap();
             assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
             assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
-        })
-        .unwrap();
+        }
         // an operator on the last effect entry appends one
-        store::edit_trigger(p, |mut entries| entries.set_operator(TriggerList::Effects, 0, 1));
-        store::with_trigger_mut(p, |t| {
+        world.scenario_mut().trigger_entries(p).set_operator(TriggerList::Effects, 0, 1);
+        {
+            let t = world.scenario_mut().element_mut(p).unwrap().as_trigger_mut().unwrap();
             assert_eq!(t.mEffects.len(), 2);
             let mut start = WideText::from_bytes(b"Start");
             assign_wide(&mut t.mName, &start);
             free_wide(&mut start);
-        })
-        .unwrap();
-        store::set_element_id(p, 5);
-        crate::scenario::world_views::write_world(|world| world.scenario_mut().copy_trigger(q, p));
-        crate::scenario::world_views::read_world(|world| {
+        }
+        *world.scenario_mut().element_mut(p).unwrap().id_mut() = 5;
+        world.scenario_mut().copy_trigger(q, p);
+        {
             let store = world.scenario();
             let c = store.element(q).unwrap().as_trigger().unwrap();
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
@@ -646,10 +647,10 @@ mod tests {
                 store.cond_entry(source.mConditions.as_slice()[0]).copied().unwrap(),
                 EeScenarioTConditionWrapper::default()
             );
-        });
+        }
         let _ = EeScenarioTEffectWrapper::default();
-        store::remove_element(p);
-        store::remove_element(q);
+        world.scenario_mut().remove_element(p);
+        world.scenario_mut().remove_element(q);
     }
 
     #[test]

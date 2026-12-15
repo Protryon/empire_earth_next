@@ -255,27 +255,48 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
     (blocked, blocker, out.x, out.y)
 }
 
+/// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer for an explicit simulation owner.
+#[cfg(not(test))]
+pub(crate) fn line_blocked_for(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    target: u64,
+) -> bool {
+    line_to_unit_blocked(&mut game::Game::for_owner(owner), unit, target).0
+}
+
 /// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer (the combat goals' line read, combat/cg_goal.rs).
 #[cfg(not(test))]
 pub(crate) fn line_blocked_in_game(unit: u64, target: u64) -> bool {
-    line_to_unit_blocked(&mut game::Game, unit, target).0
+    line_blocked_for(None, unit, target)
 }
 
 /// The game's line of fire host (uu_fill.rs's bodies ask the same statements).
 #[cfg(not(test))]
 pub(crate) fn game_host() -> impl LfHost {
-    game::Game
+    game::Game::default()
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
+    use crate::world::game_hooks::GameWorld;
 
-    pub(super) struct Game;
-    impl LfHost for Game {
+    #[derive(Default)]
+    pub(crate) struct Game<'a> {
+        owner: Option<&'a dyn GameWorld>,
+    }
+
+    impl<'a> Game<'a> {
+        pub(crate) fn for_owner(owner: Option<&'a dyn GameWorld>) -> Self {
+            Self { owner }
+        }
+    }
+
+    impl LfHost for Game<'_> {
         type Model = crate::units::host_fwd::UnitModel;
         fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            crate::combat::world_views::read_world(read)
+            crate::combat::world_views::inspect_or_global(self.owner, read)
         }
         fn model(&mut self, unit: u64) -> Self::Model {
             crate::units::host_fwd::unit_model_state(unit)
@@ -307,9 +328,17 @@ pub(crate) mod game {
         }
     }
 
+    pub(crate) fn line_blocked_with_blocker(
+        owner: Option<&dyn GameWorld>,
+        unit: u64,
+        target: u64,
+    ) -> (bool, Option<u64>, i32, i32) {
+        line_to_unit_blocked(&mut Game::for_owner(owner), unit, target)
+    }
+
     /// `EEIsLineToUnitBlocked`: `blocker` written only when a tile was asked; `x`, `y` the last tile reached.
     pub fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: &mut u64, x: &mut i32, y: &mut i32) -> u8 {
-        let (blocked, wall, last_x, last_y) = line_to_unit_blocked(&mut Game, unit, target);
+        let (blocked, wall, last_x, last_y) = line_blocked_with_blocker(None, unit, target);
         if let Some(w) = wall {
             *blocker = w;
         }

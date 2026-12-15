@@ -152,11 +152,11 @@ impl RecordUpdate for ObserveUnit {
     }
 }
 
-#[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
     use crate::units::dop_records::ModelView;
-    use crate::units::{dm_body::game::Game, dm_dop};
+    use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
+    use crate::world::game_hooks::GameWorld;
     use ee_base::fs::{CppFile, FsFile, FsWrite};
 
     impl DopFile for CppFile {
@@ -187,20 +187,33 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn load(dop: u64, mut file: CppFile, major: i64, minor: i64) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
+    pub(crate) fn load_for(
+        owner: Option<&dyn GameWorld>,
+        dop: u64,
+        mut file: CppFile,
+        (major, minor): (i64, i64),
+    ) -> i64 {
+        let (result, linked) = dm_dop::load(&mut Game::for_optional_owner(owner), dop, file.0 as usize as u64);
         if result != 0 {
             return result;
         }
         let Some(mut fields) = linked.complex else { return 0 };
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
-        RecordEdit::Model(ModelView::Decoded(fields)).commit(dop);
+        RecordEdit::Model(ModelView::Decoded(fields)).commit_for(owner, dop);
         i64::from(status)
     }
+
+    #[cfg(not(test))]
+    pub(crate) fn load(dop: u64, file: CppFile, major: i64, minor: i64) -> i64 {
+        load_for(None, dop, file, (major, minor))
+    }
+
     /// The save owns the image fields and graphics library until the tail is written.
+    #[cfg(not(test))]
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
 
+    #[cfg(not(test))]
     impl ImageSave {
         pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
             use dm_dop::SaveView;
@@ -219,28 +232,57 @@ pub(crate) mod game {
         }
     }
 
-    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
-        if dm_dop::initialize_copy(&mut Game::default(), dop, other, player) {
-            RecordEdit::Model(ModelView::Copy(other)).commit(dop);
+    #[cfg(not(test))]
+    pub fn initialize_copy_for(owner: Option<&dyn GameWorld>, dop: u64, (other, player): (u64, u64)) {
+        if dm_dop::initialize_copy(&mut Game::for_optional_owner(owner), dop, other, player) {
+            RecordEdit::Model(ModelView::Copy(other)).commit_for(owner, dop);
         }
     }
 
-    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
-        if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
+    #[cfg(not(test))]
+    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
+        initialize_copy_for(None, dop, (other, player));
+    }
+
+    pub(crate) fn initialize_for(
+        owner: Option<&dyn GameWorld>,
+        dop: u64,
+        ImageSource { unit, player }: ImageSource,
+        (view_tile, complex): (u64, u64),
+    ) {
+        if !dm_dop::initialize(&mut Game::for_optional_owner(owner), dop, unit, player, view_tile) {
             return;
         }
-        let (assets, observation) = (ObserveUnit { unit, complex }).commit(dop);
+        let (assets, observation) = (ObserveUnit { unit, complex }).commit_for(owner, dop);
         let graphic = match observation {
             Observed::Complex(model) => model,
             Observed::Simple { model, tile, scale, half } => {
-                let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
+                let position = tile_center(tile, half, |x, y| match owner {
+                    Some(owner) => owner
+                        .inspect(|w| crate::units::rec::MapSource::terrain(0).select(w).map(|m| m.terrain.mesh_z(x, y)))
+                        .expect("terrain map"),
+                    #[cfg(not(test))]
+                    None => crate::terrain::ground::mesh_z(x, y),
+                    #[cfg(test)]
+                    None => crate::units::rec::MapSource::terrain(0)
+                        .read(|_, m| m.terrain.mesh_z(x, y))
+                        .expect("terrain map"),
+                });
                 let appearance = Appearance::Simple { scale, position };
-                Observation { unit, model, appearance }.commit(dop)
+                Observation { unit, model, appearance }.commit_for(owner, dop)
             }
         };
         if let Some(graphic) = graphic {
+            #[cfg(not(test))]
             assets.object_media(graphic.raw(), true);
+            #[cfg(test)]
+            let _ = (assets, graphic);
         }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
+        initialize_for(None, dop, ImageSource { unit, player }, (view_tile, complex));
     }
 }
 
