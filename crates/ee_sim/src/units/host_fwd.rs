@@ -83,7 +83,7 @@ pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
 
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
 /// or `mRemovalThunder` (`thunder == true`).
-pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
+pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
     let rules = ee_data::ffi::game_rules();
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
@@ -97,7 +97,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
         let e = &rules.epochs[idx];
         (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
     };
-    crate::world::game_hooks::shared().sounds.handle(id as u32) as u64
+    id as u32
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
@@ -125,10 +125,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The game's free camera switch.
-pub(crate) fn free_camera() -> bool {
-    crate::world::game_hooks::shared().camera.free()
-}
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
@@ -352,16 +348,43 @@ pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
 use crate::astar::cm_unit::PATH_NON_SPACE;
 use crate::world::preload::MediaPost;
 
-/// `gDataPreLoading->Post*(player->mPlayerID, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
-/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
-pub(crate) fn preload_post(message: MediaPost, player: u64, value: i32) {
-    let id = player_id_of(player) as i32;
-    crate::world::game_hooks::shared().preload.post_media(message, id, value);
+pub(super) enum UnitMedia {
+    Class { load: bool },
+    LoadTechnology(i32),
+    UnloadTechnology,
+}
+
+impl UnitMedia {
+    /// Resolve the media and the owning player together, then release the
+    /// unit before posting to the preloader. Ownerless records use player 0.
+    pub(super) fn post(self, unit: u64) {
+        let (assets, message, player, value) = super::player_units::UnitQuery::Unit(unit)
+            .read(|world, key| {
+                let record = world.units().get_by_handle(key);
+                let player = record
+                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
+                    .map_or(0, |p| p.player().raw_id() as i32);
+                let (message, value) = match self {
+                    Self::Class { load } => {
+                        let class = record.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+                        (MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
+                    }
+                    Self::LoadTechnology(technology) => (MediaPost::LoadTechnology, technology),
+                    Self::UnloadTechnology => {
+                        (MediaPost::UnloadTechnology, record.map_or(0, |u| u.complex.mCurrentResearch))
+                    }
+                };
+                (world.shared.clone(), message, player, value)
+            })
+            .expect("unit media requires an installed simulation");
+        assets.preload.post_media(message, player, value);
+    }
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-pub(super) fn post_424() {
-    if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
+    if let Some(ui) = owner.ui.current() {
         ui.icon_bar_once();
     }
 }
@@ -479,11 +502,7 @@ pub(super) fn update_influence(unit: u64, change: crate::cp::influence::Influenc
 /// Only queue media after releasing the owner and class records.
 pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     if background {
-        let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
-            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), cls.map_or(0, |c| c.fields.mUnitType as i32))
-        })
-        .unwrap_or_default();
-        preload_post(MediaPost::class(load), owner, ty);
+        UnitMedia::Class { load }.post(unit);
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
         unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
@@ -502,7 +521,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {
     pub(super) origin: Option<[i64; 2]>,
-    creation_sound: Option<u64>,
+    creation_sound: Option<audio::Cue>,
 }
 
 pub(super) enum Placement {
@@ -531,7 +550,7 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
                 } else {
                     0
                 };
-                return PlacementUpgrade { origin: None, creation_sound: Some(creation_sound) };
+                return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
             }
         };
         let player = view.as_ref().and_then(|w| w.player(player as usize));
@@ -549,16 +568,16 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
         });
         let creation_sound =
             player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-        PlacementUpgrade { origin, creation_sound }
+        PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
-    }
-    fn play_sound(&mut self, sound: u64) {
-        audio::play(sound, Playback::DefaultVolume);
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
+        let cue = placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player");
+        if cue.handle != 0 {
+            cue.play(Playback::DefaultVolume);
+        }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
@@ -813,17 +832,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let (graphic, part) = graphic_part;
         ModelSource::Part(graphic, part as usize).place(unit, ModelChange::Animation { frame, paused });
     }
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[0] as u64
+    fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[1] as u64
+    fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
         ModelSource::Foundation.place(unit, ModelChange::Placement);
@@ -903,16 +916,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         camouflage_set(0)
     }
 
-    fn insurance_sound(&mut self, _unit: u64) -> u64 {
-        crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
-            as u64
-    }
-    fn play_at_volume(&mut self, _unit: u64, sound: u64) {
-        let vol = audio::volume(sound);
-        audio::one_shot(sound as usize, [vol, 0.0, 1.0]);
-    }
-    fn model(&mut self, unit: u64) -> u64 {
-        unit_model(unit)
+    fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
+        let model = unit_model_state(unit);
+        super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
     fn effect_dereference(&mut self, _unit: u64, effect: u64) {
         if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(effect as usize) {
@@ -949,15 +955,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn lower_statistics(&mut self, unit: u64, series: i32) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series).lower(1);
     }
-    fn post_production_update(&mut self, _unit: u64) {
-        post_424();
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
+        if let Some(owner) = super::player_units::UnitQuery::Unit(unit).selected_panel_for(passenger) {
+            post_424(&owner);
+        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
-        let res = with_unit(unit, |u| u.complex.mCurrentResearch).unwrap_or(0);
-        preload_post(MediaPost::UnloadTechnology, crate::units::rec::unit_player_handle(unit), res);
+        UnitMedia::UnloadTechnology.post(unit);
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
-        preload_post(MediaPost::LoadTechnology, crate::units::rec::unit_player_handle(unit), technology as i32);
+        UnitMedia::LoadTechnology(technology as i32).post(unit);
     }
     fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
         crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
@@ -1047,9 +1054,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         super::uu_cases::gate_side_part(unit) != 0
     }
-    fn free_camera(&mut self, _unit: u64) -> bool {
-        free_camera()
-    }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         crate::ids::AreaEffectHandle::opt_raw(
             crate::world::game_hooks::area_records()
@@ -1060,7 +1064,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let model = unit_model_state(other);
         model.assets.graphics.turret_count(model.handle)
     }
-    fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> usize {
-        crate::world::game_hooks::shared().graphics.turret_count(other)
+    fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
+        other.assets.graphics.turret_count(other.handle)
     }
 }

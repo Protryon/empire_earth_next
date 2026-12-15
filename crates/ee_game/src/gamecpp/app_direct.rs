@@ -31,7 +31,7 @@ pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
     crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::ffi_manager::ee_gfx_manager_clear(scope.effects(), *rec::at_head_mut(manager, 0))
+        ee_render::gfx::ffi_manager::ee_gfx_manager_clear(scope.token(), *rec::at_head_mut(manager, 0))
     });
 }
 
@@ -149,16 +149,6 @@ pub(crate) fn continents_build_regions(map: P) {
 /// `EEAIContinentManager::Shutdown()`.
 pub(crate) fn continents_shutdown() {
     continents().shutdown();
-}
-
-/// `gWorld.mScenarioManager->Prepare()`.
-pub(crate) fn scenario_prepare() {
-    #[cfg(test)]
-    unreachable!("no game in the tests");
-    #[cfg(not(test))]
-    ee_sim::scenario::entry::prepare_manager::<crate::gamecpp::scenario_host::Game>(
-        ee_sim::ids::ScenarioManagerId::from_raw(rec::g_fields().mScenarioManager as u64).expect("live manager"),
-    );
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.

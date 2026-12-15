@@ -7,6 +7,7 @@
 
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
+use crate::world::WorldView;
 use crate::World;
 
 use super::uu_world_ops::Records;
@@ -27,8 +28,44 @@ pub fn sight_updates_enabled() -> bool {
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates(enabled: bool) {
-    crate::world::game_hooks::with_world_mut(|w| w.sight_updates_enabled = enabled);
+    super::eu_more::Game.enable_sight(enabled);
 }
+
+/// Restoring a save writes the same records as normal play. Only the
+/// resulting gameplay work (rescaling units or searching a region) differs.
+/// Test the published world after the edit, before releasing the borrow.
+fn playing(published: Option<WorldView<'_>>) -> bool {
+    !published.is_some_and(|view| view.loading_saved_game())
+}
+
+pub(super) trait Updates: super::eu_more::UnitRecords {
+    fn enable_sight(&mut self, enabled: bool) {
+        self.records(|world| world.sight_updates_enabled = enabled);
+    }
+
+    fn change_footprint(&mut self, [x, y]: [i32; 2], size: i32, complex: u64, add: bool) -> bool {
+        self.records(|world| {
+            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
+                regions.footprint(x, y, size, complex, add);
+            }
+            add && playing(WorldView::from_world(world))
+        })
+    }
+
+    fn upgrade_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
+        if upgrade == 0 {
+            return None;
+        }
+        self.records(|world| {
+            let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
+            let base = classes.get(up.class_id()?)?.fields.mHitPoints;
+            let ratio = super::uu_body::raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)?;
+            playing(WorldView::from_world(world)).then_some(ratio)
+        })
+    }
+}
+
+impl<T: super::eu_more::UnitRecords> Updates for T {}
 
 /// Resolve the unit, owner, sight radius and switch in a single world read.
 pub(super) fn sight_ready(unit: u64) -> i64 {
@@ -200,6 +237,9 @@ impl Records for View<'_> {
     fn complex_built(&mut self, unit: u64) -> bool {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
     }
+    fn unit_under_mouse(&mut self) -> i32 {
+        self.0.shared.editor.unit_under_mouse() as i32
+    }
     fn world_unit(&mut self, id: i32) -> u64 {
         world_unit_in(self.0, id as u32)
     }
@@ -357,9 +397,6 @@ mod game {
                 force,
             );
         }
-        fn unit_under_mouse(&mut self) -> i32 {
-            crate::world::game_hooks::shared().editor.unit_under_mouse() as i32
-        }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
                 class,
@@ -448,6 +485,15 @@ mod tests {
     use crate::world::{player::Player, unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
 
     #[test]
+    fn only_saved_game_restoration_suppresses_followup_work() {
+        let mut published = crate::world::view_tests::FakeWorld::default();
+        assert!(playing(None));
+        assert!(playing(Some(WorldView::fixture(&published))));
+        published.fields.mLoadingSavedGame = true;
+        assert!(!playing(Some(WorldView::fixture(&published))));
+    }
+
+    #[test]
     fn sight_requires_the_owner_radius_and_this_world_enabled() {
         let mut w = World::new();
         let id = PlayerId::new(1).unwrap();
@@ -460,10 +506,10 @@ mod tests {
         unit.complex.mSight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
         assert!(View(&w).sight_ready(handle));
-        w.sight_updates_enabled = false;
+        w.enable_sight(false);
         assert!(!View(&w).sight_ready(handle));
         assert!(World::new().sight_updates_enabled);
-        w.sight_updates_enabled = true;
+        w.enable_sight(true);
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
         assert!(!View(&w).sight_ready(handle));
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
@@ -527,11 +573,12 @@ mod tests {
 
     #[test]
     fn linked_records_and_edits_stay_in_the_supplied_world() {
-        use crate::units::uu_body::{raise_max_hp, Placement};
+        use crate::units::uu_body::Placement;
         let mut w = World::new();
         let class = ClassId::new(4);
         let mut c = UnitClass::new();
         c.fields.mMinRange = 12.5;
+        c.fields.mHitPoints = 20;
         c.fields.mIsWall = true;
         c.fields.mIsTower = false;
         w.unit_classes_mut().insert(class, c);
@@ -553,7 +600,11 @@ mod tests {
         v.complex.mGarrisonPopulation = 5;
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
-        assert_eq!(raise_max_hp(20, hp, 0.5), Some(1.2));
+        assert_eq!(w.upgrade_max_hp(0, 0.5), None);
+        assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
+        assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
+        assert!(!w.change_footprint([2, 3], 1, b, false));
+        assert!(w.change_footprint([2, 3], 1, b, true));
         UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
         Change::Field(UnitField::ClearGarrison).apply(&mut w, b);

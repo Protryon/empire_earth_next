@@ -84,7 +84,7 @@ pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u3
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, rec, upgrade_media};
+    use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, upgrade_media};
 
     pub fn repair_pointers(dop: u64, assets: &crate::world::game_hooks::SharedWorld) {
         let mut host = Game::default();
@@ -99,7 +99,7 @@ pub(crate) mod game {
             || dm_dop::repair_pointers(&mut host, dop, saved) == 0,
             |index| {
                 let model = GraphicObjectHandle::from_media_index(index);
-                (!model.is_null() && upgrade_media::object_media(model.raw(), true) == 0).then_some(model)
+                (!model.is_null() && assets.object_media(model.raw(), true) == 0).then_some(model)
             },
             |model| assets.models.frame(assets.graphics.main(model.raw() as u64), 0).count,
         );
@@ -115,11 +115,7 @@ pub(crate) mod game {
         if let Some(media) = edit.commit(unit) {
             host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
             // Unloading media can re-enter. Resolve the new owner and class together.
-            let (player, kind) = rec::with_unit_and_class(unit, |world, u, class| {
-                (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType))
-            })
-            .unwrap_or_default();
-            host_fwd::preload_post(crate::world::preload::MediaPost::LoadClass, player, kind as i32);
+            host_fwd::unit_media(unit, true, true);
         }
     }
 }

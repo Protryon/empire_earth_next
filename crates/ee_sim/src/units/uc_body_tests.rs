@@ -538,7 +538,9 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     for edit in [UnitEdit::ResourceFrom(source), UnitEdit::RaiseToCruise(source), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
+    EditTarget::Direct(handle).edit(&mut world, UnitEdit::LaunchYaw(-0.0)).unwrap();
     let u = world.units().get(id).unwrap();
+    assert_eq!(u.complex.mLaunchYaw.to_bits(), (-0.0_f32).to_bits());
     assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
     assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;

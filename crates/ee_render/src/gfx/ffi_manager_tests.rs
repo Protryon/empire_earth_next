@@ -67,7 +67,10 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     world_once();
     let token =
         EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
-    let m = ee_gfx_manager_new();
+    let session = ee_sim::world::game_hooks::shared();
+    let baseline = std::sync::Arc::strong_count(&session);
+    let m = ee_gfx_manager_new(std::sync::Arc::clone(&session));
+    assert!(std::sync::Arc::ptr_eq(&session, &super::session(m)));
     CURRENT.store(m, Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
     crate::gfx::effect_reads::GraphicEffect(g.0).set_kind(0x50);
@@ -89,16 +92,17 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     ee_gfx_manager_destroy(m, 1);
     assert_eq!(ee_gfx_manager_count(m, true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    ee_gfx_manager_update(token, m);
+    ee_gfx_manager_update(token.world, m);
     assert_eq!((ee_gfx_manager_count(m, false), ee_gfx_manager_count(m, true)), (0, 0));
     assert!(ee_gfx_manager_find(m, 1).is_null() && ee_gfx_manager_find(m, 2).is_null());
     assert_eq!(create(token, m, &args, &mut handle), 0);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (3, 1));
-    ee_gfx_manager_clear(token, m);
+    ee_gfx_manager_clear(token.world, m);
     assert_eq!(ee_gfx_manager_count(m, false), 0);
     CURRENT.store(std::ptr::null_mut(), Ordering::Relaxed);
     // SAFETY: the manager, not used again
-    unsafe { ee_gfx_manager_free(token, m) };
+    unsafe { ee_gfx_manager_free(token.world, m) };
+    assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     take();
 }
 

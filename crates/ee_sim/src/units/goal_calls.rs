@@ -89,15 +89,15 @@ fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>)
 /// Sort and de-duplicate the caller's list before allocating. Keep all host
 /// callbacks outside the borrow, including references taken by NewLoad.
 pub fn new_load(kind: u8, arg: bool, container: u64, handles: &mut Vec<u64>) -> u64 {
-    let (goal, ()) = crate::units::goal_obj::allocate(|world| {
+    let (goal, service) = crate::units::goal_obj::allocate(|world| {
         if handles.len() > 1 {
             sort_load_units_in(world.units(), handles);
         }
-        Some((GoalSeed::Bare(kind), arg, ()))
+        Some((GoalSeed::Bare(kind), arg, world.goals().service))
     })
     .expect("load goals allow an empty unit list");
     let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
-    crate::units::goal_obj::initialize(goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
+    crate::units::goal_obj::initialize(service, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
     goal
 }
 
@@ -109,7 +109,7 @@ pub fn ee_units_goal_call3(op: GoalAction, goal: u64, targets: (u64, u64), vals:
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
 pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
-    crate::units::rust_goal::GoalUpdate::Attempts { value, has_host: crate::units::goal_obj::has_host() }.apply(goal);
+    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply(goal);
 }
 
 #[cfg(not(test))]

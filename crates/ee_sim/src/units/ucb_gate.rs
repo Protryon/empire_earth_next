@@ -441,12 +441,11 @@ pub mod game {
         fn complete(&mut self, plan: GatePlan, gate: u64) {
             let GatePlan { player, class } = plan;
             use crate::units::player::PlayerQuery;
-            let editor = crate::world::game_hooks::shared().editor.in_editor();
-            let research = tech_cases::GateResearch { editor }.query(player).unwrap_or_else(|| {
+            let research = tech_cases::GateResearch::BeforePlacement.query(player).unwrap_or_else(|| {
                 crate::units::placement::flush();
                 crate::units::player_units::add_pending_units(player, false, true);
                 crate::units::player_roster::remove_killed_units(player);
-                tech_cases::GateResearch { editor: false }.query(player).expect("gate research after placement")
+                tech_cases::GateResearch::AfterPlacement.query(player).expect("gate research after placement")
             });
             if tech_cases::space_gates(research, class) {
                 crate::units::uu_body::space_energy_wall(
@@ -549,9 +548,7 @@ pub mod game {
             uck_kinds::game::action_changed(class, unit);
         }
         fn complete_space(&mut self, unit: u64) {
-            cu_body::game::set_built_with_input(unit, true, false, true, |id| {
-                crate::world::game_hooks::shared().farms.replant(id)
-            });
+            cu_body::game::complete_space(unit);
         }
         fn sinking(&mut self, unit: u64) -> bool {
             with_unit(unit, |u| u.complex_fields().mCollisionState == 8).unwrap_or(false)

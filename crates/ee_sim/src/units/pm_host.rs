@@ -655,9 +655,20 @@ impl PmHost for Game {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(obj, p)
     }
-    fn land_ripple(&mut self, p: Ge3DPoint) {
-        let graphic_effect = crate::units::host_fwd::graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        let (previous, placement) = super::player_units::UnitQuery::Unit(obj)
+            .read(|world, handle| {
+                let flag = crate::units::rec::unit_in(world, handle).is_some_and(|u| u.complex.mHasArrived);
+                (flag, ripple.map(|at| (at, world.shared.graphic_effects.clone())))
+            })
+            .expect("physics step on a registered game");
+        if previous != arrived {
+            super::rec::write_complex(obj, |u| u.mHasArrived = arrived);
+        }
+        if let Some((at, catalog)) = placement {
+            let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+            effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+        }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list

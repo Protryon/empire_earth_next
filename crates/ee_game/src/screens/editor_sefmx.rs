@@ -627,7 +627,7 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 /// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::entry::current_manager;
+    use crate::screens::editor_world::current_manager;
     match op {
         EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
             crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
@@ -672,7 +672,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// records; None for the C++'s.
 #[cfg(not(test))]
 fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::entry::current_manager;
+    use crate::screens::editor_world::current_manager;
     use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;

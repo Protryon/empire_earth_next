@@ -35,6 +35,7 @@ pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32
 }
 
 trait Combatant {
+    type Panel;
     fn defense(&self) -> Defense;
     fn forward(&mut self, previous: u64, hit: Hit);
     fn adjust_damage(&mut self, damage: i32) -> i32;
@@ -56,9 +57,9 @@ trait Combatant {
     fn explode(&mut self);
     fn current(&self) -> bool;
     fn resource(&self) -> bool;
-    fn selected(&self) -> bool;
+    fn selected_panel(&self) -> Option<Self::Panel>;
     fn ping(&mut self);
-    fn refresh_selection(&mut self);
+    fn refresh_selection(&mut self, panel: Self::Panel);
 }
 
 fn take_hit(h: &mut impl Combatant, hit: Hit) {
@@ -113,8 +114,10 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
     if h.current() && !h.resource() {
         h.ping()
     }
-    if complex && h.current() && h.selected() {
-        h.refresh_selection()
+    if complex {
+        if let Some(panel) = h.selected_panel() {
+            h.refresh_selection(panel)
+        }
     }
 }
 
@@ -170,6 +173,7 @@ pub mod game {
     }
 
     impl Combatant for LiveUnit {
+        type Panel = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
         fn defense(&self) -> Defense {
             rec::with_unit_and_class(self.0, |w, u, _| {
                 let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
@@ -368,18 +372,27 @@ pub mod game {
         fn current(&self) -> bool {
             LiveUnit::current(self)
         }
-        fn selected(&self) -> bool {
-            LiveUnit::selected(self)
+        fn selected_panel(&self) -> Option<Self::Panel> {
+            self.selected_owner(false)
         }
         fn resource(&self) -> bool {
             rec::with_unit_class(self.0, |_, c| c.fields.mCategory == RESOURCE).unwrap_or(false)
         }
         fn ping(&mut self) {
-            let pt = rec::with_unit(self.0, |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]).unwrap_or_default();
-            crate::world::game_hooks::shared().minimap.ping(pt);
+            let (pt, owner) = crate::units::player_units::UnitQuery::Unit(self.0)
+                .read(|world, unit| {
+                    let pt = world
+                        .units()
+                        .get_by_handle(unit)
+                        .map(|u| [u.rts.mTileX as f32, u.rts.mTileY as f32])
+                        .unwrap_or_default();
+                    (pt, world.shared.clone())
+                })
+                .expect("unit damage requires an installed simulation");
+            owner.minimap.ping(pt);
         }
-        fn refresh_selection(&mut self) {
-            host_fwd::post_424();
+        fn refresh_selection(&mut self, panel: Self::Panel) {
+            host_fwd::post_424(&panel);
         }
     }
     pub(crate) fn run_take_hit((unit, attacker): (u64, u64), damage: i64, player: u32, mode: i64) {

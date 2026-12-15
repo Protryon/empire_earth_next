@@ -1207,6 +1207,22 @@ pub(crate) trait PlayerQuery: Sized {
     }
 }
 
+/// Resolve the published player, including a staged player during load,
+/// together with the class and its corresponding upgrade.
+pub fn current_upgrade_name(key: super::rec::ClassRef) -> Option<Vec<u8>> {
+    struct Name(super::rec::ClassRef);
+    impl PlayerQuery for Name {
+        type Output = Option<Vec<u8>>;
+        fn read(self, world: &crate::World, handle: u64) -> Self::Output {
+            let player = world.player_by_handle(handle)?;
+            let class = self.0.resolve(world)?;
+            let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+            Some(world.upgrade(upgrade)?.name().bytes_vec())
+        }
+    }
+    Name(key).query(super::player_units::Roster::Current)
+}
+
 /// Like PlayerQuery, an edit returns owned data. This lets the next phase
 /// invoke the game or resume a roster walk without retaining a world guard.
 pub(crate) trait PlayerMutation: Sized {

@@ -83,7 +83,13 @@ pub fn ee_gamecpp_gfx_frame_done(g: *mut c_void) {
 
 /// EEGraphics::HandleMessage: the game's graphics messages (the fades, the letterbox, the scene's start and
 /// release, the UI's redraw, a screenshot, the lock mode, the queue-done signal); the others RTSGraphics'.
-pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_void, p2: *mut c_void) {
+pub fn ee_gamecpp_gfx_handle_message(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    g: *mut c_void,
+    message: u32,
+    p1: *mut c_void,
+    p2: *mut c_void,
+) {
     let (g, p1, p2) = (g as P, p1 as P, p2 as P);
     match message {
         0x506 => {
@@ -99,7 +105,7 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
             super::render_object::ee_gamecpp_ro_letterbox(true, p1 as u32);
         }
         0x503 => {
-            super::render_object::ee_gamecpp_ro_initialise_scene();
+            super::render_object::ee_gamecpp_ro_initialise_scene(camera);
         }
         0x504 => {
             super::render_object::ee_gamecpp_ro_release_scene();

@@ -408,7 +408,7 @@ pub(crate) fn native(
             let rust = crate::gamecpp::fx_world::current();
             crate::sim_world::WorldScope::with_current(|scope| {
                 sys::ee_gfx_manager_elevation_changed(
-                    scope.effects(),
+                    scope.token(),
                     rust,
                     l(0).into(),
                     l(1).into(),

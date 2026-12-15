@@ -29,6 +29,24 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
+/// A graphic belongs to the library of the world that resolved its unit.
+/// Keep the owner alive across callbacks without keeping the unit borrowed.
+pub struct AnimationModel {
+    pub(super) handle: u64,
+    #[cfg(not(test))]
+    pub(super) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+#[cfg(not(test))]
+impl AnimationModel {
+    pub(super) fn fields(&self) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
+        if self.handle == 0 {
+            return None;
+        }
+        self.assets.graphics.fields(self.handle)
+    }
+}
+
 pub trait UnitProperties {
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
@@ -50,13 +68,13 @@ pub trait UnitProperties {
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32;
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32;
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32;
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32;
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32;
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32;
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32;
+    fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
+    fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
+    fn model_sound1_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
+    fn model_sound2_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
+    fn graphic_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
+    fn graphic_frame_count(&mut self, graphic: &AnimationModel, part: i64) -> u32;
+    fn graphic_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
     fn refund_total(&mut self, player: u64, index: i64) -> i32;
     fn resource(&mut self, player: u64, index: i64) -> i32;
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64));
@@ -207,7 +225,6 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn part_owner(&mut self, unit: u64, part: u64) -> u64;
     fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64;
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
@@ -281,8 +298,8 @@ pub trait UnitActions {
     fn part_load_buttons(&mut self, part: u64);
     fn set_animation_model(&mut self, unit: u64, frame: u32);
     fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool);
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64;
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64;
+    fn model_sound1(&mut self, graphic: &AnimationModel, part: i64) -> u64;
+    fn model_sound2(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn set_foundation_model(&mut self, unit: u64);
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
@@ -298,9 +315,7 @@ pub trait UnitActions {
     fn has_camouflage(&mut self, unit: u64) -> bool;
     fn camouflage_set(&mut self, unit: u64) -> u64;
 
-    fn insurance_sound(&mut self, unit: u64) -> u64;
-    fn play_at_volume(&mut self, unit: u64, sound: u64);
-    fn model(&mut self, unit: u64) -> u64;
+    fn model(&mut self, unit: u64) -> AnimationModel;
     fn effect_dereference(&mut self, unit: u64, effect: u64);
     fn activate(&mut self, unit: u64);
     fn activate_unit(&mut self, unit: u64, cargo: u64);
@@ -312,7 +327,7 @@ pub trait UnitActions {
     fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i32);
-    fn post_production_update(&mut self, unit: u64);
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
@@ -342,10 +357,9 @@ pub trait UnitActions {
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
-    fn free_camera(&mut self, unit: u64) -> bool;
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
-    fn graphic_num_parts(&mut self, unit: u64, other: u64) -> usize;
+    fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
 
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
@@ -451,12 +465,12 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
 
     #[cfg(not(test))]
-    fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
-        crate::world::game_hooks::shared().graphics.components(graphic)
+    fn graphic_components(&mut self, graphic: &AnimationModel) -> crate::units::cu_life::GraphicComponents {
+        graphic.assets.graphics.components(graphic.handle)
     }
 
     #[cfg(test)]
-    fn graphic_components(&mut self, _graphic: u64) -> crate::units::cu_life::GraphicComponents {
+    fn graphic_components(&mut self, _graphic: &AnimationModel) -> crate::units::cu_life::GraphicComponents {
         Default::default()
     }
 
@@ -544,7 +558,12 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]);
     #[cfg(test)]
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
-        self.record(crate::units::cu_records::Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
+        use crate::units::cu_records::Trace;
+        self.record(Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
+        let sound = self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
+        if sound != 0 {
+            self.record(Trace::PlayAtVolume, unit, sound, 0, 0, &mut [0.0; 4]);
+        }
     }
 
     /// `unit->mPhysicalModel.SetLocation(*m)`.
@@ -719,6 +738,40 @@ fn floor(value: f32) -> i32 {
     }
 }
 
+/// A spawn can run scripts, so resolve the two choices independently.
+#[derive(Clone, Copy)]
+enum DeathObject {
+    Spawn,
+    Remains,
+}
+
+impl DeathObject {
+    fn eligible(self, mut read: impl FnMut(Query) -> i64) -> bool {
+        let class_ok = match self {
+            Self::Spawn => read(Query::Class(ClassField::HasDeathSpawn)) != 0,
+            Self::Remains => {
+                read(Query::Class(ClassField::HasRemains)) != 0 && read(Query::Class(ClassField::IsProjectile)) == 0
+            }
+        };
+        class_ok && read(Query::WorldClearing) == 0
+    }
+}
+impl RecordQuery for DeathObject {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        self.eligible(|q| q.get(world, unit)) && !world.shared.camera.free()
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> bool {
+        self.eligible(|q| q.recorded(peer, &mut read)) && read(crate::units::cu_records::Trace::FreeCamera, 0, 0) == 0
+    }
+}
+
 /// `Kill(killed, keep_research, other)`: the dying unit's world released (the statistics, the insurance, its
 /// references, cargo, holder, paths, air traffic, parts, death and remains units, goals and effects), then
 /// `EEUnit::Kill`.
@@ -810,17 +863,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.kill_part(next, killed);
     }
     if !suppress {
-        if h.read_record(unit, Query::Class(ClassField::HasDeathSpawn)) != 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Spawn) {
             h.create_death_unit(unit);
         }
-        if h.read_record(unit, Query::Class(ClassField::HasRemains)) != 0
-            && h.read_record(unit, Query::Class(ClassField::IsProjectile)) == 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Remains) {
             h.create_remains_unit(unit);
         }
     }
@@ -1037,6 +1083,37 @@ fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
+/// The completion callback can replace a granary before its replant
+/// command. Read the ID and retain the session's input owner afterwards.
+#[derive(Clone, Copy)]
+struct Granary;
+
+struct Replant {
+    id: u32,
+    #[cfg(not(test))]
+    source: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl RecordQuery for Granary {
+    type Value = Replant;
+    fn resolve(self, world: &crate::World, part: u64) -> Replant {
+        Replant {
+            id: Query::UnitId.get(world, part) as u32,
+            #[cfg(not(test))]
+            source: world.shared.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Replant {
+        Replant { id: Query::UnitId.recorded(peer, read) as u32 }
+    }
+}
+
 // A fresh completion can send local input before the next part is visited.
 // Do not defer submission until the loop returns.
 fn set_built_with<H: CuHost + ?Sized>(
@@ -1044,7 +1121,7 @@ fn set_built_with<H: CuHost + ?Sized>(
     unit: u64,
     update_sight: bool,
     load_buttons: bool,
-    mut replant: impl FnMut(&mut H, u32),
+    mut replant: impl FnMut(&mut H, Replant),
 ) {
     let mut part = unit;
     loop {
@@ -1065,8 +1142,8 @@ fn set_built_with<H: CuHost + ?Sized>(
                 h.part_unit_completed(part, player);
                 let kind = h.read_peer(unit, part, Query::Class(ClassField::UnitType));
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    let unit_id = h.read_record(part, Query::UnitId) as u32;
-                    replant(h, unit_id);
+                    let order = h.read_record(part, Granary);
+                    replant(h, order);
                 }
             }
             if load_buttons {
@@ -1139,7 +1216,7 @@ impl super::step::UnitStep<'_> {
 /// sound stopped, the new frame's sound played.
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
     let model = h.model(unit);
-    let frame = if frame == -1 { i64::from(h.model_start_frame(model, part)) } else { frame };
+    let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
     #[cfg(test)]
     let foundation = {
         let animation = h.read_record(unit, Query::Animation);
@@ -1159,10 +1236,10 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         return;
     };
     if !foundation {
-        h.set_part_model(unit, (model, part), frame as u32, paused);
+        h.set_part_model(unit, (model.handle, part), frame as u32, paused);
     }
-    let next = if frame == i64::from(h.model_last_frame(model, part)) {
-        i64::from(h.model_start_frame(model, part))
+    let next = if frame == i64::from(h.model_last_frame(&model, part)) {
+        i64::from(h.model_start_frame(&model, part))
     } else {
         frame.wrapping_add(1)
     };
@@ -1181,10 +1258,10 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         return;
     }
     let current = h.model_frame(unit);
-    let sound = if current == h.model_sound1_frame(model, part) {
-        h.model_sound1(model, part)
-    } else if current == h.model_sound2_frame(model, part) {
-        h.model_sound2(model, part)
+    let sound = if current == h.model_sound1_frame(&model, part) {
+        h.model_sound1(&model, part)
+    } else if current == h.model_sound2_frame(&model, part) {
+        h.model_sound2(&model, part)
     } else {
         return;
     };
@@ -1249,10 +1326,6 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             }
         }
         crate::units::cu_small::insurance_chat(h, unit, player, resource, i64::from(shown));
-        let sound = h.insurance_sound(unit);
-        if sound != 0 {
-            h.play_at_volume(unit, sound);
-        }
     }
 }
 
@@ -1350,10 +1423,25 @@ pub mod game {
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
-            if let Some(colour) = crate::units::rec::with_player(player, |p| p.color()) {
-                crate::world::game_hooks::shared()
-                    .ui
-                    .post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            use crate::units::player::PlayerQuery;
+            struct Recipient;
+            impl PlayerQuery for Recipient {
+                type Output = (Option<[f32; 3]>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let colour =
+                        world.player_by_handle(player).map(|p| crate::world::PlayerView::from_player(p).color());
+                    (colour, world.shared.clone())
+                }
+            }
+            let (colour, assets) = Recipient.query(player);
+            if let Some(colour) = colour {
+                assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            }
+            let catalog = &assets.sounds;
+            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
+            if sound != 0 {
+                let volume = catalog.volume(sound as u64);
+                catalog.one_shot(sound, [volume, 0., 1.]);
             }
         }
 
@@ -1419,6 +1507,10 @@ pub mod game {
         clear_built_parts(&mut Game::default(), unit);
     }
 
+    pub(in crate::units) fn complete_space(unit: u64) {
+        set_built_with(&mut Game::default(), unit, false, true, |_, order| order.source.farms.replant(order.id));
+    }
+
     /// Complete the unit using the initiating command's synchronous local input.
     pub fn set_built_with_input(
         unit: u64,
@@ -1428,7 +1520,7 @@ pub mod game {
         mut input: impl FnMut(u32),
     ) {
         if built {
-            set_built_with(&mut Game::default(), unit, update_sight, load_buttons, |_, id| input(id));
+            set_built_with(&mut Game::default(), unit, update_sight, load_buttons, |_, order| input(order.id));
         } else {
             clear_built(unit);
         }

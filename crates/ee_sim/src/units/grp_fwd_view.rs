@@ -69,7 +69,7 @@ pub(super) fn unit_goal_patrol_route(id: u32) -> u64 {
             return 0;
         };
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 && crate::units::goal_obj::registered().is_some() => {
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 && order.world.goals().service.is_some() => {
                 p.group_handle()
             }
             _ => 0,
@@ -84,7 +84,7 @@ pub(super) fn unit_load_farm(id: u32) -> u32 {
             return u32::MAX;
         };
         match &goal.state {
-            crate::world::GoalKind::Gather(g) if goal.kind == 6 && crate::units::goal_obj::registered().is_some() => {
+            crate::world::GoalKind::Gather(g) if goal.kind == 6 && order.world.goals().service.is_some() => {
                 crate::units::uh_body::farm_id(order.world, g.handles().0)
             }
             _ => u32::MAX,

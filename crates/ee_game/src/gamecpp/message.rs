@@ -639,10 +639,7 @@ fn saved_group_select(m: P) {
                 crate::sim_world::shared().camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            use ee_sim::units::upgrade_media::{game::sound, GroupCue};
-            if let Some(sound) = sound(GroupCue::SavedSelection(unit as u64)) {
-                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound as *mut c_void);
-            }
+            ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).play(pl as u64);
         }
     }
 }

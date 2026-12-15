@@ -8,7 +8,6 @@
 
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
@@ -429,10 +428,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
             0
         }
     }
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool {
-        let group = with_player_objects(owner(unit), |o| o.mActiveGroup.cast()).unwrap_or(null_mut());
-        crate::units::group_host::ee_units_group_contains(group, p(other))
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, owner(unit), part);
     }
@@ -595,8 +590,25 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
-    pub(super) fn selected(&self) -> bool {
-        crate::units::cu_records::Query::Selected.live(self.0) != 0
+    /// Selection uses the selected group of the complex unit, not the
+    /// active group used by the cargo panel.
+    pub(super) fn selected_owner(
+        &self,
+        require_tile: bool,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        super::player_units::UnitQuery::Unit(self.0)
+            .read(|world, unit| {
+                let record = world.units().get_by_handle(unit)?;
+                if require_tile && record.rts.mTileNode.is_none() {
+                    return None;
+                }
+                let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+                if crate::units::rec::player_handle_in(world, record.rts.mPlayer) != local {
+                    return None;
+                }
+                (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+            })
+            .flatten()
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.0)
@@ -627,8 +639,8 @@ impl UnitLife for LiveUnit {
         if activate != 0 {
             crate::app::active_ffi::queue_unit(activate, true)
         }
-        if with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false) && self.current() && self.selected() {
-            crate::units::host_fwd::post_424();
+        if let Some(owner) = self.selected_owner(true) {
+            crate::units::host_fwd::post_424(&owner);
         }
     }
     fn begin_death(&mut self) {
@@ -679,23 +691,20 @@ impl UnitLife for LiveUnit {
         if effect != 0 {
             unit_effect(unit, effect, false)
         }
-        let sound = || {
-            rec::with_read(|t| rec::unit_view(t, unit).and_then(|u| u.stats()).map(|s| s.links().mDeathSound))
-                .unwrap_or_default()
-        };
-        let link = sound();
-        if !link.is_null() {
+        use crate::units::cu_records::RecordQuery;
+        let link = audio::UnitCue::Death.live(unit).handle;
+        if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 p(class(unit)),
                 p(unit),
-                link.as_ptr().cast(),
+                p(link),
                 &mut volume,
                 &mut pan,
                 &mut pitch,
             );
             // Parameter lookup can invoke class behavior, so read the sound again.
-            audio::play(sound().raw() as u64, Playback::Spatial([volume, pan, pitch]));
+            audio::UnitCue::Death.live(unit).play(Playback::Spatial([volume, pan, pitch]));
         }
     }
     fn class(&self) -> (i64, i64) {

@@ -3,7 +3,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::audio::{self, Playback};
 use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
@@ -86,21 +85,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::tech::calamity_cast_world::check([a, b, 0], &[0.0; 3], [io.i[0] as u32, io.i[1] as u32], true)
                     == 0,
             ),
-            GoalOp::MiningBeamEffect => {
-                use crate::world::effects::{effects, EffectPlace, EffectRequest};
-                let graphic_effect = crate::units::host_fwd::graphic_effect(
-                    crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
-                );
-                effects().create(&EffectRequest {
-                    graphic_effect,
-                    place: EffectPlace::UnitToPoint {
-                        unit: a,
-                        at: ee_base::math::types::Ge3DPoint { x: io.f[0], y: io.f[1], z: io.f[2] },
-                        goal_index: 0,
-                    },
-                });
-                0
-            }
             GoalOp::SpaceWall => {
                 crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
                 0
@@ -123,25 +107,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
-                let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
-                crate::units::host_fwd::preload_post(
-                    crate::world::preload::MediaPost::UnloadClass,
-                    rec::unit_player_handle(a),
-                    unit_type,
-                );
-                0
-            }
-            GoalOp::SoundGet => crate::world::game_hooks::shared().sounds.handle(io.i[0] as i32 as u32) as i64,
-            GoalOp::SoundPlay => {
-                audio::one_shot(a as usize, [io.f[0], io.f[1], io.f[2]]);
-                0
-            }
-            GoalOp::SoundPlayPlain => {
-                audio::one_shot(a as usize, [1.0, 0.0, 1.0]);
-                0
-            }
-            GoalOp::PlaySample => {
-                audio::play(a, Playback::DefaultVolume);
+                crate::units::host_fwd::unit_media(a, false, true);
                 0
             }
             GoalOp::NotifyGroup => {
@@ -322,11 +288,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             // `gSpaceUnloadSoundID` (0x4c8fa8, the teleporter's unload sound: never written)
             GoalOp::SpaceUnloadSound => 498,
-            GoalOp::SoundParameters => {
-                let [f0, f1, f2, ..] = &mut io.f;
-                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class_of(a)), p(a), p(b), f0, f1, f2);
-                0
-            }
             // container `b`'s transport class's `FindBoardingLocation(a, b, f[0..3], &f[3..6])`
             GoalOp::BoardingFind => {
                 let at = [io.f[0], io.f[1], io.f[2]];

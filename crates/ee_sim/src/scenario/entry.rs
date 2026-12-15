@@ -131,6 +131,7 @@ pub mod game {
         fn dialog_paused() -> bool;
         fn line_start() -> [f32; 2];
         fn side_scroll_speed() -> f32;
+        fn camera() -> Option<crate::scenario::world_views::ScenarioCamera>;
         fn camera_set_start(x: f32, y: f32);
         fn letterbox() -> f32;
         fn latency(value: u32);
@@ -156,14 +157,13 @@ pub mod game {
             EeScenarioRoundHost::new(self.manager().expect("live manager"), None, self.view)
         }
     }
-    /// The manager ID belongs to the currently registered world. Do not cache it across callbacks.
-    pub fn current_manager() -> Option<crate::ids::ScenarioManagerId> {
-        v::ScenarioContext::new(&v::token()).manager()
-    }
-    /// Resolve the live world and manager together for an operation outside the physics tick.
-    /// Only the read token survives game callbacks, never a borrow of the scenario store.
-    pub fn with_current_round<G: ScenarioGame>(operation: impl FnOnce(&mut EeScenarioRoundHost<'_, G>)) {
-        operation(&mut v::ScenarioContext::new(&v::token()).round());
+    /// Retain only the caller's published view over callbacks. Resolve the current
+    /// manager anew even when a preceding operation used the same world.
+    pub fn with_current_round<G: ScenarioGame>(
+        view: crate::world::WorldView<'_>,
+        operation: impl FnOnce(&mut EeScenarioRoundHost<'_, G>),
+    ) {
+        operation(&mut v::ScenarioContext::from(view).round());
     }
     /// Read the manager alongside its store without re-entering global World access.
     pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
@@ -392,7 +392,9 @@ pub mod game {
             G::letterbox_out()
         }
         fn restore_camera(&mut self) {
-            v::restore_camera(self.manager)
+            if let Some(camera) = G::camera() {
+                camera.restore_camera(self.manager)
+            }
         }
         fn restore_game_speed(&mut self) {
             G::restore_game_speed()
@@ -422,7 +424,9 @@ pub mod game {
             G::close_main_form()
         }
         fn save_camera(&mut self) {
-            v::save_camera(self.manager)
+            if let Some(camera) = G::camera() {
+                camera.save_camera(self.manager)
+            }
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(
@@ -462,7 +466,9 @@ pub mod game {
             (unit_by_id(fields.mUnitID as i64) != 0).then_some(fields.mScrollSpeed as i32)
         }
         fn move_dialog(&mut self, index: usize, facing: bool) {
-            v::clear_dialog_camera();
+            if let Some(camera) = G::camera() {
+                camera.clear_dialog_camera();
+            }
             self.with_message(index, |message| G::message_move(message, facing))
         }
     }
@@ -493,7 +499,7 @@ pub mod game {
             G::line_start()
         }
         fn camera_zoom(&mut self) -> f32 {
-            v::camera_zoom()
+            G::camera().map_or(0., |camera| (camera.zoom)())
         }
         fn side_scroll_speed(&mut self) -> f32 {
             G::side_scroll_speed()
@@ -1019,16 +1025,18 @@ pub mod game {
         });
     }
 
-    pub fn prepare_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
+    pub fn prepare_manager<G: ScenarioGame>(view: crate::world::WorldView<'_>) {
+        let scene = v::ScenarioContext::from(view);
+        let manager = scene.manager().expect("live manager");
         let mut h = EeScenarioRoundHost::<G>::new(manager, None, None);
         cinematic::unload_media(&mut h, true);
         let mut ctx = EeScenarioHostContext::default();
-        let token = v::token();
-        let mut sh = host::<G>(&mut ctx, v::ScenarioContext::new(&token));
+        let mut sh = host::<G>(&mut ctx, scene);
         lists::prepare_media(sh.scene, &mut LiveLists::new(manager), &mut sh);
     }
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
+        view: Option<crate::world::WorldView<'_>>,
         manager: Option<crate::ids::ScenarioManagerId>,
         mut stream: ee_base::fs::CppFile,
         export: bool,
@@ -1037,8 +1045,7 @@ pub mod game {
     ) -> i32 {
         let mut stream = stream.as_file_mut();
         let file = stream.as_spec_mut();
-        let token = v::token();
-        let scene = v::ScenarioContext::new(&token);
+        let scene = v::ScenarioContext { view };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
         let mut doc = crate::scenario::text_file::Document::<F> {
             scene,

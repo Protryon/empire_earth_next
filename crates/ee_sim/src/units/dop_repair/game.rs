@@ -150,7 +150,7 @@ impl Repair {
         }
         let research = self.read(|u| u.complex.mCurrentResearch);
         if research != TECH_NONE {
-            host_fwd::preload_post(crate::world::preload::MediaPost::LoadTechnology, self.player(), research);
+            host_fwd::UnitMedia::LoadTechnology(research).post(self.unit);
         }
         let tech = rec::with_unit_class(self.unit, |_, class| class.fields.mTechnology).unwrap_or_default();
         let node = host_fwd::tech_node_ptr(self.player(), i64::from(tech));

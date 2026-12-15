@@ -175,12 +175,12 @@ struct RenderEnv {
 }
 
 /// `EERenderFrameInfo` (ee/EERenderLists.h), member for member: FillRenderLists' frame state.
-struct FrameInfo {
-    picked_unit: P,
-    yaw: f32,
-    fighting: f32,
-    frame: u32,
-    ambient: bool,
+pub(super) struct FrameInfo {
+    pub(super) picked_unit: P,
+    pub(super) yaw: f32,
+    pub(super) fighting: f32,
+    pub(super) frame: u32,
+    pub(super) ambient: bool,
 }
 
 fn now() -> u32 {
@@ -308,7 +308,7 @@ enum RoCmd<'a> {
         bool,
     ),
     EffectQueuesClear(bool),
-    EffectQueuesFill(*const i64, usize),
+    EffectQueuesFill(&'a ee_sim::world::game_hooks::SharedWorld, &'a [[i32; 3]]),
     CaptureGroundCircle(
         &'a ee_render::gfx::ffi_effect::EeGfxParticleGround,
         f32,
@@ -337,9 +337,12 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
                 0
             }
-            RoCmd::EffectQueuesFill(p, count) => {
+            RoCmd::EffectQueuesFill(session, rows) => {
                 crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(scope.effects(), p, count)
+                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(
+                        ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session },
+                        rows,
+                    )
                 });
                 0
             }
@@ -369,7 +372,7 @@ fn model_in_view(model: Option<ee_sim::geom::model_handle::ModelHandle>, t: &GeT
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn ee_gamecpp_ro_initialise_scene() {
+pub fn ee_gamecpp_ro_initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -380,7 +383,7 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     super::gfxops_direct::light_set_attenuation(2, 0.0);
     effect_queues_clear(false);
     super::globals::set!(gB529066, false);
-    crate::sim_world::shared().camera.set_following(false);
+    camera.set_following(false);
     super::globals::set!(gB529068, false);
     super::globals::set!(gF4BE374, 1.0);
     with_pools(|p| {
@@ -490,7 +493,7 @@ pub fn restart_frame_clocks(now: u32) {
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
-pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTargets) {
     let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
@@ -548,7 +551,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     super::rast::publish_projection(super::records::ref_of(game));
     r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));
-    crate::sim_world::shared().camera.frame.publish(*super::records::ref_of(game));
+    camera.frame.publish(*super::records::ref_of(game));
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
@@ -592,7 +595,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     } else {
         with_env(|e| e.env.time_of_day_changed = false);
     }
-    if (changed || step.fade_changed) && crate::sim_world::shared().camera.following() {
+    if (changed || step.fade_changed) && camera.following() {
         apply_lighting(EeGfxLighting::Terrain);
         let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
@@ -604,7 +607,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fn10e8d1(camera: &ee_sim::world::camera_targets::CameraTargets) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -612,8 +615,8 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     let viewport = game_viewport();
     let now = now();
     let elapsed = now.wrapping_sub(last);
-    if !crate::sim_world::shared().camera.following() {
-        ee_gamecpp_ro_fn10c036(ro);
+    if !camera.following() {
+        ee_gamecpp_ro_fn10c036(camera);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
             && world_render_terrain().space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
@@ -631,13 +634,13 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
-    if !crate::sim_world::shared().camera.following() || elapsed >= 100 {
-        let following = crate::sim_world::shared().camera.following();
+    if !camera.following() || elapsed >= 100 {
+        let following = camera.following();
         let ripple = super::rast::transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
         super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
-    crate::sim_world::shared().camera.set_following(true);
+    camera.set_following(true);
 }
 
 /// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (16 bits with alpha and MIP
@@ -666,13 +669,10 @@ fn load_cliff_textures() {
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
-    let visible = world_render_terrain().visible_rows();
-    let count = visible.len();
-    let rows: Vec<i64> = visible.iter().flat_map(|row| row.map(i64::from)).collect();
-    let p = if rows.is_empty() { std::ptr::null() } else { rows.as_ptr() };
-    // SAFETY: `count` rows of three
-    exec_ro(RoCmd::EffectQueuesFill(p, count));
+pub fn ee_gamecpp_ro_queue_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
+    // Release the mesh before replacing the queues, which can reenter rendering.
+    let rows = world_render_terrain().visible_rows().to_vec();
+    exec_ro(RoCmd::EffectQueuesFill(session, &rows));
 }
 
 // ---------------------------------------------------------------------------------------------- the lighting
@@ -951,12 +951,12 @@ fn ground_z(point: [f32; 3]) -> f32 {
 }
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
-fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
+fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &FrameInfo) -> EeGfxFillFrame {
     let (picked, picked_count) = with_pools(|p| (p.picked.as_ptr(), p.picked.len()));
     let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
-        free_camera: crate::sim_world::shared().camera.free(),
+        free_camera: camera.free(),
         sway_clock: SWAY_CLOCK.load(Relaxed),
         player: crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
@@ -973,9 +973,13 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 }
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
-fn unit_opacity(candidate: &DrawnUnit, opacity: &mut f32) -> bool {
+fn unit_opacity(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    candidate: &DrawnUnit,
+    opacity: &mut f32,
+) -> bool {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(candidate.unit, candidate.scale, show_hidden, opacity)
+    super::ro_units::unit_opacity(camera, candidate.unit, candidate.scale, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -985,7 +989,7 @@ fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::
 
 /// Fill one live entry. Ambient counting and the primary model load precede
 /// the world read for both pools. Each pool has its own drawing and picker order.
-fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
+fn fill_live(camera: &ee_sim::world::camera_targets::CameraTargets, candidate: &DrawnUnit, info: &mut FrameInfo) {
     enum Filled {
         Tree { selected: bool, transformation: GeTransformation },
         Unit { fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
@@ -995,11 +999,11 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
     let (pool_index, out, map) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(candidate, &mut fill_object_at(out).opacity)))
+        (index, out, i64::from(unit_opacity(camera, candidate, &mut fill_object_at(out).opacity)))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(candidate, &mut list_unit_at(out).head.opacity)))
+        (index, out, i64::from(unit_opacity(camera, candidate, &mut list_unit_at(out).head.opacity)))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
@@ -1015,7 +1019,7 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
         list_unit_at(out).head.source = source as u64;
     }
     super::media_load(source, true);
-    let frame = fill_frame(info);
+    let frame = fill_frame(camera, info);
     let filled = read_unit(UnitKey::Id(candidate.id), |sim_world, record| {
         let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
         if candidate.tree {
@@ -1269,9 +1273,9 @@ fn fill_doppelganger_unit(
 }
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
-fn fill_ghost_records() {
+fn fill_ghost_records(session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut record = EeGfxListGhost::default();
-    let _guard = crate::sim_world::shared().ghost_units.lock();
+    let _guard = session.ghost_units.lock();
     for obj in ee_sim::app::ghosts::draw_records() {
         let g = &obj.fields;
         let class = obj.class.handle as P;
@@ -1428,7 +1432,7 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fill_render_lists(session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -1444,14 +1448,15 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         SWAY_CLOCK.store(clock, Relaxed);
         SWAY_LAST.store(last, Relaxed);
     }
-    ee_gamecpp_ro_fn10e8d1(ro);
+    let camera = &session.camera;
+    ee_gamecpp_ro_fn10e8d1(camera);
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());
     clear_lists();
     unload_ghost_records();
     with_pools(|p| p.label_unit = 0);
-    let free_camera = crate::sim_world::shared().camera.free();
+    let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
         let ids = super::picker::pick_ids(rectangle, player == 0, player as *mut c_void, 0);
@@ -1518,7 +1523,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         if !candidate.tree && candidate.complex != 0 {
                             count += 1.0;
                         }
-                        fill_live(&candidate, &mut info);
+                        fill_live(camera, &candidate, &mut info);
                     }
                 }
             }
@@ -1546,7 +1551,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         }
     }
     super::picker::lock_default(false);
-    fill_ghost_records();
+    fill_ghost_records(session);
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
@@ -1563,15 +1568,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         list_unit_at(out).head.second_full_opacity = second;
     }
     // RFIL (TEST ONLY)
-    super::ro_views::rc_fill(
-        info.picked_unit,
-        info.yaw,
-        info.fighting,
-        info.frame as u32,
-        info.ambient,
-        SWAY_CLOCK.load(Relaxed),
-        count,
-    );
+    super::ro_views::rc_fill(camera, &info, SWAY_CLOCK.load(Relaxed), count);
     super::globals::set!(gB529068, true);
     let music_due = {
         let last = *MUSIC_LAST.lock().unwrap();

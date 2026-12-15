@@ -1,8 +1,8 @@
 //! Live trigger editor actions, scenario records, sorting and navigation.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::screens::editor_world::current_manager;
 use core::ffi::c_void;
-use ee_sim::scenario::entry::current_manager;
 
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::resource_string;
