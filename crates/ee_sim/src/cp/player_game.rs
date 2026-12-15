@@ -140,7 +140,7 @@ impl Cp {
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let Some(uid) = uid else { return false };
-        pw::Owner::Player(self.me())
+        super::Owner::Player(self.me())
             .read(|world, player| {
                 let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
                 let key = player.computer()?.objects.mUnitsState?;
