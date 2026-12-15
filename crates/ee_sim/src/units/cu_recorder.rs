@@ -679,8 +679,22 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn continent_id(&mut self, x: i64, y: i64) -> u16 {
         self.record(Trace::ContinentId, 0, 0, x, y, &mut [0.0; 4]) as u16
     }
-    fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        self.record(Trace::WaitingGatherer, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
+        use crate::units::cu_records::Query;
+        if self.read_record(unit, Query::Gathered) == 0 {
+            return None;
+        }
+        self.record(Trace::SetGathering, unit, 0, 0, 0, &mut [0.; 4]);
+        Some(
+            if self.read_record(unit, Query::GatheredValid) != 0
+                && self.read_record(unit, Query::HasCommand) != 0
+                && self.command_type(unit) != crate::units::cu_misc::ACTION_WAIT_FOR_OPEN_POSITION
+            {
+                self.record(Trace::WaitingGatherer, unit, 0, 0, 0, &mut [0.; 4]) as u64
+            } else {
+                0
+            },
+        )
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -724,8 +738,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn show_on_minimap(&mut self, unit: u64) {
         self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn set_gathering(&mut self, unit: u64, active: bool) {
-        self.record(Trace::SetGathering, unit, 0, i64::from(active), 0, &mut [0.0; 4]);
+    fn start_gathering(&mut self, unit: u64) {
+        self.record(Trace::SetGathering, unit, 0, 1, 0, &mut [0.0; 4]);
     }
     fn unload_buttons(&mut self, unit: u64) {
         self.record(Trace::UnloadButtons, unit, 0, 0, 0, &mut [0.0; 4]);

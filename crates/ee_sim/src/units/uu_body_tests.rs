@@ -187,8 +187,11 @@ impl UbHost for Mock {
     fn ignore_target(&mut self, unit: u64, target: u64) {
         self.ignored.push((unit, target));
     }
-    fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8) {
-        self.searches.push((unit, target, tile, radius));
+    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
+        let (selected,tile,radius) = site.center(target, |_| {
+            (self.unit_class(target).category == CATEGORY_GATE).then(|| self.ends.map(|end|(end,self.distances[&end])))
+        }, |u| self.placement(u).tile);
+        self.searches.push((unit, selected, tile, radius));
     }
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
@@ -203,9 +206,6 @@ impl UbHost for Mock {
     }
     fn attack_goal(&self, _unit: u64) -> u64 {
         self.attack_goal
-    }
-    fn gate_candidates(&self, _unit: u64, _link: u64) -> [(u64, f32); 2] {
-        self.ends.map(|target| (target, self.distances[&target]))
     }
     fn placement(&self, unit: u64) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()
@@ -886,6 +886,17 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
         crate::units::uu_cases::gate_candidates(&world, world.units().get(last).unwrap(), origin),
         [(carrier, 16.), (tail, 9.)]
     );
+    world.units_mut().get_mut(last).unwrap().rts.mTileX = 6;
+    world.units_mut().get_mut(middle).unwrap().rts.mTileY = 7;
+    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier,[0,7],1,0));
+    let gate = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = CATEGORY_GATE as u32;
+    world.unit_classes_mut().insert(gate,class);
+    world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail,[6,0],1,0));
+    world.units_mut().get_mut(middle).unwrap().physical_model.location.m[0][3] = 2.;
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier,[0,7],1,0));
     world.units_mut().remove(first).unwrap();
     world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units().get(last).unwrap();

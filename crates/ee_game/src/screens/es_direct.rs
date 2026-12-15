@@ -681,16 +681,6 @@ pub fn formation_new(kind: i32) -> usize {
     ee_sim::formations::units::formation_new(kind as i32) as usize
 }
 
-/// `formation->mB5C = true`.
-pub fn formation_set_b5c(formation: usize) {
-    ee_sim::formations::units::with_formation_fields(formation as u64, |f| f.mB5C = true);
-}
-
-/// `formation->Dereference()`.
-pub fn formation_dereference(formation: usize) {
-    ee_sim::formations::units::formation_dereference(formation as u64);
-}
-
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
     let group = crate::gamecpp::message::selected_group(current_player());

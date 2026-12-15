@@ -122,8 +122,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let handle = world_unit(id);
-        let (player, complex) = views::read_world(|w| {
+        let (player, complex) = views::read_saved_unit(id as i32, |w, handle| {
             let Some(unit) = rec::unit_in(w, handle) else { return (0, 0) };
             (rec::player_handle_in(w, unit.rts.mPlayer), w.units().handle_of_opt(unit.unit.mComplexUnit))
         });
@@ -154,7 +153,10 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_unit(&mut self, index: u32) -> Option<u32> {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        views::read_unit(group_obj::unit_at(group, index as usize), |u| u.rts.mUnitID)
+        views::read_world(|world| {
+            let handle = *world.groups().get_raw(group as u64)?.units.get(index as usize)?;
+            Some(world.units().get_by_handle(handle)?.rts.mUnitID)
+        })
     }
     fn group_first(&mut self) -> Option<u32> {
         self.group_unit(0)
@@ -164,14 +166,13 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         can_gather(
             |kind| group_obj::find_unit_with_flags(&mut go::GameGroups, group, kind as u32),
             |worker| {
-                let unit = world_unit(target);
-                let Some((x, y)) = views::read_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else { return false };
+                let Some((unit, [x, y])) = target_tile(target) else { return false };
                 crate::units::eu_body::game::run_can_gather((worker, unit), (i64::from(x), i64::from(y)), (true, false))
             },
         )
     }
     fn group_gather(&mut self, target: u32) {
-        let [x, y] = tile(world_unit(target));
+        let (_, [x, y]) = target_tile(target).unwrap_or_default();
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
@@ -180,8 +181,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_attack(&mut self, target: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        let unit = world_unit(target);
-        let [x, y] = tile(unit);
+        let (unit, [x, y]) = target_tile(target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(state.mGroup as u64, unit, x, y);
         clear_group_goal(state);
         state.mGroupGoal = goals::attack(true, group_obj::unit_at(state.mGroup, 0), world_unit(target), false);
@@ -200,7 +200,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.unit_action(id, Action::kActionIdle as i32);
     }
     fn group_dropoff(&mut self, target: u32) {
-        let [x, y] = tile(world_unit(target));
+        let (_, [x, y]) = target_tile(target).unwrap_or_default();
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
@@ -220,7 +220,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();
         let state = self.ctx.run_state_mut().expect("effect run");
-        let (unit, patrol) = views::read_complex(world_unit(target), |_, c, u| {
+        let (unit, patrol) = views::read_complex(views::ScenarioUnit::PlayerBucket(target), |_, c, u| {
             (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
         })
         .unwrap_or_default();
@@ -261,8 +261,11 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
 }
 
 #[cfg(not(test))]
-fn tile(unit: u64) -> [i32; 2] {
-    views::read_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+fn target_tile(target: u32) -> Option<(u64, [i32; 2])> {
+    views::read_saved_unit(target as i32, |world, handle| {
+        let u = world.units().get_by_handle(handle)?;
+        Some((handle, [u.rts.mTileX, u.rts.mTileY]))
+    })
 }
 
 // The lookup yielding the complex unit and the link used by its stats

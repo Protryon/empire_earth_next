@@ -935,6 +935,19 @@ pub mod game {
             Some(complex)
         }
     }
+    struct CreateUpgrade {
+        player: u64,
+        index: usize,
+    }
+    impl PlayerMutation for CreateUpgrade {
+        type Output = ();
+        fn apply_in(self, world: &mut crate::World) {
+            let upgrade = u16::try_from(self.index)
+                .map_or(0, |index| crate::units::uc_rest::create_upgrade(world, crate::ids::ClassId::new(index)));
+            world.player_by_handle_mut(self.player).expect("live player").objects.upgrades[self.index] = upgrade;
+        }
+    }
+
     struct Camouflage {
         player: u64,
         on: bool,
@@ -1056,9 +1069,7 @@ pub mod game {
             player_upgrades::SlotAt(0).query(0).count
         }
         fn create_upgrade(&mut self, player: u64, index: usize) {
-            let class = player_upgrades::SlotAt(index).query(0).handle;
-            let upgrade = if class == 0 { 0 } else { upgrade_media::game::create_upgrade(class) };
-            with_player_mut(player, |pl| pl.objects.upgrades[index] = upgrade).expect("live player");
+            CreateUpgrade { player, index }.apply();
         }
         fn destroy_upgrade(&mut self, player: u64, index: usize) {
             let upgrade = player_upgrades::at(player, index);
@@ -1214,9 +1225,7 @@ pub mod game {
             player_units::kill_unit(player, unit, false);
         }
         fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_fields_get(town)
-                .and_then(|t| t.mPatrolGroup)
-                .map_or(0, crate::ids::PatrolGroupId::to_raw)
+            crate::astar::objects::town_patrol(town).map_or(0, crate::ids::PatrolGroupId::to_raw)
         }
         fn restore_off_map(&mut self, player: u64, unit: u64) {
             if let Some(entry) = OldSaveOffMap(unit).query(player) {

@@ -662,6 +662,20 @@ impl World {
 
     // ---- WP-E: Units ----
 
+    /// Queue edits can inspect the registry and arena without re-entering
+    /// the World or allowing a callback to remove a unit mid-snapshot.
+    pub(crate) fn with_active_lists<R>(
+        &mut self,
+        f: impl FnOnce(
+            &mut crate::app::active::ActiveLists,
+            &mut crate::units::order::UpdateOrder,
+            Option<crate::app::active::Roster<'_>>,
+        ) -> R,
+    ) -> R {
+        let roster = crate::app::active::Roster { ids: &self.unit_ids, units: &self.units };
+        f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
+
     /// Shared access to the owned [`Units`] arena.
     pub fn units(&self) -> &Units {
         &self.units

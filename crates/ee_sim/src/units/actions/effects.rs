@@ -3,17 +3,22 @@
 use super::{ActionNote, ActionReads};
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
-use crate::units::{
-    rec::with_unit_mut,
-    uai_fwd_view::{action_changed, goal_state_call},
-    uca_air, ucb_release,
-};
+use crate::units::{rec::with_unit_mut, uai_fwd_view::action_changed, uca_air, ucb_release};
 
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
         if self.capture {
             self.world.unit_diagnostics.notes.action(tag as i32, 0, 0);
         }
+    }
+
+    fn prepare_goal_action(
+        mut self,
+        tag: ActionNote,
+        op: crate::units::rust_goal::GoalAction,
+    ) -> crate::units::goal_obj::GoalCall {
+        self.note_action(tag);
+        self.current_goal_call(op)
     }
 
     fn start_action_goal(mut self) {
@@ -269,23 +274,30 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn goal_step(&mut self) {
+        #[cfg(test)]
         self.note(ActionNote::GoalStep, 0, 0);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            goal_state_call(unit, crate::units::rust_goal::GoalAction::Step);
+            let call = UnitStep::live(unit, |step| {
+                step.prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step)
+            });
+            call.invoke((unit, 0));
         }
     }
     pub(super) fn face_yaw(&mut self) -> bool {
-        self.note(ActionNote::FaceYaw, 0, 0);
         #[cfg(test)]
         {
+            self.note(ActionNote::FaceYaw, 0, 0);
             self.host.face_yaw
         }
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            goal_state_call(unit, crate::units::rust_goal::GoalAction::FaceYaw)
+            let call = UnitStep::live(unit, |step| {
+                step.prepare_goal_action(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw)
+            });
+            call.invoke((unit, 0)) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self) {
@@ -394,6 +406,8 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let mut expected = crate::units::notes::Notes::default();
     expected.action_begin(42);
     world.unit_diagnostics.notes.action_begin(42);
+    UnitStep::new(&mut world, handle, true)
+        .prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
     UnitStep::new(&mut world, handle, true).start_action_goal();
     assert_eq!(goal_obj::goal_start_time_in(&world, goal), 0);
     assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (0, 3));
@@ -401,12 +415,16 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let u = world.units().get(key).unwrap();
     assert_eq!(u.complex.mInitialContactLocation.x, u.physical_model.location.x());
     world.units_mut().remove(key);
+    UnitStep::new(&mut world, handle, true)
+        .prepare_goal_action(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
     UnitStep::new(&mut world, handle, true).capture_contact(ActionNote::ContactCheckRange);
     UnitStep::new(&mut world, handle, false).start_action_goal();
     for tag in [
+        ActionNote::GoalStep,
         ActionNote::GoalStartTime,
         ActionNote::RandomAnimationTime,
         ActionNote::ContactFollow,
+        ActionNote::FaceYaw,
         ActionNote::ContactCheckRange,
     ] {
         expected.action(tag as i32, 0, 0);

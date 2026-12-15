@@ -165,6 +165,25 @@ pub struct Slot {
     pub heading: f32,
 }
 
+/// The formation and its source geometry after contained aircraft have left.
+/// Assignment and angle captures use these values without borrowing the group.
+pub struct Arrangement {
+    pub slots: Vec<Slot>,
+    pub members: Vec<FormationMember>,
+    pub speed: f32,
+    pub moves_together: bool,
+}
+
+/// The group's complex-unit anchor can differ from the virtual GetPosition
+/// used to rank slots, especially for simple units.
+pub struct FormationMember {
+    pub unit: u64,
+    pub location: [f32; 3],
+    pub position: [f32; 3],
+    pub max_velocity: f32,
+    pub inner_sphere: f32,
+}
+
 /// The new location goal's arguments (`EEUGRust::NewLocation(point, b1c, forced, face, yaw, auto, group state)`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NewLocation {
@@ -202,7 +221,7 @@ pub trait AgHost {
     /// `EESendGroupCommand(g, target, mPlayer->GetPlayerID(), command, 0)`
     fn send_command(&mut self, g: u64, target: u64, command: u32);
     /// the formation's centre (and heading and orientation when `yaw` is some), then `Arrange(g, slots)`
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot>;
+    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Arrangement;
     /// `new EEActiveGroup(g's mPlayer)`
     fn new_group(&mut self, g: u64) -> u64;
     /// `Add(u)` (the virtual)
@@ -254,8 +273,6 @@ pub trait AgHost {
     fn command_type(&mut self, u: u64) -> i32;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&mut self, u: u64) -> u32;
-    /// `GetPosition(p)`
-    fn position(&mut self, u: u64) -> [f32; 3];
     /// `EEGetAngleFromNorth(&from, &to)`
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// the units on tile (x, y) (its `mUnits` chain; empty for no tile)
@@ -1017,7 +1034,7 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
         }
         _ => None,
     };
-    let mut slots = h.arrange(g, location, yaw);
+    let Arrangement { mut slots, members, speed, moves_together } = h.arrange(g, location, yaw);
     let num_slots = slots.len();
     let (mut slot_x, mut slot_y) = (0.0f32, 0.0f32);
     for s in &slots {
@@ -1027,12 +1044,11 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
     let slot_count = num_slots as f32;
     slot_x /= slot_count;
     slot_y /= slot_count;
-    let num_units = units(h, g);
+    let num_units = members.len();
     let mut bounds = Rect::default();
     let mut size = 0.0f32;
     let (mut center_x, mut center_y) = (0.0f32, 0.0f32);
-    for i in 0..num_units {
-        let s = h.member(g, i).1;
+    for (i, s) in members.iter().enumerate() {
         let l = s.location;
         if i != 0 {
             bounds.extend(l[0], l[1]);
@@ -1045,11 +1061,9 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
         center_x += l[0];
         center_y += l[1];
     }
-    let gs2 = h.group(g);
-    let speed = gs2.speed;
-    center_x /= gs2.count as f32;
-    center_y /= gs2.count as f32;
-    if gs2.moves_together == 0 || size >= FULL_SLOT_SIZE || speed <= SLOW_SPEED {
+    center_x /= num_units as f32;
+    center_y /= num_units as f32;
+    if !moves_together || size >= FULL_SLOT_SIZE || speed <= SLOW_SPEED {
         let target = [location[0], location[1]];
         let closest = h.rect_closest(bounds, target);
         let distance =
@@ -1058,9 +1072,9 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
         let hgt = bounds.right - bounds.left;
         let size = if w > hgt { w } else { hgt };
         if !bounds.contains(target[0], target[1]) && distance > size * size {
-            assign_across(h, g, &mut slots, [slot_x, slot_y], [center_x, center_y]);
+            assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
         } else {
-            assign_nearest(h, g, &mut slots, location);
+            assign_nearest(h, &members, &mut slots, location);
         }
     }
     give_slot_goals(h, g, &gs, &slots, tile);
@@ -1074,7 +1088,7 @@ fn weight(p: [f32; 3], dx: f32, dy: f32, ax: f32, ay: f32) -> f32 {
 }
 
 /// Far from the units: slots and units both in their order across the move direction.
-fn assign_across<H: AgHost + ?Sized>(h: &mut H, g: u64, slots: &mut [Slot], slot_mean: [f32; 2], center: [f32; 2]) {
+fn assign_across(members: &[FormationMember], slots: &mut [Slot], slot_mean: [f32; 2], center: [f32; 2]) {
     let mut dx = slot_mean[0] - center[0];
     let mut dy = center[1] - slot_mean[1];
     let sum = dx.abs() + dy.abs();
@@ -1085,30 +1099,28 @@ fn assign_across<H: AgHost + ?Sized>(h: &mut H, g: u64, slots: &mut [Slot], slot
     let mut slot_order: Vec<(i32, f32)> =
         slots.iter().enumerate().map(|(i, s)| (i as i32, weight(s.position, dx, dy, ax, ay))).collect();
     crate::units::msvc_sort::sort_by(&mut slot_order, |a, b| a.1 < b.1);
-    let count = units(h, g);
-    let mut unit_order = Vec::with_capacity(count as usize);
-    for j in 0..count {
-        let l = h.member(g, j).1.location;
-        unit_order.push((j as i32, weight(l, dx, dy, ax, ay)));
+    let mut unit_order = Vec::with_capacity(members.len());
+    for (j, member) in members.iter().enumerate() {
+        unit_order.push((j, weight(member.location, dx, dy, ax, ay)));
     }
     crate::units::msvc_sort::sort_by(&mut unit_order, |a, b| a.1 < b.1);
     for (k, &(slot, _)) in slot_order.iter().enumerate() {
         let Some(&(j, _)) = unit_order.get(k) else { break };
-        slots[slot as usize].unit = h.group_unit(g, j as u32);
+        slots[slot as usize].unit = members[j].unit;
     }
 }
 
 /// Near the units: each unit (slower first, then larger, then by index, ascending when most units are ahead)
 /// takes the nearest free slot.
-fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, g: u64, slots: &mut [Slot], location: [f32; 3]) {
-    let n = units(h, g) as usize;
+fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, members: &[FormationMember], slots: &mut [Slot], location: [f32; 3]) {
+    let n = members.len();
     // (index, unit, class max velocity, inner sphere)
     let mut order: Vec<(u32, u64, f32, f32)> = vec![(0, 0, 0.0, 0.0); n];
     let mut near = 0usize;
     for k in (0..n).rev() {
-        let (u, s) = h.member(g, k as u32);
-        order[k] = (k as u32, u, s.class_max_velocity, s.inner_sphere);
-        let p = h.position(u);
+        let s = &members[k];
+        order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
+        let p = s.position;
         if h.angle_from_north(p, location) <= QUARTER_TURN {
             near += 1;
         }
@@ -1130,8 +1142,8 @@ fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, g: u64, slots: &mut [Slot], loc
         }
     });
     let mut free: Vec<usize> = (0..slots.len()).collect();
-    for &(_, u, _, _) in &order {
-        let p = h.position(u);
+    for &(i, u, _, _) in &order {
+        let p = members[i as usize].position;
         let point = Ge3DPoint { x: p[0], y: p[1], z: p[2] };
         let mut best: Option<usize> = None;
         let mut best_distance = FLT_MAX;

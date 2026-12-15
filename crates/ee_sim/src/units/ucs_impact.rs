@@ -17,7 +17,7 @@ pub(crate) trait ImpactReads: ShotHost {
     fn bomb(&mut self, class: u64) -> bool;
     fn position(&mut self, unit: u64) -> [f32; 3];
     fn location(&mut self, unit: u64) -> [f32; 3];
-    fn tile_present(&mut self, xy: [i32; 2]) -> bool;
+    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool);
     fn shell_hole(&mut self, unit: u64) -> bool;
     fn attack_ground(&mut self, unit: u64, point: [f32; 3]);
     fn decal(&mut self, unit: u64, point: [f32; 3]);
@@ -83,9 +83,9 @@ pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, 
     let (flight_time, start_z) = s.h.flight(unit);
     let mut input =
         EeCombatImpactIn { kind: EE_COMBAT_IMPACT_PROJECTILE_GROUND, bomb, flight_time, start_z, ..Default::default() };
-    let position = s.h.position(unit);
+    let (position, present) = s.h.projectile_site(unit);
     input.position = position;
-    input.tile_present = i32::from(s.h.tile_present([floor(position[0]) as i32, floor(position[1]) as i32]));
+    input.tile_present = i32::from(present);
     input.has_goal = i32::from(goal != 0);
     input.goal_kind = goal_kind(&mut s, goal);
     input.shell_hole = i32::from(s.h.shell_hole(unit));
@@ -184,6 +184,43 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
     out.result != 0
 }
 
+/// Ground queries must use the published map, which can lag behind
+/// installation. The unit's own position still uses its active tile.
+struct ImpactSite<'a> {
+    unit: crate::world::UnitView<'a>,
+    map: Option<crate::world::MapView<'a>>,
+}
+
+impl<'a> ImpactSite<'a> {
+    #[cfg(not(test))]
+    fn published(world: &'a crate::World, unit: u64) -> Option<Self> {
+        let published =
+            crate::world::WorldView::from_world(world).and_then(|view| view.map()).map_or(0, |map| map.handle());
+        Self::new(world, unit, published)
+    }
+
+    fn new(world: &'a crate::World, unit: u64, published: u64) -> Option<Self> {
+        let unit = crate::world::UnitView::from_world_handle(world, unit)?;
+        let map = crate::world::MapView::from_world_handle(world, published);
+        Some(Self { unit, map })
+    }
+
+    fn projectile(&self) -> ([f32; 3], bool) {
+        let at = crate::units::unit_geom::position(&self.unit);
+        let present = self
+            .map
+            .as_ref()
+            .is_some_and(|map| map.tile(floor(at[0]) as i32 as i64, floor(at[1]) as i32 as i64).is_some());
+        (at, present)
+    }
+
+    fn same_tile(&self, x: i32, y: i32) -> bool {
+        let Some(map) = &self.map else { return false };
+        // Two null tile pointers also compared equal in the off-map case.
+        self.unit.tile().map(|t| t.handle()) == map.tile(x.into(), y.into()).map(|t| t.handle())
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -213,16 +250,9 @@ mod game {
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
-            let map = self.world_map();
-            if map == 0 {
-                return false;
-            }
-            rec::with_world_unit(unit, |w, u| {
-                let Some(active) = w.map().filter(|m| m.as_handle() == map) else { return false };
-                let tile = active.tile(i64::from(tx), i64::from(ty)).map_or(0, |t| t.as_handle());
-                rec::tile_handle_in(w, u.rts.mTile) == tile
-            })
-            .unwrap_or(false)
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty)))
+                .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
             rec::with_read(|t| {
@@ -249,10 +279,10 @@ mod game {
         fn location(&mut self, unit: u64) -> [f32; 3] {
             crate::units::host_fwd::unit_location(unit)
         }
-        fn tile_present(&mut self, xy: [i32; 2]) -> bool {
-            use crate::units::{uu::UuHost, uu_host::Game as UnitMap};
-            let map = self.world_map();
-            map != 0 && UnitMap.map_tile(map, xy[0], xy[1]) != 0
+        fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool) {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| ImpactSite::published(world, handle).expect("a live unit").projectile())
+                .expect("installed world")
         }
         fn shell_hole(&mut self, unit: u64) -> bool {
             rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)

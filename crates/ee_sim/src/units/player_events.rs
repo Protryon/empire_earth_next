@@ -515,7 +515,7 @@ impl UnitAlert {
     /// source records first, then use the normal deferred event path.
     #[cfg(not(test))]
     pub(super) fn post(self, unit: u64) {
-        if let Some(add) = crate::units::rec::with_world_unit(unit, |w, u| self.prepare(w, u)).flatten() {
+        if let Some(add) = crate::units::rec::with_world_unit(unit, |w, _, u| self.prepare(w, u)).flatten() {
             add_event(add.player, add);
         }
     }

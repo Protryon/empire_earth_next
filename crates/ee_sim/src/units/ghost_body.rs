@@ -1,6 +1,6 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
-use super::obj_fields::GhostObj;
+use super::obj_fields::{GhostEdit, GhostObj};
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
@@ -50,7 +50,9 @@ pub trait GhostHost {
     fn at(&self, i: usize) -> u64;
     fn clear(&mut self);
     fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64;
-    fn add(&mut self, g: u64);
+    fn add(&mut self, g: u64) {
+        self.edit(GhostEdit::Publish(g), |_| ());
+    }
     fn class(&self, index: i64) -> Class;
     fn gate_class(&self, handle: u64) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
@@ -59,7 +61,7 @@ pub trait GhostHost {
     fn orient_wall(&mut self, g: u64, corner: i32);
     fn animate(&mut self, g: u64, index: i32);
     fn placement(&self, g: u64) -> Placement;
-    fn edit(&mut self, g: u64, edit: impl FnOnce(&mut GhostObj));
+    fn edit(&mut self, g: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj));
     fn terrain(&self, x: i64, y: i64) -> Option<i32>;
     fn terrain_height(&self, x: i32, y: i32) -> f32;
     fn mesh_height(&self, x: f32, y: f32) -> f32;

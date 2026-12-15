@@ -11,8 +11,8 @@ pub(super) fn technology_available(player: i32, technology: i32) -> bool {
     if !(0..17).contains(&player) {
         return false;
     }
-    let tree = to::player_tree(to::world_player(i64::from(player)));
-    to::tree_get(tree, technology).is_some_and(|node| {
+    use crate::units::{player::PlayerQuery, player_units::Roster};
+    crate::tech::nodes::PlayerTechnology(technology).query(Roster::Slot(player as usize)).is_some_and(|node| {
         available_without_research(node, |node| to::walk_node(node, EeTechNodeOp::IsAvailable, 0, false, 0) != 0)
     })
 }

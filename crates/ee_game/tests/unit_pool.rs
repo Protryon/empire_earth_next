@@ -20,7 +20,7 @@ fn create_complex() -> u64 {
 fn shutdown_releases_retained_pool_entries() {
     let _session = ee_game::ee_rust_init(|_| {});
     sim_world::write_lock();
-    sim_calls::cu_set_pool_size(2, 1);
+    assert!(sim_world::with_world_mut(|world| world.units_mut().set_pool_size(2, 1)));
     let released = create_complex();
     unit_dereference(released);
     assert!(sim_world::with_world(|world| world.units().is_empty()));

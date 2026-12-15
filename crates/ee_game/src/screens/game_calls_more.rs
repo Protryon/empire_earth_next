@@ -161,9 +161,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.send_change_formation(a as i32);
             c.main_form_group_disable(8);
             c.main_form_background_visible(0x98, false);
-            c.formation_set_b5c(formation);
-            c.selected_group_set_formation(formation);
-            c.formation_dereference(formation);
+            c.selected_group_take_formation(formation);
             0
         }
         // the post-game summary's (post_game.rs)

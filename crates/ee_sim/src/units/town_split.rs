@@ -9,9 +9,8 @@ pub trait TownSplitHost {
     fn players(&self) -> u32;
     fn area(&self, town: u64) -> Vec<u8>;
     fn debug(&mut self, text: &str);
-    fn fields(&self, town: u64) -> EeTownFields;
+    fn snapshot(&self, owner: u64, index: usize) -> SavedTown;
     fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields));
-    fn hull(&self, town: u64) -> Vec<(i32, i32)>;
     fn create(&mut self, player: u64, id: i32) -> u64;
     fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool;
     fn delete(&mut self, town: u64);
@@ -25,6 +24,40 @@ pub trait TownSplitHost {
 pub struct TownSplit<H: TownSplitHost> {
     pub h: H,
     pub made: Vec<u64>,
+}
+
+fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
+    SavedTown {
+        id: f.mTownID,
+        hull,
+        counters: [
+            f.mValue as i32,
+            f.mNumWalls,
+            f.mL80,
+            f.mNumWonders,
+            f.mNumDocks,
+            f.mNumAirports,
+            f.mNumUnits,
+            f.mReach,
+        ],
+        near_water: f.mNearWater,
+        near_map_edge: f.mNearMapEdge,
+        continent: i32::from(f.mContinent),
+        area: Vec::new(),
+    }
+}
+
+struct SavedSlot(usize);
+impl crate::units::player::PlayerQuery for SavedSlot {
+    type Output = SavedTown;
+    fn read(self, world: &crate::World, player: u64) -> SavedTown {
+        use crate::units::player_lists::PlayerList;
+        let owner = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner");
+        let handle = owner[PlayerList::Towns].get(self.0).copied().unwrap_or_default();
+        let town = world.towns().get(handle).expect("live town");
+        let hull = town.area.area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect();
+        saved_town(&town.town, hull)
+    }
 }
 
 fn restore_fields(town: &mut EeTownFields, io: &SavedTown) {
@@ -78,26 +111,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, &t)| (t != 0).then_some(i)).collect())
     }
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown {
-        let town = self.handle(player, index);
-        let f = self.h.fields(town);
-        SavedTown {
-            id: f.mTownID,
-            hull: self.h.hull(town),
-            counters: [
-                f.mValue as i32,
-                f.mNumWalls,
-                f.mL80,
-                f.mNumWonders,
-                f.mNumDocks,
-                f.mNumAirports,
-                f.mNumUnits,
-                f.mReach,
-            ],
-            near_water: f.mNearWater,
-            near_map_edge: f.mNearMapEdge,
-            continent: i32::from(f.mContinent),
-            area: Vec::new(),
-        }
+        self.h.snapshot(self.h.player(player), index)
     }
     fn area(&mut self, player: u32, index: usize) -> Vec<u8> {
         let h = self.handle(player, index);
@@ -177,17 +191,14 @@ pub mod game {
         fn debug(&mut self, text: &str) {
             ee_base::error::debug_out(text.as_bytes());
         }
-        fn fields(&self, town: u64) -> EeTownFields {
-            crate::astar::objects::town_fields_get(town).expect("live town")
+        fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
+            use crate::units::player::PlayerQuery;
+            SavedSlot(index).query(owner)
         }
         fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
             crate::astar::objects::with_town_fields_mut(town, edit).expect("live town");
         }
 
-        fn hull(&self, town: u64) -> Vec<(i32, i32)> {
-            crate::astar::objects::with_area(town, |area, _| area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect())
-                .unwrap_or_default()
-        }
         fn create(&mut self, player: u64, id: i32) -> u64 {
             crate::cp::town_game::new_town(player, id)
         }

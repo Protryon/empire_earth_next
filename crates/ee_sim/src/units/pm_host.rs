@@ -776,7 +776,7 @@ impl FlightHost for Game {
         .unwrap_or_else(|| EeCombatFlightIn { step: crate::units::rec::current_tick().seconds, ..Default::default() })
     }
     fn missile_motion(&mut self, obj: u64) -> (EeCombatFlightIn, f32) {
-        with_world_unit(obj, |world, u| {
+        with_world_unit(obj, |world, _, u| {
             let mut input = EeCombatFlightIn {
                 location: flat(&u.physical_model.location),
                 step: game_tick(world).tick_seconds,

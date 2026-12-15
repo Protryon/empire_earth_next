@@ -375,8 +375,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        let unit = crate::scenario::entry::unit_by_id(id as u32 as i64);
-        let other = crate::scenario::entry::unit_by_id(other as u32 as i64);
+        let (unit, other) = crate::scenario::world_views::read_saved_unit(id, |world, unit| {
+            (unit, crate::units::uu_cases::world_unit_in(world, other as u32))
+        });
         let (mut x, mut y) = (0, 0);
         crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(unit, other, &mut x, &mut y);
         (x, y)
@@ -390,7 +391,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = unit_views::read(&mut |op| self.call_read(op), op) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene.view, op, &mut entry::unit_by_id, &entry::host_object) {
+        if let Some(value) = world_views::read_from(self.scene.view, op, &entry::host_object) {
             return value;
         }
         if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
@@ -501,7 +502,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::world_views::read_tile(x, y, crate::world::Tile::height)
     }
     fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
-        crate::scenario::world_views::flare_tile(crate::scenario::entry::unit_by_id(id.into()))
+        crate::scenario::world_views::read_saved_unit(id as i32, crate::scenario::world_views::flare_tile)
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;

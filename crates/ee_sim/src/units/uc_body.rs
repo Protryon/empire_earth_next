@@ -1438,7 +1438,7 @@ pub trait UcHost {
 
     /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
     fn healing_input(&mut self, unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        crate::units::rec::with_world_unit(unit, |w, u| {
+        crate::units::rec::with_world_unit(unit, |w, _, u| {
             let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
             let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
