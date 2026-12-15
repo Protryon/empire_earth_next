@@ -91,13 +91,21 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn node_kind(&mut self, node: TechNodeId) -> i32 {
         to::with_node_data(node, |d| d.fields.mKind).expect("live node data")
     }
-    fn prepare_conversion(
-        &mut self,
-        source: ClassTarget,
-        to: u32,
-        mode: crate::tech::effects::EeTechConversion,
-    ) -> u64 {
-        crate::world::game_hooks::with_world_mut(|w| prepare_conversion(w, source, to, mode))
+    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
+        if walk.start.is_none() && walk.restore.is_none() {
+            return walk.units.next().map(|u| (u, self.unit_state(u)));
+        }
+        crate::world::game_hooks::with_world_mut(|world| {
+            if let Some((source, to, mode)) = walk.start.take() {
+                walk.class = prepare_conversion(world, source, to, mode);
+            }
+            // This write is required even when the last unit has already
+            // been replaced. A stale replacement leaves the arena unchanged.
+            if let Some(unit) = walk.restore.take() {
+                crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(world, unit);
+            }
+            walk.units.next().map(|u| (u, EventUnit::read(world, u)))
+        })
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
         to::walk_node(node, crate::tech::nodes::EeTechNodeOp::Research, 0, false, 0)
@@ -235,9 +243,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     }
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
         crate::units::uu_body::game::replace_for_player(request, &mut C::unit_action)
-    }
-    fn restore_behavior(&mut self, unit: u64) {
-        crate::units::uc_body::apply_unit_edit(unit, crate::units::uc_body::UnitEdit::RestoreBehavior);
     }
     fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32) {
         set_range(StatsHandle::opt_u64(upgrade), value);

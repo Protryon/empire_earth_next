@@ -260,6 +260,15 @@ pub(super) fn change_max_hp(
     (old, new)
 }
 
+/// Conversion snapshots the candidate handles, never their state. Keep the
+/// pending writes here so each callback completes before sampling the next unit.
+pub struct ConversionWalk {
+    pub(super) start: Option<(ClassTarget, u32, effects::EeTechConversion)>,
+    pub(super) class: u64,
+    pub(super) restore: Option<u64>,
+    pub(super) units: std::vec::IntoIter<u64>,
+}
+
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
@@ -277,7 +286,7 @@ pub trait EventEffects {
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn node_class(&mut self, node: TechNodeId) -> u32;
     fn node_kind(&mut self, node: TechNodeId) -> i32;
-    fn prepare_conversion(&mut self, source: ClassTarget, to: u32, mode: effects::EeTechConversion) -> u64;
+    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)>;
     fn research(&mut self, node: TechNodeId) -> i32;
     fn tree_media(&mut self, player: u64, media: i32);
     fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)>;
@@ -303,7 +312,6 @@ pub trait EventEffects {
     fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
-    fn restore_behavior(&mut self, unit: u64);
     fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32);
     fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32);
     fn unit_types_in_set(&mut self, set: u32) -> Vec<u32>;
@@ -578,10 +586,14 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             self.h.units_of_type(from as i32, index)
         };
         if !units.is_empty() {
-            let class = self.h.prepare_conversion(ClassTarget { player: p, unit_type: from }, to, conversion);
+            let mut walk = ConversionWalk {
+                start: Some((ClassTarget { player: p, unit_type: from }, to, conversion)),
+                class: 0,
+                restore: None,
+                units: units.into_iter(),
+            };
             let mut new = 0;
-            for u in units {
-                let state = self.h.unit_state(u);
+            while let Some((u, state)) = self.h.next_conversion(&mut walk) {
                 let step = effects::conversion_unit(&state.view);
                 if step == 0 {
                     self.step(state, false, 0);
@@ -593,11 +605,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     new = self.h.replace_unit(crate::units::uu_body::Replacement {
                         unit: u,
                         player: i64::from(index as u32),
-                        class,
+                        class: walk.class,
                     });
                 }
                 if conversion.set_behavior && new != 0 {
-                    self.h.restore_behavior(new);
+                    walk.restore = Some(new);
                 }
             }
         } else {
