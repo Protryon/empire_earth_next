@@ -195,17 +195,36 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         pl.objects.upgrades.extend([0, NEW_UPGRADE]);
         w.register_unplaced_player(pl)
     });
-    let hole = class_slot(2, owner);
+    let hole = SlotAt(2).query(owner);
     assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
-    let present = class_slot(3, 0);
+    let present = SlotAt(3).query(0);
     assert_ne!(present.handle, 0);
     assert_eq!(present.details, Some((42, 1)));
-    assert_eq!(class_slot(4, owner).upgrade, 0);
-    assert_eq!(class_slot(usize::MAX, 0).details, None);
+    assert_eq!(SlotAt(4).query(owner).upgrade, 0);
+    assert_eq!(SlotAt(usize::MAX).query(0).details, None);
     with_world_mut(|w| {
         drop(w.take_player_by_addr(owner as usize));
         w.clear_unit_classes();
     });
+}
+
+#[test]
+fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
+    let mut w = crate::World::new();
+    let id = ClassId::new(3);
+    w.unit_classes_mut().insert(id, UnitClass::new());
+    let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 2;
+    let mut p = player(up);
+    p.objects.upgrades.push(up);
+    let owner = w.register_unplaced_player(p);
+    assert_eq!(LoadedMedia(0).read(&w, owner), Some((2, up)));
+    assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, owner), None);
+    assert!(MissingMedia { class: 2, buttons: true }.read(&w, owner).is_some());
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
+    assert_eq!(LoadedMedia(3).read(&w, owner), None);
+    assert!(MissingMedia { class: 3, buttons: false }.read(&w, owner).is_some());
+    assert_eq!(MissingMedia { class: -1, buttons: true }.read(&w, owner), None);
 }
 
 #[test]
