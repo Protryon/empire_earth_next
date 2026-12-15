@@ -104,11 +104,6 @@ fn cstr(b: &[u8]) -> CString {
     CString::new(&b[..end]).unwrap_or_default()
 }
 
-pub(super) fn now() -> u32 {
-    // gPhysics->mGameTime
-    crate::ai::ai_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()) as u32)
-}
-
 /// Emit under the supplied manager or the current manager of this player.
 fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[u8]) -> bool {
     super::trace_line::trace_out(me, manager, cstr(event.as_bytes()).as_bytes(), cstr(text).as_bytes())
@@ -689,7 +684,7 @@ fn forest_point(i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
 /// `EECPNextSortForests`
 fn sort_forests(g: &G<'_>, s: &mut NextState) {
     let Some(town) = town(g.me_ptr) else { return };
-    let now = now();
+    let now = g.world.game_time() as u32;
     if !s.forests.is_empty()
         && s.forests_x == town.0
         && s.forests_y == town.1
@@ -922,7 +917,7 @@ fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
 fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let me = g.me_ptr;
     let tree = g.tree();
-    let now = now();
+    let now = g.world.game_time() as u32;
     s.update_threats(now as i32);
     update_home(g, s);
     let mut v = View::default();
@@ -1567,7 +1562,7 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
         if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
             return;
         }
-        let now = now() as i32;
+        let now = g.world.game_time() as i32;
         let (x, y) = xy(&u);
         let unit_id = u.id() as i32;
         // (the reset first, then the scan of the world, as the C++)
@@ -1628,7 +1623,7 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
             return;
         }
         let boat = category == CAT_NAVAL_CITIZEN;
-        let now = now() as i32;
+        let now = g.world.game_time() as i32;
         with_losses(id as usize, now, |_| ());
         let (x, y) = xy(&u);
         let killer = g.unit(c.last_attacker_handle());
@@ -1798,9 +1793,9 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
     if let Some(s) = s {
         s.errors += 1;
     }
-    let id = player_id(me);
-    let t = now();
-    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
+    let sample = super::trace_line::TraceSample::capture(me);
+    let (t, id) = (sample.time, sample.id);
+    if !sample.write(NEXT, b"next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
@@ -2117,7 +2112,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         let saved = scope(session, "next");
         let view = with_next_mut(me, |s| {
             // the army's step: the scouting memory, the losses' incidents (under "next")
-            let now = now() as i32;
+            let now = g.world.game_time() as i32;
             scan(&g, s, now);
             trace_incidents(session, me, id, now);
             // one strategy step on a fresh view
@@ -2342,12 +2337,17 @@ fn micro_script(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>, cp
     if let Some((st, e)) = err {
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        if trace_on(session) {
-            trace_line(cp, NEXT, "next.error", format!("in=micro status={status} msg={msg}").as_bytes());
-        }
-        if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-            let id = player_id(cp);
-            next_host::stderr_write(&format!("SIM next.error p{id} t={} in=micro status={status} msg={msg}\n", now()));
+        let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        let trace = trace_on(session);
+        if trace || sim {
+            let sample = super::trace_line::TraceSample::capture(cp);
+            let (time, id) = (sample.time, sample.id);
+            if trace {
+                sample.write(NEXT, b"next.error", format!("in=micro status={status} msg={msg}").as_bytes());
+            }
+            if sim {
+                next_host::stderr_write(&format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n"));
+            }
         }
     } else if !found {
         crate::ai::units_bind::set_micro_next(cp, MICRO_NONE);

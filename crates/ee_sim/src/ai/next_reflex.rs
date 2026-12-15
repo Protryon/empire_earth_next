@@ -39,8 +39,8 @@ fn zones(me: CpHandle) -> Vec<(i32, i32, u32)> {
         .collect()
 }
 
-fn zone_add(me: CpHandle, x: i32, y: i32) {
-    next_host::danger_add(me, crate::cp::lists::EeCpDangerZone { x, y, time: now() });
+fn zone_add(g: &G<'_>, x: i32, y: i32) {
+    next_host::danger_add(g.me_ptr, crate::cp::lists::EeCpDangerZone { x, y, time: g.world.game_time() as u32 });
 }
 
 /// `EECPRMInDanger`
@@ -107,9 +107,10 @@ pub(super) fn new_game(w: &mut crate::World) {
 }
 
 /// `sLast[id] != 0 && now >= sLast[id] && now - sLast[id] < ms`: too soon; else the time is taken
-fn too_soon(militia: bool, id: u32, ms: u32) -> bool {
+fn too_soon(g: &G<'_>, militia: bool, ms: u32) -> bool {
+    let id = g.id();
     let k = if id < 64 { id as usize } else { 63 };
-    let now = now();
+    let now = g.world.game_time() as u32;
     crate::ai::ai_world_mut(|w| {
         let l = if militia { &mut w.ai_militia_last } else { &mut w.ai_naval_last };
         if l[k] != 0 && now >= l[k] && now - l[k] < ms {
@@ -127,7 +128,7 @@ fn format_f2(v: f32) -> String {
 /// `EECPRMMilitia`: the town's answer to an attack group on its citizens when no army does it
 fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     let me = g.me_ptr;
-    if too_soon(true, g.id(), MILITIA_MS) {
+    if too_soon(g, true, MILITIA_MS) {
         return;
     }
     let (x, y) = xy(citizen);
@@ -276,7 +277,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             }
         }
         if !citizens.is_empty() {
-            zone_add(me, x, y);
+            zone_add(g, x, y);
         }
     }
     if trace_on(&g.session) {
@@ -343,7 +344,7 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, 
             }
         }
         let new = !in_danger_range(me, cx, cy, DANGER_RANGE);
-        zone_add(me, cx, cy);
+        zone_add(&g, cx, cy);
         // a new zone: up to kDefenders of the nearest soldiers within kDefendRange tiles that are not attacking already
         // go for the raider
         let raider = citizen.complex_unit().and_then(|c| g.unit(c.last_attacker_handle()));
@@ -386,7 +387,7 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
         if hp(&attacker) <= 0 || attacker.class().map(|k| k.category()) != Some(CAT_NAVAL) {
             return; // warships only (not boats, not land units on the shore)
         }
-        if too_soon(false, g.id(), NAVAL_FLEE_MS) {
+        if too_soon(&g, false, NAVAL_FLEE_MS) {
             return;
         }
         let (x, y) = xy(&victim);
@@ -443,7 +444,7 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
             count += 1;
         }
         if count > 0 {
-            zone_add(me, x, y);
+            zone_add(&g, x, y);
         }
         trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
     });
@@ -453,7 +454,7 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
 pub(super) fn flee_raids(me: CpHandle) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
-        let now = now();
+        let now = g.world.game_time() as u32;
         let mut z = 0;
         let mut n = next_host::danger_count(me);
         while z < n {
