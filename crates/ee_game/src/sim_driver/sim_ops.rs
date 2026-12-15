@@ -37,8 +37,7 @@ pub enum EeSimDriverSim {
     ClassWaterImpact,
     ClassGroundImpact,
     // the capture and its sweeps
-    MiniMapSnapshot = Self::ClassGroundImpact as u32 + 3,
-    DialogShowing,
+    DialogShowing = Self::ClassGroundImpact as u32 + 4,
     ShowDialogMessage,
     // the map's sight (the app sweep)
     MapAddSight,
