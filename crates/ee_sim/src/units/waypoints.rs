@@ -197,6 +197,65 @@ fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> bool {
     }
 }
 
+/// A path adjustment finishes before its points are appended. No callbacks
+/// run between points, so distance accumulation uses one origin and one map.
+enum PathEdit<'a> {
+    Add { at: [f32; 3], snap: bool },
+    AppendReversed(&'a [[f32; 3]]),
+    SnapLast([f32; 3]),
+    Remove(PathRemoval),
+    ClearCollision { require_arrival: bool },
+}
+
+impl PathEdit<'_> {
+    fn apply(self, unit: &mut crate::world::Unit, border: Option<(i32, i32, i32)>) -> bool {
+        let m = &unit.physical_model.location.m;
+        let from = [m[0][3], m[1][3], m[2][3]];
+        let append = |list: &mut EeUnitsWaypoints, at: [f32; 3], snap: bool| {
+            if !snap {
+                if let Some((a, b, c)) = border {
+                    let (x, y) = (um::floor(at[0]), um::floor(at[1]));
+                    if x + y == a || y - x == c || x + y == b || x - y == c {
+                        return;
+                    }
+                }
+            }
+            list.add(at, from);
+        };
+        match self {
+            Self::Remove(removal) => return take_waypoints(unit, removal),
+            Self::ClearCollision { require_arrival } => {
+                if require_arrival && !unit.complex.mHasArrived {
+                    return false;
+                }
+                unit.complex.mCollisionState = 0;
+            }
+            Self::Add { at, snap } => {
+                if let Some(list) = unit.waypoints.as_deref_mut() {
+                    append(list, at, snap);
+                }
+            }
+            Self::AppendReversed(points) => {
+                if let Some(list) = unit.waypoints.as_deref_mut() {
+                    for &point in points.iter().rev() {
+                        append(list, point, false);
+                    }
+                }
+            }
+            Self::SnapLast(at) => {
+                let Some(list) = unit.waypoints.as_deref_mut() else { return false };
+                let Some(last) = list.back() else { return false };
+                if um::floor(last.location[0]) == um::floor(at[0]) && um::floor(last.location[1]) == um::floor(at[1]) {
+                    // The original pops before testing the replacement against the map edge.
+                    list.pop_back();
+                    append(list, at, false);
+                }
+            }
+        }
+        true
+    }
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -222,7 +281,7 @@ mod game {
     use crate::astar::pm::{self, PathCall};
     use crate::units::goal_obj;
     use crate::units::kinds::*;
-    use crate::units::rec::{unit_view, with_unit_mut};
+    use crate::units::rec::{self, unit_view};
     use crate::units::rust_goal::EeUnitsGoalIo;
     use crate::world::{WorldRead, WorldView};
 
@@ -368,14 +427,7 @@ mod game {
         if !flag {
             return false;
         }
-        with_unit_mut(unit, |u| {
-            if check == WaypointCheck::Arrived && !u.complex.mHasArrived {
-                return false;
-            }
-            u.complex.mCollisionState = 0;
-            true
-        })
-        .unwrap_or(check == WaypointCheck::Empty)
+        edit_path(unit, PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
     }
 
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
@@ -415,7 +467,7 @@ mod game {
             let mut target = next;
             // SAFETY: a live unit, three floats
             crate::units::landing::ee_units_find_landing_point(unit, &mut target);
-            add_safe(unit, target, false);
+            add(unit, target, false);
         }
     }
 
@@ -552,47 +604,42 @@ mod game {
         finish(unit);
     }
 
-    /// Runs `f` on `unit`'s waypoint deque (reads the owned `Box<EeUnitsWaypoints>` from `Units`).
-    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&mut EeUnitsWaypoints) -> R) -> Option<R> {
-        with_unit_mut(unit, |u| u.waypoints.as_deref_mut().map(f)).flatten()
+    /// External callers only inspect the deque. The mutable path lives in the unit.
+    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&EeUnitsWaypoints) -> R) -> Option<R> {
+        rec::with_unit(unit, |u| u.waypoints.as_deref().map(f)).flatten()
     }
 
-    fn add_safe(unit: u64, at: [f32; 3], snap: bool) {
-        let Some(from) = read(|t| {
-            let u = unit_view(t, unit)?;
-            if !snap {
-                if let Some(m) = WorldView::global(t).and_then(|w| w.map()) {
-                    let (x, y) = (um::floor(at[0]) as i32, um::floor(at[1]) as i32);
-                    let f = &m.as_map().rts;
-                    let (a, b, c) = (f.mL195608, f.mL19560C, f.mL195610);
-                    if x + y == a || y - x == c || x + y == b || x - y == c {
-                        return None;
-                    }
+    fn edit_path(unit: u64, edit: PathEdit<'_>) -> bool {
+        crate::world::game_hooks::with_world_mut(|world| {
+            // The published map may differ from a newly allocated editor map.
+            let border = match edit {
+                PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
+                    WorldView::from_world(world).and_then(|view| view.map()).map(|map| {
+                        let f = &map.as_map().rts;
+                        (f.mL195608, f.mL19560C, f.mL195610)
+                    })
                 }
-            }
-            Some(u.location())
-        }) else {
-            return;
-        };
-        with_list(unit, |l| l.add(at, from));
+                _ => None,
+            };
+            let Some(u) = rec::unit_mut_in(world, unit) else {
+                return matches!(edit, PathEdit::ClearCollision { require_arrival: false });
+            };
+            edit.apply(u, border)
+        })
     }
 
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
     pub fn add(unit: u64, at: [f32; 3], snap: bool) {
-        add_safe(unit, at, snap);
-    }
-
-    fn remove_waypoints(unit: u64, removal: PathRemoval) -> bool {
-        with_unit_mut(unit, |u| take_waypoints(u, removal)).unwrap_or(false)
+        edit_path(unit, PathEdit::Add { at, snap });
     }
 
     /// Remove the front waypoint if present. An empty path still resets collision recovery.
     pub fn advance_waypoint(unit: u64) -> bool {
-        remove_waypoints(unit, PathRemoval::Next)
+        edit_path(unit, PathEdit::Remove(PathRemoval::Next))
     }
 
     pub(crate) fn drop_path_safe(unit: u64) {
-        remove_waypoints(unit, PathRemoval::All);
+        edit_path(unit, PathEdit::Remove(PathRemoval::All));
     }
 
     /// `DropPath()`
@@ -619,11 +666,7 @@ mod game {
         let mut io = EeUnitsGoalIo::default();
         goal_call(GoalAction::Location, goal, 0, Some(&mut io));
         let at = [io.f[0], io.f[1], io.f[2]];
-        let Some(last) = with_list(unit, |l| l.back().copied()).flatten() else { return };
-        if um::floor(last.location[0]) == um::floor(at[0]) && um::floor(last.location[1]) == um::floor(at[1]) {
-            with_list(unit, |l| l.pop_back());
-            add_safe(unit, at, false);
-        }
+        edit_path(unit, PathEdit::SnapLast(at));
     }
 
     /// Snap the last waypoint, then call the goal's `PathTaken(unit)` when `taken`.
@@ -670,10 +713,9 @@ mod game {
         let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
         let skip = take_path_skip(tile, path);
         adjust_path(unit, path, smooth);
-        let mut i = path.len() as i64 - skip as i64;
-        while i >= 0 {
-            add_safe(unit, path[i as usize], false);
-            i -= 1;
+        let end = path.len().saturating_sub(skip - 1);
+        if end > 0 {
+            edit_path(unit, PathEdit::AppendReversed(&path[..end]));
         }
     }
 }
