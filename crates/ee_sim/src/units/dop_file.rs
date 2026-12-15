@@ -164,7 +164,7 @@ pub(crate) mod game {
             Ok(false) => return 0,
             Ok(true) => {}
         }
-        let fields = with_doppelganger(dop, |d| d.complex).unwrap_or_default();
+        let fields = with_doppelganger(dop, |d| d.object.complex).unwrap_or_default();
         ee_data::value_codecs::transform_save(&fields.mTransformation, file);
         let media = rec::with_graphic_fields(fields.mModel.raw() as u64, |g| g.mMediaIndex as i32).unwrap_or(0);
         i64::from(write_tail(&mut file, &fields, media))
