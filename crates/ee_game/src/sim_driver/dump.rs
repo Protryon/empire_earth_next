@@ -13,7 +13,7 @@ use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 /// Left out because reading them is not free of effects: 4, the map's window checksum, advances the map's checksum
 /// cursor (EEMap::ComputeChecksum); and 0x20, the goals, copies each goal queue and dereferences goal members the
 /// multiplayer game (flag 1 only) never reads. The game's own OOS check uses flag 1.
-const CHECKSUM_FLAGS: i64 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
+const CHECKSUM_FLAGS: u32 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
 
 /// `%lu` of a 32-bit `unsigned long`.
 fn lu(v: i64) -> u32 {
@@ -57,16 +57,30 @@ pub fn hexf(v: f64) -> String {
     format!("{sign}0x1.{man:013x}p{es}{}", e.abs())
 }
 
+pub(super) struct Checksum {
+    pub text: String,
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+}
+
 /// --checksum-trace's fields (the driver writes "CT <n> " or "LOADED " before them; the physics thread, under the
 /// world's write lock, after the CT's last physics tick). Only reads: no random draws, no caches filled;
 /// EEPhysics::mLastOutOfSynchChecksum, the one member GetOutOfSynchChecksum writes (and nothing reads), is put back:
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
 ///   inputs=<user inputs executed>
-pub fn checksum_text() -> String {
-    let saved = h(O::DmPhysLastOos, 0, &[]);
-    let checksum = h(O::DmPhysOos, 0, &[CHECKSUM_FLAGS]);
-    h(O::DmPhysSetLastOos, 0, &[saved]);
+pub(super) fn checksum() -> Option<Checksum> {
+    let handle = gc::globals::get!(gPhysics);
+    if handle.is_null() {
+        return None;
+    }
+    // The driver holds the game lock. Retain the session, but never hold a
+    // physics object borrow across any of the engine checksum callbacks.
+    let (session, saved) = {
+        let object = gc::records::physics_obj(handle as usize);
+        (object.shared.clone(), object.members.mLastOutOfSynchChecksum)
+    };
+    let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
+    gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
     let mut units: u32 = 0;
     let mut count: u32 = 0;
     let mut u = h(O::DmWorldFirstUnit, 0, &[]);
@@ -75,20 +89,21 @@ pub fn checksum_text() -> String {
         count = count.wrapping_add(1);
         u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
     }
-    let physics = super::sim_host::physics_record();
-    format!(
+    let physics = session.clock.saved();
+    let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
-        ld(crate::gamecpp::records::g_physics_saved().mGameTime as i64),
-        x8(h(O::DmPhysSeed, 0, &[])),
-        x8(checksum),
+        ld(physics.mGameTime as i64),
+        x8(i64::from(session.random.seed())),
+        x8(i64::from(checksum)),
         count,
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
         x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
-        ld(h(O::DmPhysInputs, 0, &[])),
-    )
+        gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
+    );
+    Some(Checksum { text, session })
 }
 
 /// Preserve the C text stream's platform line endings while writing records in order.
@@ -334,9 +349,9 @@ fn f(op: O, p: usize, a: &[i64]) -> String {
 pub fn dump_state(path: &str) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
+    let Some(Checksum { text, session }) = checksum() else { return };
     o.push("STATE ");
-    o.push(&checksum_text());
-    let session = gc::records::physics_obj(gc::globals::get!(gPhysics) as usize).shared.clone();
+    o.push(&text);
     let physics = session.clock.saved();
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
@@ -645,6 +660,11 @@ fn dump_regions(o: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checksum_without_a_live_physics_worker_reads_nothing() {
+        assert!(checksum().is_none());
+    }
 
     #[test]
     fn contact_dump_keeps_order_unsigned_ids_and_missing_references() {
