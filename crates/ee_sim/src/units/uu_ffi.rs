@@ -960,14 +960,18 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
 /// never targetable.
 pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
-    crate::units::uu_host::class_read(class, |c| {
-        use crate::units::uh_body::targetable;
-        u8::from(if attacker == 0 {
-            targetable(c, false, None, can_target != 0)
+    let input = crate::units::uu_host::class_read(class, |c| {
+        use crate::units::uh_body::targetable_fields;
+        Some(if attacker == 0 {
+            targetable_fields(c, false, None)
         } else {
-            crate::units::uu_host::read(|t| {
-                targetable(c, true, crate::units::rec::unit_view(t, attacker), can_target != 0)
-            })
+            crate::units::uu_host::read(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
         })
+    });
+    let Some(input) = input else { return 0 };
+    u8::from(if can_target != 0 {
+        crate::combat::leaves::can_target_class(&input)
+    } else {
+        crate::combat::leaves::targetable(&input)
     })
 }

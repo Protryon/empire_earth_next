@@ -391,12 +391,11 @@ pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, ch
     have == 1 || have == resource(carrier)
 }
 
-pub(super) fn targetable(
+pub(super) fn targetable_fields(
     class: crate::world::ClassView<'_>,
     has_attacker: bool,
     attacker: Option<crate::world::UnitView<'_>>,
-    can_target: bool,
-) -> bool {
+) -> crate::combat::leaves::EeCombatTargetableIn {
     use crate::combat::leaves;
     let mut input = leaves::EeCombatTargetableIn {
         attacker: i32::from(has_attacker),
@@ -412,21 +411,18 @@ pub(super) fn targetable(
         input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
         input.computer = i32::from(unit.player().is_some_and(|p| p.has_computer_player()));
     }
-    if can_target {
-        leaves::can_target_class(&input)
-    } else {
-        leaves::targetable(&input)
-    }
+    input
 }
 
-pub(crate) fn targetable_in(
+/// Resolve both classes under this borrow. Evaluate anti-air attacks only
+/// after releasing the world, since damage lookup needs its own read.
+pub(crate) fn targetable_input(
     world: &crate::World,
     attacker: u64,
     class: crate::world::ClassView<'_>,
-    can_target: bool,
-) -> bool {
+) -> crate::combat::leaves::EeCombatTargetableIn {
     let view = crate::world::UnitView::from_world_handle(world, attacker);
-    targetable(class, attacker != 0, view, can_target)
+    targetable_fields(class, attacker != 0, view)
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
@@ -442,7 +438,7 @@ pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: b
     unit.unit
         .mUnitClass
         .and_then(|c| crate::world::ClassView::from_world(world, c))
-        .is_some_and(|class| targetable_in(world, 0, class, false))
+        .is_some_and(|class| crate::combat::leaves::targetable(&targetable_input(world, 0, class)))
 }
 
 /// Look up the unit, tile and images in one World, ignoring any retired image IDs.
