@@ -5,6 +5,7 @@
 //! Readers borrow their class table or copy the row they need before the next database load.
 
 use crate::combat::{damage_row, EeCombatDamageRowIn, DAMAGE_COLUMNS};
+use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
 
 /// The base table (`gDamageTable`).
 pub const EE_COMBAT_DAMAGE_BASE: u32 = 0;
@@ -82,18 +83,35 @@ pub fn prepare_damage_tables(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: 
     tables
 }
 
+impl CatalogUpdate for DamageTables {
+    type Output = DamageTables;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        std::mem::replace(&mut world.unit_classes_mut().damage, self)
+    }
+}
+
 /// Publish all three tables together. Passing None at the start of a load
 /// discards the previous table even if the new database read fails.
 pub fn replace_damage_tables(next: Option<DamageTables>) {
-    let previous = crate::world::game_hooks::with_world_mut(|world| {
-        std::mem::replace(&mut world.unit_classes_mut().damage, next.unwrap_or_default())
-    });
-    drop(previous);
+    drop(next.unwrap_or_default().apply());
+}
+
+struct DamageFactor {
+    family: i32,
+    ammo: i32,
+}
+
+impl ClassQuery for DamageFactor {
+    type Output = f32;
+
+    fn read(self, classes: &UnitClassTable) -> f32 {
+        classes.damage_factor(self.family, self.ammo)
+    }
 }
 
 /// `gDamageTable[row][column]` (the base table): 0 out of range or before a load.
 pub fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
-    crate::world::unit_class::with_class_table(|classes| classes.damage_factor(row, column))
+    DamageFactor { family: row, ammo: column }.query()
 }
 
 #[cfg(test)]
