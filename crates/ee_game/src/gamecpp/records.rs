@@ -319,17 +319,25 @@ pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R 
     try_with_unit(u, f).expect("live unit")
 }
 
-/// Runs `f` with mutable access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
-pub fn with_units_mut<R>(f: impl FnOnce(&mut ee_sim::world::unit::Units) -> R) -> R {
-    crate::sim_world::with_world_mut(|w| f(w.units_mut()))
+/// Resolve the source and its related records before borrowing the edit
+/// target mutably. Neither closure may call back into the game.
+#[track_caller]
+pub(crate) fn edit_unit<T, R>(
+    source: P,
+    prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
+    apply: impl FnOnce(&mut Unit, T) -> R,
+) -> Option<R> {
+    crate::sim_world::with_world_mut(|world| {
+        let id = world.units().id_of_handle(source as u64)?;
+        let (target, value) = prepare(world, id)?;
+        let target = world.units_mut().get_mut(target)?;
+        Some(apply(target, value))
+    })
 }
 
-/// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
-pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
-    with_units_mut(|units| {
-        let id = unit_id_in(units, u as u64).expect("live unit");
-        f(units.get_mut(id).expect("live unit"))
-    })
+/// Edit a live unit without following any links.
+pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
+    edit_unit(u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier and its [`ee_sim::ids::UnitId`].

@@ -342,17 +342,7 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            let (cx_id, stats) = rec::with_unit(p as usize, |unit| {
-                (unit.unit.mComplexUnit, ee_sim::ids::StatsHandle::opt_raw(unit.unit.mStats))
-            });
-            let stats_pow = rec::stats(stats).mPower;
-            if let Some(cid) = cx_id {
-                rec::with_units_mut(|units| {
-                    if let Some(unit) = units.get_mut(cid) {
-                        unit.complex.mPower = stats_pow;
-                    }
-                });
-            }
+            rec::edit_unit(p as usize, power_target, |target, power| target.complex.mPower = power);
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
@@ -438,4 +428,29 @@ pub(crate) fn seax(
         }
         _ => 0,
     }
+}
+
+/// A linked part can carry its own stats. Restore the power on the complex
+/// unit from the selected part's stats, even when the two units differ.
+fn power_target(world: &ee_sim::World, source: ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, i32)> {
+    let unit = &world.units().get(source)?.unit;
+    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.mStats))?;
+    Some((unit.mComplexUnit?, stats.fields.mPower))
+}
+
+#[test]
+fn power_comes_from_the_selected_part_and_goes_to_its_complex_unit() {
+    use ee_sim::world::{unit::Unit, UnitClassUpgrade};
+    let mut world = ee_sim::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mPower = 37;
+    let handle = world.register_upgrade(stats);
+    let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut part = Box::new(Unit::new(false));
+    part.unit.mComplexUnit = Some(target);
+    part.unit.mStats = ee_sim::ids::StatsHandle::from_u64(handle);
+    let (source, _) = world.units_mut().insert(part, false);
+    assert_eq!(power_target(&world, source), Some((target, 37)));
+    world.remove_upgrade(handle);
+    assert_eq!(power_target(&world, source), None);
 }
