@@ -276,9 +276,6 @@ impl ContagionWorld for GameContagion {
         }
         true
     }
-    fn random(&mut self) -> f32 {
-        super::physics_random()
-    }
     fn unit_by_id(&mut self, id: u32) -> u64 {
         super::map::world_unit(i64::from(id)) as u64
     }
