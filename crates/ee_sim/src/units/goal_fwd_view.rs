@@ -13,12 +13,6 @@ use crate::world::game_hooks;
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::uai_fwd_view::class_of;
 
-/// `class->FindAction(key)`
-pub(crate) fn find_action(class: u64, key: i64) -> u64 {
-    let script = crate::units::host_fwd::with_class(class, |c| c.links.mAIScript.raw() as u64).unwrap_or(0);
-    crate::units::script::ee_units_script_find(script, key as i32 as i32)
-}
-
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
@@ -181,10 +175,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::FindStorage => {
                 crate::units::ucn_noted::ee_units_ucn_find_storage(class_of(a), a, io.i[0] != 0) as i64
-            }
-            GoalOp::FindAction => {
-                let script = rec::with_unit_class(a, |_, c| c.links.mAIScript.raw() as u64).unwrap_or(0);
-                crate::units::script::ee_units_script_find(script, io.i[0] as i32) as i64
             }
             // units round 21 (fork B): GoalOp's one-call statements and record reads
             GoalOp::FindComplex => {
