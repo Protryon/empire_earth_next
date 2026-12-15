@@ -22,7 +22,6 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 pub trait UnitProperties {
     fn map_tile(&mut self, x: i64, y: i64) -> u64;
     fn tile_height(&mut self, tile: u64) -> f32;
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2];
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
@@ -60,7 +59,7 @@ pub trait UnitOrders {
     fn node_makes_unit(&mut self, node: u64) -> bool;
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn town_patrol_group(&mut self, town: u64) -> u64;
+    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn patrol_goal(&mut self, id: u32) -> u64;
     fn load_gather_goal(&mut self, id: u32) -> u64;
@@ -95,8 +94,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
-    /// `ee_units_pg_nearest(group, x, y)`
-    fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64;
     /// `ee_units_pg_new()`
     fn pg_new(&mut self) -> u64;
     /// `ee_units_pg_add_point(group, x, y, player)`
@@ -161,13 +158,10 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
 
 /// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
 pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 || h.town_patrol_group(site) == 0 {
+    if site == 0 {
         return None;
     }
-    let group = h.town_patrol_group(site);
-    let [x, y] = h.tile_coordinates(unit);
-    let nearest = h.pg_nearest(group, x, y);
-    Some(if nearest != 0 { h.object_id(nearest) } else { NONE })
+    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
@@ -546,9 +540,6 @@ pub(crate) mod game {
                 i64::from(player),
                 0,
             ) as u64
-        }
-        fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
-            crate::units::patrol_group::ee_units_pg_nearest(group, (x, y))
         }
         fn pg_new(&mut self) -> u64 {
             crate::units::patrol_group::ee_units_pg_new()
