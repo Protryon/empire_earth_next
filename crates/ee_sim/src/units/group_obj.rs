@@ -378,8 +378,8 @@ pub trait GroupHost {
     fn goal_moves_together(&mut self, goal: u64) -> bool;
     /// `ee_units_fill_members` and its capture (TEST ONLY)
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
-    /// `gWorld.mMap->ClearU1955DC()`
-    fn clear_area_outlines(&mut self);
+    /// Clear the active map once, consuming the prior draw before clearing.
+    fn clear_area_outlines_if_shown(&mut self);
     /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
     /// `gAEManager.mTemplates[template]->mRadius`
@@ -1640,8 +1640,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     }) else {
         return;
     };
-    let found = building.map(|(kind, scale, template)| (kind, scale * h.area_effect_radius(template)));
-    if let Some((unit_type, radius)) = found {
+    if let Some((unit_type, scale, template)) = building {
+        let radius = scale * h.area_effect_radius(template);
         let mut areas = Vec::new();
         let mut continents = Vec::new();
         for other in h.player_units(player) {
@@ -1671,12 +1671,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
             });
         }
         h.area_outlines(&areas, &continents);
-    }
-    // Publish after drawing, or clear the flag before a clearing callback can re-enter.
-    let shown = found.is_some();
-    let was_shown = with_groups_mut(|w| std::mem::replace(&mut w.groups_mut().areas_shown, shown));
-    if was_shown && !shown {
-        h.clear_area_outlines();
+    } else {
+        h.clear_area_outlines_if_shown();
     }
 }
 
