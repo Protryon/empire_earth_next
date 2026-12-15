@@ -275,7 +275,7 @@ mod sys {
     pub fn update_after_ai(_: u64) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: &ee_sim::tech::area_records::AreaRecords, _: f32) {
+    pub fn ee_screens_aem_tick(_: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
@@ -1526,8 +1526,8 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        let areas = object(p).shared.areas.clone();
-        sys::ee_screens_aem_tick(&areas, AREA_EFFECT_INTERVAL);
+        let shared = object(p).shared.clone();
+        sys::ee_screens_aem_tick(&shared, AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }
