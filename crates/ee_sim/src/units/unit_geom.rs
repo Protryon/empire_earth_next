@@ -86,12 +86,17 @@ pub fn line_of_sight(u: &UnitView) -> f32 {
 pub fn position_of(unit: u64) -> [f32; 3] {
     crate::world::game_hooks::with_world(|world| {
         let u = UnitView::from_world_handle(world, unit).expect("a live unit");
-        if u.is_complex() {
-            return u.location();
-        }
-        let (x, y) = u.tile_xy();
-        tile_position(x, y, u.tile_in(world).map_or(0.0, |t| t.height()))
+        position_in(world, &u)
     })
+}
+
+/// Resolve tile height from the same world as the unit.
+pub(crate) fn position_in(world: &crate::World, u: &UnitView) -> [f32; 3] {
+    if u.is_complex() {
+        return u.location();
+    }
+    let (x, y) = u.tile_xy();
+    tile_position(x, y, u.tile_in(world).map_or(0.0, |t| t.height()))
 }
 
 /// [`distance_squared_to_unit`] of two handles.

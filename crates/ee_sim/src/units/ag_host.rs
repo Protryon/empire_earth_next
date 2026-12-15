@@ -4,8 +4,7 @@
 
 use std::ffi::c_void;
 
-use crate::formations::units::place_at;
-use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect, Slot};
+use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
 
@@ -69,9 +68,8 @@ impl AgHost for AgGame {
         let id = GameGroups.player_id(player) as u32;
         crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
     }
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
-        let slots = place_at(center, g, yaw);
-        slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
+    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> ag::Arrangement {
+        go::arrange(g, center, yaw)
     }
     fn new_group(&mut self, g: u64) -> u64 {
         let player = go::player_of(g);
@@ -206,9 +204,6 @@ impl AgHost for AgGame {
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
         crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
-    }
-    fn position(&mut self, u: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of(u)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
