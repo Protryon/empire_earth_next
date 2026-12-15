@@ -177,11 +177,6 @@ pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
 }
 
-/// Set the physical model and mirror its translation before releasing the world.
-pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
-    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Transform(m));
-}
-
 /// `unit->mPhysicalModel.GetModel() != NULL`: a GE model or a built model's bounds (the farm's ground).
 pub(crate) fn unit_has_model(unit: u64) -> bool {
     with_unit(unit, |u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()).unwrap_or(false)
