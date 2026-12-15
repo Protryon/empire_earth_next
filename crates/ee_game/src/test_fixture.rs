@@ -25,7 +25,6 @@ mod sys {
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
-    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
@@ -711,14 +710,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::GhostsChanged => {
             let _guard = gc::WorldReadGuard::acquire();
             ee_sim::app::ghosts::set_changed(true);
-            0
-        }
-        O::GhostCreate => {
-            if a[1] < 0 || (a[1] as usize) >= 17 {
-                return Some(0);
-            }
-            let pl = rec::g_player(a[1] as usize) as *mut c_void;
-            sys::ee_units_ghost_create(a[0] as i32 as i64, pl, f[2], 0);
             0
         }
         O::GhostLocationToTile | O::GhostSetFarmSlot => {
