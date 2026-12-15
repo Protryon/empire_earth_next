@@ -892,14 +892,6 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
     })
 }
 
-/// Resolve only the patrol link, without copying the entire town.
-pub(crate) fn town_patrol(handle: u64) -> Option<crate::ids::PatrolGroupId> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.towns().get(handle)?.town.mPatrolGroup)
-}
-
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
@@ -936,7 +928,7 @@ mod tests {
             },
         );
         assert_eq!(with_town_fields(dest, |t| t.mValue), Some(23));
-        assert!(town_patrol(source).is_none());
+        assert!(with_town_fields(source, |_| ()).is_none());
         delete_town_storage(dest);
     }
 

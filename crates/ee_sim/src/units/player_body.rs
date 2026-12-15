@@ -77,16 +77,15 @@ pub trait PlayerBodyHost: SelectionHost {
     fn allow_tech(&mut self, player: u64, tech: i64, allowed: bool);
     fn town_refresh(&mut self, town: u64);
     fn release_player_media(&mut self, player: u64);
-    fn disabled(&mut self, unit: u64) -> bool;
+    fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64>;
     fn nearest_town(&mut self, unit: u64) -> u64;
-    fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64;
-    fn patrol_of(&mut self, unit: u64) -> u64;
+    fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)>;
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64;
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
     fn kill_unit(&mut self, player: u64, unit: u64);
-    fn town_patrol(&mut self, town: u64) -> u64;
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
     fn restore_off_map(&mut self, player: u64, unit: u64);
     fn line_of_sight(&mut self, unit: u64) -> f32;
     fn complex_sight_off(&mut self, unit: u64);
@@ -320,31 +319,34 @@ pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.list_clear(p, PlayerList::Stranded, false);
 }
 
+fn repatrol_unit(world: &crate::World, player: u64, index: usize) -> Option<u64> {
+    let lists = world.player_by_handle(player)?.lists.as_deref()?;
+    let &unit = lists[PlayerList::Repatrol].get(index)?;
+    (!world.units().get_by_handle(unit)?.complex.mIsDisabled).then_some(unit)
+}
+
+/// The nearest-town search may enter the simulation. Resolve the route,
+/// geometry and the selected point's own patrol after the search returns.
+fn repatrol_point(world: &crate::World, town: u64, unit: u64) -> Option<(u64, u64)> {
+    let id = world.towns().get(town)?.town.mPatrolGroup?;
+    let route = world.patrol_groups().get(id)?;
+    let units = world.units();
+    let member = &units.get_by_handle(unit)?.rts;
+    let point = route.closest(units, [member.mTileX, member.mTileY]);
+    let group = units.get_by_handle(point)?.complex.mPatrolGroup?;
+    Some((point, group.to_raw()))
+}
+
 /// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
 /// nearest town's patrol in a new group; the list emptied (released).
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
     for i in (0..h.list_len(p, PlayerList::Repatrol)).rev() {
-        let unit = h.list_at(p, PlayerList::Repatrol, i);
-        if h.disabled(unit) {
-            continue;
-        }
+        let Some(unit) = h.repatrol_unit(p, i) else { continue };
         let town = h.nearest_town(unit);
         if town == 0 {
             continue;
         }
-        let patrol = h.town_patrol(town);
-        if patrol == 0 {
-            continue;
-        }
-        let u = h.unit(unit);
-        let point = h.patrol_nearest(patrol, (u.tile_x as i32, u.tile_y as i32));
-        if point == 0 {
-            continue;
-        }
-        let point_patrol = h.patrol_of(point);
-        if point_patrol == 0 {
-            continue;
-        }
+        let Some((point, point_patrol)) = h.repatrol_point(town, unit) else { continue };
         let g = go::new(h, GroupKind::Active, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
@@ -570,8 +572,8 @@ impl PlayerRepair {
         h.apply_saved_towns(p);
         let live = h.has_live_state(version);
         for t in (0..h.list_len(p, PlayerList::Towns)).rev() {
-            let town = h.list_at(p, PlayerList::Towns, t);
-            if town != 0 && h.town_patrol(town) == 0 && !(live && h.adopt_town_patrol(p, town)) {
+            let Some(town) = h.unpatrolled_town(p, t) else { continue };
+            if !(live && h.adopt_town_patrol(p, town)) {
                 h.town_refresh(town);
             }
         }
@@ -1270,18 +1272,14 @@ pub mod game {
         fn release_player_media(&mut self, player: u64) {
             unload_all_media(self, player);
         }
-        fn disabled(&mut self, unit: u64) -> bool {
-            rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
+        fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
+            self.inspect(|world, _| repatrol_unit(world, player, index))
         }
         fn nearest_town(&mut self, unit: u64) -> u64 {
             crate::units::cu_world::find_nearest_town(&mut crate::units::cu_body::game::Game::default(), unit)
         }
-        fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64 {
-            crate::units::patrol_group::ee_units_pg_nearest(patrol, tile) as u64
-        }
-        fn patrol_of(&mut self, unit: u64) -> u64 {
-            rec::with_unit(unit, |u| u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-                .unwrap_or_default()
+        fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)> {
+            self.inspect(|world, _| repatrol_point(world, town, unit))
         }
         fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
             crate::units::goal_calls::patrol(true, patrol, point)
@@ -1298,8 +1296,8 @@ pub mod game {
         fn kill_unit(&mut self, player: u64, unit: u64) {
             player_units::kill_unit(player, unit, false);
         }
-        fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_patrol(town).map_or(0, crate::ids::PatrolGroupId::to_raw)
+        fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+            player_rest::UnpatrolledTown(index).query(player)
         }
         fn restore_off_map(&mut self, player: u64, unit: u64) {
             if let Some(entry) = OldSaveOffMap(unit).query(player) {
@@ -1504,4 +1502,30 @@ mod selection_transaction_tests {
         assert_eq!(live.mActiveGroup.raw(), 7);
         assert_eq!(world.units().holders(id), Some(before + 1));
     }
+}
+
+#[test]
+fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
+    use crate::units::patrol_group::EeUnitsPatrolGroup;
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let (id, member) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (point_id, point) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
+    let point_route = world.patrol_groups_mut().alloc(Default::default());
+    world.units_mut().get_mut(point_id).unwrap().complex.mPatrolGroup = Some(point_route);
+    world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Repatrol].push(member);
+    let player = world.register_unplaced_player(owner);
+    assert_eq!(repatrol_unit(&world, player, 0), Some(member));
+    assert_eq!(repatrol_point(&world, town, member), Some((point, point_route.to_raw())));
+    world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = true;
+    assert_eq!(repatrol_unit(&world, player, 0), None);
+    world.patrol_groups_mut().remove_raw(route.to_raw()).unwrap();
+    let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
+    assert_ne!(route, replacement);
+    assert_eq!(repatrol_point(&world, town, member), None);
 }

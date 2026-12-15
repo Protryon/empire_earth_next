@@ -224,9 +224,19 @@ impl RestHost for World {
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
     }
-    fn town_patrol(&mut self, town: u64) -> u64 {
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+        let town = self.list_at(player, PlayerList::Towns, index);
+        if town == 0 {
+            return None;
+        }
         self.observe(TownPatrol, town, 0, 0);
-        self.town_patrols.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
+        (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
+    }
+    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
+        self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
+            self.observe(TownPatrol, town, 0, 0);
+            self.town_patrols.contains(&(town, group))
+        })
     }
     fn set_town_patrol(&mut self, town: u64, group: u64) {
         self.observe(TownSetPatrol, town, group as i64, 0);
@@ -811,4 +821,22 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     assert_eq!(nearest(None), slots[1]);
     assert_eq!(nearest(Some(5)), slots[0]);
     assert_eq!(nearest(Some(8)), 0);
+}
+
+#[test]
+fn patrol_adoption_rechecks_the_towns_live_link() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    let player = world.register_unplaced_player(owner);
+    let route = world.patrol_groups_mut().alloc(Default::default());
+    assert_eq!(UnpatrolledTown(0).read(&world, player), None);
+    assert_eq!(UnpatrolledTown(1).read(&world, player), Some(town));
+    assert!(!OwnsPatrol(route.to_raw()).read(&world, player));
+    world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
+    assert!(OwnsPatrol(route.to_raw()).read(&world, player));
+    assert_eq!(UnpatrolledTown(1).read(&world, player), None);
 }
