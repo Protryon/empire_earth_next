@@ -6,7 +6,7 @@
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
-use crate::units::uu;
+use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Game;
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
@@ -308,7 +308,6 @@ pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
 }
 
 pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
-    use uu::PlacementReader;
     let (map, record, recording) = super::uu_cases::read_records(|reader| {
         (reader.map_handle(), reader.record(unit), Session::from_world(reader.0))
     });
@@ -742,25 +741,45 @@ pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
 // ---- round 2 (uu_world.rs) ----
 
 pub fn seabed_depth(unit: u64, at: [f32; 3]) -> f32 {
-    let n = Note::begin(51);
+    let (map, session) = super::uu_cases::read_records(|reader| (reader.map_handle(), Session::from_world(reader.0)));
+    let n = Note::for_session(51, Some(session));
     n.u(unit).p(at);
-    let z = uu_world::seabed_depth(&mut Game, unit, at);
+    let z = uu_world::seabed_depth(&mut Game, unit, map, at);
     n.p([at[0], at[1], z]);
     z
 }
 
 pub fn adjust_dive_depth(unit: u64, at: [f32; 3]) -> f32 {
-    let n = Note::begin(52);
+    let (map, session) = super::uu_cases::read_records(|reader| (reader.map_handle(), Session::from_world(reader.0)));
+    let n = Note::for_session(52, Some(session));
     n.u(unit).p(at);
-    let z = uu_world::adjust_dive_depth(&mut Game, unit, at);
+    let z = uu_world::adjust_dive_depth(&mut Game, unit, map, at);
     n.p([at[0], at[1], z]);
     z
 }
 
+pub(crate) fn unit_tiles(unit: u64, margin: f32) -> Vec<Tile> {
+    let (record, recording, session) = super::uu_cases::read_records(|reader| {
+        (reader.record(unit), reader.0.shared.recording.clone(), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(53, Some(session));
+    let mut tiles = Vec::new();
+    n.i(recorded_id(&record)).f(margin).t(&tiles);
+    let capture = crate::units::uu_line::CombatCapture::new(&recording);
+    uu_world::unit_tiles_from(&mut Game, unit, record, &capture, &mut tiles, margin);
+    n.t(&tiles);
+    tiles
+}
+
 pub fn unit_radius(unit: u64, other: u64) -> f32 {
-    let n = Note::begin(55);
-    n.u(unit).u(other);
-    let r = uu_world::unit_radius(&mut Game, unit, other);
+    let (actor, origin, other_id, transform, session) = super::uu_cases::read_records(|reader| {
+        let from = reader.record(other);
+        let actor = reader.record(unit);
+        (actor, from.0.location, recorded_id(&from), reader.transform(actor.0.complex), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(55, Some(session));
+    n.i(recorded_id(&actor)).i(other_id);
+    let r = uu_world::unit_radius(&actor, origin, transform);
     n.f(r);
     r
 }
@@ -796,7 +815,6 @@ pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
 
 /// `EEIsFootprintVisibleTo` (62).
 pub fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
-    use uu::PlacementReader;
     let (map, record, session) = super::uu_cases::read_records(|reader| {
         (reader.map_handle(), reader.record(unit), Session::from_world(reader.0))
     });
