@@ -244,24 +244,6 @@ pub fn check([handle, caster, target]: [u64; 3], at: &[f32; 3], [x, y]: [u32; 2]
     result
 }
 
-pub fn target(handle: u64, caster: u64, target: u64) -> bool {
-    let Some(class) =
-        crate::world::game_hooks::environment().and_then(|env| env.calamities.class(ClassKey::Handle(handle)))
-    else {
-        return false;
-    };
-    read_world(|w| Cast::read(w, class, caster, target, false)).valid_target()
-}
-
-pub fn location(handle: u64, caster: u64, x: u32, y: u32) -> bool {
-    let Some(class) =
-        crate::world::game_hooks::environment().and_then(|env| env.calamities.class(ClassKey::Handle(handle)))
-    else {
-        return false;
-    };
-    read_world(|w| Cast::read(w, class, caster, 0, false)).location(x, y)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
