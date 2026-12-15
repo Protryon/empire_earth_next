@@ -266,7 +266,9 @@ pub trait PlaceHost {
     fn class_count(&mut self) -> u32;
     fn class_exists(&mut self, class: i32) -> bool;
     fn class_tile_size(&mut self, class: i32) -> i32;
-    fn class_terrain(&mut self, class: i32, terrain: i32) -> bool;
+    fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
+    /// No placement callbacks can intervene during this footprint scan.
+    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
     /// `gUnitClassTable[class]->GetTechnology()`
     fn class_technology(&mut self, class: i32) -> i32;
 
@@ -278,8 +280,6 @@ pub trait PlaceHost {
     fn map_flags(&mut self) -> Option<u32>;
     /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
     fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
-    /// `GetTile(x, y)`'s `mTerrainType` (None: no tile)
-    fn map_tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
     fn tile_free(&mut self, t: Tile) -> Option<bool>;
     fn is_edge(&mut self, t: Tile) -> bool;

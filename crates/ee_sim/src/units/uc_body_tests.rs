@@ -99,19 +99,22 @@ impl UcHost for Mock {
         input.time = 0;
         input.frame = self.animation_frame(unit);
     }
-    fn healing_points(&mut self, unit: u64) -> i32 {
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        assert!(garrison);
         self.healing_reads.push(unit);
-        0
+        None
     }
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
     }
-    fn death_spawn(&mut self, class: u64) -> u64 {
+    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
         assert_eq!(class, 100);
-        40
-    }
-    fn death_origin(&mut self, unit: u64) -> u64 {
-        unit
+        Some(DeathSpawn {
+            class: 40,
+            position: self.physical_position(unit),
+            tile: self.tile_coords(unit),
+            owner: self.spawn_owner(unit),
+        })
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 9);

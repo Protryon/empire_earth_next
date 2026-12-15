@@ -87,9 +87,9 @@ fn sum_costs_safe(tree: P, id: i32, visiting: &mut BTreeSet<i32>, classes: &[Opt
 
 // Preserve holes in the class table. Only the prerequisite codes need to
 // survive across the sweep's tech callbacks.
-fn class_technologies(world: &ee_sim::World) -> Vec<Option<i32>> {
-    let mut classes = vec![None; world.class_count()];
-    for (id, class) in world.classes() {
+fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<i32>> {
+    let mut classes = vec![None; table.len()];
+    for (id, class) in table.iter() {
         classes[id.index()] = Some(class.fields.mTechnology as i32);
     }
     classes
@@ -98,7 +98,7 @@ fn class_technologies(world: &ee_sim::World) -> Vec<Option<i32>> {
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 pub fn ee_gamecpp_tech_capture_sweep() {
     let players = crate::gamecpp::records::PlayerRoster::capture();
-    let classes = crate::sim_world::with_world(class_technologies);
+    let classes = ee_sim::world::unit_class::with_class_table(class_technologies);
     for p in 1..players.count {
         let player = players.at(p as i64);
         if player == 0 || ob::player_tree(player) == 0 {
@@ -241,7 +241,7 @@ mod tests {
         let mut class = ee_sim::world::UnitClass::new();
         class.fields.mTechnology = 42;
         world.unit_classes_mut().insert(id, class);
-        let codes = class_technologies(&world);
+        let codes = class_technologies(world.unit_classes());
         drop(world);
         assert_eq!(codes, [None, None, Some(42)]);
     }

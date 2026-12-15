@@ -5,7 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
@@ -28,12 +28,12 @@ thread_local! {
     static SEAX: RefCell<SeaxScratch> = RefCell::new(SeaxScratch::default());
 }
 
-pub(crate) fn kept_long(index: usize) -> i32 {
+fn kept_long(index: usize) -> i32 {
     SEAX.with(|s| s.borrow().longs[index])
 }
 
 fn sep_unit(id: i32) -> usize {
-    crate::rts::units::ee_rts_unit_resolve(id as u32) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id as u32)
 }
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
@@ -332,17 +332,6 @@ pub(crate) fn seax(
             }
             0
         }
-        EE_SCREENS_SEAX_CLOSEST_TILE => {
-            let tr = *t.expect("placement transformation");
-            let pt = Ge3DPoint { x: tr.m[0][3], y: tr.m[1][3], z: tr.m[2][3] };
-            let (x, y) = crate::gamecpp::rast::terrain_of(rec::g_rts().mMap as P).closest_tile_to_point(pt);
-            SEAX.with(|s| {
-                let mut b = s.borrow_mut();
-                b.longs[0] = x;
-                b.longs[1] = y;
-            });
-            0
-        }
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
             #[cfg(not(test))]
             crate::gamecpp::player_class_media(
@@ -353,17 +342,7 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            let (cx_id, stats) = rec::with_unit(p as usize, |unit| {
-                (unit.unit.mComplexUnit, ee_sim::ids::StatsHandle::opt_raw(unit.unit.mStats))
-            });
-            let stats_pow = rec::stats(stats).mPower;
-            if let Some(cid) = cx_id {
-                rec::with_units_mut(|units| {
-                    if let Some(unit) = units.get_mut(cid) {
-                        unit.complex.mPower = stats_pow;
-                    }
-                });
-            }
+            rec::edit_unit(p as usize, power_target, |target, power| target.complex.mPower = power);
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
@@ -449,4 +428,29 @@ pub(crate) fn seax(
         }
         _ => 0,
     }
+}
+
+/// A linked part can carry its own stats. Restore the power on the complex
+/// unit from the selected part's stats, even when the two units differ.
+fn power_target(world: &ee_sim::World, source: ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, i32)> {
+    let unit = &world.units().get(source)?.unit;
+    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.mStats))?;
+    Some((unit.mComplexUnit?, stats.fields.mPower))
+}
+
+#[test]
+fn power_comes_from_the_selected_part_and_goes_to_its_complex_unit() {
+    use ee_sim::world::{unit::Unit, UnitClassUpgrade};
+    let mut world = ee_sim::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mPower = 37;
+    let handle = world.register_upgrade(stats);
+    let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut part = Box::new(Unit::new(false));
+    part.unit.mComplexUnit = Some(target);
+    part.unit.mStats = ee_sim::ids::StatsHandle::from_u64(handle);
+    let (source, _) = world.units_mut().insert(part, false);
+    assert_eq!(power_target(&world, source), Some((target, 37)));
+    world.remove_upgrade(handle);
+    assert_eq!(power_target(&world, source), None);
 }

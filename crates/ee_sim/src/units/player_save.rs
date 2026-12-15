@@ -55,6 +55,37 @@ pub enum Patrol {
     Regular,
 }
 
+/// Resolve the tree at each archive boundary. Delete and copy callbacks
+/// may re-enter the simulation, so no tree borrow survives either call.
+enum ArchiveTree {
+    BeforeDelete { player: u64, goal_counter: Option<u32> },
+    AfterCopy { player: u64 },
+}
+
+impl ArchiveTree {
+    fn resolve(self, world: &mut crate::World) -> Option<crate::ids::TechTreeId> {
+        match self {
+            Self::BeforeDelete { player, goal_counter } => {
+                if let Some(value) = goal_counter {
+                    world.goals_mut().set_counter(value);
+                }
+                world.player_by_handle(player)?.objects.mTechnologies
+            }
+            Self::AfterCopy { player } => {
+                let p = world.player_by_handle(player).expect("loading player");
+                let index = p.rts.mPlayerID as i32;
+                let tree = p.objects.mTechnologies.expect("live tech tree");
+                let fields = world.tech_mut().tree_fields_mut(tree);
+                fields.mPlayerIndex = index;
+                fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_ptr(
+                    std::ptr::with_exposed_provenance_mut(player as usize),
+                );
+                Some(tree)
+            }
+        }
+    }
+}
+
 /// The member records owned by the player. Keep their file order in load and save.
 pub trait PlayerArchive: PlayerSaveHost {
     fn load_saved_groups(&mut self) -> i32;
@@ -83,9 +114,8 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn upgrade_slots(&mut self) -> usize;
     fn has_upgrade(&mut self, index: u32) -> bool;
     fn save_upgrade(&mut self, index: u32) -> i32;
-    fn set_goal_counter(&mut self, value: u32);
     fn goal_counter(&mut self) -> u32;
-    fn delete_tech(&mut self);
+    fn reset_tech(&mut self, goal_counter: Option<u32>);
     fn has_tech(&mut self) -> bool;
     fn load_tech(&mut self) -> i32;
     fn save_tech(&mut self) -> i32;
@@ -246,10 +276,7 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
     h.end_upgrades();
     h.load_rts();
     result = h.read_ulong(&mut goal_counter);
-    if result == OK {
-        h.set_goal_counter(goal_counter);
-    }
-    h.delete_tech();
+    h.reset_tech((result == OK).then_some(goal_counter));
     let mut have_tech_tree = false;
     result = h.read_bool(&mut have_tech_tree);
     if result == OK {

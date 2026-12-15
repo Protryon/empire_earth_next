@@ -177,11 +177,6 @@ pub type EePlayerUnitBuckets = [EeRtsUnitBucket; EE_UNITS_PLAYER_UNIT_BUCKETS];
 /// The number of `EEPlayer::mUnitBuckets`.
 pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
 
-/// Player `p`'s unit buckets (`mUnitBuckets`, its head's member: ee_game rts units.rs).
-pub fn buckets_of(p: usize) -> *mut EeRtsUnitBucket {
-    p.wrapping_add(std::mem::offset_of!(EePlayerHead, buckets)) as *mut EeRtsUnitBucket
-}
-
 /// Reset the series owned by this player without following the compatibility
 /// pointer exported to the game.
 pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {

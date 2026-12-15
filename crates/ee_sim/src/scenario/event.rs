@@ -162,6 +162,37 @@ pub struct EventClass {
     pub unit_type: u32,
 }
 
+impl From<&crate::world::UnitClass> for EventClass {
+    fn from(class: &crate::world::UnitClass) -> Self {
+        Self { handle: class.as_handle(), unit_type: class.fields.mUnitType }
+    }
+}
+
+/// Resolve the class, its latest applicable media effect, and the player's
+/// upgrade slot together. Release the world before loading a model or sound.
+pub(super) struct MediaTarget<'a> {
+    pub effect: &'a EeScenarioEvEffect,
+    pub id: i32,
+}
+
+impl crate::units::player::PlayerQuery for MediaTarget<'_> {
+    type Output = Option<(EventClass, StatsHandle)>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let class = EventClass::from(world.unit_classes().at(self.effect.mUnitClass as u32 as usize)?);
+        let latest = crate::tech::nodes::LatestEffect {
+            id: self.id,
+            unit_type: class.unit_type as i32,
+            kind: self.effect.mKind,
+        };
+        if !latest.read(world, player) {
+            return None;
+        }
+        let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
+        Some((class, StatsHandle::from_u64(upgrade)?))
+    }
+}
+
 /// A unit class in one player's upgrade table.
 #[derive(Clone, Copy)]
 pub struct ClassTarget {
@@ -249,7 +280,7 @@ pub trait EventEffects {
     fn prepare_conversion(&mut self, source: ClassTarget, to: u32, mode: effects::EeTechConversion) -> u64;
     fn research(&mut self, node: TechNodeId) -> i32;
     fn tree_media(&mut self, player: u64, media: i32);
-    fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool;
+    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)>;
     fn make_area_effects(&mut self, complex: u64);
     fn sight(&mut self, unit: u64, on: bool);
     fn set_flight(&mut self, unit: u64, value: i32);
@@ -487,13 +518,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `SetEventUnitModel`.
     fn unit_model(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
-        let Some(EventClass { handle: class, unit_type }) = self.h.class_info(e.mUnitClass as u32) else {
+        let Some((EventClass { handle: class, unit_type }, upgrade)) = self.h.media_target(p, e, id) else {
             return 9;
         };
-        if !self.h.latest(ClassTarget { player: p, unit_type }, id, e.mKind) {
-            return 9;
-        }
-        let Some(upgrade) = self.h.upgrade(p, unit_type as usize) else { return 9 };
         let Some(model) = self.h.model(e.mMediaIndex as u32) else { return 9 };
         let old = self.h.upgrade_model(upgrade);
         self.h.class_media(ClassTarget { player: p, unit_type }, MediaSlot::Model, model);
@@ -514,15 +541,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `SetEventUnitSound`.
     fn unit_sound(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
-        let Some(EventClass { unit_type, .. }) = self.h.class_info(e.mUnitClass as u32) else {
+        let Some((EventClass { unit_type, .. }, _)) = self.h.media_target(p, e, id) else {
             return 9;
         };
-        if !self.h.latest(ClassTarget { player: p, unit_type }, id, e.mKind) {
-            return 9;
-        }
-        if self.h.upgrade(p, unit_type as usize).is_none() {
-            return 9;
-        }
         let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,

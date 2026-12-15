@@ -260,7 +260,7 @@ impl ClassSummary {
 
     #[cfg(not(test))]
     pub(super) fn lookup(key: impl Into<crate::units::rec::ClassRef>) -> Self {
-        crate::units::rec::with_class_ref(key, Self::read).unwrap_or_default()
+        crate::units::rec::with_class_ref(key, |c, _| Self::read(c)).unwrap_or_default()
     }
 
     pub(super) fn slot(unit_type: i64) -> Option<crate::units::rec::ClassRef> {
@@ -277,6 +277,71 @@ pub struct Cast {
     target: [f32; 3],
     origin: [f32; 3],
     range: u32,
+}
+
+pub enum TargetSite {
+    Single([i32; 2]),
+    Linked(u64),
+}
+
+impl TargetSite {
+    fn read(world: &crate::World, handle: u64) -> Self {
+        let units = world.units();
+        let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
+        if units.handle_of_opt(unit.complex.mPreviousPart) == 0 && units.handle_of_opt(unit.complex.mNextPart) == 0 {
+            return Self::Single([unit.rts.mTileX, unit.rts.mTileY]);
+        }
+        let head = crate::units::cu_inline::outermost_carrier(units, unit);
+        Self::Linked(units.handle_of_opt(head.complex.mNextPart))
+    }
+
+    /// The end of a chain is only known after every targetability callback.
+    /// A gate uses the nearer end, preferring the first on equal distances.
+    fn center(
+        self,
+        target: u64,
+        gate_ends: impl FnOnce(u64) -> Option<[(u64, f32); 2]>,
+        tile_of: impl FnOnce(u64) -> [i32; 2],
+    ) -> (u64, [i32; 2], u8) {
+        match self {
+            Self::Single(tile) => (target, tile, 2),
+            Self::Linked(link) => {
+                let selected = match gate_ends(link) {
+                    Some([(first, a), (second, b)]) => {
+                        if b < a {
+                            second
+                        } else {
+                            first
+                        }
+                    }
+                    None => link,
+                };
+                (selected, tile_of(selected), 1)
+            }
+        }
+    }
+
+    fn search(self, world: &crate::World, unit: u64, target: u64) -> (u64, [i32; 2], u8, u64) {
+        let units = world.units();
+        let (selected, tile, radius) = self.center(
+            target,
+            |link| {
+                let class = world.class(units.get_by_handle(target)?.unit.mUnitClass?)?;
+                if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+                    return None;
+                }
+                Some(
+                    units
+                        .get_by_handle(link)
+                        .map(|u| super::uu_cases::gate_candidates(world, u, unit))
+                        .unwrap_or_default(),
+                )
+            },
+            |selected| units.get_by_handle(selected).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
+        );
+        let goal = units.get_by_handle(unit).and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw);
+        (selected, tile, radius, goal)
+    }
 }
 
 /// Related placement and linkage values read before a callback can change the arena.
@@ -371,11 +436,10 @@ pub trait UbHost {
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
-    fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8);
-    fn outermost(&self, unit: u64) -> u64;
+    fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
+    fn target_site(&self, unit: u64) -> TargetSite;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
-    fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2];
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
     fn local_player(&self) -> u64;
@@ -756,13 +820,13 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
 /// enemy near it.
 pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    let site = h.placement(target);
-    if site.previous == 0 && site.next == 0 {
-        h.search_near_old(unit, target, site.tile, 2);
-        return;
-    }
-    let carrier = h.outermost(target);
-    let mut link = h.placement(carrier).next;
+    let mut link = match h.target_site(target) {
+        site @ TargetSite::Single(_) => {
+            h.search_near_old(unit, target, site);
+            return;
+        }
+        TargetSite::Linked(next) => next,
+    };
     while h.placement(link).next != 0 {
         if h.can_target_part(unit, link) {
             let goal = h.attack_goal(unit);
@@ -771,11 +835,7 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
         }
         link = h.placement(link).next;
     }
-    if h.unit_class(target).category == CATEGORY_GATE {
-        let [(first, a), (second, b)] = h.gate_candidates(unit, link);
-        link = if b < a { second } else { first };
-    }
-    h.search_near_old(unit, link, h.placement(link).tile, 1);
+    h.search_near_old(unit, target, TargetSite::Linked(link));
 }
 
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
@@ -1324,10 +1384,10 @@ pub mod game {
         fn ignore_target(&mut self, unit: u64, target: u64) {
             crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
         }
-        fn search_near_old(&mut self, unit: u64, target: u64, [x, y]: [i32; 2], radius: u8) {
-            use crate::units::{rec, uu_search};
-            let goal =
-                rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+        fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
+            use crate::units::{player_units::UnitQuery, uu_search};
+            let (target, [x, y], radius, goal) =
+                UnitQuery::Unit(unit).read(|w, u| site.search(w, u, target)).unwrap_or_default();
             uu_search::game::find_new_target_screened(
                 &uu_search::TargetScreen::NearOld { target, range: 25.0 },
                 goal,
@@ -1339,8 +1399,10 @@ pub mod game {
                 0,
             );
         }
-        fn outermost(&self, unit: u64) -> u64 {
-            crate::units::cu_inline::outermost_carrier(unit)
+        fn target_site(&self, unit: u64) -> TargetSite {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(TargetSite::read)
+                .unwrap_or(TargetSite::Single([0; 2]))
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
@@ -1358,10 +1420,6 @@ pub mod game {
                 })
                 .flatten()
                 .unwrap_or(0)
-        }
-        fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2] {
-            crate::units::rec::with_world_unit(link, |w, u| crate::units::uu_cases::gate_candidates(w, u, unit))
-                .unwrap_or_default()
         }
         fn placement(&self, unit: u64) -> Placement {
             crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
@@ -1523,10 +1581,14 @@ pub mod game {
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            let ratio = crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |up, (class, _)| {
-                raise_max_hp(class?.fields.mHitPoints, &mut up.fields.mMaxHitPoints, factor)
-            })??;
-            (!crate::units::rec::loading_saved_game()).then_some(ratio)
+            if upgrade == 0 {
+                return None;
+            }
+            crate::units::rec::edit_before_live_update(|world| {
+                let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
+                let base = classes.get(up.class_id()?)?.fields.mHitPoints;
+                raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)
+            })
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {

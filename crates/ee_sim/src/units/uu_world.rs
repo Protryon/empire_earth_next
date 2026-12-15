@@ -100,9 +100,8 @@ pub trait UuWorld: UuHost {
     /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
     /// resources and is killed (`Kill`, its player's `KillUnit`)
     fn clear_ambient(&mut self, unit: u64);
-    /// `ee_combat_regions_footprint(gWorld.mMap->mUnitRegions, x, y, size, complex, add)`; `gLoadingSavedGame`
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool);
-    fn loading_saved_game(&mut self) -> bool;
+    /// Update the footprint and return whether to clear live ambient units.
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool;
     /// `complex->StepAside(player, class, x, y, force)`
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
     /// the active group's `GetNumUnits()` and `GetUnit(i)` (as its `EEUnit*`)
@@ -569,8 +568,7 @@ pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, add: bool) {
     if !u.on_map() {
         return;
     }
-    h.regions_footprint(u.tile_x(), u.tile_y(), class.tile_size(), u.0.complex, add);
-    if !add || h.loading_saved_game() {
+    if !h.regions_footprint(u.tile_x(), u.tile_y(), class.tile_size(), u.0.complex, add) {
         return;
     }
     let category = class.category();

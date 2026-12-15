@@ -45,10 +45,6 @@ fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> 
     world_read(|t| crate::units::rec::node_view(t, node).map(f))
 }
 
-fn node_data_unit_class(n: NodeView<'_>) -> i64 {
-    n.data().map_or(0, |d| d.mUnitClass as i64)
-}
-
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -296,12 +292,11 @@ fn ee_cp_pl_init(player: u64) {
 /// engines' states deleted.
 pub fn ee_cp_pl_destroy(player: u64) {
     if let Some(ctx) = try_context(player) {
-        pg::lists_free(&ctx);
+        pg::release_list_entries(&ctx);
     }
     let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::units_bind::free_state(handle);
-    crate::ai::next_game::free_next_state(handle);
+    crate::ai::next_game::retire_scripts(handle, crate::ai::units_state::Retirement::Destroy);
     // Drop owned state outside the World borrow, after the release callbacks.
     let _ = crate::units::player::with_player_mut(player, |pl| pl.computer.take());
 }
@@ -770,23 +765,25 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
         pk::own_pay(player, tech, unit_type, fraction);
         return;
     }
-    let caps = || {
-        let c = cp.with_player(|p| p.saved.mResourceCaps);
-        [c[2], c[3], c[4], c[5], c[6]]
-    };
-    let before = caps();
+    let before = cp.with_player(|p| p.saved.mResourceCaps);
     pk::own_pay(player, tech, unit_type, fraction);
-    let after = caps();
-    let cost: [i32; 5] = std::array::from_fn(|r| before[r].wrapping_sub(after[r]));
-    let made = with_node_view(tech, node_data_unit_class).unwrap_or(0);
-    let facts = world_read(|t| {
-        let class = if made > 0 { ClassView::by_index(t, made as usize) } else { None };
-        class.map(|c| {
-            let f = &c.unit_class().fields;
-            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, super::player_world::building(f.mCategory), military)
+    let (cost, facts) = super::Owner::Player(player)
+        .read(|world, owner| {
+            let after = owner.saved.mResourceCaps;
+            let cost: [i32; 5] = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+            let facts = crate::tech::tree_objects::from_handle(tech as i64)
+                .and_then(|id| world.tech().node_data(id))
+                .map(|data| data.fields.mUnitClass)
+                .filter(|&made| made > 0)
+                .and_then(|made| world.unit_classes().at(made as usize))
+                .map(|class| {
+                    let f = &class.fields;
+                    let military = f.mIsAttackUnit || f.mIsDefenseUnit;
+                    (f.mCategory, super::player_world::building(f.mCategory), military)
+                });
+            (cost, facts)
         })
-    });
+        .expect("ee_sim::cp: null player handle");
     let kind = ops::pay_kind(epoch, facts);
     let id = cp.ctx.player_id as u32;
     if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
@@ -883,38 +880,36 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
 fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let (category, class, tile) = uid
-        .and_then(|id| {
-            read_unit(id, |w, u| {
-                let (x, y) = u.tile_xy();
-                let class = u.class_in(w);
-                (class.map_or(0, |c| c.category()) as u32, class.map_or(0, |c| c.handle()), (x as i32, y as i32))
-            })
-        })
-        .unwrap_or((0, 0, (0, 0)));
-    let base = match category {
-        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
-        _ => return,
+    let Some(uid) = uid else { return };
+    let slot = cp.ctx.player_id as i32;
+    let Some((base, class, tile, mut sorted)) = read_unit(uid, |world, u| {
+        let class = u.class_in(world)?;
+        let base = match class.category() as u32 {
+            ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
+            ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
+            ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+            _ => return None,
+        };
+        // Like Roster::Slot use the published player list even during loading.
+        let tiles = WorldView::from_world(world)
+            .and_then(|header| header.player(slot as usize))
+            .map(|owner| ops::base_tiles(world, owner, base))
+            .unwrap_or_default();
+        Some((base, class.handle(), (u.rts_fields().mTileX, u.rts_fields().mTileY), tiles))
+    })
+    .flatten() else {
+        return;
     };
-    let mut units = Vec::new();
-    crate::units::uu_ffi::player_units_of_type(base, cp.ctx.player_id as i32, &mut units);
-    if units.is_empty() {
+    // PlayerUnitsOfType records the unsorted handles, including an empty result.
+    {
+        let note = crate::units::uu_note::Note::begin(40);
+        note.i(base.into()).i(slot.into()).us(&[]);
+        let units: Vec<_> = sorted.iter().map(|(u, _)| *u).collect();
+        note.i(i64::from(units.len() as i32)).us(&units);
+    }
+    if sorted.is_empty() {
         return;
     }
-    let tiles: Vec<(u64, (i32, i32))> = crate::cp::cp_world(|w| {
-        units
-            .iter()
-            .map(|&u| {
-                let xy = crate::cp::unit_id_in(w, u)
-                    .and_then(|id| w.units().get(id))
-                    .map_or((0, 0), |v| (v.rts.mTileX, v.rts.mTileY));
-                (u, xy)
-            })
-            .collect()
-    });
-    let mut sorted = tiles;
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| ops::tile_distance(tile, a.1) < ops::tile_distance(tile, b.1));
     let point = [0.0f32; 3];
     let mut m = [[0.0f32; 4]; 4];
@@ -1240,7 +1235,7 @@ fn resolve(id: u32) -> u64 {
     if id == 0xffff_ffff {
         0
     } else {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
 }
 

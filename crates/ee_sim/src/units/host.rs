@@ -424,12 +424,8 @@ pub mod game {
 
     /// `EEUnitHandleResolved<EEComplexUnit>(id)` (EEGroup.cpp's `ComplexOf`, `UnitOf`): the registered unit, NULL for
     /// none
-    fn by_id(id: u32) -> *mut c_void {
-        if id == u32::MAX {
-            std::ptr::null_mut()
-        } else {
-            crate::units::ffi::ee_units_resolve(id)
-        }
+    fn by_id(id: u32) -> u64 {
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
 
     fn view_of<R>(id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
@@ -525,14 +521,14 @@ pub mod game {
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
             crate::world::game_hooks::msg_group_command(
                 group.0 as u64,
-                by_id(target) as u64,
+                by_id(target),
                 player_id(player),
                 command,
                 queue,
             )
         }
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit) as u64)
+            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit))
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
             let object = crate::units::goal_spec::resolve(unit);
@@ -561,7 +557,7 @@ pub mod game {
             group_fields(group, |f| f.mIsQueued = queued)
         }
         fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            let target = crate::units::ffi::ee_units_resolve(target) as u64;
+            let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
             crate::units::ag::spread_around_resource(&mut AgGame, group.0 as u64, target)
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
@@ -585,9 +581,9 @@ pub mod game {
             uh::patrol_new_lone(&mut UhGame::default(), player.0 as usize as u64, x, y)
         }
         fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-            let object = crate::units::ffi::ee_units_resolve(unit);
+            let object = crate::units::ffi::UnitLookup::Live.resolve(unit);
             let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);
-            pg::game_insert_at(route, x, y, player_id(player), object as usize as u64)
+            pg::game_insert_at(route, x, y, player_id(player), object as u64)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
             href(crate::units::grp_fwd_view::unit_goal_patrol_route(unit))
@@ -606,7 +602,7 @@ pub mod game {
             )
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            let target = crate::units::ffi::ee_units_resolve(target) as u64;
+            let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
             crate::units::ag::spread_around_unit(&mut AgGame, group.0 as u64, target, x as i32, y as i32)
         }
         fn unit_complex_id(&mut self, unit: u32) -> u32 {
@@ -697,15 +693,15 @@ pub mod game {
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
-                by_id(target) as u64,
+                by_id(unit),
+                by_id(target),
             )
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
             crate::units::cu_cargo::order_repair(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
-                by_id(target) as u64,
+                by_id(unit),
+                by_id(target),
             )
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
@@ -738,18 +734,14 @@ pub mod game {
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
+                by_id(unit),
                 0,
             )
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
             // SAFETY: registered units are live
-            crate::units::uu_body::work_farm(
-                &mut crate::units::uu_body::game::host(),
-                by_id(farm) as u64,
-                by_id(unit) as u64,
-            );
+            crate::units::uu_body::work_farm(&mut crate::units::uu_body::game::host(), by_id(farm), by_id(unit));
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
@@ -822,7 +814,7 @@ pub mod game {
             go::remove_unit(&mut GameGroups, grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64, 0)
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), by_id(unit), 0)
         }
         fn object_hit_points(&mut self, unit: u32) -> i32 {
             view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
@@ -840,7 +832,7 @@ pub mod game {
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
             // SAFETY: a registered unit and a live player
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit) as u64, player.0 as u64, true)
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit), player.0 as u64, true)
         }
         fn unit_ghost_seen(&mut self, unit: u32) -> bool {
             unit != EE_UNIT_ID_NONE && crate::units::ffi::with_resolved_id(unit, false, uh::unit_ghost_seen)
@@ -864,7 +856,7 @@ pub mod game {
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
-            crate::units::ag_host::can_attack_class(by_id(unit) as u64, class)
+            crate::units::ag_host::can_attack_class(by_id(unit), class)
         }
         fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
             view_of(unit, |u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints)).unwrap_or(0)
@@ -891,19 +883,19 @@ pub mod game {
             // (the queue an `unsigned long`)
             crate::units::cu_misc::clear_goal_queue(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
+                by_id(unit),
                 queue as u32 as i64,
             )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
             crate::units::cu_small::clear_all_goal_queues(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
+                by_id(unit),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(by_id(unit) as u64, goal.as_ptr() as usize as u64, queue as i32)
+            crate::units::ag_host::queue_goal(by_id(unit), goal.as_ptr() as usize as u64, queue as i32)
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
@@ -970,17 +962,14 @@ pub mod game {
             crate::units::goals::refresh_both(object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
-            crate::units::cu_world::clear_build_targets(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
-            )
+            crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), by_id(unit))
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let complex = by_id(unit) as u64;
+            let complex = by_id(unit);
             crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(complex), complex);
         }
         fn unit_halt(&mut self, unit: u32) {
-            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64)
+            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit))
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             uh::unit_load_traits(&mut UhGame::default(), unit)
@@ -1010,7 +999,7 @@ pub mod game {
             add_event(player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            let complex = crate::units::ffi::ee_units_resolve(unit) as u64;
+            let complex = crate::units::ffi::UnitLookup::Live.resolve(unit) as u64;
             go::add_member(&mut GameGroups, grp(group), complex, true)
         }
         fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
@@ -1055,7 +1044,7 @@ pub mod game {
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             crate::units::cu_more::queue_research(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit) as u64,
+                by_id(unit),
                 technology,
                 front,
             );
@@ -1064,13 +1053,17 @@ pub mod game {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            read_world_view(|t| {
-                let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
-                Some((c.unit_class().fields.mCategory, c.land_building()))
-            })
+            let slot = crate::units::rec::ClassRef::at(usize::try_from(unit_type).ok()?)?;
+            let class = crate::units::uc_create::ClassProfile::read(slot)?;
+            Some((class.category as u32, class.land_building))
         }
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::host_fwd::placement_upgrade(player_id, unit_type, Some(center)).origin
+            crate::units::host_fwd::placement_upgrade(
+                player_id,
+                crate::units::uh_body::Creation::Unit(unit_type),
+                Some(center),
+            )
+            .origin
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)

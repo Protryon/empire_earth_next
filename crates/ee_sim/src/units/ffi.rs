@@ -1,6 +1,5 @@
-//! The C ABI behind `RTSRegisterUnit` / `RTSUnregisterUnit` / `RTSResolveUnitID` (`src/RTS Engine/Units/RTSUnit.cpp`).
-//! Each world keeps the "no id" value (0xffffffff) out of it.
-//! And the unit store's (`include/ee/EEUnitStore.h`; see `store`).
+//! RTS unit ID resolution, active unit selection, and orders.
+//! Each World reserves 0xffffffff for units without an assigned ID.
 
 #[cfg(not(test))]
 use crate::units::host::{GameHost, HostRef};
@@ -40,7 +39,10 @@ impl UnitIds {
         }
     }
 
-    pub(super) fn resolve(&self, id: u32, referenced: bool) -> usize {
+    pub(crate) fn resolve(&self, id: u32, referenced: bool) -> usize {
+        if id == crate::units::host::EE_UNIT_ID_NONE {
+            return 0;
+        }
         if self.clearing {
             if let Some(&(_, unit)) = self.shadowed.iter().find(|&&(key, _)| key == id) {
                 return unit;
@@ -86,13 +88,22 @@ pub(super) fn with_resolved_id<R>(id: u32, referenced: bool, read: impl FnOnce(&
     crate::world::game_hooks::with_world(|w| read(w, w.unit_ids.resolve(id, referenced)))
 }
 
-pub fn ee_units_resolve(id: u32) -> *mut c_void {
-    with_resolved_id(id, false, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
+/// Live lookups ignore invalidated units. A holder of a reference may keep
+/// resolving one until its final FreeNode releases the deferred entry.
+#[derive(Clone, Copy)]
+pub enum UnitLookup {
+    Live,
+    Held,
 }
 
-/// A holder may still reference an invalidated unit until the last FreeNode.
-pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
-    with_resolved_id(id, true, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
+impl UnitLookup {
+    /// Zero is the missing handle, including the unassigned ID.
+    pub fn resolve(self, id: u32) -> usize {
+        if id == crate::units::host::EE_UNIT_ID_NONE {
+            return 0;
+        }
+        with_resolved_id(id, matches!(self, Self::Held), |_, handle| handle)
+    }
 }
 
 /// Place a unit in the editor. Resolve its complex part, write the transform and
@@ -102,9 +113,12 @@ pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
     apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::Transform(matrix))
 }
 
-/// The two out-of-sync checksum contributions from one pass over the unit store.
-pub fn store_checksums() -> (u64, u64) {
-    with_store(|s| s.checksums())
+/// Read both parts before any per-unit checksum can call back into the game.
+pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
+    if flags & (3 | 8 | 0x20) == 0 {
+        return (0, 0);
+    }
+    with_store(|store| store.checksum_inputs(flags))
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
@@ -459,15 +473,32 @@ mod tests {
     }
 
     #[test]
+    fn active_handles_keep_save_order_and_resolve_the_selected_generation() {
+        use crate::app::active::{Lists, StepList};
+        let mut world = crate::World::new();
+        world.unit_ids.register(4, 41);
+        world.unit_ids.register(4, 42);
+        world.unit_ids.register(9, 99);
+        assert!(world.unit_ids.unregister(9, 99));
+        world.unit_ids.register(u32::MAX, 1);
+        let cell = std::cell::RefCell::new(&mut world);
+        let lists = Lists::InWorld(&cell);
+        lists.set_list(StepList::Activate, &[9, 4, u32::MAX, 0, 4]);
+        assert_eq!(lists.handles(StepList::Activate), [0, 42, 0, 0, 42]);
+        cell.borrow_mut().unit_ids.clearing = true;
+        assert_eq!(lists.handles(StepList::Activate), [0, 41, 0, 0, 41]);
+    }
+
+    #[test]
     fn the_world_registry_round_trips() {
         let id = 0xfe00_0042;
         let unit = 0x1000usize as *mut c_void;
-        assert!(ee_units_resolve(id).is_null());
+        assert_eq!(UnitLookup::Live.resolve(id), 0);
         ee_units_register(id, unit);
-        assert_eq!(ee_units_resolve(id), unit);
+        assert_eq!(UnitLookup::Live.resolve(id), unit as usize);
         assert!(!ee_units_unregister(id, 0x2000usize as *mut c_void));
         assert!(ee_units_unregister(id, unit));
-        assert!(ee_units_resolve(id).is_null());
+        assert_eq!(UnitLookup::Live.resolve(id), 0);
     }
 
     #[test]
@@ -475,14 +506,14 @@ mod tests {
         let id = 0xfe00_0044;
         let unit = 0x5000usize as *mut c_void;
         ee_units_register(id, unit);
-        assert_eq!(ee_units_resolve_referenced(id), unit);
+        assert_eq!(UnitLookup::Held.resolve(id), unit as usize);
         // the invalidation's FreeNode: out of the registry, still referenced (a path node, an active list)
         assert!(ee_units_unregister(id, unit));
-        assert!(ee_units_resolve(id).is_null());
-        assert_eq!(ee_units_resolve_referenced(id), unit);
+        assert_eq!(UnitLookup::Live.resolve(id), 0);
+        assert_eq!(UnitLookup::Held.resolve(id), unit as usize);
         // the freeing FreeNode: the last reference went
         assert!(!ee_units_unregister(id, unit));
-        assert!(ee_units_resolve_referenced(id).is_null());
+        assert_eq!(UnitLookup::Held.resolve(id), 0);
     }
 
     #[test]
@@ -491,15 +522,15 @@ mod tests {
         let (old, new) = (0x3000usize as *mut c_void, 0x4000usize as *mut c_void);
         ee_units_register(id, old);
         ee_units_register(id, new); // a loaded unit takes the id while the old one lives
-        assert_eq!(ee_units_resolve(id), new);
+        assert_eq!(UnitLookup::Live.resolve(id), new as usize);
         ee_units_world_clearing(true);
-        assert_eq!(ee_units_resolve(id), old);
+        assert_eq!(UnitLookup::Live.resolve(id), old as usize);
         ee_units_register(id, new); // the same unit again: nothing new shadowed
         assert!(!ee_units_unregister(id, old)); // the old one freed: the entry stays the new one's
-        assert_eq!(ee_units_resolve(id), new);
+        assert_eq!(UnitLookup::Live.resolve(id), new as usize);
         ee_units_world_clearing(false);
         assert!(ee_units_unregister(id, new));
-        assert!(ee_units_resolve(id).is_null());
+        assert_eq!(UnitLookup::Live.resolve(id), 0);
     }
 
     #[test]

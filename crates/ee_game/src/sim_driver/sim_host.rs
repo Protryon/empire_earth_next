@@ -434,11 +434,15 @@ fn combat_host(op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32 {
             0
         }
         EE_SIM_DRIVER_COMBAT_PROJECTILE => {
-            let projectile = class_projectile(upgrade_class(a as usize));
-            if projectile == 0 {
+            let acceleration = ee_sim::world::unit_class_upgrade::with_upgrade(a, |upgrade, world| {
+                let class = world.class(upgrade.class_id()?)?;
+                Some(world.class(class.links.mProjectileClass?)?.fields.mAcceleration)
+            })
+            .flatten();
+            let Some(acceleration) = acceleration else {
                 return 0;
-            }
-            out[0] = hd(O::ClassAcceleration, projectile, &[], &[]);
+            };
+            out[0] = acceleration;
             1
         }
         _ => 0,
@@ -448,27 +452,6 @@ fn combat_host(op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32 {
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
 fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
     ee_data::ffi::game_rules()
-}
-
-/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`).
-fn upgrade_class(upgrade: usize) -> usize {
-    let p = crate::gamecpp::records::upgrade_ptr(upgrade);
-    if p.is_null() {
-        0
-    } else {
-        crate::gamecpp::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(p as usize, 0).class_handle() as usize
-    }
-}
-
-/// A class's projectile class (`EEUnitClass::mProjectileClass`).
-fn class_projectile(class: usize) -> usize {
-    let p = crate::gamecpp::records::class_ptr(class);
-    if p.is_null() {
-        0
-    } else {
-        crate::gamecpp::records::at_head_mut::<ee_sim::world::unit_class::UnitClass>(p as usize, 0)
-            .projectile_class_handle() as usize
-    }
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
@@ -538,6 +521,50 @@ fn list_search_sweep() {
     capture_only(0);
 }
 
+#[test]
+fn missile_classes_keep_slot_order_and_the_first_launcher() {
+    use ee_sim::{ids::ClassId, world::UnitClass};
+    let mut world = ee_sim::World::new();
+    let table = world.unit_classes_mut();
+    let mut missile = UnitClass::new();
+    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile as _;
+    let id = ClassId::new(7);
+    let launched = table.insert(id, missile) as usize;
+    let mut torpedo = UnitClass::new();
+    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo as _;
+    let unarmed = table.insert(ClassId::new(2), torpedo) as usize;
+    let mut launcher = |i| {
+        let mut class = UnitClass::new();
+        class.links.mProjectileClass = Some(id);
+        table.insert(ClassId::new(i), class) as usize
+    };
+    launcher(9);
+    let first = launcher(3);
+    assert_eq!(missile_launchers(table), [(unarmed, 0), (launched, first)]);
+}
+
+/// Select the first launcher in slot order for each projectile. Only handles
+/// survive the read since creation and impact callbacks can mutate the world.
+fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(usize, usize)> {
+    let mut first = vec![0; table.len()];
+    for (_, class) in table.iter() {
+        if let Some(slot) = class.links.mProjectileClass.and_then(|id| first.get_mut(id.index())) {
+            if *slot == 0 {
+                *slot = class.as_handle() as usize;
+            }
+        }
+    }
+    table
+        .iter()
+        .filter_map(|(id, class)| {
+            let category = class.fields.mCategory as i64;
+            (category == EEUnitCategory::kUnitCategoryMissile as i64
+                || category == EEUnitCategory::kUnitCategoryTorpedo as i64)
+                .then(|| (class.as_handle() as usize, first[id.index()]))
+        })
+        .collect()
+}
+
 /// The missile sweep (CBMA, CBMH and the impact tests' records). No game of the capture profiles flies a missile
 /// (EEPMMissile: the missile and torpedo classes), so with EE_SIM_CAPTURE and --missile-sweep (the capture's missile
 /// profile: the oracle's game, its own golden digests of those tags), when the game ends (after the unit-list
@@ -553,23 +580,7 @@ fn list_search_sweep() {
 fn missile_sweep() {
     capture_only_list(&[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
     cap::ee_app_capture_exclusive(true);
-    let (missile, torpedo) = (EEUnitCategory::kUnitCategoryMissile as i64, EEUnitCategory::kUnitCategoryTorpedo as i64);
-    let table: Vec<usize> =
-        (0..h(O::ClassCount, 0, &[])).map(|k| crate::tech_tree::objects::class_at(k) as usize).collect();
-    let mut classes = Vec::new();
-    let mut launchers = Vec::new();
-    for &class in &table {
-        if class == 0 {
-            continue;
-        }
-        let category = crate::gamecpp::records::uc(class).mCategory as i64;
-        if category != missile && category != torpedo {
-            continue;
-        }
-        let launcher = table.iter().copied().find(|&other| other != 0 && class_projectile(other) == class);
-        classes.push(class);
-        launchers.push(launcher.unwrap_or(0));
-    }
+    let missiles = ee_sim::world::unit_class::with_class_table(missile_launchers);
     let mut armed: Vec<Vec<usize>> = Vec::new();
     for p in 1..h(O::NumPlayers, 0, &[]) {
         let all = armed_units(crate::tech_tree::objects::world_player(p), true, false);
@@ -583,7 +594,7 @@ fn missile_sweep() {
         let units = &armed[p];
         let first = units.len().saturating_sub(4);
         for (i, &a) in units.iter().enumerate().skip(first) {
-            for (k, &class) in classes.iter().enumerate() {
+            for (k, &(class, launcher)) in missiles.iter().enumerate() {
                 if (crate::gamecpp::records::un(target).mHitPoints as i64) as i32 <= 0
                     || (crate::gamecpp::records::rts(target).mTileX as i64) as i32 == -10000
                 {
@@ -613,7 +624,7 @@ fn missile_sweep() {
                 crate::gamecpp::gameops_direct::pw_cx_set_placement(m, &start);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) },
+                    if launcher != 0 { launcher } else { crate::gamecpp::records::unit_class(a) },
                 );
                 crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];

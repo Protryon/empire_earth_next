@@ -82,11 +82,6 @@ impl UnitClassUpgrade {
         self.links.mUnitClass
     }
 
-    /// Handle of the owning `UnitClass` (`mUnitClass`).
-    pub fn class_handle(&self) -> u64 {
-        crate::world::unit_class::class_id_to_handle(self.links.mUnitClass)
-    }
-
     /// Handle of `mButton` (`EEButtonObject*`, 0: none).
     #[inline]
     pub fn button_handle(&self) -> u64 {

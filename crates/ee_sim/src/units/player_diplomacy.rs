@@ -20,6 +20,50 @@ use crate::units::player_native::PlayerMutation;
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: u64 = 5;
 
+/// Save loading fills ally lists before the players occupy their slots.
+/// The old game can still own those same player IDs. References are not
+/// retained for the Allies list, so no callbacks interrupt this traversal.
+struct RestoreSight<'a>(&'a [usize]);
+
+impl RestoreSight<'_> {
+    fn restore(self, w: &mut crate::World) {
+        use super::player_lists::PlayerList;
+        for (i, &other) in self.0.iter().enumerate() {
+            for (j, &player) in self.0.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let shares = w
+                    .player_by_handle(player as u64)
+                    .zip(w.player_by_handle(other as u64))
+                    .is_some_and(|(a, b)| a.saved.mSharedLOS && a.is_allied_with(b));
+                if shares {
+                    let lists = w
+                        .player_by_handle_mut(player as u64)
+                        .and_then(|p| p.lists.as_deref_mut())
+                        .expect("live player for mLists");
+                    lists[PlayerList::Allies].push(other as u64);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for RestoreSight<'_> {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        self.restore(w);
+    }
+}
+
+#[cfg(not(test))]
+pub fn restore_shared_sight(players: &[usize]) {
+    if players.len() > 1 {
+        RestoreSight(players).apply();
+    }
+}
+
 /// A player as the stance sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {

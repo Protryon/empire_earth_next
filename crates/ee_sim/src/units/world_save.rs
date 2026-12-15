@@ -96,10 +96,8 @@ pub trait WorldHost: SaveIo {
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
     fn after_load_ghosts(&mut self);
     fn player_count(&self) -> u32;
-    fn player_units(&self, player: u32) -> Vec<u64>;
-    fn player_unit(&self, player: u32, id: u32) -> u64;
-    fn set_player_list(&mut self, player: u32, order: &[u64]);
-    fn set_player_buckets(&mut self, player: u32, heads: &[(usize, u64)]);
+    fn player_unit_ids(&self, player: u32) -> Vec<u32>;
+    fn restore_player_units(&mut self, player: u32, ids: &[u32]) -> bool;
 }
 
 /// A dead unit the living still hold, as saved (`EESavedGhost`).
@@ -545,8 +543,7 @@ fn save_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
     let mut result = h.write_ulong(players);
     let mut p: u32 = 0;
     while p < players && result == OK {
-        let units = h.player_units(p);
-        let ids = ids_of(h, &units);
+        let ids = h.player_unit_ids(p);
         result = write_ids(h, &ids);
         p += 1;
     }
@@ -737,56 +734,11 @@ fn restore_region_order<H: WorldHost + ?Sized>(h: &mut H, regions: &[(u32, Vec<u
 /// `RestorePlayerUnitOrder`: the player's units in the saved order, then any the save did not list after the last
 /// unit of its bucket; each bucket's first unit follows.
 fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids: &[u32]) {
-    let players = h.player_count();
-    if player >= players {
-        return;
-    }
-    let current = h.player_units(player);
-    let mut order: Vec<u64> = Vec::new();
-    for &id in ids {
-        let unit = h.player_unit(player, id);
-        if unit != 0 && !order.contains(&unit) {
-            order.push(unit);
-        }
-    }
-    let buckets: Vec<(u64, u32)> = current.iter().map(|&u| (u, h.unit_id(u) & 0x7f)).collect();
-    let bucket_of = |h: &mut H, u: u64| -> u32 {
-        buckets.iter().find(|(x, _)| *x == u).map_or_else(|| h.unit_id(u) & 0x7f, |&(_, b)| b)
-    };
-    for &unit in &current {
-        if order.contains(&unit) {
-            continue;
-        }
-        let bucket = bucket_of(h, unit);
-        let mut at = order.len();
-        for k in (1..=order.len()).rev() {
-            if bucket_of(h, order[k - 1]) == bucket {
-                at = k;
-                break;
-            }
-        }
-        order.insert(at, unit);
-    }
-    if order.len() != current.len() {
+    if player < h.player_count() && !h.restore_player_units(player, ids) {
         h.debug(&format!(
             "EEPWorldHelper: player {player}'s saved units are not its list's: their order is the load's\n"
         ));
-        return;
     }
-    if order == current {
-        return;
-    }
-    h.set_player_list(player, &order);
-    let mut heads = Vec::new();
-    let mut seen = [false; 0x80];
-    for &unit in &order {
-        let bucket = bucket_of(h, unit) as usize;
-        if !seen[bucket] {
-            heads.push((bucket, unit));
-        }
-        seen[bucket] = true;
-    }
-    h.set_player_buckets(player, &heads);
 }
 
 /// Transfer temporary references to the first-tick owner. Releasing each unit

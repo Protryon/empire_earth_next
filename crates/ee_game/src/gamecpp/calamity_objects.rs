@@ -1050,7 +1050,7 @@ pub fn functor_infect(fu: P, u: P, c: P) {
                 );
                 crate::gamecpp::records::cx(cx).mFireEffect.mValue = handle;
             }
-            if cx == 0 || crate::gamecpp::gameops_direct::cx_outermost_carrier(cx, &[], &[]) as usize == cx {
+            if cx == 0 || crate::gamecpp::records::linked_carrier(cx).is_none_or(|carrier| carrier == cx) {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
                 let mode = functor(fu).mMode as i64;
                 crate::gamecpp::gameops_direct::un_take_hit(
@@ -1204,7 +1204,7 @@ pub fn functor_apply(fu: P, u: P, elapsed: f32, c: P) {
     if hit.hits
         && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE
             || cx == 0
-            || crate::gamecpp::gameops_direct::cx_outermost_carrier(cx, &[], &[]) as usize == cx)
+            || crate::gamecpp::records::linked_carrier(cx).is_none_or(|carrier| carrier == cx))
     {
         let e = functor_effect(fu, 2);
         if kind == cc::EE_CALAMITY_FUNCTOR_AREA && e != 0 {

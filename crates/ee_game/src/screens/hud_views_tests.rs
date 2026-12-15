@@ -59,6 +59,7 @@ fn hud_reads_over_the_views() {
     let mut stats = FakeStats::new(Some(base_cid));
     stats.links.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(0xb00);
     stats.fields.mMaxHitPoints = 40;
+    stats.fields.mBuildTimeScale = 0.0;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
     let mut airport_class = FakeClass::new();
@@ -81,6 +82,7 @@ fn hud_reads_over_the_views() {
         w.install_map(map);
     });
 
+    let stats_handle = ee_sim::world::game_hooks::with_world_mut(|w| w.register_upgrade(stats));
     let (cargo_id, cargo_h) = ee_sim::world::game_hooks::with_world_mut(|w| {
         w.units_mut().insert(
             {
@@ -99,7 +101,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
                 u.rts.mUnitID = 77;
                 u.rts.mTileX = 5;
                 u.rts.mTileY = -3;
@@ -127,7 +129,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(airport_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
                 u
             },
             false,
@@ -146,9 +148,32 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::units::group_obj::detached(&units);
     ee_sim::world::game_hooks::with_world_mut(|w| {
         let me = w.player_mut(me_id).unwrap();
+        me.objects.upgrades = vec![stats_handle];
         me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
     });
+    {
+        use crate::screens::uit_direct::{portrait_build_scale, portrait_unit_alive};
+        use crate::tech_tree::objects as tt;
+        let unit = citizen_h as usize;
+        assert!(portrait_unit_alive(unit));
+        assert!(!portrait_unit_alive(airport_h as usize));
+        let id = tt::node_new();
+        let node = tt::handle_of(Some(id));
+        assert_eq!(portrait_build_scale(unit, node), None);
+        tt::data_new(id);
+        tt::update_data(id, |d| {
+            d.fields.mUnitClass = 0;
+            d.fields.mMakesUnit = false;
+        });
+        assert_eq!(portrait_build_scale(unit, node), None);
+        tt::update_data(id, |d| d.fields.mMakesUnit = true);
+        assert_eq!(portrait_build_scale(unit, node), Some(0.0));
+        assert_eq!(portrait_build_scale(airport_h as usize, node), None);
+        tt::data_delete(id);
+        ee_sim::tech::tree_objects::node_free(id);
+        assert_eq!(portrait_build_scale(unit, node), None);
+    }
     let c = citizen_h as i64;
     let p = airport_h as i64;
 
@@ -261,7 +286,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
+                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
                 u
             },
             false,
@@ -273,7 +298,18 @@ fn hud_reads_over_the_views() {
     // the read view's airport question: player 2 has none selected, player 1 has the airport in its selection
     {
         let token = token();
-        let world = super::world(&token).unwrap();
+        let screen = ScreenWorld::new(&token);
+        let world = screen.hud().unwrap();
+        assert!(screen.in_cinematic());
+        {
+            let mut replaced = world.fields;
+            replaced.mInCinematic = false;
+            replaced.mCurrentPlayer = -1;
+            let _replacement = with_test_world(&world.rts, &replaced);
+            assert!(!screen.in_cinematic());
+            assert!(screen.hud().unwrap().current_player().is_none());
+        }
+        assert!(screen.in_cinematic());
         let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()));
         assert_eq!(owner, Some(1));
         let selected = |player| airport_selected(&token, player);
@@ -281,6 +317,12 @@ fn hud_reads_over_the_views() {
         assert!(world.player(1).is_some_and(selected));
         assert!(!world.player(2).is_some_and(selected));
         assert!(!world.player(17).is_some_and(selected));
+        use super::super::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
+        for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
+            let mut snapshot = EeScreensGameView::default();
+            screen.fill_game_view(EE_SCREENS_VIEW_PLAYER, slot, &mut snapshot);
+            assert_eq!((snapshot.present, snapshot.airport_selected), (present, airport));
+        }
     }
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
@@ -344,8 +386,8 @@ fn hud_reads_over_the_views() {
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;
     });
-    stats.fields.mMaxVelocity = 2.5;
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.upgrade_mut(stats_handle).unwrap().fields.mMaxVelocity = 2.5;
         w.player_mut(me_id).unwrap().objects.mFirstUnit =
             ee_sim::units::player_objects::UnitPtrHandle::from_raw(citizen_h as usize);
     });
@@ -380,9 +422,12 @@ fn hud_reads_over_the_views() {
     // SAFETY: the test's group
     ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);
         w.units_mut().remove(dead_id);
     });
+    ee_sim::world::game_hooks::with_world_mut(|w| w.remove_upgrade(stats_handle)).unwrap();
+    assert!(status_box_view(c, true, true) == EeScreensHudUnit::default());
     drop(selection);
 }

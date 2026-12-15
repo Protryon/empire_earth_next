@@ -4,6 +4,7 @@
 use crate::ids::{StatsHandle, TechNodeId};
 use crate::scenario::event::*;
 use crate::tech::tree_objects as to;
+use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
@@ -11,12 +12,6 @@ use std::num::NonZeroUsize;
 /// the flag during the existing table lookup, before invoking any effects.
 pub fn set_events_enabled(enabled: bool) {
     with_table(|table| table.set_events_enabled(enabled));
-}
-
-impl From<&crate::world::UnitClass> for EventClass {
-    fn from(class: &crate::world::UnitClass) -> Self {
-        Self { handle: class.as_handle(), unit_type: class.fields.mUnitType }
-    }
 }
 
 /// Resolve the player's slot or a previously captured handle while reading
@@ -88,7 +83,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         .flatten()
     }
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId> {
-        to::tree_get(to::player_tree(player as usize), technology)
+        crate::tech::nodes::PlayerTechnology(technology).query(player)
     }
     fn node_class(&mut self, node: TechNodeId) -> u32 {
         to::with_node_data(node, |d| d.fields.mUnitClass as u32).expect("live node data")
@@ -110,11 +105,9 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn tree_media(&mut self, player: u64, media: i32) {
         to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
     }
-    fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool {
-        let tree = to::player_tree(target.player as usize);
-        let Some(tid) = crate::ids::TechTreeId::from_raw(tree as u64) else { return false };
-        let Some(host) = crate::world::game_hooks::tech_host() else { return false };
-        crate::tech::nodes::ee_tech_is_latest_effect(host, tid, id, target.unit_type as i32, kind)
+    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)> {
+        crate::world::game_hooks::tech_host()?;
+        MediaTarget { effect, id }.query(player)
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);

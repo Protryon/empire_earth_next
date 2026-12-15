@@ -51,7 +51,8 @@ impl Cast {
 }
 
 /// The empty goal of `EEUGCastCalamity(inArg)` (the load's): no units, tile -10000, technology 100000.
-const EMPTY: Cast = Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
+pub(super) const EMPTY: Cast =
+    Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
 fn get(goal: u64) -> Cast {
     with_goals(|g| match g.kind_state(goal) {

@@ -63,6 +63,11 @@ fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
+pub(super) fn class_for_slot(index: usize) -> Option<EeUnitsUuClass> {
+    let slot = super::rec::ClassRef::at(index)?;
+    super::rec::with_class_ref(slot, |c, _| class_record(&ClassView::from_class(c)))
+}
+
 /// The game's world.
 pub struct Game;
 
@@ -104,7 +109,7 @@ impl UuHost for Game {
         crate::world::game_hooks::with_world(|world| unit_record(world, obj))
     }
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        read(|t| ClassView::by_index(t, unit_type as usize).map(|c| class_record(&c)).unwrap_or_default())
+        class_for_slot(unit_type as usize).unwrap_or_default()
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         class_read(class_obj, |c| class_record(&c))
@@ -421,15 +426,14 @@ impl UuWorld for Game {
     fn clear_ambient(&mut self, unit: u64) {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
-        crate::units::rec::MapSource::Active(0).edit(|map| {
-            if let Some(regions) = map.unit_regions_mut() {
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
+        crate::units::rec::edit_before_live_update(|world| {
+            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 regions.footprint(x, y, size, complex, add);
             }
-        });
-    }
-    fn loading_saved_game(&mut self) -> bool {
-        crate::units::rec::loading_saved_game()
+            add.then_some(())
+        })
+        .is_some()
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);

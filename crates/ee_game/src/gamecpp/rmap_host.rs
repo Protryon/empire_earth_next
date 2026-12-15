@@ -88,7 +88,13 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
-    let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, start_epoch };
+    let world_arg = ee_sim::rmap::object::World {
+        context: core::ptr::from_mut(&mut world) as usize,
+        map,
+        start_epoch,
+        set_carbon: |enabled| super::records::g_fields().mUsingCarbon = enabled,
+        progress: crate::screens::ui_objects::ui_set_load_progress,
+    };
     ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator, seed, out_location)
 }
 
@@ -182,17 +188,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         // the float answers (`ee_rmap_cpp_f`'s), as their bits
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => terrain().z(x, y).to_bits() as i64,
-        O::ClassName => {
-            let name = super::records::ref_of(super::records::class_ptr(p)).name_ustring();
-            if !name.as_ptr().is_null() {
-                push_bytes(a[0], name.text_bytes());
-            }
-            0
-        }
-        O::ClassIsLandCitizen => {
-            let kinds = ee_sim::units::kinds::class_kinds_of(rec::uc(p).mCategory as u32);
-            ((kinds & ee_sim::records::EE_CLASS_KIND_LAND_CITIZEN) != 0) as i64
-        }
         O::ClassCreateAtPoint => ee_units_uc_create_at(
             p as *mut c_void,
             a[0] as *mut c_void,

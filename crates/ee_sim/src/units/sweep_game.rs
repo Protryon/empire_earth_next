@@ -9,7 +9,7 @@ use crate::units::{
     unit_sweep::{PlacementHost, UnitOrders},
 };
 
-use crate::units::{cls_dispatch, goal_calls as goals, rust_goal::GoalAction};
+use crate::units::{cls_dispatch, goal_calls as goals};
 pub(super) struct Game;
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
@@ -74,10 +74,8 @@ impl GroupCapture for Game {
     fn move_together(&mut self, goal: u64, together: bool) {
         goals::set_group_movement(goal, together);
     }
-    fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-        let mut point = [0.; 3];
-        goals::ee_units_goal_point(GoalAction::Location, goal, 0, &mut point, true);
-        point
+    fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
+        crate::units::goal_obj::capture_location(goal)
     }
     fn random(&mut self) -> i32 {
         crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i32

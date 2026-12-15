@@ -157,14 +157,44 @@ impl EeUnitsAIState {
     }
 }
 
+/// The condition belongs to the unit present after the callback. The step
+/// belongs to the original unit, but its final fields come from the live one.
+#[derive(Clone, Copy, Debug)]
+enum AiNote {
+    Condition { trigger: u32, event: u32 },
+    Step { id: u32, before: [u32; 3], out: EeUnitsAIStepOut },
+}
+
+impl crate::units::step::UnitStep<'_> {
+    fn note_ai(self, note: AiNote) {
+        if !self.capture {
+            return;
+        }
+        match note {
+            AiNote::Condition { trigger, event } => {
+                self.world.unit_diagnostics.notes.state(STATE_CONDITION, self.id, &[trigger, event]);
+            }
+            AiNote::Step { id, before: [command, next, time], out } => {
+                let [final_command, final_next] = self
+                    .key
+                    .and_then(|key| crate::world::UnitView::from_world_id(self.world, key))
+                    .map(|unit| [unit.command_type(), unit.complex_fields().mNextTriggerTime])
+                    .unwrap_or_default();
+                let words =
+                    [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
+                self.world.unit_diagnostics.notes.state(STATE_AI_STEP, id, &words);
+            }
+        }
+    }
+}
+
 /// Unit-level operations used around trigger evaluation. Reads returning an
 /// owned snapshot release the world before any action or class callback.
 trait StepSource {
     fn live_unit(&self) -> Option<u64>;
     fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead;
     fn command(&self) -> u64;
-    fn unit_id(&self) -> u32;
-    fn final_words(&self) -> [u32; 2];
+    fn note(&mut self, note: AiNote);
     fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64;
     fn start_action(&mut self, action: u32);
     fn action_changed(&mut self);
@@ -411,8 +441,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         let event = self.ops.condition_for(trigger, class);
         if crate::units::notes::noting() {
             // TEST ONLY (USST): the condition and its event
-            let id = self.ops.unit_id();
-            crate::units::notes::state(STATE_CONDITION, id, &[trigger as u32, event as u32]);
+            self.ops.note(AiNote::Condition { trigger: trigger as u32, event: event as u32 });
         }
         event
     }
@@ -438,19 +467,12 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
 /// evaluations; the command and the next trigger time after).
 fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIStepOut {
     let noting = crate::units::notes::noting();
-    let StepRead {
-        words: [command, next, time],
-        unit: AIUnit { id, is_citizen, state },
-        time: game_time,
-        action,
-        gather_action,
-    } = ops.read_step(object, None);
+    let StepRead { words: before, unit: AIUnit { id, is_citizen, state }, time: game_time, action, gather_action } =
+        ops.read_step(object, None);
     let mut host = StoreHost { ops, id, object, gather_action };
     let out = ai_step_with_state(&mut host, state, is_citizen, game_time, action);
     if noting {
-        let [final_command, final_next] = ops.final_words();
-        let words = [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
-        crate::units::notes::state(STATE_AI_STEP, id, &words);
+        ops.note(AiNote::Step { id, before, out });
     }
     out
 }
@@ -483,16 +505,8 @@ pub mod game {
         fn command(&self) -> u64 {
             rec::with_unit(self.0, |u| crate::ids::ActionHandle::opt_u64(u.complex.mCommand)).unwrap_or(0)
         }
-        fn unit_id(&self) -> u32 {
-            rec::with_unit(self.0, |u| u.rts.mUnitID).unwrap_or(0)
-        }
-        fn final_words(&self) -> [u32; 2] {
-            rec::with_world_unit(self.0, |w, _| {
-                crate::world::UnitView::from_world_handle(w, self.0)
-                    .map(|u| [u.command_type(), u.complex_fields().mNextTriggerTime])
-            })
-            .flatten()
-            .unwrap_or_default()
+        fn note(&mut self, note: AiNote) {
+            crate::units::step::UnitStep::live(self.0, |step| step.note_ai(note));
         }
         fn start_action(&mut self, action: u32) {
             uai_fwd_view::start_action(self.0, i64::from(action));
@@ -835,6 +849,7 @@ mod ops_tests {
     }
     #[derive(Default)]
     struct Rec {
+        notes: Vec<AiNote>,
         log: Vec<Event>,
         state: EeUnitsAIState,
         command: u64,
@@ -858,11 +873,8 @@ mod ops_tests {
         fn command(&self) -> u64 {
             self.command
         }
-        fn unit_id(&self) -> u32 {
-            0xfff0_0001
-        }
-        fn final_words(&self) -> [u32; 2] {
-            [self.state.command as u32, self.state.next_trigger_time as u32]
+        fn note(&mut self, note: AiNote) {
+            self.notes.push(note);
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             self.log.push(Event::Condition(trigger, class));
@@ -961,6 +973,35 @@ mod ops_tests {
         assert_eq!(out.path, 4);
         assert_eq!(r.log, [Event::Read(Some(0xfff0_0001)), Event::Read(Some(0xfff0_0001)), Event::Next(350)]);
     }
+    #[test]
+    fn condition_uses_live_id_but_step_keeps_initial_id_even_after_removal() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = 25;
+        unit.complex.mNextTriggerTime = 123;
+        let mut expected = crate::units::notes::Notes::default();
+        let condition = AiNote::Condition { trigger: 3, event: 7 };
+        let step = AiNote::Step {
+            id: 17,
+            before: [42, 100, 101],
+            out: EeUnitsAIStepOut { path: 4, action: 0, first: 1, second: u32::MAX },
+        };
+        UnitStep::new(&mut world, handle, false).note_ai(condition);
+        UnitStep::new(&mut world, handle, true).note_ai(condition);
+        UnitStep::new(&mut world, handle, true).note_ai(step);
+        expected.state(STATE_CONDITION, 25, &[3, 7]);
+        expected.state(STATE_AI_STEP, 17, &[42, 100, 101, 4, 0, 1, u32::MAX, 0, 123]);
+        world.units_mut().remove(key);
+        UnitStep::new(&mut world, handle, true).note_ai(condition);
+        UnitStep::new(&mut world, handle, true).note_ai(step);
+        expected.state(STATE_CONDITION, 0, &[3, 7]);
+        expected.state(STATE_AI_STEP, 17, &[42, 100, 101, 4, 0, 1, u32::MAX, 0, 0]);
+        assert_eq!(world.unit_diagnostics.notes.commit(77), expected.commit(77));
+    }
+
     #[test]
     fn a_condition_is_the_classes_answer() {
         let mut r = Rec { answer: 2, ..Default::default() };

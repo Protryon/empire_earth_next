@@ -7,15 +7,24 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{owns_slot, BORROWED_SLOT};
+use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
+use crate::units::player_native::PlayerMutation;
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
-    let Some(class) = class_at(g, ty) else { return false };
-    let table = class.links().mImprovements.raw();
-    let Some(node) = tech_ops::player_node(&g.me, class.technology() as i32) else { return false };
-    let Some(data) = crate::tech::store::data_fields(node) else { return false };
+    let owner = crate::cp::Owner::Player(g.me_ptr.0);
+    let Some((table, node, costs)) = owner
+        .read(|world, player| {
+            let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
+            let tech = world.tech();
+            let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+            Some((class.links().mImprovements.raw(), node, tech.node_data(node)?.fields.mCosts))
+        })
+        .flatten()
+    else {
+        return false;
+    };
     if !tech_ops::available(node) || crate::tech::tree_objects::is_obsolete(node) {
         return false;
     }
@@ -31,13 +40,16 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
-    let scale =
-        crate::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u, _| u.fields.mCostScale).unwrap_or(0.0);
-    for i in 0..5 {
-        let base = data.mCosts[2 + i];
-        let value = ee_base::math::um::lrintf(base as f32 * scale * factor);
-        out.cost[i] = more::scale_cost(g, value as i32);
-    }
+    out.cost = crate::cp::Owner::Player(g.me_ptr.0)
+        .read(|world, player| {
+            let scale = world.upgrade(upgrade).map_or(0.0, |u| u.fields.mCostScale);
+            let cp = player.computer();
+            std::array::from_fn(|i| {
+                let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
+                cp.map_or(0, |p| p.fields.scale_cost(value as i32))
+            })
+        })
+        .unwrap_or_default();
     true
 }
 
@@ -60,37 +72,21 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         return;
     }
 
-    // the computer player's RTSPlayer record (its EEPlayer base at 0)
-    let slot = crate::ai::ai_world_mut(|w| {
-        let pid = w.player_id_of_addr(me as usize)?;
-        let p = w.player_mut(pid)?;
-        let prev = p.rts.mSlot;
-        p.rts.mSlot = BORROWED_SLOT;
-        Some((pid, prev))
-    });
-    if m.mode == Execution::Borrowed
-        || owns_slot(
-            me,
-            (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).map(|p| (p.handle(), p.slot())),
-        )
-    {
+    let (restore, accepted) = CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.apply();
+    if accepted {
         commands.execute(m, BORROWED_SLOT);
     }
-    if let Some((pid, prev)) = slot {
-        crate::ai::ai_world_mut(|w| {
-            if let Some(p) = w.player_mut(pid) {
-                p.rts.mSlot = prev;
-            }
-        });
-    }
-    if m.mode == Execution::Selection {
-        clear_selection(&g.me);
+    if let Some(group) = restore.apply() {
+        clear_group(group);
     }
 }
 
 /// Snapshot just the current group before dispatch. Group updates may re-enter the game.
 pub(super) fn clear_selection(player: &PlayerView<'_>) -> bool {
-    let group = player.player().objects.mActiveGroup;
+    clear_group(player.player().objects.mActiveGroup)
+}
+
+fn clear_group(group: crate::units::player_objects::SelectedGroupHandle) -> bool {
     if group.is_null() {
         return false;
     }

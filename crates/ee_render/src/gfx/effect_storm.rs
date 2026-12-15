@@ -706,7 +706,7 @@ mod tests {
 
     #[test]
     fn drops_spawn_fall_and_ripple_in_the_original_draw_order() {
-        let _turn = RANDOM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = RANDOM_TESTS.lock();
         set_random_seed(77);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[7, 1], [3, 2]]);
         r.storm.fall_speed = -40.0;
@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn missing_count_is_unsigned_and_capped() {
-        let _turn = RANDOM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = RANDOM_TESTS.lock();
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[3, 3]]);
         r.storm.density = 1.0;
         r.storm.elapsed = 6500.0;
@@ -792,7 +792,7 @@ mod tests {
 
     #[test]
     fn snow_drifts_spins_and_waits_for_its_last_flake() {
-        let _turn = RANDOM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = RANDOM_TESTS.lock();
         set_random_seed(5);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_SNOW, &[[2, 2]]);
         r.storm.spawn_height = 3.0;
@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     fn rumble_timer() {
-        let _turn = RANDOM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = RANDOM_TESTS.lock();
         set_random_seed(9);
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_RAIN);
         let mut g = URandom { seed: 9 };
@@ -857,7 +857,7 @@ mod tests {
 
     #[test]
     fn repair_respawns_at_random_heights() {
-        let _turn = RANDOM_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = RANDOM_TESTS.lock();
         set_random_seed(31);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[1, 1], [2, 2]]);
         r.storm.loaded = 3;

@@ -419,6 +419,14 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
     crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
+/// A dying unit's owner launches the spawn at its container, or at itself.
+pub struct DeathSpawn {
+    pub class: u64,
+    pub owner: Option<u32>,
+    pub position: [f32; 3],
+    pub tile: [i32; 2],
+}
+
 /// A positional sound, with the initiating class retained for virtual sound projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitSound {
@@ -454,13 +462,24 @@ pub trait UcHost {
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn time_of_day(&mut self) -> f32 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map(|w| w.fields().get().mTimeOfDay))
-            .unwrap_or_default()
-    }
-    fn in_snow(&mut self, unit: u64) -> bool {
-        let Some(tile) = crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]) else { return false };
-        crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_anim::BreathWeather;
+            let weather = crate::units::step::UnitStep::live(unit, |step| {
+                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+                step.breath_weather(time)
+            });
+            match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => {
+                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+                }
+                BreathWeather::MissingUnit => false,
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected horse weather check {unit}")
     }
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]
@@ -597,10 +616,13 @@ pub trait UcHost {
         panic!("unexpected advance_combat_timers for {unit}")
     }
     fn projectile_class(&mut self, class: u64) -> u64 {
-        crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
+        self.class_profile(class).projectile
     }
-    fn special_attack(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
+    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
+        #[cfg(not(test))]
+        return super::step::UnitStep::live(unit, |step| step.shot(class));
+        #[cfg(test)]
+        panic!("unexpected shot {class} {unit}")
     }
     fn weapon_tag(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
@@ -725,17 +747,11 @@ pub trait UcHost {
             panic!("unexpected closest_launch_tile {point:?}")
         }
     }
-    fn flaming_class(&mut self) -> u64 {
+    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
         #[cfg(not(test))]
-        {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let ty = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
-            crate::units::uc_host_fwd::class_at(ty as i32 as usize)
-        }
+        return super::step::UnitStep::live(unit, |step| step.special_shot(flaming));
         #[cfg(test)]
-        {
-            panic!("unexpected flaming_class ")
-        }
+        panic!("unexpected special shot check {unit} {flaming}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -864,23 +880,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
     }
-    fn death_spawn(&mut self, class: u64) -> u64 {
-        let id = crate::units::rec::with_class(class, |c| c.links().mDeathSpawnClass).flatten();
-        crate::world::unit_class::class_id_to_handle(id)
-    }
-    fn death_origin(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            let container = crate::units::cu_records::Query::Container.live(unit) as u64;
-            if container == 0 {
-                unit
-            } else {
-                container
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected death origin {unit}")
+    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
+        super::uc_create::DeathSite::inspect(class, unit, |site| site.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
@@ -1050,11 +1051,10 @@ pub trait UcHost {
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
     fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
-        crate::units::rec::with_read(|token| {
-            let row = crate::world::view::ClassView::by_index(token, unit_type as usize)?;
-            Some((row.handle(), crate::units::uc_create::ClassProfile::from_class(row.unit_class())))
-        })
-        .unwrap_or_default()
+        let profile = super::rec::ClassRef::at(unit_type as usize)
+            .and_then(super::uc_create::ClassProfile::read)
+            .unwrap_or_default();
+        (profile.handle, profile)
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_class_handle(unit)
@@ -1208,9 +1208,7 @@ pub trait UcHost {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        use crate::units::goal_obj;
-        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(goal_obj::goal_b1c(goal))))
-            as u64
+        crate::units::goal_obj::clone_unit_order(goal)
     }
     fn queue_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(test)]
@@ -1420,26 +1418,22 @@ pub trait UcHost {
         panic!("unexpected panel check on {unit}");
     }
 
-    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
-        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            Some(crate::combat::EeCombatRegenerateIn {
-                timer: u.complex.mRegenerationTimer,
-                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
-                hit_points: u.unit.mHitPoints,
-                regeneration: stats.fields.mRegeneration,
-                max_hit_points: stats.fields.mMaxHitPoints,
-                interval: 0,
-            })
-        })
-        .flatten()
-        .unwrap_or_default();
-        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-        input
-    }
-
-    fn healing_points(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_stats(unit, |stats| stats.mHealingPoints).unwrap_or_default()
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        #[cfg(not(test))]
+        {
+            let mut input = crate::units::step::UnitStep::live(unit, |step| {
+                let world = crate::world::WorldView::from_world(step.world);
+                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                    return None;
+                }
+                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                step.regeneration(garrison, tick_ms)
+            })?;
+            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+            Some(input)
+        }
+        #[cfg(test)]
+        panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
     /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
@@ -1633,17 +1627,13 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
 pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let spawn = h.death_spawn(class);
-    if spawn == 0 {
+    let Some(DeathSpawn { class: spawn, owner, position: mut point, tile }) = h.death_spawn(class, unit) else {
         return;
-    }
-    let at = h.death_origin(unit);
-    let mut point = h.physical_position(at);
-    let tile = h.tile_coords(at);
+    };
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = h.spawn_owner(unit) {
+    let created = if let Some(id) = owner {
         let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
         h.complex_handle(new_unit)
     } else {

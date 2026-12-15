@@ -21,9 +21,9 @@ impl GroupCapture for Calls {
     fn move_together(&mut self, goal: u64, together: bool) {
         self.0.push(Capture::Together(goal, together));
     }
-    fn goal_location(&mut self, goal: u64) -> [f32; 3] {
+    fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
         self.0.push(Capture::Location(goal));
-        [3., 2., 1.]
+        (goal as u8, goal as u32, [3., 2., 1.])
     }
     fn random(&mut self) -> i32 {
         self.0.push(Capture::Random);

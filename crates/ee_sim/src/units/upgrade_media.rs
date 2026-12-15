@@ -375,7 +375,7 @@ pub mod game {
     }
 
     use crate::ids::StatsHandle;
-    use crate::world::unit_class_upgrade::{upgrade_class_handle, with_upgrade, with_upgrade_mut};
+    use crate::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
 
     /// The parts of a live upgrade needed by the loader. Refresh after each callback or lock
     /// transition, since another loader may have replaced media or completed a pending load.
@@ -479,14 +479,12 @@ pub mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
-            // player (units round 21: were the host's cases)
-            let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
-            let player = self.player;
-            if buttons {
-                crate::units::uc_media::buttons(class, player, load);
-            } else {
-                crate::units::uck_dispatch::game::class_media(class, player, load);
+            let assets = with_upgrade(self.upgrade.raw_u64(), |upgrade, world| {
+                crate::units::uc_media::ClassMedia::resolve(world, upgrade, self.player, buttons)
+            })
+            .flatten();
+            if let Some(assets) = assets {
+                assets.apply(self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {

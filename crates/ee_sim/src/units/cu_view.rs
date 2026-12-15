@@ -20,10 +20,6 @@ fn p(h: u64) -> *mut std::ffi::c_void {
     pm(h)
 }
 
-fn long(v: i32) -> i64 {
-    v as i64
-}
-
 fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
@@ -148,24 +144,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn has_tile_node(&mut self, unit: u64) -> bool {
         U(unit).tile_node() != 0
     }
-    fn stats_creation_sound(&mut self, unit: u64) -> u64 {
-        rec::with_read(|t| Some(rec::unit_view(t, unit)?.stats()?.links().mCreationSound.raw() as u64))
-            .unwrap_or_default()
-    }
     fn can_garrison(&mut self, unit: u32) -> bool {
         rec::with_unit_class(crate::units::goal_spec::resolve(unit), |_, c| c.fields.mCanGarrison).unwrap_or(false)
-    }
-    fn node_bundeswehr(&mut self, node: u64) -> bool {
-        let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let Some(node) = crate::ids::TechNodeId::from_raw(node) else { return false };
-        crate::world::game_hooks::with_world(|w| {
-            let Some(data) = w.tech().node_data(node) else { return false };
-            w.civ_tables.power(bundeswehr).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology)
-        })
-    }
-    fn current_player_id(&mut self) -> u32 {
-        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| p.rts().get().mPlayerID))
-            .unwrap_or_default()
     }
 }
 
@@ -181,9 +161,15 @@ fn goal_at(unit: u64, queue: usize, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
-fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
-    let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
-    player_atc(U(unit).player(), kind)
+fn traffic_for(unit: u64, traffic: Option<i64>) -> Option<crate::ids::AtcId> {
+    crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let unit = world.units().get_by_handle(handle)?;
+        let kind = match traffic {
+            Some(kind) => kind,
+            None => i64::from(world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType),
+        };
+        atc::controller(world, unit, kind)
+    })?
 }
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
@@ -351,7 +337,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
     }
     fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        traffic_for(unit).map_or(0, |c| atc::host_queue_length(c, p(unit)))
+        traffic_for(unit, None).map_or(0, |c| atc::host_queue_length(c, p(unit)))
     }
     fn exiting_id(&mut self, unit: u64) -> Option<u32> {
         let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
@@ -373,7 +359,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         U(target).complex().0
     }
     fn remove_plane(&mut self, unit: u64, plane: u64) {
-        if let Some(c) = traffic_for(unit) {
+        if let Some(c) = traffic_for(unit, None) {
             atc::host_remove_plane(c, p(unit), p(plane));
         }
     }
@@ -697,23 +683,22 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::ee_units_atc_remove_airport(c, p(unit));
         }
     }
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::host_remove_cargo_weight(c, p(unit));
         }
     }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::host_add_airport(c, p(unit));
         }
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
-        if let Some(c) = player_atc(U(unit).player(), kind) {
+        if let Some(c) = traffic_for(unit, None) {
             atc::host_clear_airport_queue(c, p(unit), queue as u32 as i32);
         }
     }

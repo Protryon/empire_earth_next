@@ -375,14 +375,8 @@ pub trait PlayerHost {
             .read(|_, unit| unit)
             .unwrap_or(0)
     }
+    #[cfg(test)]
     fn next_complex(&mut self, previous: u64) -> u64 {
-        #[cfg(not(test))]
-        return super::player_body::next_complex_unit(
-            &mut super::group_host::GameGroups,
-            self.live().player as u64,
-            previous,
-        );
-        #[cfg(test)]
         panic!("no complex iterator for {previous}");
     }
     fn player_count(&mut self) -> u32 {
@@ -400,23 +394,20 @@ pub trait PlayerHost {
         #[cfg(test)]
         panic!("no swap for {unit}");
     }
-    fn queue_tech(&mut self, unit: u64, i: usize) -> i32 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| crate::world::UnitView::from_world_handle(w, h)?.build_queue_technology(i))
-            .flatten()
-            .unwrap_or(0) as i32
+    #[cfg(test)]
+    fn queue_tech(&mut self, unit: u64, index: usize) -> i32 {
+        panic!("no queue for {unit} at {index}");
     }
+    #[cfg(test)]
     fn pending_population(&mut self) -> i32 {
-        self.live().read(super::player_views::PendingPopulation)
+        panic!("no pending queue")
     }
     fn set_contains(&mut self, set: i32, t: u32) -> bool {
         self.live().read(super::player_views::InSet(set, t))
     }
+    #[cfg(test)]
     fn container_category(&mut self, unit: u64) -> i32 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| Some(crate::world::UnitView::from_world_handle(w, h)?.class_in(w)?.category() as i32))
-            .flatten()
-            .unwrap_or(0)
+        panic!("no container category for {unit}");
     }
     fn generate(&mut self) -> f32 {
         #[cfg(not(test))]

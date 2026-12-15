@@ -326,3 +326,89 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     assert_eq!(missing.tile, [0; 2]);
     assert_eq!(missing.transform.m, GeTransformation::IDENTITY.m);
 }
+
+#[test]
+fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special() {
+    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::units::step::UnitStep;
+    use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 4;
+    world.set_player(owner, player);
+    let fallback = world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
+    let source = ClassId::new(4);
+    let mut base = UnitClass::new();
+    base.fields.mUnitType = UNIT_TYPE_SP15_CAPITAL_SHIP;
+    world.unit_classes_mut().insert(source, base);
+    let bomb = ClassId::new(5);
+    let mut warhead = UnitClass::new();
+    warhead.fields.mCategory = CATEGORY_BOMB as u32;
+    let projectile = world.unit_classes_mut().insert(bomb, warhead);
+    let mut launcher = UnitClass::new();
+    launcher.fields.mCategory = CATEGORY_BUILDING as u32;
+    launcher.fields.mHasSpecialAttack = true;
+    launcher.links.mProjectileClass = Some(bomb);
+    let class = world.unit_classes_mut().insert(ClassId::new(6), launcher);
+    let mut stats = UnitClassUpgrade::new(Some(source));
+    stats.fields.mScale = 0.75;
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(owner);
+    unit.unit.mUnitClass = Some(source);
+    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.complex.mWeaponTagPoint = 3;
+    unit.physical_model.location.m[1][3] = 3.25;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let shot = UnitStep::new(&mut world, handle, false).shot(class);
+    assert_eq!(shot.projectile, projectile);
+    assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
+    assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
+    assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
+    assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(true), SpecialShot::Ordinary);
+    world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = true;
+    assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(false), SpecialShot::Special);
+    assert_eq!(
+        UnitStep::new(&mut world, handle, false).special_shot(true),
+        SpecialShot::Flaming { class: fallback, player: 4 }
+    );
+    let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+    let index = (power - crate::tech::civ::POWER_FIRST) as usize;
+    world.civ_tables.powers.resize(index + 1, Default::default());
+    world.civ_tables.powers[index] =
+        crate::tech::civ::EeTechCivPower { mID: power, mUnitType: 5, ..Default::default() };
+    assert_eq!(
+        UnitStep::new(&mut world, handle, false).special_shot(true),
+        SpecialShot::Flaming { class: projectile, player: 4 }
+    );
+}
+
+#[test]
+fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut source = UnitClass::new();
+    source.links.mDeathSpawnClass = Some(ClassId::new(3));
+    let class = world.unit_classes_mut().insert(ClassId::new(2), source);
+    let id = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 6;
+    world.set_player(id, player);
+    let mut container = Box::new(Unit::new(true));
+    container.rts.mTileX = 42;
+    container.physical_model.location.m[1][3] = 18.0;
+    let (carrier, _) = world.units_mut().insert(container, true);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(id);
+    unit.rts.mTileX = -4;
+    unit.complex.mContainer = Some(carrier);
+    let (_, u) = world.units_mut().insert(unit, true);
+    assert!(DeathSite::resolve(&world, class, u).unwrap().spawn().is_none());
+    let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
+    let spawned = DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap();
+    assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
+    world.units_mut().remove(carrier);
+    world.units_mut().insert(Box::new(Unit::new(true)), true);
+    assert_eq!(DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap().tile[0], -4);
+}

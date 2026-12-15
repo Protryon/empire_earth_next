@@ -159,7 +159,9 @@ pub(crate) fn human(player: u64) -> i64 {
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    i64::from(crate::units::host_fwd::with_class(class, crate::units::cls_dispatch::is_aircraft).unwrap_or(false))
+    i64::from(
+        crate::units::host_fwd::with_class(class, |c, _| crate::units::cls_dispatch::is_aircraft(c)).unwrap_or(false),
+    )
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
@@ -785,10 +787,10 @@ impl UnitLife for LiveUnit {
     fn release_camera(&mut self) {
         for slot in 0..2 {
             let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::ee_units_resolve(camera.unit(slot)) as u64 == self.0 {
+            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
                 camera.release(slot, |id| {
-                    let held = crate::units::ffi::ee_units_resolve(id);
-                    if !held.is_null() {
+                    let held = crate::units::ffi::UnitLookup::Live.resolve(id);
+                    if held != 0 {
                         unit_dereference(held as u64);
                     }
                 });

@@ -220,13 +220,13 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("upgrade", i64::from(index)));
         OK
     }
-    fn set_goal_counter(&mut self, value: u32) {
-        self.log.push((Trace::SetGoalCounter, 0, value as i64));
-    }
     fn goal_counter(&mut self) -> u32 {
         self.goal_counter as u32
     }
-    fn delete_tech(&mut self) {
+    fn reset_tech(&mut self, goal_counter: Option<u32>) {
+        if let Some(value) = goal_counter {
+            self.log.push((Trace::SetGoalCounter, 0, value as i64));
+        }
         self.log.push((Trace::TechDelete, 0, 0));
     }
     fn has_tech(&mut self) -> bool {
@@ -688,4 +688,32 @@ fn patrol_load_releases_the_temporary_reference_even_on_error() {
         assert_eq!(finish_patrol(status, || log.borrow_mut().push("add"), || log.borrow_mut().push("release")), status);
         assert_eq!(log.into_inner(), if status == OK { vec!["add", "release"] } else { vec!["release"] });
     }
+}
+
+#[test]
+fn tech_reset_on_failed_counter_read_preserves_counter_and_deletes_old_tree() {
+    let (mut file, _) = saved(0, 280, &sample());
+    file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap());
+    let (_, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    assert!(!h.log.iter().any(|e| e.0 == Trace::SetGoalCounter));
+    assert_eq!(h.log.iter().filter(|e| e.0 == Trace::TechDelete).count(), 1);
+}
+
+#[test]
+fn archive_resolves_replaced_technology_tree_after_copy() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let old = world.tech_mut().new_tree();
+    let new = world.tech_mut().new_tree();
+    world.player_by_handle_mut(player).unwrap().objects.mTechnologies = Some(old);
+    for goal_counter in [Some(0x8fff_ffff), None] {
+        assert_eq!(ArchiveTree::BeforeDelete { player, goal_counter }.resolve(&mut world), Some(old));
+        assert_eq!(world.goal_counter(), 0x8fff_ffff);
+    }
+    let p = world.player_by_handle_mut(player).unwrap();
+    p.objects.mTechnologies = Some(new);
+    p.rts.mPlayerID = 12;
+    assert_eq!(ArchiveTree::AfterCopy { player }.resolve(&mut world), Some(new));
+    assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
+    assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
 }

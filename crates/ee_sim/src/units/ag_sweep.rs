@@ -37,7 +37,7 @@ use crate::world::{UnitView, WorldRead, WorldView};
 pub trait GroupCapture {
     fn move_goal(&mut self, point: [f32; 3], yaw: f32) -> u64;
     fn move_together(&mut self, goal: u64, together: bool);
-    fn goal_location(&mut self, goal: u64) -> [f32; 3];
+    fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]);
     fn random(&mut self) -> i32;
 }
 pub trait ActiveGroups: GroupCapture {
@@ -316,22 +316,12 @@ fn record_goal(h: &mut dyn GroupCapture, r: &mut capture_record::Record, goal: u
         r.i32(-1);
         return;
     }
-    let (kind, id) = goal_kind_id(goal);
+    let (kind, id, p) = h.goal_sample(goal);
     r.i32(i32::from(kind));
     r.u32(id);
-    let p = h.goal_location(goal);
     r.f32(p[0]);
     r.f32(p[1]);
     r.f32(p[2]);
-}
-
-#[cfg(not(test))]
-fn goal_kind_id(goal: u64) -> (u8, u32) {
-    crate::units::goal_obj::kind_id(goal)
-}
-#[cfg(test)]
-fn goal_kind_id(goal: u64) -> (u8, u32) {
-    (goal as u8, goal as u32)
 }
 
 /// Preserve probe order and the two answer bits per probe in the capture.

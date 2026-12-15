@@ -222,6 +222,7 @@ fn refs(w: &World) -> EeGfxEffectRefs {
         graphic_object: &w.kept,
         unit_model: &w.unit_model,
         target: &w.target,
+        target_id: None,
         from_unit: &w.none,
         to_unit: &w.none,
         plane_model: ge(w.plane as u32),
@@ -231,7 +232,11 @@ fn refs(w: &World) -> EeGfxEffectRefs {
 }
 
 fn ask<'a>(w: &World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
-    Ask { context: std::ptr::null_mut(), refs: r, unit: w.unit_handles[unit], player: 0 }
+    Ask {
+        context: std::ptr::null_mut(),
+        refs: r,
+        unit: EffectUnit { handle: w.unit_handles[unit], id: Some(w.unit_ids[unit]) },
+    }
 }
 
 #[test]
@@ -252,6 +257,19 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(Gobj(w.graphic).find_turret_part(h(0x8200)), (0, Some(1)));
     assert_eq!(Gobj(w.graphic).find_turret_part(h(0x8300)), (3, None));
     assert_eq!(a.default_point(), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
+}
+
+#[test]
+fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
+    let w = world(0x40);
+    let handle = w.unit_handles[0];
+    let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
+    for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
+        let unit = EffectUnit { handle, id };
+        assert_eq!(unit.read(|_, u| u.unit_id()), Some(w.unit_ids[0]));
+    }
+    let missing = EffectUnit { handle: 0, id: Some(w.unit_ids[0]) };
+    assert!(missing.with_views(|v| v.source().is_none()));
 }
 
 #[test]
@@ -288,6 +306,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     a.follow(&mut rec, |_| moved_to = true);
     assert!(moved_to);
     assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
+    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
     let seed = crate::gfx::effect_state::random_seed();
     assert_eq!(a.spawn_point(5), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(crate::gfx::effect_state::random_seed(), seed, "no random draw without points");

@@ -145,9 +145,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         let target = if target == u32::MAX { 0 } else { resolve(target) };
         crate::units::ag_host::ee_units_ag_split_calamity_casters(group, spell.0, spell.1, target);
     }
-    fn node_makes_unit(&mut self, node: u64) -> bool {
-        crate::units::rec::with_node_data(node, |d| d.fields.mMakesUnit).unwrap_or(false)
-    }
     fn is_epoch(&mut self, tech: i64) -> bool {
         tech >= 0 && tech < i64::from(crate::tech::tech_ids::ee_tech_epoch_count())
     }

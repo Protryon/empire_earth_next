@@ -89,7 +89,7 @@ impl Build {
     }
 
     /// `EEUGBuildRepair(inArg)`: no player, building or class, no technology
-    fn empty() -> Build {
+    pub(super) fn empty() -> Build {
         Build {
             location: [0.0; 3],
             center: [0.0; 3],

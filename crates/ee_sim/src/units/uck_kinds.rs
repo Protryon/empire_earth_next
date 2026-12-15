@@ -193,28 +193,27 @@ fn effect_for(k: u64) -> Effect {
 }
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Arrival {
-    Landing(bool),
+    Decided(bool),
     OffshoreBuilding,
     Transport,
     Naval,
     Submerged,
-    Base,
 }
-fn arrival_for(k: u64) -> Arrival {
+fn arrival_for(k: u64, landing: impl FnOnce(bool) -> bool, base: impl FnOnce() -> bool) -> Arrival {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Arrival::Landing(true)
+        Arrival::Decided(landing(true))
     } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
         Arrival::OffshoreBuilding
     } else if k & EE_CLASS_KIND_NAVAL_TRANSPORT != 0 {
         Arrival::Transport
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Arrival::Landing(false)
+        Arrival::Decided(landing(false))
     } else if k & EE_CLASS_KIND_NAVAL != 0 {
         Arrival::Naval
     } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
         Arrival::Submerged
     } else {
-        Arrival::Base
+        Arrival::Decided(base())
     }
 }
 
@@ -329,9 +328,33 @@ pub mod game {
         }
     }
 
-    pub(crate) fn has_arrived(class: u64, unit: u64, value: f32) -> bool {
-        match arrival_for(kinds(class)) {
-            Arrival::Landing(animal) => cls_host::ee_units_cls_landing_has_arrived(class, unit, value, animal),
+    /// Read the class, path and goal together. Naval variants can invoke other
+    /// host operations and run only after releasing the unit and class borrow.
+    pub(crate) fn has_arrived(unit: u64, value: f32, note: &mut crate::units::ucbd_note::Note) -> bool {
+        let (class, arrival) = crate::units::rec::with_unit_and_class(unit, |world, u, c| {
+            let class = c.map_or(0, |c| c.as_handle());
+            let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
+            note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
+            let check = arrival_for(
+                kinds,
+                |animal| crate::units::cls_air::Approach::read(world, class, u).arrived(value, animal),
+                || {
+                    crate::units::cls_move::base_has_arrived(
+                        world,
+                        u,
+                        c.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
+                        value,
+                    )
+                },
+            );
+            (class, check)
+        })
+        .unwrap_or_else(|| {
+            note.i(-2).i(if unit == 0 { -2 } else { 0 }).f(value);
+            (0, Arrival::Decided(false))
+        });
+        match arrival {
+            Arrival::Decided(result) => result,
             Arrival::OffshoreBuilding => {
                 crate::units::ucb_gate::space_arrived(&mut crate::units::ucb_gate::game::GameG, class, unit, value)
             }
@@ -340,7 +363,6 @@ pub mod game {
             Arrival::Submerged => {
                 crate::units::ucg_sea::submerged_has_arrived(&mut Game::default(), class, unit, value)
             }
-            Arrival::Base => crate::units::cls_move_host::ee_units_mv_has_arrived(class, unit, value) != 0,
         }
     }
     pub(crate) fn has_room(class: u64, unit: u64, cargo: u64) -> bool {
