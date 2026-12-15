@@ -1214,9 +1214,7 @@ pub mod game {
             player_units::kill_unit(player, unit, false);
         }
         fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_fields_get(town)
-                .and_then(|t| t.mPatrolGroup)
-                .map_or(0, crate::ids::PatrolGroupId::to_raw)
+            crate::astar::objects::town_patrol(town).map_or(0, crate::ids::PatrolGroupId::to_raw)
         }
         fn restore_off_map(&mut self, player: u64, unit: u64) {
             if let Some(entry) = OldSaveOffMap(unit).query(player) {

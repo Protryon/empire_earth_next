@@ -138,10 +138,17 @@ pub(crate) fn can_take(town: u64, unit: u64) -> bool {
     with_town(town, |t| t.can_take(unit))
 }
 
-/// `EETown::Merge` of the town `other` (its record `o`).
-pub fn ee_cp_town_merge(town: u64, other: u64, o: &EeTownFields) {
-    let o = *o;
-    with_town(town, |t| t.merge(other, &o))
+/// `EETown::Merge` snapshots both towns before entering the simulation.
+pub(crate) fn ee_cp_town_merge(town: u64, other: u64) {
+    AreaEdit::<EeTownFields>::Update(town).run_with(
+        |world| world.towns().get(other).map(|obj| obj.town),
+        |_, fields, runtime, source| {
+            if let Some(source) = source {
+                let mut game = Game { town, transition: runtime.transition };
+                Town::new(&mut game, fields).merge(other, &source);
+            }
+        },
+    );
 }
 
 /// `EETown::UpdateNearWater`.
