@@ -65,8 +65,6 @@ impl AlertSounds {
 
 #[cfg(not(test))]
 pub use game::*;
-#[cfg(not(test))]
-pub use hosts::*;
 
 // the tests' stand-ins of the calls world.rs makes
 #[cfg(test)]
@@ -147,26 +145,10 @@ mod game {
     }
 }
 
-/// Player services including messages, civilization files, and share bonuses.
+/// Apply or remove shared bonuses in roster order.
 #[cfg(not(test))]
-pub(crate) mod hosts {
-    use ee_sim::units::player::PlayerServices;
-    // ---- the share bonus
-
-    /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
-    /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
-    pub fn share_bonus(remove: bool) {
-        ee_sim::units::player_units::share_bonus(remove);
-    }
-
-    pub struct Services;
-    impl PlayerServices for Services {
-        fn redraw_minimap(&self) {
-            if crate::rts::minimap::installed() {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
-            }
-        }
-    }
+pub fn share_bonus(remove: bool) {
+    ee_sim::units::player_units::share_bonus(remove);
 }
 
 #[cfg(test)]

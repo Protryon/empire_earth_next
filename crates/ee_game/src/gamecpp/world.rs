@@ -560,12 +560,13 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
-    ee_sim::units::player_diplomacy::set_world_stance(
-        [id, other as u32],
-        [pl as u64, ot as u64],
-        stance as u32,
-        map(w) != 0,
-    );
+    ee_sim::units::player_diplomacy::WorldStance {
+        ids: [id, other as u32],
+        players: [pl as u64, ot as u64],
+        stance: stance as u32,
+        map: map(w) != 0,
+    }
+    .apply(super::minimap::redraw_if_installed);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.

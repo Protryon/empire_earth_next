@@ -804,8 +804,7 @@ impl PlayerMutation for RecountRoster<'_> {
 
 #[cfg(not(test))]
 pub fn recount_roster(players: &[u64]) {
-    // The old per-player path did nothing until the player host was installed.
-    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+    if players.iter().any(|&p| p != 0) {
         RecountRoster(players).apply();
     }
 }

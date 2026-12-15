@@ -56,6 +56,9 @@ pub(crate) struct Commands;
 /// float, a point; the C++ built the counts 0..5 and 7 only), run from slot `slot` (0: as it is), then freed.
 #[cfg(not(test))]
 impl ee_sim::ai::units_command::CommandExecutor for Commands {
+    fn set_diplomacy(&self, order: ee_sim::units::player_diplomacy::WorldStance) {
+        order.apply(crate::gamecpp::minimap::redraw_if_installed);
+    }
     fn execute(&self, m: &Message, slot: u8) {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
         if !matches!(m.values().len(), 0..=5 | 7) {
