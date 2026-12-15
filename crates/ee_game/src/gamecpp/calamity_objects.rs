@@ -178,13 +178,15 @@ fn puts(file: P, text: &str) {
 
 // ---- EECalamity
 
-/// `new EECalamity(class, caster)` (`with_class`) or `new EECalamity()`: the object Rust-made as its head (game core
-/// round 25: the C++ class is its three records), six effect generations, the tile zero, then the constructor's body.
-pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
+/// Before repair a saved calamity owns only its records, with no live
+/// references to units, sounds or loaded class media.
+pub(super) fn empty_calamity() -> ee_sim::world::heads::CalamityHead {
     use core::ptr::null_mut as null;
     use ee_sim::tech::calamity_record::{EeCalamityLinks, EeCalamityTail, EeCalamityTile};
-    let head = Box::new(ee_sim::world::heads::CalamityHead {
-        fields: EeCalamityFields::default(),
+    let mut fields = EeCalamityFields::default();
+    ee_sim::tech::calamity_record::reset(&mut fields);
+    ee_sim::world::heads::CalamityHead {
+        fields,
         links: EeCalamityLinks {
             mTargetUnit: null(),
             mCasterUnit: null(),
@@ -197,7 +199,13 @@ pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
             mShakeLocation: Default::default(),
         },
         tail: EeCalamityTail { mEffectGeneration: vec![0; 6], mTilePlaceHolder1: EeCalamityTile::default() },
-    });
+    }
+}
+
+/// `new EECalamity(class, caster)` (`with_class`) or `new EECalamity()`: the object Rust-made as its head (game core
+/// round 25: the C++ class is its three records), six effect generations, the tile zero, then the constructor's body.
+pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
+    let head = Box::new(empty_calamity());
     let c = Box::into_raw(head) as P;
     calamity_construct(c, kl, caster_unit, with_class);
     c
@@ -216,11 +224,6 @@ pub fn calamity_delete(c: P) {
 /// `EECalamity(class, caster)` (`with_class`) and `EECalamity()`: no units or sounds, Reset; the class, the caster
 /// (referenced), the class's media for the caster's player (nature without a caster).
 fn calamity_construct(c: P, kl: P, caster_unit: P, with_class: bool) {
-    super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
-    super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
-    super::records::cal_links(c).mSound = core::ptr::null_mut();
-    super::records::cal_links(c).mSecondarySound = core::ptr::null_mut();
-    calamity_reset(c);
     if !with_class {
         return;
     }
