@@ -110,6 +110,15 @@ impl UnitDump {
     }
     /// Call after releasing the world borrow that produced this snapshot.
     pub fn render(self, format_goal: impl Fn(usize) -> String) -> String {
+        self.render_in(&crate::astar::world_view::RegisteredWorld, format_goal)
+    }
+
+    /// Call after releasing the world borrow that produced this snapshot, resolving live queues in `owner`.
+    pub fn render_in(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        format_goal: impl Fn(usize) -> String,
+    ) -> String {
         let unit = self.unit;
         let [mut text, tail] = self.parts;
         let action = self.action;
@@ -123,7 +132,8 @@ impl UnitDump {
         let mut point = [0.; 3];
         let mut i = 0;
         let query = UnitQueries { unit, class: 0 };
-        while let Some(len) = query.inspect_target(|target| {
+        while let Some(len) = owner.inspect(|w| {
+            let target = query.resolve(w);
             let u = target.unit()?;
             (i < u.goal_queues().len()).then(|| u.owned_goal_queue(i).map_or(0, |q| q.len()))
         }) {
@@ -134,7 +144,8 @@ impl UnitDump {
             for j in 0..len {
                 // The formatter and the location call can each replace the queue.
                 let queued = |u: &crate::world::Unit| u.owned_goal_queue(i)?.goal(j);
-                let (first, kind) = query.inspect_target(|t| {
+                let (first, kind) = owner.inspect(|w| {
+                    let t = query.resolve(w);
                     let raw = t.unit().and_then(queued).unwrap_or(0);
                     (raw, goal_obj::goal_kind_at_in(t.world, raw as usize))
                 });
@@ -144,12 +155,14 @@ impl UnitDump {
                     i32::from(kind)
                 ));
                 text.push_str(&format_goal(first as usize));
-                let call = query.inspect_target(|t| {
+                let call = owner.inspect(|w| {
+                    let t = query.resolve(w);
                     let id = t.unit().and_then(queued).and_then(GoalId::from_raw);
                     goal_obj::GoalLink::read(t.world, id).prepare(GoalAction::Location)
                 });
                 write_location(&mut text, call, &mut point);
-                let (current, auto) = query.inspect_target(|t| {
+                let (current, auto) = owner.inspect(|w| {
+                    let t = query.resolve(w);
                     let raw = t.unit().and_then(queued).unwrap_or(0);
                     (raw, goal_obj::GoalOrder::read_in(t.world.goals(), raw).auto_waypoint())
                 });
@@ -166,7 +179,8 @@ impl UnitDump {
             i += 1;
         }
         if let Some(goal) = self.goal {
-            let (kind, call) = query.inspect_target(|target| {
+            let (kind, call) = owner.inspect(|w| {
+                let target = query.resolve(w);
                 (
                     goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize),
                     target.current_goal().prepare(GoalAction::Location),
@@ -176,24 +190,27 @@ impl UnitDump {
             write_location(&mut text, call, &mut point);
         }
         text.push_str(&tail);
-        if rec::with_unit(unit, |u| {
-            let path = u.waypoints.as_ref();
-            let len = path.map_or(0, |w| w.len());
-            text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
-            if let Some(w) = path {
-                for i in 0..len {
-                    let [x, y, z] = w.get(i).unwrap().location;
-                    text.push_str(&format!(
-                        "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
-                        i as i32,
-                        f64::from(x),
-                        f64::from(y),
-                        f64::from(z)
-                    ));
-                }
-            }
-        })
-        .is_none()
+        if owner
+            .inspect(|w| {
+                rec::unit_in(w, unit).map(|u| {
+                    let path = u.waypoints.as_ref();
+                    let len = path.map_or(0, |wp| wp.len());
+                    text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
+                    if let Some(wp) = path {
+                        for i in 0..len {
+                            let [x, y, z] = wp.get(i).unwrap().location;
+                            text.push_str(&format!(
+                                "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
+                                i as i32,
+                                f64::from(x),
+                                f64::from(y),
+                                f64::from(z)
+                            ));
+                        }
+                    }
+                })
+            })
+            .is_none()
         {
             text.push_str("OUT OF SYNCH DUMP:  Waypoint Size:0\n");
         }

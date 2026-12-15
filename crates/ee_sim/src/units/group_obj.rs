@@ -134,6 +134,11 @@ pub fn saved_group_of(world: &World, g: u64) -> u64 {
     world.groups().get_raw(g).map_or(0, |gr| gr.saved_group)
 }
 
+/// Sets a selection's saved-group handle via `h`.
+pub fn set_saved_group_in<H: GroupHost>(h: &H, g: u64, saved: u64) {
+    apply_group_mutation(h, SelectionChange { group: g, saved: Some(saved), ..Default::default() });
+}
+
 /// Sets a selection's saved-group handle.
 pub fn set_saved_group(g: u64, saved: u64) {
     SelectionChange { group: g, saved: Some(saved), ..Default::default() }.apply();
@@ -380,6 +385,10 @@ impl super::step::UnitStep<'_> {
 pub trait GroupHost {
     type Records: GroupRecords;
     fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
+    fn try_update_world(&self, f: &mut dyn FnMut(&mut World)) -> bool {
+        let _ = f;
+        false
+    }
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
@@ -468,12 +477,25 @@ const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
+fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Output {
+    let mut slot = Some(m);
+    let mut out = None;
+    if h.try_update_world(&mut |world| {
+        if let Some(m) = slot.take() {
+            out = Some(m.apply_in(world));
+        }
+    }) {
+        return out.expect("update_world ran closure");
+    }
+    slot.expect("unconsumed mutation").apply()
+}
+
 // ---- life
 
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    let g = NewGroup::Owned { player, kind, index }.apply() as usize as G;
+    let g = apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as usize as G;
     if kind == GroupKind::Active {
         h.compute_values(g as u64);
     }
@@ -505,6 +527,11 @@ impl PlayerMutation for ReleaseGroup {
     }
 }
 
+/// `Reference()` via `h`.
+pub fn reference_in<H: GroupHost>(h: &H, g: G) {
+    apply_group_mutation(h, HoldGroup { group: g, finished: false });
+}
+
 /// `Reference()`.
 pub fn reference(g: G) {
     HoldGroup { group: g, finished: false }.apply();
@@ -512,7 +539,7 @@ pub fn reference(g: G) {
 
 /// `Dereference()`: the last one destroys the group.
 pub fn dereference<H: GroupHost>(h: &mut H, g: G) {
-    if let Some(kind) = ReleaseGroup(g).apply() {
+    if let Some(kind) = apply_group_mutation(h, ReleaseGroup(g)) {
         destroy(h, g, kind);
     }
 }
@@ -531,12 +558,12 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
         clear_goal(h, g);
     }
     let group = raw_of(g);
-    if let Some((requests, formation)) = (RetireGroup::Drain { group, kind }).apply() {
+    if let Some((requests, formation)) = apply_group_mutation(h, RetireGroup::Drain { group, kind }) {
         for r in requests.into_values() {
             h.path_cancel(r.path);
             release_request(h, r);
         }
-        RetireGroup::Release { group, formation }.apply();
+        apply_group_mutation(h, RetireGroup::Release { group, formation });
     }
 }
 
@@ -822,10 +849,10 @@ impl PlayerMutation for ClearMembers {
 
 /// `EEGroup::Clear`: every unit released (from the first), the type counts and kind flags reset.
 fn base_clear<H: GroupHost>(h: &mut H, group: G, selection: bool) {
-    let mut next = ClearMembers { group, selection, released: false }.apply();
+    let mut next = apply_group_mutation(h, ClearMembers { group, selection, released: false });
     while let Some(unit) = next {
         h.dereference_unit(unit);
-        next = ClearMembers { group, selection, released: true }.apply();
+        next = apply_group_mutation(h, ClearMembers { group, selection, released: true });
     }
 }
 
@@ -847,7 +874,7 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
         GroupKind::Selected => {
             base_clear(h, g, true);
             show_selection_areas(h, g);
-            SelectionChange { group: raw_of(g), stamp: true, ..Default::default() }.apply();
+            apply_group_mutation(h, SelectionChange { group: raw_of(g), stamp: true, ..Default::default() });
         }
         GroupKind::Active => {
             let count = h.inspect(|world, _| len(world, g));
@@ -905,7 +932,7 @@ pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
         let group = groups.get_raw(raw_of(g)).expect("live group handle");
         group.units.iter().fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
     });
-    GroupFlags(g, flags).apply();
+    apply_group_mutation(h, GroupFlags(g, flags));
 }
 
 /// Release the first matching unit. Losing the last of a type recomputes the kind flags.
@@ -918,7 +945,7 @@ fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
         return;
     };
     h.dereference_unit(unit);
-    if removal.apply() {
+    if apply_group_mutation(h, removal) {
         update_kind_flags(h, g);
     }
 }
@@ -946,7 +973,10 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if let Some(owner) = h.selection_owner(player) {
                 h.post_selection(&owner);
             }
-            SelectionChange { group: raw_of(g), saved: Some(0), stamp: true, ..Default::default() }.apply();
+            apply_group_mutation(
+                h,
+                SelectionChange { group: raw_of(g), saved: Some(0), stamp: true, ..Default::default() },
+            );
         }
         GroupKind::Active => {
             h.reference_unit(unit);
@@ -1014,7 +1044,7 @@ impl PlayerMutation for AttachPath {
 
 /// `Remove(id)` and `CancelPathRequest(id)`: the request of that path id cancelled and deleted.
 pub fn cancel_path_request<H: GroupHost>(h: &mut H, g: G, id: i64) {
-    let Some(mut r) = TakeRequest(g, id).apply() else { return };
+    let Some(mut r) = apply_group_mutation(h, TakeRequest(g, id)) else { return };
     cancel_request(h, &mut r);
     release_request(h, r);
 }
@@ -1098,6 +1128,11 @@ impl PlayerMutation for Arrange {
     }
 }
 
+/// `SetFormation(formation)` via `h`: the reference moves.
+pub fn set_formation_in<H: GroupHost>(h: &H, group: u64, source: FormationSource) {
+    apply_group_mutation(h, GroupSetup::Assign { group, source });
+}
+
 /// `SetFormation(formation)`: the reference moves.
 pub fn set_formation(group: u64, source: FormationSource) {
     GroupSetup::Assign { group, source }.apply();
@@ -1109,6 +1144,10 @@ pub enum FormationOrder {
     Menu(formations::Formation),
     /// Network orders address the sender's active group, including its saved link.
     Network { kind: i32, b5c: bool },
+}
+
+pub fn set_player_formation_in<H: GroupHost>(h: &H, player: u64, order: FormationOrder) {
+    apply_group_mutation(h, GroupSetup::Order { player, order });
 }
 
 pub fn set_player_formation(player: u64, order: FormationOrder) {
@@ -1275,7 +1314,7 @@ pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
     for u in h.inspect(|world, _| units(world, g)) {
         h.dereference_unit(u);
     }
-    for u in (CopyMembers { target: g, source: other }).apply() {
+    for u in apply_group_mutation(h, CopyMembers { target: g, source: other }) {
         h.reference_unit(u);
     }
 }
@@ -1285,7 +1324,7 @@ pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
 pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     let count = h.inspect(|w, _| len(w, other));
     clear(h, g);
-    GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count }.apply();
+    apply_group_mutation(h, GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count });
     for i in 0..count {
         let unit = h.inspect(|world, _| unit_at(world, other, i));
         let u = h.unit(unit);
@@ -1373,7 +1412,7 @@ pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
         if path == 0 || !h.path_done(path) {
             continue;
         }
-        let r = TakeRequest(g, key).apply().expect("the request");
+        let r = apply_group_mutation(h, TakeRequest(g, key)).expect("the request");
         move_along(h, g, &r);
         release_request(h, r);
     }
@@ -1405,7 +1444,7 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster
         release_request(h, r);
     } else {
         let key = h.path_id(path);
-        InstallRequest { group: g, key, request: r, restoring: false }.apply();
+        apply_group_mutation(h, InstallRequest { group: g, key, request: r, restoring: false });
     }
 }
 
@@ -1512,7 +1551,7 @@ pub fn load<F: SaveIo + ?Sized>(h: &impl GroupHost, g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        set_formation(raw_of(g), FormationSource::New(kind as i32));
+        set_formation_in(h, raw_of(g), FormationSource::New(kind as i32));
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1521,7 +1560,7 @@ pub fn load<F: SaveIo + ?Sized>(h: &impl GroupHost, g: G, file: &mut F) -> i32 {
         while i < count && result == OK {
             let mut id: u32 = 0;
             result = file.read_ulong(&mut id);
-            LoadMember(g, id).apply();
+            apply_group_mutation(h, LoadMember(g, id));
             i += 1;
         }
     }
@@ -1530,7 +1569,7 @@ pub fn load<F: SaveIo + ?Sized>(h: &impl GroupHost, g: G, file: &mut F) -> i32 {
     }
     let mut index: u32 = 0;
     result = file.read_ulong(&mut index);
-    set_saved_group(raw_of(g), index as u32 as i32 as isize as usize as u64);
+    set_saved_group_in(h, raw_of(g), index as u32 as i32 as isize as usize as u64);
     result
 }
 
@@ -1592,7 +1631,7 @@ pub fn save<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
 /// dropped); a selection then its saved group from its index (-1: none) and its outlines. 0.
 pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
-    for id in TakeMemberIds(g).apply() {
+    for id in apply_group_mutation(h, TakeMemberIds(g)) {
         // Each Add may change membership, so resolve only this id before it.
         let complex = h.inspect(|_, records| {
             let unit = records.member_by_id(id as u32);
@@ -1612,7 +1651,7 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
     });
     if kind == GroupKind::Selected {
         let resolved = if saved == usize::MAX { 0 } else { h.player_group(player, saved as u32 as i32 as i64) };
-        set_saved_group(raw_of(g), resolved);
+        set_saved_group_in(h, raw_of(g), resolved);
         show_selection_areas(h, g);
     }
     OK
@@ -1757,7 +1796,7 @@ pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
     copy_units(h, g, selection);
     let (owner, index) = h.inspect(|world, _| (world.shared.clone(), group_in(world, g).index));
     h.post_saved_group(&owner, index);
-    set_saved_group(raw_of(selection), raw_of(g));
+    set_saved_group_in(h, raw_of(selection), raw_of(g));
 }
 
 // ---- the selection (EESelectedGroup)
@@ -1811,7 +1850,7 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
         let gr = group_in(world, other);
         (gr.needs_sort, gr.saved_group)
     });
-    SelectionChange { group: raw_of(g), sort: Some(sort), saved: Some(saved), stamp: true }.apply();
+    apply_group_mutation(h, SelectionChange { group: raw_of(g), sort: Some(sort), saved: Some(saved), stamp: true });
 }
 
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
@@ -1822,14 +1861,14 @@ pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
         h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
     }
-    SelectionChange { group: raw_of(g), stamp: true, ..Default::default() }.apply();
+    apply_group_mutation(h, SelectionChange { group: raw_of(g), stamp: true, ..Default::default() });
 }
 
 /// `AddIfAbsent(unit, sort)`: a valid unit not selected yet added; the saved group forgotten.
 pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
     if h.inspect(|world, records| records.snapshot(unit).valid && !contains(world, g, unit)) {
         add_unit(h, g, unit, sort);
-        set_saved_group(raw_of(g), 0);
+        set_saved_group_in(h, raw_of(g), 0);
     }
 }
 
@@ -1837,7 +1876,10 @@ pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
 pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
     copy_units(h, g, group);
     let saved = if remember { raw_of(group) } else { 0 };
-    SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true, ..Default::default() }.apply();
+    apply_group_mutation(
+        h,
+        SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true, ..Default::default() },
+    );
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
@@ -1850,7 +1892,7 @@ pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
         return;
     };
     msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1));
-    SortedMembers { group: g, order: keyed, selection: true }.apply();
+    apply_group_mutation(h, SortedMembers { group: g, order: keyed, selection: true });
 }
 
 /// `EESGUnitSorter::Compare`: same class healthy before wounded (10% or less of the hit points), then by id; else
@@ -2038,8 +2080,7 @@ fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) -> u64 {
     if goal != 0 {
         h.delete_goal(goal);
     }
-    GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets, ..Default::default() }
-        .apply()
+    apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets, ..Default::default() })
         .expect("live group handle")
 }
 
@@ -2050,15 +2091,17 @@ pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
 
 pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool, action: Option<i32>) {
     let together = h.goal_moves_together(goal);
-    GroupOrder {
-        group: raw_of(g),
-        goal: Some(goal),
-        queued: Some(queued),
-        together: Some(together),
-        action,
-        ..Default::default()
-    }
-    .apply()
+    apply_group_mutation(
+        h,
+        GroupOrder {
+            group: raw_of(g),
+            goal: Some(goal),
+            queued: Some(queued),
+            together: Some(together),
+            action,
+            ..Default::default()
+        },
+    )
     .expect("live group handle");
 }
 
@@ -2066,7 +2109,7 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
     let player = drop_goal(h, g, false);
     h.player_groups_push(player, GroupList::Finished, g as u64);
-    HoldGroup { group: g, finished: true }.apply();
+    apply_group_mutation(h, HoldGroup { group: g, finished: true });
 }
 
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the
@@ -2076,7 +2119,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     let count = h.inspect(|world, _| len(world, selection));
     drop_goal(h, g, true);
     clear(h, g);
-    GroupSetup::Fill { group: raw_of(g), selection: raw_of(selection) }.apply();
+    apply_group_mutation(h, GroupSetup::Fill { group: raw_of(g), selection: raw_of(selection) });
     if sort == 0 {
         sort_units(h, selection);
     }
@@ -2108,7 +2151,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
                 .collect()
         });
         msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
-        SortedMembers { group: g, order: keyed, selection: false }.apply();
+        apply_group_mutation(h, SortedMembers { group: g, order: keyed, selection: false });
     }
 }
 
@@ -2191,7 +2234,7 @@ impl super::step::UnitStep<'_> {
 /// `TellGroup(unit, location)`: the unit's reserved destination.
 pub fn tell_group<H: GroupHost>(h: &mut H, g: G, unit: u64, location: [f32; 3]) {
     let id = h.unit(unit).id;
-    Reservation { group: g, id, location }.apply();
+    apply_group_mutation(h, Reservation { group: g, id, location });
 }
 
 /// The reserved destinations in id order (`mDestinations`).
@@ -2211,10 +2254,10 @@ pub fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
     if let Some(path) = old {
         if request != 0 {
             h.path_dereference(path);
-            AttachPath(g, key, request).apply();
+            apply_group_mutation(h, AttachPath(g, key, request));
             request = 0;
         } else {
-            let r = TakeRequest(g, key).apply().expect("the request");
+            let r = apply_group_mutation(h, TakeRequest(g, key)).expect("the request");
             release_request(h, r);
         }
     }
@@ -2540,7 +2583,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    GroupSetup::Restore { group: raw_of(g), saved: s }.apply();
+    apply_group_mutation(h, GroupSetup::Restore { group: raw_of(g), saved: s });
     for r in &mut s.requests {
         let path = std::mem::take(&mut r.request);
         if path != 0 {
@@ -2554,11 +2597,11 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             PathRequest { path, unit_ids: r.unit_ids.clone(), flags_player: r.flags_player, flags, l30: r.l30 };
         h.path_dereference(path);
         let key = r.key as i64;
-        InstallRequest { group: g, key, request, restoring: true }.apply();
+        apply_group_mutation(h, InstallRequest { group: g, key, request, restoring: true });
         if h.path_done(path) {
             continue;
         }
-        reference(g);
+        reference_in(h, g);
         let id = h.path_id(path);
         h.await_path(id, g, key);
     }

@@ -364,36 +364,67 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::cu_fwd_view::LiveUnit;
+    use crate::units::cu_fwd_view::OwnedLiveUnit;
+    use crate::units::eu_more::UnitRecords;
+    use crate::world::game_hooks::GameWorld;
     use std::os::raw::c_void;
 
-    pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
-        use crate::units::eu_more::{Game, UnitRecords};
-        let mut live = LiveUnit(unit);
-        let mut owner = Game;
-        if let Some(origin) = owner.records(|world| begin_move(world, unit, to, update)) {
-            update_move(&mut owner, &mut live, unit, origin, to);
+    struct OwnedRecords<'a>(&'a dyn GameWorld);
+    impl UnitRecords for OwnedRecords<'_> {
+        fn records<R>(&mut self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.0.update(edit)
         }
     }
+
+    pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
+        let mut live = OwnedLiveUnit { owner, unit };
+        let mut records = OwnedRecords(owner);
+        if let Some(origin) = records.records(|world| begin_move(world, unit, to, update)) {
+            update_move(&mut records, &mut live, unit, origin, to);
+        }
+    }
+    pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
+        move_to_in(&crate::astar::world_view::RegisteredWorld, unit, to, update);
+    }
+    pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
+        super::set_hit_points(&mut OwnedLiveUnit { owner, unit }, points)
+    }
     pub fn set_hit_points(unit: u64, points: i64) {
-        super::set_hit_points(&mut LiveUnit(unit), points)
+        set_hit_points_in(&crate::astar::world_view::RegisteredWorld, unit, points)
+    }
+    pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
+        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
     }
     pub(crate) fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        super::kill(&mut LiveUnit(unit), killed, keep_research, other)
+        kill_in(&crate::astar::world_view::RegisteredWorld, unit, killed, keep_research, other)
+    }
+    pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
+        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
     }
     pub(crate) fn deplete_resource(unit: u64, amount: i64) {
-        super::deplete_resource(&mut LiveUnit(unit), amount)
+        deplete_resource_in(&crate::astar::world_view::RegisteredWorld, unit, amount)
+    }
+
+    pub(crate) fn run_can_gather_in(
+        owner: &dyn GameWorld,
+        units: (u64, u64),
+        tile: (i64, i64),
+        flags: (bool, bool),
+    ) -> bool {
+        owner
+            .inspect(|world| {
+                let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
+                let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
+                Some(target.is_some_and(|target| {
+                    can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+                }))
+            })
+            .unwrap_or(false)
     }
 
     /// Safe internal entry for `EEUnit::CanGather`.
     pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        crate::units::rec::with_unit_and_class(units.0, |world, unit, class| {
-            let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
-            target.is_some_and(|target| {
-                can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
-            })
-        })
-        .unwrap_or(false)
+        run_can_gather_in(&crate::astar::world_view::RegisteredWorld, units, tile, flags)
     }
 
     /// `EEUnit::CanGather(other, x, y, visible, ignore_amount)` on `unit`.
@@ -415,15 +446,18 @@ pub mod game {
         super::area_tile(unit, land, range, false)
     }
 
-    fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
+    pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
         let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-        let source = crate::units::rec::with_unit(unit, coords).unwrap_or_default();
-        let (target, size) =
-            crate::units::rec::with_unit_and_class(if other == 0 { unit } else { other }, |_, u, class| {
-                (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32))
-            })
+        let source = crate::units::rec::unit_in(world, unit).map(coords).unwrap_or_default();
+        let (target, size) = crate::units::rec::unit_and_class_in(world, if other == 0 { unit } else { other })
+            .map(|(u, class)| (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32)))
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)
+    }
+
+    fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
+        (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld)
+            .inspect(|world| nearest_tile_in(world, (unit, other)))
     }
 
     /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.

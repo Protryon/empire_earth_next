@@ -8,7 +8,7 @@ use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
 
-use crate::units::rec::{unit_view, with_unit};
+use crate::units::rec::{self, unit_view};
 use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
@@ -95,10 +95,8 @@ impl UuHost for Game {
         crate::units::unit_calls::game::is_passable_by(obj, by)
     }
     fn is_foundation(&mut self, obj: u64) -> bool {
-        with_unit(obj, |u| {
-            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
-        })
-        .unwrap_or(false)
+        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| super::cu_fwd_view::is_foundation_in(w, obj))
     }
     fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
         class_read(class_obj, |c| {
@@ -135,9 +133,12 @@ impl UuHost for Game {
         tiles
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
-        let Some((cls, cx)) = crate::units::rec::with_unit_and_class(container, |w, u, class| {
-            (class.map_or(0, |c| c.as_handle()), w.units().handle_of_opt(u.unit.mComplexUnit))
-        }) else {
+        let Some((cls, cx)) = (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
+            .inspect(|w| {
+                let (u, class) = rec::unit_and_class_in(w, container)?;
+                Some((class.map_or(0, |c| c.as_handle()), w.units().handle_of_opt(u.unit.mComplexUnit)))
+            })
+        else {
             return 0;
         };
         crate::units::uc_rest::container_continent(&mut crate::units::uc_body::game::Game::default(), cls, cx, unit)

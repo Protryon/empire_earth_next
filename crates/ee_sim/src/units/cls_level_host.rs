@@ -10,8 +10,8 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 
-fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_unit(unit, f)
+fn with_owner<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).inspect(f)
 }
 
 impl LevelHost for ClsGame {
@@ -59,7 +59,9 @@ impl LevelHost for ClsGame {
         self.0.class_of_type(unit_type as i32).obj
     }
     fn unit_tile(&mut self, unit: u64) -> [i64; 2] {
-        read_unit(unit, |u| [u.rts.mTileX as i64, u.rts.mTileY as i64]).unwrap_or([0, 0])
+        with_owner(|w| {
+            crate::units::rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX as i64, u.rts.mTileY as i64])
+        })
     }
     fn unit_facing(&mut self, unit: u64) -> (u64, Self::Camera) {
         super::player_units::UnitQuery::Unit(unit)
@@ -70,7 +72,7 @@ impl LevelHost for ClsGame {
             .expect("runway placement requires an installed simulation")
     }
     fn unit_class(&mut self, unit: u64) -> u64 {
-        crate::units::rec::unit_class_handle(unit)
+        with_owner(|w| crate::units::rec::unit_class_handle_in(w, unit))
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
         let unit = crate::units::uck_dispatch::game::create_unit(
@@ -80,7 +82,7 @@ impl LevelHost for ClsGame {
             player as i32,
             foundation,
         );
-        crate::units::rec::complex_handle(unit as u64)
+        with_owner(|w| crate::units::rec::complex_handle_in(w, unit as u64))
     }
     fn link_part(&mut self, unit: u64, other: u64) {
         crate::units::cu_misc::link_part(&mut crate::units::cu_body::game::Game::default(), unit, other);
