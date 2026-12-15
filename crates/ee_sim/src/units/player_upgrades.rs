@@ -116,20 +116,6 @@ impl super::player_native::PlayerMutation for RecordLoadedClass {
     }
 }
 
-pub(super) struct MediaCount(pub usize);
-impl PlayerQuery for MediaCount {
-    type Output = Option<(String, i32)>;
-    fn read(self, w: &crate::World, player: u64) -> Self::Output {
-        let stats = *w.player_by_handle(player)?.objects.upgrades.get(self.0)?;
-        let upgrade = w.upgrade(stats)?;
-        let count = upgrade.fields.mMediaCount;
-        if count <= 0 {
-            return None;
-        }
-        Some((w.class(upgrade.class_id()?)?.name_str().to_owned(), count))
-    }
-}
-
 /// Returns the next slot with live media. Re-enter at the following index
 /// after a media callback since the callback can change the table.
 pub(super) struct LoadedMedia(pub usize);
