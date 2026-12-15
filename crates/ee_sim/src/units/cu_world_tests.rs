@@ -417,11 +417,14 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
 fn the_reload_range_is_read_once() {
     let mut world = crate::World::new();
     assert_eq!(world.reload_range, None);
+    world.shared.random.set_seed(37);
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(37);
     let mut h = Mock::default()
         .answer(Trace::ReloadRange, 0, 0, bits(0.5))
         .answer(Trace::ReloadRange, 0, 1, bits(1.5))
-        .answer(Trace::RandomBetween, 0, bits(0.5), bits(2.0))
-        .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
+        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 200)
+        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 201);
     for _ in 0..2 {
         Reload::prepare(
             crate::units::step::UnitStep::new(&mut world, U, false),
@@ -434,6 +437,8 @@ fn the_reload_range_is_read_once() {
     assert_eq!(h.count(Trace::ReloadRange), 2);
     assert_eq!(h.count(Trace::SetReloadTimer), 2);
     assert!(h.asked(Trace::SetReloadTimer, 0, 200));
+    assert!(h.asked(Trace::SetReloadTimer, 0, 201));
+    assert_eq!(world.shared.random.seed(), expected.seed());
 }
 
 #[test]

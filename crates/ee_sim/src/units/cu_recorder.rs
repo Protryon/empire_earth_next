@@ -675,16 +675,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn take_over_load(&mut self, unit: u64, other: u64) {
         self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
     }
-    fn random_between(&mut self, min: f32, max: f32) -> f32 {
-        f32::from_bits(self.record(
-            Trace::RandomBetween,
-            0,
-            0,
-            i64::from(min.to_bits()),
-            i64::from(max.to_bits()),
-            &mut [0.0; 4],
-        ) as u32)
-    }
     fn create_remains_unit(&mut self, unit: u64) {
         self.record(Trace::CreateRemainsUnit, unit, 0, 0, 0, &mut [0.0; 4]);
     }

@@ -270,11 +270,6 @@ pub(crate) fn can_buy_civilization() -> bool {
     super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
 }
 
-/// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
-pub(crate) fn group_formation_type(group: P) -> i32 {
-    ee_sim::units::group_obj::formation_type(group as u64)
-}
-
 // ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {

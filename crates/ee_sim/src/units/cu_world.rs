@@ -1024,6 +1024,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
 struct Reload {
+    random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
     limits: (f32, f32),
@@ -1046,11 +1047,12 @@ impl Reload {
             }
         };
         let limits = *step.world.reload_range.get_or_insert_with(range);
-        Some(Self { owner: step.key, time, limits })
+        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
     fn draw(self, h: &mut impl CuHost, unit: u64) {
-        let factor = h.random_between(self.limits.0, self.limits.1);
+        let (min, max) = self.limits;
+        let factor = self.random.generate() * (max - min) + min;
         let timer = h.float_to_long(unit, factor * self.time as f32);
         h.write_record(unit, Change::ReloadTimer { owner: self.owner, timer });
     }

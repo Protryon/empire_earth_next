@@ -1343,7 +1343,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let mut location;
     let mut ground;
     let mut index = goal_queue as u32;
-    let mut formation = md::group_formation_type(group);
+    let (mut formation, effects) = group_obj::marker_assets(group as u64);
     let mut best_time: u32 = 0;
     let mut markers: i32 = 0;
     let mut done = false;
@@ -1351,10 +1351,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
     }
-    let session = crate::sim_world::shared();
-    let attack_effect = session.graphic_effects.get(EFFECT_ATTACK as u32);
-    let move_effect = session.graphic_effects.get(EFFECT_MOVE as u32);
-    let target_effect = session.graphic_effects.get(EFFECT_TARGET as u32);
+    let attack_effect = effects.get(EFFECT_ATTACK as u32);
+    let move_effect = effects.get(EFFECT_MOVE as u32);
+    let target_effect = effects.get(EFFECT_TARGET as u32);
     let count = || group_len(group);
     let fraction = count() as f32 * 0.05f32;
     let mut rounded = ee_base::math::um::lrintf(fraction) as i32;

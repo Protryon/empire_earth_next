@@ -681,9 +681,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(unit, other);
     }
-    fn random_between(&mut self, min: f32, max: f32) -> f32 {
-        crate::units::uc_view::physics_generate() * (max - min) + min
-    }
     fn create_remains_unit(&mut self, unit: u64) {
         crate::units::uc_create::create_remains_unit(
             &mut crate::units::uc_body::game::Game::default(),

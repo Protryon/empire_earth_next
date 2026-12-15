@@ -38,7 +38,6 @@ pub trait GroupCapture {
     fn move_goal(&mut self, point: [f32; 3], yaw: f32) -> u64;
     fn move_together(&mut self, goal: u64, together: bool);
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]);
-    fn random(&mut self) -> i32;
 }
 pub trait ActiveGroups: GroupCapture {
     fn create_group(&mut self, player: u64) -> u64;
@@ -118,8 +117,11 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
         self.case += 1;
         let mut r = capture_record::Record::new(TAG);
         r.i32(case as i32);
-        self.groups.inspect(|world, _| record_group(&mut r, world, self.player, g, probes));
-        record_call(self.h, &mut r, g, units);
+        let random = self.groups.inspect(|world, _| {
+            record_group(&mut r, world, self.player, g, probes);
+            world.shared.random.clone()
+        });
+        record_call(self.h, &mut r, g, units, &random);
         r.commit();
     }
 }
@@ -365,7 +367,13 @@ fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g
 
 /// Finish the record with each unit's goals, command, formation place and group, then one draw.
 #[allow(clippy::unnecessary_cast)]
-fn record_call(h: &mut dyn GroupCapture, r: &mut capture_record::Record, g: u64, units: &[u64]) {
+fn record_call(
+    h: &mut dyn GroupCapture,
+    r: &mut capture_record::Record,
+    g: u64,
+    units: &[u64],
+    random: &ee_base::random::RandomStream,
+) {
     crate::world::RecordRead::scope(|t| {
         for &u in units {
             let Some(v) = view(t, u) else { continue };
@@ -390,7 +398,7 @@ fn record_call(h: &mut dyn GroupCapture, r: &mut capture_record::Record, g: u64,
             r.u32(u32::from(v.active_group_handle() != 0));
         }
     });
-    r.i32(h.random());
+    r.i32(random.generate_int(0, 0x3fff_ffff));
 }
 
 /// A goal queue's goals in order.

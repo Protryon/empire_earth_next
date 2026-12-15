@@ -1016,7 +1016,6 @@ mod recording {
         UnitStatsReset,
         UnitStatsLower,
         TakeOverLoad,
-        RandomBetween,
         CreateRemainsUnit,
         IgnoreTarget,
         TargetIgnored,
@@ -1425,7 +1424,6 @@ mod recording {
                 | Self::ModelSound2
                 | Self::NewLocationGoal
                 | Self::PartLoadButtons
-                | Self::RandomBetween
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
