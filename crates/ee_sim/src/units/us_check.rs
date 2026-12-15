@@ -11,12 +11,30 @@ pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 
 /// The base unit contributes zero, and the complex unit contributes the
 /// record portions of flags 1 and 2. Neither flag visits goals or effects.
-fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], u64) {
-    let flags = if u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2] {
+    if u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
         crate::units::cu_life::record_checksums(3, |q| q.get(world, u.as_handle()))
     } else {
         [0; 2]
-    };
+    }
+}
+
+/// The AI trace follows the link owned by each unit itself, independently
+/// of the tile-node field checked by the store diagnostic below.
+pub(crate) fn chain_hash(world: &crate::World) -> (u32, u32) {
+    let mut current = crate::units::placement::first_in(world.units()) as u64;
+    let (mut count, mut sum) = (0u32, 0u32);
+    while let Some(u) = world.units().get_by_handle(current) {
+        let [tile, physics] = checksum_parts(world, u);
+        sum = sum.wrapping_add(tile).wrapping_add(physics);
+        count = count.wrapping_add(1);
+        current = u.tile_node.map_or(0, |link| link.next as u64);
+    }
+    (count, sum)
+}
+
+fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], u64) {
+    let flags = checksum_parts(world, u);
     let next = crate::units::us_fill::tile_link(world.units(), u).map_or(0, |l| l.next as u64);
     (u.rts.mUnitID, flags, next)
 }

@@ -810,11 +810,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         cm().continent_id_at(x as i32, y as i32)
     }
     fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-        crate::units::uu_body::waiting_gatherer(
-            &mut crate::units::uu_body::game::host(),
-            crate::units::rec::unit_handle(gathered),
-        )
+        let gathered =
+            crate::units::rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mGatheredResource))
+                .unwrap_or(0);
+        crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), gathered)
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;

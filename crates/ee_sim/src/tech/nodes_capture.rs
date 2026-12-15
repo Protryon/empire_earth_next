@@ -146,11 +146,8 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<
             -1
         }
     };
-    let unit_id = if unit.is_none() {
-        -1
-    } else {
-        crate::units::unit_geom::with_unit(crate::units::rec::unit_handle(unit), |u| u.id()).unwrap_or(0) as i32
-    };
+    let unit_id =
+        unit.map_or(-1, |id| crate::units::rec::with_units(|units| units.get(id).map_or(0, |u| u.rts.mUnitID as i32)));
     let player = h.player_index();
     let mut r = Bytes::default();
     r.i32(id as i64).i32(unit_id as i64);

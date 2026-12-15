@@ -23,6 +23,7 @@ struct Loss {
     complex_category: u32,
     owner: u32,
     first: u32,
+    credited_player: u64,
 }
 
 const RESOURCE: u32 = 1;
@@ -48,8 +49,8 @@ trait Combatant {
     fn impact(&mut self, sparks: bool);
     fn store_points(&mut self, points: i32);
     fn update_timers(&mut self, points: i32);
-    fn loss(&self) -> Loss;
-    fn record_loss(&mut self, player: u32, series: i32);
+    fn loss(&self, attacker: u32) -> Loss;
+    fn record_loss(&mut self, handle: u64, series: i32);
     fn kill(&mut self);
     fn kind(&self) -> u32;
     fn explode(&mut self);
@@ -94,13 +95,13 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
             h.update_timers(points)
         }
     } else {
-        let loss = h.loss();
+        let loss = h.loss(hit.player);
         if matches!(loss.category, 0 | RESOURCE) {
             h.store_points(0)
         } else {
             if complex && loss.owner != loss.first && loss.owner != hit.player {
                 let buildings = matches!(loss.complex_category, 2 | 0x13 | GATE | 0x18);
-                h.record_loss(hit.player, if buildings { 2 } else { 3 });
+                h.record_loss(loss.credited_player, if buildings { 2 } else { 3 });
             }
             h.kill();
             h.store_points(points);
@@ -351,10 +352,12 @@ pub mod game {
                 UnitEdit::ClearFlightTime.apply(self.0)
             }
         }
-        fn loss(&self) -> Loss {
+        fn loss(&self, attacker: u32) -> Loss {
             rec::with_unit_and_class(self.0, |w, u, c| {
                 let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
+                let credited_player = u8::try_from(attacker).ok().and_then(crate::ids::PlayerId::new);
                 Loss {
+                    credited_player: rec::player_handle_in(w, credited_player),
                     category: c.map_or(0, |c| c.fields.mCategory),
                     complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map_or(0, |c| c.fields.mCategory),
                     owner: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
@@ -363,9 +366,7 @@ pub mod game {
             })
             .unwrap_or_default()
         }
-        fn record_loss(&mut self, player: u32, series: i32) {
-            let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
-            let handle = crate::world::game_hooks::with_world(|w| w.player_handle(pid));
+        fn record_loss(&mut self, handle: u64, series: i32) {
             if handle != 0 {
                 crate::units::player_stats::series(handle, series).raise(1);
             }
