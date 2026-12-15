@@ -100,6 +100,19 @@ pub struct CollisionStore {
     inner: std::sync::Arc<std::sync::RwLock<CollisionInner>>,
 }
 
+/// A frame can refer to the registry that issued its model IDs without keeping
+/// the geometry alive after the world and model cache have released it.
+#[derive(Default)]
+pub struct WeakCollisionStore {
+    inner: std::sync::Weak<std::sync::RwLock<CollisionInner>>,
+}
+
+impl WeakCollisionStore {
+    pub fn upgrade(&self) -> Option<CollisionStore> {
+        self.inner.upgrade().map(|inner| CollisionStore { inner })
+    }
+}
+
 impl Clone for CollisionStore {
     fn clone(&self) -> Self {
         let g = self.inner.read().unwrap_or_else(|e| e.into_inner());
@@ -110,6 +123,10 @@ impl Clone for CollisionStore {
 impl CollisionStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn downgrade(&self) -> WeakCollisionStore {
+        WeakCollisionStore { inner: std::sync::Arc::downgrade(&self.inner) }
     }
 
     /// Collision IDs are local to a registry, even when their index and generation match.
@@ -556,6 +573,20 @@ mod tests {
             &mut dist,
             true,
         ));
+    }
+
+    #[test]
+    fn frame_observes_live_collision_updates_without_retaining_the_registry() {
+        let store = CollisionStore::new();
+        let frame = store.downgrade();
+        let id = store.insert(unit_cube_model(false, vec![]));
+        assert!(frame.upgrade().unwrap().contains(id));
+        store.remove(id).unwrap();
+        assert!(!frame.upgrade().unwrap().contains(id));
+        let replacement = CollisionStore::new();
+        assert_eq!(replacement.insert(unit_cube_model(false, vec![])), id);
+        drop(store);
+        assert!(frame.upgrade().is_none());
     }
 
     #[test]

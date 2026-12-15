@@ -299,7 +299,7 @@ pub(crate) fn class_technology(i: i64) -> i64 {
 
 /// `gWorld.GetPlayer(i)` (0: none).
 pub fn world_player(i: i64) -> P {
-    crate::gamecpp::records::PlayerRoster::capture().at(i)
+    crate::gamecpp::records::PublishedWorld::capture().at(i)
 }
 
 /// A player's `mPlayerID`.

@@ -564,7 +564,7 @@ impl Relocation for LiveUnit {
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = if host_fwd::physics() != 0 { cu_view::game_time() as u32 } else { 0 };
+            let time = if host_fwd::physics() != 0 { crate::units::goals::game_time_now() } else { 0 };
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
@@ -619,10 +619,7 @@ impl Relocation for LiveUnit {
         same_region
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
-        match Simple.records(|world| write_position(world, self.0, to)) {
-            TileChange::Finished(on_tile) => on_tile,
-            TileChange::CheckHidden => self.refresh_hidden_tile(to),
-        }
+        Simple.records(|world| write_position(world, self.0, to))
     }
     fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool) {
         use crate::units::{rec, uck_dispatch::game};
@@ -651,11 +648,6 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
-    pub(super) fn refresh_hidden_tile(&mut self, to: (i64, i64)) -> Option<bool> {
-        crate::units::hidden::ee_units_update_hidden(self.0);
-        Simple.records(|world| link_destination(world, self.0, to))
-    }
-
     pub(super) fn selected(&self) -> bool {
         crate::units::cu_records::Query::Selected.live(self.0) != 0
     }

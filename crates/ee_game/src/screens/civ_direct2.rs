@@ -18,7 +18,7 @@ use crate::screens::game_cpp::{
 };
 
 fn player_handle(index: i64) -> u64 {
-    crate::gamecpp::records::PlayerRoster::capture().at(index) as u64
+    crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
 }
 
 /// Each upgrade and its class tables belong to the same world. Resolve

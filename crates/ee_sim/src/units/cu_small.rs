@@ -4,6 +4,7 @@
 //! `IsOnTileBorderingTarget`) and PayInsurance's chat line.
 //! Each CBXR record immediately follows the world call it records.
 
+use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Field, Link, Query};
@@ -25,62 +26,99 @@ pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     destroy_complex(h, id, unit);
 }
 
-fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: u64) {
+/// Changing the placed model can destroy a collision entry. Do this outside
+/// the unit arena, and install the result only after revalidating the unit.
+pub(super) struct ModelPlacement {
+    model: Option<ModelHandle>,
+    collision: CollisionModelId,
+}
+
+impl ModelPlacement {
+    #[cfg(test)]
+    pub(super) fn cleared() -> Self {
+        Self { model: None, collision: CollisionModelId::NULL }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn replace(mut model: Option<ModelHandle>, next: Option<ModelHandle>) -> Self {
+        let collision = crate::world::game_hooks::shared().models.set_placed_model(&mut model, next);
+        Self { model, collision }
+    }
+
+    pub(super) fn install(self, unit: &mut crate::world::Unit) {
+        unit.physical_model.model = self.model;
+        unit.physical_model.collision_model = self.collision;
+        unit.physical_model.built_volumes = None;
+    }
+}
+
+fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, id: crate::ids::UnitId, unit: u64) {
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
     crate::units::unit_calls::game::free_node(unit);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
-    loop {
-        match rec::with_units_mut(|units| detach_before_model(units, id, &mut effects)) {
+    let mut placement = None;
+    let queues = loop {
+        match rec::with_units_mut(|units| detach(units, id, &mut effects, placement.take())) {
             None => return,
-            Some(BeforeModel::Ready) => break,
-            Some(BeforeModel::Effects(items)) => {
+            Some(Detached::Effects(items)) => {
                 #[cfg(not(test))]
                 crate::tech::area_records::release_effects(items);
                 #[cfg(test)]
                 assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
             }
+            Some(Detached::Model(model)) => {
+                #[cfg(not(test))]
+                let empty = ModelPlacement::replace(model, None);
+                #[cfg(test)]
+                let empty = {
+                    let _ = model;
+                    _h.clear_model(unit);
+                    ModelPlacement::cleared()
+                };
+                placement = Some(empty);
+            }
+            Some(Detached::Queues(queues)) => break queues,
         }
-    }
-    h.clear_model(unit);
+    };
     // Goal destruction can dereference other units. Keep this unit registered
     // until every queue has finished, without retaining the arena borrow.
-    let Some(queues) = rec::with_units_mut(|units| {
-        let u = units.get_mut(id)?;
-        u.clear_contacts();
-        Some(u.drain_owned_goal_queues())
-    }) else {
-        return;
-    };
     for mut queue in queues {
         queue.clear_owned(&mut crate::units::goals::Goals);
     }
     crate::units::eu_more::retire_unit(id);
 }
 
-enum BeforeModel {
+enum Detached {
     Effects(Vec<crate::ids::AreaEffectHandle>),
-    Ready,
+    Model(Option<ModelHandle>),
+    Queues(std::vec::IntoIter<Box<crate::units::goals::EeUnitsGoalQueue>>),
 }
 
 /// Empty lists require no callback. Otherwise yield the whole list, leaving
 /// later lists and arrays intact until its last destructor has run.
-fn detach_before_model(
+fn detach(
     units: &mut crate::world::unit::Units,
     id: crate::ids::UnitId,
     effects: &mut impl Iterator<Item = UnitEffectList>,
-) -> Option<BeforeModel> {
+    placement: Option<ModelPlacement>,
+) -> Option<Detached> {
     let u = units.get_mut(id)?;
+    if let Some(placement) = placement {
+        placement.install(u);
+        u.clear_contacts();
+        return Some(Detached::Queues(u.drain_owned_goal_queues().into_iter()));
+    }
     for kind in effects {
         let items = std::mem::take(&mut kind.get_mut(&mut u.complex).items);
         if !items.is_empty() {
-            return Some(BeforeModel::Effects(items));
+            return Some(Detached::Effects(items));
         }
     }
     crate::world::unit_arrays::free(&mut u.complex);
     u.waypoints = None;
-    Some(BeforeModel::Ready)
+    Some(Detached::Model(u.physical_model.model))
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -309,7 +347,7 @@ mod tests {
         last_dereference(&mut r, unit);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
         assert!(rec::unit_id(unit).is_none());
-        assert!(!rec::with_units(|units| units.contains(id)));
+        assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
     }
 
     #[test]
@@ -325,21 +363,34 @@ mod tests {
         cx.mAreaEffects.items = vec![b];
         cx.mBuildQueue.push(Default::default());
         let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
-        assert!(
-            matches!(detach_before_model(units,id,&mut effects),Some(BeforeModel::Effects(items)) if items==[a,b,a])
-        );
+        assert!(matches!(detach(units,id,&mut effects,None),Some(Detached::Effects(items)) if items==[a,b,a]));
         // A release callback may still observe or change generated effects.
         let cx = &mut units.get_mut(id).unwrap().complex;
         assert_eq!(cx.mBuildQueue.len(), 1);
         cx.mAreaEffects.items.push(a);
-        assert!(matches!(detach_before_model(units,id,&mut effects),Some(BeforeModel::Effects(items)) if items==[b,a]));
+        assert!(matches!(detach(units,id,&mut effects,None),Some(Detached::Effects(items)) if items==[b,a]));
         assert_eq!(units.get(id).unwrap().complex.mBuildQueue.len(), 1);
-        assert!(matches!(detach_before_model(units, id, &mut effects), Some(BeforeModel::Ready)));
+        let old = ModelHandle::from_raw(1 << 32 | 4);
+        let u = units.get_mut(id).unwrap();
+        u.physical_model.model = old;
+        u.add_contact_head(7);
+        u.push_owned_goal_queue(Box::default());
+        assert!(matches!(detach(units, id, &mut effects, None), Some(Detached::Model(m)) if m == old));
+        assert_eq!(units.get(id).unwrap().contacts(), &[7]);
+        let cleared = || Some(ModelPlacement::cleared());
+        assert!(matches!(detach(units, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
+        let u = units.get(id).unwrap();
+        assert!(u.contacts().is_empty());
+        assert!(u.goal_queues().is_empty());
+        assert!(u.physical_model.model.is_none());
         assert!(units.get(id).unwrap().complex.mBuildQueue.is_empty());
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(crate::world::Unit::new(true)), false);
         units.get_mut(next).unwrap().complex.mBuildQueue.push(Default::default());
-        assert!(detach_before_model(units, id, &mut effects).is_none());
+        units.get_mut(next).unwrap().physical_model.model = old;
+        assert!(detach(units, id, &mut effects, None).is_none());
+        assert!(detach(units, id, &mut effects, cleared()).is_none());
+        assert_eq!(units.get(next).unwrap().physical_model.model, old);
         assert_eq!(units.get(next).unwrap().complex.mBuildQueue.len(), 1);
     }
 

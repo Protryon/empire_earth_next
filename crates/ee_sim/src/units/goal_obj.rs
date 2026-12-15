@@ -219,11 +219,6 @@ const ACTION_IDLE: u32 = 5000;
 
 pub(crate) use crate::units::rec::with_read as with_world_read;
 
-/// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
-pub(crate) fn game_time() -> u32 {
-    with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
-}
-
 /// Allocates a new goal in `w` stamped with `time`.
 pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
     w.goals_mut().alloc(kind, arg, time).to_raw()
@@ -449,12 +444,20 @@ fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
 #[cfg(not(test))]
 pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
     let (kind, id, call) = prepare_call(goal, GoalAction::Location);
-    let mut io = EeUnitsGoalIo::default();
-    if let Some(op) = registered() {
-        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-        call.run((0, 0), &mut io, &host);
+    (kind, id, call.location())
+}
+
+#[cfg(not(test))]
+impl GoalCall {
+    pub(super) fn location(self) -> [f32; 3] {
+        debug_assert!(self.action == GoalAction::Location);
+        let mut io = EeUnitsGoalIo::default();
+        if let Some(op) = registered() {
+            let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+            self.run((0, 0), &mut io, &host);
+        }
+        [io.f[0], io.f[1], io.f[2]]
     }
-    (kind, id, [io.f[0], io.f[1], io.f[2]])
 }
 
 fn dispatch_goal(

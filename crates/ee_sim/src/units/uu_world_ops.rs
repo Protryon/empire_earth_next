@@ -35,6 +35,7 @@ pub trait Records {
     fn complex_hp(&mut self, unit: u64) -> f32;
     fn complex_max_hp(&mut self, unit: u64) -> f32;
     fn hit_points(&mut self, unit: u64) -> i32;
+    fn position(&mut self, unit: u64) -> [f32; 3];
     fn has_complex(&mut self, unit: u64) -> bool;
     fn is_ambient(&mut self, unit: u64) -> bool;
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2];
@@ -69,7 +70,6 @@ pub trait UuOps {
     fn path_area(&mut self, x: i32, y: i32) -> u64;
     fn path_area_id(&mut self, area: u64) -> u16;
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
-    fn position(&mut self, unit: u64) -> [f32; 3];
     fn box_top(&mut self, unit: u64) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, a: i32, b: i32, c: i32);
@@ -209,16 +209,19 @@ pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
 
 /// Transform a dead unit's model top when available, otherwise return its position.
 pub fn drop_point<H: UuOps + ?Sized>(h: &mut H, target: u64) -> [f32; 3] {
-    if h.read(|r| r.hit_points(target) <= 0 && r.has_complex(target)) {
-        if let Some(mut top) = h.top_point(target) {
-            return h.read(|r| {
-                top[0] *= r.scale(target);
-                top[1] *= r.scale(target);
-                r.apply(target, top)
-            });
-        }
+    if let Some(position) = h.read(|r| (r.hit_points(target) > 0 || !r.has_complex(target)).then(|| r.position(target)))
+    {
+        return position;
     }
-    h.position(target)
+    // Model projection may change the unit. Resolve the transform or the
+    // fallback position only after the graphic query has returned.
+    let top = h.top_point(target);
+    h.read(|r| {
+        let Some(mut top) = top else { return r.position(target) };
+        top[0] *= r.scale(target);
+        top[1] *= r.scale(target);
+        r.apply(target, top)
+    })
 }
 
 pub fn path_area_id<H: UuOps + ?Sized>(h: &mut H, x: i32, y: i32) -> u16 {

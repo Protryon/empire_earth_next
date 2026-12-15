@@ -1,19 +1,10 @@
-//! `EEPlayer` as a Rust allocation (player/tech round 12): a player is a `PlayerHead` (a computer player a
-//! `ComputerPlayerHead`) Rust allocates zeroed, its records made as the C++ constructors made them (the strings, the
-//! civilization, the statistics, the event list), then the original constructor's body (`RTSPlayer::Reset`, the name
-//! and id, `ee_units_player_body` construct). There is no C++ constructor or destructor: [`delete`] runs the
-//! destructor's body and the members' in reverse, then frees the memory. Was EEPlayer.cpp's `NewHuman`,
-//! `NewComputer`, `Delete` and the constructors of `EEPlayer`, `EECivilization`, `EEPlayerStatistics` and
-//! `EEPPlayerEventList`.
+//! Game-side player resources. Build the strings, civilization and alerts before
+//! handing the player to the simulation. Recover the allocation on deletion
+//! before shutting down the alerts and freeing the civilization.
 
 use super::P;
 
-/// The kind a new player is made as (`EEPlayer::NewHuman` / `NewComputer`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NewKind {
-    Human,
-    Computer,
-}
+pub use ee_sim::units::player_body::NewKind;
 
 #[cfg(not(test))]
 mod game {
@@ -21,7 +12,6 @@ mod game {
     use ee_sim::units::player::{with_player, with_player_mut};
     use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     use ee_sim::world::player::Player;
-    use std::ffi::c_void;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
     pub fn new(kind: NewKind, name: P, id: u32) -> P {
@@ -42,25 +32,12 @@ mod game {
             player.rts.mPlayerID = id;
             player.rts.mSaveVisMap = id != 0;
         }
-        let pv = std::ptr::from_mut(&mut *player).cast::<c_void>();
-        let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
-        ee_sim::units::player::ee_units_player_set_host(&crate::gamecpp::player_hosts::Services);
-        ee_sim::units::player_body::construct(
-            &mut ee_sim::units::group_host::GameGroups,
-            p as u64,
-            name != 0,
-            if name != 0 { id } else { 0 },
-        );
-        match kind {
-            NewKind::Human => with_player_mut(p as u64, |pl| {
-                pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-                pl.names.mHumanName.assign_str("");
-                pl.objects.mHumanPlayer = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(pv.cast());
-            })
-            .expect("registered player"),
-            NewKind::Computer => ee_sim::cp::player_game::ee_cp_pl_construct(p as u64),
-        }
-        p
+        ee_sim::units::player_body::game::construct(
+            player,
+            kind,
+            (name != 0).then_some(id),
+            &crate::gamecpp::player_hosts::Services,
+        ) as P
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
@@ -77,10 +54,7 @@ mod game {
             ee_sim::cp::player_game::ee_cp_pl_destroy(pu);
         }
         with_player_mut(pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain).expect("registered player");
-        ee_sim::units::player_body::destroy(&mut ee_sim::units::group_host::GameGroups, p as u64);
-        // Detach the allocation before releasing its owned resources. Audio
-        // cleanup may re-enter the game and must not hold a World borrow.
-        let Some(mut pl) = crate::sim_world::with_world_mut(|w| ee_sim::units::us_fill::detach_player(w, p)) else {
+        let Some(mut pl) = ee_sim::units::player_body::game::destroy(pu) else {
             return;
         };
         pl.events.shutdown();

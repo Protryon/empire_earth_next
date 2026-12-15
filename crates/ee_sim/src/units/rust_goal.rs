@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rec::write_complex;
 use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
@@ -693,13 +694,6 @@ fn same_player(unit: u64, other: u64) -> bool {
         let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
         u.player_in(world).map(|p| p.handle()) == other.player_in(world).map(|p| p.handle())
     })
-}
-
-/// A store on the complex unit `unit`'s record, where the adapter called the C++ host's setter before (the units
-/// behaviour lane, round 1: `SET_PHYSICS_ACTION`, `SPEND_POWER`, `BUILDERS_ADD`, `SET_PRODUCTION_TIME`,
-/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`).
-fn write_complex(unit: u64, f: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    crate::units::rec::with_unit_mut(unit, |u| f(&mut u.complex));
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)

@@ -283,7 +283,7 @@ mod live {
                 },
                 |queue, delay| {
                     let cx = complex_unit(unit);
-                    let now = goal_obj::game_time();
+                    let now = crate::units::goals::game_time_now();
                     goals::with_queue(cx, queue, |q| q.add_time(delay, now));
                 },
             );

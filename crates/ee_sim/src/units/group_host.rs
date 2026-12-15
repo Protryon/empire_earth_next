@@ -118,6 +118,16 @@ impl go::GroupRecords for crate::World {
         .then_some(handle)
     }
 
+    fn keeps(&self, test: u32, unit: u64) -> bool {
+        use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
+        let id = UnitView::from_world_handle(self, unit).map_or(0, |u| u.id());
+        let record = self.unit_record(id);
+        match test {
+            0 => keeps_non_citizen(record.as_ref()),
+            1 => keeps_ground_attacker(record.as_ref()),
+            _ => keeps_citizen(record.as_ref()),
+        }
+    }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
     }
@@ -316,17 +326,6 @@ impl GroupHost for GameGroups {
                 g.kind == GOAL_LOCATION
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
-        })
-    }
-    fn keeps(&mut self, test: u32, id: u32) -> bool {
-        use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
-        crate::units::store::with_store(|store| {
-            let unit = store.get(id);
-            match test {
-                0 => keeps_non_citizen(unit),
-                1 => keeps_ground_attacker(unit),
-                _ => keeps_citizen(unit),
-            }
         })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {

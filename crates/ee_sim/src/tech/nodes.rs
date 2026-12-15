@@ -198,7 +198,6 @@ pub trait TechGame: Sync {
     fn count_epoch(&self, tree: TechTreeId);
     fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32);
     fn unload_unit_media(&self, tree: TechTreeId, class: i32);
-    fn enable_events(&self, enabled: bool);
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
@@ -233,7 +232,8 @@ pub trait TechHost {
     fn walk_step(&mut self, id: i32, action: i32);
     fn walk(&mut self, kind: i32, with_tree: bool, node: Option<TechNodeId>, a: i32, b: i32, result: i32);
     fn capture_epochs(&mut self, change: EpochChange);
-    fn begin_epoch_steps(&mut self);
+    /// Suppress event execution only for the duration of this epoch walk.
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32));
     fn epoch_step(&mut self, step: i32, epoch: i32);
     fn capture_research(&mut self, epoch: i32, local: bool);
     fn effect_count(&mut self, n: TechNodeId) -> i32;
@@ -245,7 +245,6 @@ pub trait TechHost {
     fn count_epoch(&mut self);
     fn set_epoch_stat(&mut self, epoch: i32);
     fn unload_unit_media(&mut self, class: i32);
-    fn enable_events(&mut self, enabled: bool);
     fn is_local(&mut self) -> bool;
     fn show_epoch_name(&mut self, id: i32);
     fn verify_failed(&mut self, line: i32);
@@ -756,25 +755,29 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Op
 /// nodes, the epoch's name for the local player.
 pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32) {
     h.capture_epochs(EpochChange::ResearchTo(epoch));
-    h.enable_events(false);
-    h.begin_epoch_steps();
-    let local = epoch_in_range(h, epoch) && h.is_local();
-    let slots = h.epochs();
-    for step in tree::research_to_epoch_steps(epoch, slots, local) {
-        let e = h.epoch(step.epoch);
-        h.epoch_step(step.step as i32, step.epoch);
-        match step.step {
-            tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
-            tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
-            tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
-            tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
-            tree::EeTechEpochStepKind::ShowName => {
-                h.show_epoch_name(id_of(e));
+    h.with_epoch_steps(|h, slots| {
+        let (local, slots) = if epoch >= 0 && epoch < slots {
+            // The local-player query calls out to the game. Refresh the epoch
+            // count afterward, as the original walk did.
+            (h.is_local(), h.epochs())
+        } else {
+            (false, slots)
+        };
+        for step in tree::research_to_epoch_steps(epoch, slots, local) {
+            let e = h.epoch(step.epoch);
+            h.epoch_step(step.step as i32, step.epoch);
+            match step.step {
+                tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
+                tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
+                tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
+                tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
+                tree::EeTechEpochStepKind::ShowName => {
+                    h.show_epoch_name(id_of(e));
+                }
             }
         }
-    }
-    h.capture_research(epoch, local);
-    h.enable_events(true);
+        h.capture_research(epoch, local);
+    });
 }
 
 /// `EETechTree::SetEpoch`: forward only, statistics series 0xc, research up to it.
@@ -1573,8 +1576,11 @@ impl TechHost for WalkHost<'_> {
     fn capture_epochs(&mut self, change: EpochChange) {
         cap::epochs_record(self, self.t, change)
     }
-    fn begin_epoch_steps(&mut self) {
-        self.epoch_steps.clear()
+    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+        let (_suppression, slots) =
+            store::with(|store| (store.events.suppress(), store.tree_fields(self.t.0).epochs().len() as i32));
+        self.epoch_steps.clear();
+        run(self, slots);
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         if crate::app::capture::ee_app_capture_active() {
@@ -1611,9 +1617,6 @@ impl TechHost for WalkHost<'_> {
     }
     fn unload_unit_media(&mut self, class: i32) {
         self.game.unload_unit_media(self.t.0, class)
-    }
-    fn enable_events(&mut self, enabled: bool) {
-        self.game.enable_events(enabled)
     }
     fn is_local(&mut self) -> bool {
         self.game.is_local(self.t.0)

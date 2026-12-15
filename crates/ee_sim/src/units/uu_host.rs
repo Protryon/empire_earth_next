@@ -26,10 +26,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 
 /// `f` of the world map's unit regions (None before there are any).
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    read(|t| {
-        let map = WorldView::global(t)?.map()?;
-        map.unit_regions_ref().map(f)
-    })
+    crate::units::rec::with_published_map(|map| map.unit_regions_ref().map(f)).flatten()
 }
 
 /// `f` of a read token (the utilities' callers hold the world).

@@ -59,7 +59,7 @@ pub(super) struct ScreenWorld<'t> {
 }
 
 impl<'t> ScreenWorld<'t> {
-    fn new(token: &'t WorldRead) -> Self {
+    pub(super) fn new(token: &'t WorldRead) -> Self {
         Self { token, live: ee_sim::world::WorldView::global(token) }
     }
 
@@ -220,28 +220,35 @@ pub(crate) fn unit_id(handle: i64) -> i64 {
 }
 
 /// The main panel group's host (`ee_screenscpp_main_group`): its world reads.
-pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
-    let t = token();
-    let complex = || unit(&t, a).and_then(|u| u.complex_unit());
+pub(crate) fn main_group(t: &WorldRead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+    let complex = || unit(t, a).and_then(|u| u.complex_unit());
     Some(match op {
-        EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(&t).in_cinematic() as i64,
-        EE_SCREENS_MGR_OP_SELECTED_COUNT => group(&t).map_or(0, |g| g.len() as i64),
-        EE_SCREENS_MGR_OP_SELECTED_UNIT => group(&t).map_or(0, |g| g.unit_handle(a as usize) as i64),
-        EE_SCREENS_MGR_OP_VIEWED_UNIT => current(&t).map_or(0, |p| p.selected_viewed_unit_handle() as i64),
-        EE_SCREENS_MGR_OP_UNIT_HP => unit(&t, a).map_or(0, |u| u.hit_points()),
-        EE_SCREENS_MGR_OP_UNIT_ID => unit(&t, a).map_or(0, |u| u.id() as i64),
+        EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
+        EE_SCREENS_MGR_OP_SELECTED_COUNT => group(t).map_or(0, |g| g.len() as i64),
+        EE_SCREENS_MGR_OP_SELECTED_UNIT => group(t).map_or(0, |g| g.unit_handle(a as usize) as i64),
+        EE_SCREENS_MGR_OP_VIEWED_UNIT => current(t).map_or(0, |p| p.selected_viewed_unit_handle() as i64),
+        EE_SCREENS_MGR_OP_UNIT_HP => unit(t, a).map_or(0, |u| u.hit_points()),
+        EE_SCREENS_MGR_OP_UNIT_ID => unit(t, a).map_or(0, |u| u.id() as i64),
         EE_SCREENS_MGR_OP_UNIT_KIND => {
-            let u = unit(&t, a)?;
-            (u.complex_unit_handle() != 0) as i64
-                | (is_local(&t, &u) as i64) << 1
-                | ((category(&u) == CATEGORY_LAND_CITIZEN) as i64) << 2
-                | ((unit_type(&u) == TYPE_MARKET_CP) as i64) << 3
+            let local = current_handle(t);
+            crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(a as usize), |world, u| {
+                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                let citizen = class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN);
+                let market = class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP);
+                Some(
+                    (world.units().handle_of_opt(u.unit.mComplexUnit) != 0) as i64
+                        | ((owner == local) as i64) << 1
+                        | (citizen as i64) << 2
+                        | (market as i64) << 3,
+                )
+            })?
         }
         EE_SCREENS_MGR_OP_UNIT_L294 => {
-            unit(&t, a).and_then(|u| u.class()).map_or(0, |cl| cl.unit_class().fields.mL294 as i64)
+            unit(t, a).and_then(|u| u.class()).map_or(0, |cl| cl.unit_class().fields.mL294 as i64)
         }
         EE_SCREENS_MGR_OP_AIRPORT => complex().is_some_and(|u| unit_type(&u) == TYPE_AIRPORT) as i64,
-        EE_SCREENS_MGR_OP_COMPLEX_LOCAL => complex().is_some_and(|u| is_local(&t, &u)) as i64,
+        EE_SCREENS_MGR_OP_COMPLEX_LOCAL => complex().is_some_and(|u| is_local(t, &u)) as i64,
         EE_SCREENS_MGR_OP_COMMAND => complex()
             .and_then(|u| u.class())
             .map_or(0, |cl| cl.unit_class().fields.mCommands.get(b as usize).map_or(0, |&k| k as i64)),
@@ -249,7 +256,7 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
             .and_then(|u| u.player())
             .and_then(|p| p.tech_tree())
             .is_some_and(|tree| tree.current_epoch() < EPOCH_ATOMIC_WW2) as i64,
-        EE_SCREENS_MGR_OP_ON_MAP_LOCAL => unit(&t, a).is_some_and(|u| u.has_tile_node() && is_local(&t, &u)) as i64,
+        EE_SCREENS_MGR_OP_ON_MAP_LOCAL => unit(t, a).is_some_and(|u| u.has_tile_node() && is_local(t, &u)) as i64,
         EE_SCREENS_MGR_OP_WORKER => complex().is_some_and(|u| {
             let k = category(&u);
             k == CATEGORY_LAND_CITIZEN || k == CATEGORY_NAVAL_CITIZEN

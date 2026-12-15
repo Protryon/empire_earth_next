@@ -4,8 +4,10 @@
 
 use super::{carries, UnitEdit, UnitId};
 use crate::units::player_lists::PlayerList;
+use crate::units::world_save::{self, EeUnitsWorldGhost, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
 use crate::World;
+use std::ops::ControlFlow;
 
 fn saved_unit(world: &World, saved: u32) -> Option<UnitId> {
     world.units().id_of_handle(uu_cases::world_unit_in(world, saved))
@@ -135,26 +137,20 @@ impl RecordUpdate for Held {
     }
 }
 
-pub(super) struct OwnerAndMine;
-
-impl RecordUpdate for OwnerAndMine {
-    type Output = bool;
-    fn apply(self, world: &mut World, target: u64) -> bool {
-        let Some(unit) = world.units().get_by_handle(target) else { return false };
-        let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
-        let expected = owner != 0 && owner != u32::MAX;
-        let owner = if expected { complex(world, owner) } else { None };
-        let mine = if mine == u32::MAX || unit.unit.mUnitClass.is_none() { None } else { ee_unit(world, mine) };
-        let units = world.units_mut();
-        let c = &mut units.get_by_handle_mut(target).unwrap().complex;
-        (c.mOwner, c.mMine) = (owner, mine);
-        for id in [owner, mine].into_iter().flatten() {
-            units.add_holder(id);
-        }
-        expected && owner.is_none()
+fn owner_and_mine(world: &mut World, target: u64) -> bool {
+    let Some(unit) = world.units().get_by_handle(target) else { return false };
+    let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
+    let expected = owner != 0 && owner != u32::MAX;
+    let owner = if expected { complex(world, owner) } else { None };
+    let mine = if mine == u32::MAX || unit.unit.mUnitClass.is_none() { None } else { ee_unit(world, mine) };
+    let units = world.units_mut();
+    let c = &mut units.get_by_handle_mut(target).unwrap().complex;
+    (c.mOwner, c.mMine) = (owner, mine);
+    for id in [owner, mine].into_iter().flatten() {
+        units.add_holder(id);
     }
+    expected && owner.is_none()
 }
-
 fn ee_unit(world: &World, saved: u32) -> Option<UnitId> {
     let id = saved_unit(world, saved)?;
     let kind = world.units().get(id)?.rts.mObjectKind.mValue;
@@ -186,28 +182,53 @@ impl RecordUpdate for Resource {
     }
 }
 
-pub(super) enum Attacker {
-    Saved,
-    Ghost(u64),
+fn bind_attacker(world: &mut World, target: u64, peer: Option<UnitId>) {
+    let units = world.units_mut();
+    let Some(unit) = units.get_by_handle_mut(target) else { return };
+    unit.complex.mLastAttacker = peer;
+    if let Some(peer) = peer {
+        units.add_holder(peer);
+    }
 }
 
-impl RecordUpdate for Attacker {
-    /// A missing saved ID can trigger ghost creation after releasing the world.
-    type Output = Option<u32>;
+/// Resolve all three links in order. Yield only if a constructor must reenter.
+/// In that case the constructor must see the unresolved attacker cleared.
+pub(super) struct References {
+    pub allow_ghosts: bool,
+}
+
+impl RecordUpdate for References {
+    type Output = ControlFlow<GhostInit, bool>;
     fn apply(self, world: &mut World, target: u64) -> Self::Output {
-        let saved = world.units().get_by_handle(target)?.pending_load_refs().map_or(0, |p| p.last_attacker);
-        let peer = match self {
-            Self::Saved => complex(world, saved),
-            Self::Ghost(handle) => world.units().id_of_handle(handle),
-        };
-        let units = world.units_mut();
-        units.get_by_handle_mut(target)?.complex.mLastAttacker = peer;
-        if let Some(peer) = peer {
-            units.add_holder(peer);
-            None
-        } else {
-            Some(saved)
+        let Some(unit) = world.units().get_by_handle(target) else { return ControlFlow::Continue(false) };
+        let saved = unit.pending_load_refs().map_or(0, |p| p.last_attacker);
+        let peer = complex(world, saved);
+        bind_attacker(world, target, peer);
+        if peer.is_none() && self.allow_ghosts {
+            match world_save::request_ghost(world, saved) {
+                GhostRequest::Ready(ghost) => {
+                    let peer = world.units().id_of_handle(ghost.complex);
+                    bind_attacker(world, target, peer);
+                }
+                GhostRequest::Create(init) => return ControlFlow::Break(init),
+            }
         }
+        ControlFlow::Continue(owner_and_mine(world, target))
+    }
+}
+
+pub(super) struct CreatedAttacker {
+    pub unit: u64,
+    pub record: EeUnitsWorldGhost,
+}
+
+impl RecordUpdate for CreatedAttacker {
+    type Output = bool;
+    fn apply(self, world: &mut World, target: u64) -> bool {
+        let ghost = self.record.apply(world, self.unit);
+        let peer = world.units().id_of_handle(ghost.complex);
+        bind_attacker(world, target, peer);
+        owner_and_mine(world, target)
     }
 }
 
@@ -266,20 +287,33 @@ mod tests {
     }
 
     #[test]
+    fn missing_attacker_clears_old_link_before_reporting_missing_owner() {
+        let mut world = World::new();
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(id).unwrap();
+        unit.complex.mLastAttacker = Some(id);
+        unit.pending_load_refs_mut().last_attacker = 81;
+        unit.pending_load_refs_mut().owner = 82;
+        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, target), ControlFlow::Continue(true)));
+        assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, None);
+    }
+
+    #[test]
     fn ghost_attacker_acquires_one_reference_and_late_repairs_ignore_stale_targets() {
         let mut world = World::new();
         let (attacker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let count = world.units().holders(attacker).unwrap();
-        assert_eq!(Attacker::Ghost(handle).apply(&mut world, target), None);
+        world.units_mut().get_mut(attacker).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
+        assert!(!CreatedAttacker { unit: handle, record }.apply(&mut world, target));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, Some(attacker));
-        assert_eq!(Attacker::Ghost(handle).apply(&mut world, 0), None);
-        assert_eq!(Attacker::Saved.apply(&mut world, 0), None);
+        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, 0), ControlFlow::Continue(false)));
         assert_eq!(world.units().holders(attacker), Some(count + 1));
         CitizensAndCargo.apply(&mut world, 0);
         Held.apply(&mut world, 0);
         assert!(!Parts.apply(&mut world, 0));
-        assert!(!OwnerAndMine.apply(&mut world, 0));
+        assert!(!owner_and_mine(&mut world, 0));
         assert_eq!(Resource::Gathered.apply(&mut world, 0), None);
         assert_eq!(Resource::Last.apply(&mut world, 0), None);
     }

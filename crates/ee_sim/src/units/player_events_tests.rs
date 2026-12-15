@@ -353,3 +353,32 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     w.units_mut().remove(id);
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_none());
 }
+
+#[test]
+fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
+    use crate::world::{Player, Unit};
+    let mut w = crate::World::new();
+    let mut player = Box::new(Player::new());
+    let handle = player.as_handle();
+    let slot = crate::ids::PlayerId::new(3).unwrap();
+    player.events = EeUnitsPlayerEventList::new(AddingAlerts(handle));
+    w.set_player(slot, player);
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mPlayer = Some(slot);
+    unit.rts.mTileX = 10;
+    unit.rts.mTileY = 11;
+    let (_, u) = w.units_mut().insert(unit, false);
+    assert!(UnitAlert::Conversion(0).begin(&mut w, u).is_none());
+    assert!(w.player(slot).unwrap().events.deferred.is_none());
+    let (ListAccess::Owned { owner, mut list }, add) = UnitAlert::Text(4).begin(&mut w, u).unwrap() else {
+        panic!("first event must own list")
+    };
+    assert_eq!(owner, handle);
+    assert_eq!((add.tile, add.player), ((10, 11), handle));
+    for text in [5, 6] {
+        assert!(matches!(UnitAlert::Text(text).begin(&mut w, u), Some((ListAccess::Queued, _))));
+    }
+    let deferred = w.player(slot).unwrap().events.deferred.as_ref().unwrap();
+    assert_eq!(deferred.iter().map(|e| e.text).collect::<Vec<_>>(), [5, 6]);
+    list.shutdown();
+}

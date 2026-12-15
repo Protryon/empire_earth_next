@@ -194,26 +194,26 @@ fn hud_reads_over_the_views() {
     assert_eq!(portrait_queue(citizen_h as usize), (None, 0.25));
 
     // the main panel group
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, 0, 0), Some(1));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_SELECTED_COUNT, 0, 0, 0), Some(2));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_SELECTED_UNIT, 1, 0, 0), Some(p));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_VIEWED_UNIT, 0, 0, 0), Some(p));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UNIT_HP, c, 0, 0), Some(19));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UNIT_ID, c, 0, 0), Some(77));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UNIT_KIND, c, 0, 0), Some(1 | 2 | 4));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UNIT_KIND, p, 0, 0), Some(0));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UNIT_L294, c, 0, 0), Some(-5));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_AIRPORT, c, 0, 0), Some(0));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_COMPLEX_LOCAL, c, 0, 0), Some(1));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_COMMAND, c, 8, 0), Some(9));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_ON_MAP_LOCAL, c, 0, 0), Some(1));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_ON_MAP_LOCAL, p, 0, 0), Some(0));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_WORKER, c, 0, 0), Some(1));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 0, 0), Some(2));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_QUEUE_KEY, c, 0, 1), Some(202));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, 0, 0), Some(1));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_SELECTED_COUNT, 0, 0, 0), Some(2));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_SELECTED_UNIT, 1, 0, 0), Some(p));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_VIEWED_UNIT, 0, 0, 0), Some(p));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_HP, c, 0, 0), Some(19));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_ID, c, 0, 0), Some(77));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_KIND, c, 0, 0), Some(1 | 2 | 4));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_KIND, p, 0, 0), Some(0));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_L294, c, 0, 0), Some(-5));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_AIRPORT, c, 0, 0), Some(0));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_COMPLEX_LOCAL, c, 0, 0), Some(1));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_COMMAND, c, 8, 0), Some(9));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, c, 0, 0), Some(1));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, p, 0, 0), Some(0));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_WORKER, c, 0, 0), Some(1));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 0, 0), Some(2));
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_KEY, c, 0, 1), Some(202));
     // the citizens' queue and the C++'s own ops stay the host's
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 1, 0), None);
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_FIELD, 0, 0, 0), None);
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 1, 0), None);
+    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_FIELD, 0, 0, 0), None);
 
     // the icon bar, the portrait, the improvement and command buttons
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(2));
