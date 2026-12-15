@@ -1,23 +1,63 @@
 //! Resolve a fresh unit view for each query. The dispatching class can differ
 //! from the unit's class. Calls into goals and the random stream run separately.
 
-use crate::world::{ClassView, UnitView, WorldView};
+use crate::world::UnitView;
+#[cfg(not(test))]
+use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
 pub struct UnitQueries {
     pub unit: u64,
     pub class: u64,
 }
 
+/// Resolve a handle once for this borrow. The class dispatching the action
+/// may still exist after a unit vanishes, or differ from its current class.
+pub(super) struct Target<'w> {
+    pub world: &'w crate::World,
+    unit: Option<crate::ids::UnitId>,
+    dispatch: u64,
+}
+
+impl<'w> Target<'w> {
+    fn unit(&self) -> Option<&'w crate::world::Unit> {
+        self.world.units().get(self.unit?)
+    }
+
+    pub(super) fn view(&self) -> Option<UnitView<'w>> {
+        UnitView::from_world_id(self.world, self.unit?)
+    }
+
+    pub(super) fn dispatch(&self) -> Option<super::rec::ClassUnit<'w>> {
+        Some(super::rec::ClassUnit {
+            world: self.world,
+            class: self.world.unit_classes().by_handle(self.dispatch)?,
+            unit: self.unit(),
+        })
+    }
+}
+
+impl UnitQueries {
+    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
+        Target { world, unit: world.units().id_of_handle(self.unit), dispatch: self.class }
+    }
+
+    pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(self.resolve(world)))
+    }
+}
+
+#[cfg(not(test))]
 impl UnitQueries {
     pub(crate) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
-        crate::world::game_hooks::with_world(|w| f(w, crate::units::rec::unit_in(w, self.unit)))
+        self.inspect_target(|target| f(target.world, target.unit()))
     }
     pub(crate) fn inspect<R>(
         &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
     ) -> Option<R> {
-        self.inspect_link(|w, _| {
-            let unit = UnitView::from_world_handle(w, self.unit)?;
+        self.inspect_target(|target| {
+            let w = target.world;
+            let unit = target.view()?;
             if !unit.is_complex() {
                 return None;
             }
@@ -87,9 +127,7 @@ impl UnitQueries {
         crate::units::goals::queue_len(self.unit, 0).is_some_and(|n| n > 1)
     }
     pub(crate) fn death_effect(&self) -> bool {
-        self.inspect_link(|w, _| {
-            w.unit_classes().by_handle(self.class).is_some_and(|c| !c.links.mDeathEffect.is_null())
-        })
+        self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
     }
     pub(crate) fn death_sound(&self) -> bool {
         self.inspect_link(|w, u| {
@@ -178,5 +216,36 @@ impl UnitQueries {
     }
     pub(crate) fn has_next_part(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass, World};
+
+    #[test]
+    fn action_and_unit_classes_resolve_independently_through_retirement() {
+        let mut world = World::new();
+        let action = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());
+        let other = ClassId::new(2);
+        let current = world.unit_classes_mut().insert(other, UnitClass::new());
+        let mut object = Box::new(Unit::new(true));
+        object.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        object.unit.mUnitClass = Some(other);
+        let (id, unit) = world.units_mut().insert(object, true);
+        let query = UnitQueries { unit, class: action };
+        let target = query.resolve(&world);
+        assert_eq!(target.dispatch().unwrap().class.as_handle(), action);
+        assert_eq!(target.view().unwrap().class_in(&world).unwrap().handle(), current);
+        assert_eq!(target.unit().unwrap().as_handle(), unit);
+        let retained = world.units_mut().remove(id).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        assert_ne!(id, replacement);
+        let target = query.resolve(&world);
+        assert!(target.view().is_none());
+        assert!(target.dispatch().unwrap().unit.is_none());
+        drop(retained);
     }
 }
