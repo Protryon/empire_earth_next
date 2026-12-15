@@ -420,7 +420,12 @@ enum ModelAsset {
 }
 
 impl super::cu_records::RecordQuery for ModelSource {
-    type Value = Option<(crate::ids::UnitId, Option<crate::geom::model_handle::ModelHandle>, ModelAsset)>;
+    type Value = Option<(
+        crate::ids::UnitId,
+        Option<crate::geom::model_handle::ModelHandle>,
+        ModelAsset,
+        std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    )>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         let id = world.units().id_of_handle(unit)?;
         let u = world.units().get(id)?;
@@ -437,16 +442,16 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some((id, u.physical_model.model, asset))
+        Some((id, u.physical_model.model, asset, world.shared.clone()))
     }
 }
 impl ModelSource {
     fn place(self, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
-        let Some((id, cur, asset)) = self.live(unit) else { return };
+        let Some((id, cur, asset, assets)) = self.live(unit) else { return };
         let model = match asset {
-            ModelAsset::Main(graphic) => crate::world::game_hooks::shared().graphics.main(graphic),
-            ModelAsset::Part(graphic, part) => crate::world::game_hooks::shared().graphics.model(graphic, part),
+            ModelAsset::Main(graphic) => assets.graphics.main(graphic),
+            ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
             ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
         };
         // Revalidate the generation after collision cleanup and publish the
@@ -1052,7 +1057,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         ) as u64
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
-        crate::world::game_hooks::shared().graphics.turret_count(unit_model(other))
+        let model = unit_model_state(other);
+        model.assets.graphics.turret_count(model.handle)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> usize {
         crate::world::game_hooks::shared().graphics.turret_count(other)
