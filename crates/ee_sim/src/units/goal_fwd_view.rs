@@ -405,19 +405,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32);
                 0
             }
-            // the calamity manager's class of the enum i[0]
-            GoalOp::CalamityClassOf => {
-                use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
-                let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(io.i[0] as u32)) else {
-                    return Some(0);
-                };
-                io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));
-                io.i[2] = i64::from(class.cost);
-                io.i[3] = i64::from(class.range);
-                io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
-                io.i[5] = i64::from(class.unit_class);
-                class.handle as i64
-            }
             GoalOp::RestoreTarget { complex } => {
                 crate::units::world_save::restore_goal_target(a as u32, complex) as i64
             }
