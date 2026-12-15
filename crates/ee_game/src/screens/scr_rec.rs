@@ -226,26 +226,6 @@ pub(crate) fn sc_cam_freeze(frozen: bool) {
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
     crate::gamecpp::camera_io::set_mode(mode as i32)
 }
-pub(crate) fn sc_cam_revolve(x: f32, y: f32) {
-    crate::gamecpp::camera_io::revolve(x, y)
-}
-pub(crate) fn sc_cam_rotate(x: f32, y: f32) {
-    crate::gamecpp::camera_io::rotate(x, y)
-}
-pub(crate) fn sc_cam_scroll(x: f32, y: f32) {
-    crate::gamecpp::camera_io::scroll(x, y)
-}
-/// `ResetZoom`: `SetZoom(1.0f)`.
-pub(crate) fn sc_cam_reset_zoom() {
-    crate::gamecpp::camera_io::set_zoom(1.0)
-}
-pub(crate) fn sc_cam_changed() {
-    crate::gamecpp::camera_io::set_changed()
-}
-pub(crate) fn sc_cam_set_zoom(zoom: f32) {
-    crate::gamecpp::camera_io::set_zoom(zoom)
-}
-
 // ---- the units
 
 pub(crate) fn unit_has_class(unit: usize) -> bool {

@@ -151,16 +151,6 @@ pub(crate) fn unit(targets: &CameraTargets, slot: u32) -> P {
 
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
 
-/// `ClearUnitA`.
-pub fn clear_unit_a() {
-    camera::clear_unit_a(&mut CameraIoHost(&crate::sim_world::shared().camera));
-}
-
-/// `ClearUnitB`.
-pub fn clear_unit_b() {
-    with_camera(|c, h| camera::clear_unit_b(c, h));
-}
-
 /// `StartPath`.
 pub fn start_path() {
     with_camera(|c, h| camera::start_path(c, h));
@@ -207,21 +197,6 @@ pub fn set_zoom(zoom: f32) {
 /// `SetMode`.
 pub fn set_mode(mode: i32) {
     with_camera(|c, h| camera::set_mode(c, h, mode));
-}
-
-/// `Revolve(GE3DPoint(yaw, pitch, 0))`.
-pub fn revolve(yaw: f32, pitch: f32) {
-    with_camera(|c, h| camera::revolve(c, h, yaw, pitch));
-}
-
-/// `Rotate(GE3DPoint(yaw, pitch, 0))`.
-pub fn rotate(yaw: f32, pitch: f32) {
-    with_camera(|c, h| camera::rotate(c, h, yaw, pitch));
-}
-
-/// `Scroll`.
-pub fn scroll(dx: f32, dy: f32) {
-    with_camera(|c, h| camera::scroll(c, h, dx, dy));
 }
 
 /// `GetLocation(mFraction, out)`.
@@ -314,11 +289,23 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 pub(crate) struct CameraIoHost<'a>(pub(crate) &'a CameraTargets);
 
 impl CameraIoHost<'_> {
-    pub(super) fn set_zoom(&mut self, zoom: f32) {
+    pub(crate) fn revolve(&mut self, yaw: f32, pitch: f32) {
+        self.apply(|c, h| camera::revolve(c, h, yaw, pitch));
+    }
+
+    pub(crate) fn rotate(&mut self, yaw: f32, pitch: f32) {
+        self.apply(|c, h| camera::rotate(c, h, yaw, pitch));
+    }
+
+    pub(crate) fn scroll(&mut self, dx: f32, dy: f32) {
+        self.apply(|c, h| camera::scroll(c, h, dx, dy));
+    }
+
+    pub(crate) fn set_zoom(&mut self, zoom: f32) {
         self.apply(|c, h| camera::set_zoom(c, h, zoom));
     }
 
-    pub(super) fn set_changed(&self) {
+    pub(crate) fn set_changed(&self) {
         self.edit(camera::set_changed);
     }
 
@@ -328,6 +315,17 @@ impl CameraIoHost<'_> {
 
     pub(crate) fn set_location(&mut self, location: Ge3DPoint, immediate: bool, follow_terrain: bool) {
         self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain));
+    }
+
+    /// Hack mode releases both targets before the map point is inspected.
+    pub(crate) fn clear_targets(&mut self) {
+        camera::clear_unit_a(self);
+        self.apply(camera::clear_unit_b);
+    }
+
+    /// Camera mode starts the original one-second transition to no unit.
+    pub(crate) fn stop_following(&mut self) {
+        self.apply(|c, h| camera::follow(c, h, EE_APP_CAMERA_NO_UNIT, false, 1., 0., 0.));
     }
 
     pub(super) fn reset_for_start(&mut self) {
