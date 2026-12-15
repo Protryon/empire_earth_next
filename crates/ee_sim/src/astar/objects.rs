@@ -536,7 +536,12 @@ impl AreaTable {
 
     #[cfg(test)]
     pub(crate) fn insert_continent_for_test(&mut self, handle: u64, obj: Box<EeAStarContinentObj>) -> AreaId {
-        let id = self.arena.insert(Area { payload: AreaPayload::Continent(obj), handle });
+        self.insert_payload_for_test(handle, AreaPayload::Continent(obj))
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert_payload_for_test(&mut self, handle: u64, payload: AreaPayload) -> AreaId {
+        let id = self.arena.insert(Area { payload, handle });
         self.by_handle.insert(handle, id);
         id
     }
@@ -985,10 +990,6 @@ pub(crate) enum AreaEdit<F: PlayerArea> {
 }
 
 impl<F: PlayerArea> AreaEdit<F> {
-    pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, AreaRuntime) -> R) -> R {
-        self.run_with(|_| (), |h, fields, runtime, ()| body(h, fields, runtime))
-    }
-
     pub(crate) fn run_in<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -1036,65 +1037,35 @@ impl<F: PlayerArea> AreaEdit<F> {
         drop(removed);
         result
     }
-
-    /// Project companion fields in the same generation as the destination.
-    /// Only owned values enter the body, which can delete either area.
-    pub(crate) fn run_with<T, R>(
-        self,
-        inputs: impl FnOnce(&crate::World) -> T,
-        body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
-    ) -> R {
-        let deleting = matches!(self, Self::Delete(_));
-        let timed = matches!(self, Self::TimedUpdate(_));
-        let (handle, before, runtime, companion) = crate::world::game_hooks::with_world_mut(|world| {
-            let h = match self {
-                Self::Create(init) => F::allocate(world, init),
-                Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
-            };
-            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
-            let runtime = AreaRuntime::read(world, timed);
-            (h, before, runtime, inputs(world))
-        });
-        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
-        // The live record remains readable throughout the callback. A nested
-        // deletion may immediately recycle both its slot and heap address.
-        let mut fields = before.clone();
-        let result = body(handle, &mut fields, runtime, companion);
-        // Queries and edits that only changed another area have no local
-        // delta. In particular, leave any nested membership edits intact.
-        if !deleting && fields == before {
-            return result;
-        }
-        let removed = crate::world::game_hooks::with_world_mut(|world| {
-            if deleting {
-                if F::lookup(world, handle)?.0 == id {
-                    return F::remove(world, handle);
-                }
-            } else {
-                F::merge(world, id, &before, fields);
-            }
-            None
-        });
-        drop(removed);
-        result
-    }
 }
 
 #[cfg(test)]
 pub fn new_herd(area_type: i32) -> u64 {
-    AreaEdit::<EeHerdFields>::Create(area_type).run(|h, _, _| h)
+    AreaEdit::<EeHerdFields>::Create(area_type).run_in(&super::cm_passes::Fixture, |h, _, _| h)
 }
 #[cfg(test)]
 pub fn delete_herd_storage(h: u64) {
-    AreaEdit::<EeHerdFields>::Delete(h).run(|_, _, _| ());
+    AreaEdit::<EeHerdFields>::Delete(h).run_in(&super::cm_passes::Fixture, |_, _, _| ());
 }
 #[cfg(test)]
 pub fn new_town_storage(player: u64) -> u64 {
-    AreaEdit::<EeTownFields>::Create(player).run(|h, _, _| h)
+    AreaEdit::<EeTownFields>::Create(player).run_in(&super::cm_passes::Fixture, |h, _, _| h)
 }
 #[cfg(test)]
 pub fn delete_town_storage(h: u64) {
-    AreaEdit::<EeTownFields>::Delete(h).run(|_, _, _| ());
+    AreaEdit::<EeTownFields>::Delete(h).run_in(&super::cm_passes::Fixture, |_, _, _| ());
+}
+
+/// Runs `f` mutably on the `EeTownFields` of a live town handle in `world`.
+pub(crate) fn with_town_fields_mut_in<R>(
+    world: &mut crate::World,
+    handle: u64,
+    f: impl FnOnce(&mut EeTownFields) -> R,
+) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    world.towns_mut().get_mut(handle).map(|town| f(&mut town.town))
 }
 
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
@@ -1124,9 +1095,10 @@ mod tests {
 
     #[test]
     fn no_local_changes_keep_nested_updates_but_deletion_still_retires_the_object() {
+        let owner = &super::super::cm_passes::Fixture;
         let town = new_town_storage(0);
-        AreaEdit::<EeTownFields>::Update(town).run(|_, _, _| {
-            AreaEdit::<EeTownFields>::Update(town).run(|_, inner, _| inner.mValue = 42);
+        AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, _, _| {
+            AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, inner, _| inner.mValue = 42);
         });
         assert_eq!(with_town_fields(town, |t| t.mValue), Some(42));
         delete_town_storage(town);
@@ -1135,12 +1107,14 @@ mod tests {
 
     #[test]
     fn companion_town_can_be_retired_during_the_edit() {
-        let source = AreaEdit::<EeTownFields>::Create(0).run(|h, fields, _| {
+        let owner = &super::super::cm_passes::Fixture;
+        let source = AreaEdit::<EeTownFields>::Create(0).run_in(owner, |h, fields, _| {
             fields.mValue = 23;
             h
         });
         let dest = new_town_storage(0);
-        AreaEdit::<EeTownFields>::Update(dest).run_with(
+        AreaEdit::<EeTownFields>::Update(dest).run_with_in(
+            owner,
             |world| world.towns().get(source).map(|obj| obj.town),
             |_, fields, _, before| {
                 delete_town_storage(source);
@@ -1263,12 +1237,13 @@ mod tests {
 
     #[test]
     fn timed_herd_update_without_physics_keeps_reentrant_membership_changes() {
+        let owner = &super::super::cm_passes::Fixture;
         let h = new_herd(9);
-        AreaEdit::<EeHerdFields>::TimedUpdate(h).run(|_, fields, runtime| {
+        AreaEdit::<EeHerdFields>::TimedUpdate(h).run_in(owner, |_, fields, runtime| {
             assert_eq!(runtime.transition, (false, false));
             assert_eq!(runtime.time, None);
             fields.mBirthTimer = 4000;
-            AreaEdit::<EeHerdFields>::Update(h).run(|_, nested, _| nested.mNumYoung = 1);
+            AreaEdit::<EeHerdFields>::Update(h).run_in(owner, |_, nested, _| nested.mNumYoung = 1);
         });
         assert_eq!(with_herd_fields(h, |f| (f.mBirthTimer, f.mNumYoung)), Some((4000, 1)));
         delete_herd_storage(h);
@@ -1276,18 +1251,19 @@ mod tests {
 
     #[test]
     fn nested_area_updates_merge_and_a_recycled_slot_rejects_the_outer_edit() {
+        let owner = &super::super::cm_passes::Fixture;
         let h = new_town_storage(0);
-        AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+        AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
             outer.mTownID = 42;
-            AreaEdit::<EeTownFields>::Update(h).run(|_, inner, _| {
+            AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, inner, _| {
                 inner.mValue = 9;
             });
         });
         assert_eq!(with_town_fields(h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
-        let replacement = AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+        let replacement = AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
             outer.mTownID = 99;
             delete_town_storage(h);
-            AreaEdit::<EeTownFields>::Create(0).run(|new, t, _| {
+            AreaEdit::<EeTownFields>::Create(0).run_in(owner, |new, t, _| {
                 t.mTownID = 77;
                 new
             })

@@ -16,9 +16,13 @@ fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
     MapView::from_world(world)?.tile(i64::from(x), i64::from(y))
 }
 
+pub(crate) fn contains_in(world: &crate::World, h: u64, p: EePoint) -> bool {
+    super::area_ops::area_contains_in(world, h, p)
+}
+
 /// `EEAIArea::Contains(tile)`: the hull (its HULL record), then the tile set.
 pub fn contains(h: u64, x: i32, y: i32) -> bool {
-    read_world(|world| super::area_ops::area_contains_in(world, h, EePoint { x, y }))
+    read_world(|world| contains_in(world, h, EePoint { x, y }))
 }
 
 pub fn area_create_in(world: &mut crate::World, h: u64, points: &[EePoint]) {
@@ -69,31 +73,37 @@ pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
     crate::astar::world_view::write_world(|world| remove_tile_in(world, h, EeHullPoint::new(x, y)))
 }
 
-/// `EEAIGetTileKind(tile)`.
-pub fn tile_kind(x: i32, y: i32) -> i32 {
-    let Some((category, terrain, flag, units)) = crate::astar::world_view::with_manager(|world, manager| {
-        let tl = tile(world, x, y)?;
-        let r = manager.record().expect("the continent manager");
-        let c = r.continent_at_in(world, EePoint { x, y });
-        let category = world.areas().continent(c).map_or(0, |o| o.rec.category);
-        Some((
-            category,
-            tl.terrain_type() as i32,
-            tl.ai_value() as i32,
-            crate::astar::cm_passes::tile_units_in(world, &tl),
-        ))
-    }) else {
+/// `EEAIGetTileKind(tile)` in `world` against `r`.
+pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCmRecord, p: EePoint) -> i32 {
+    let Some(tl) = tile(world, p.x, p.y) else {
         return 0;
     };
-    crate::astar::tile_kind::tile_kind(category, terrain, flag, &units)
+    let c = r.continent_at_in(world, p);
+    let category = world.areas().continent(c).map_or(0, |o| o.rec.category);
+    crate::astar::tile_kind::tile_kind(
+        category,
+        tl.terrain_type() as i32,
+        tl.ai_value() as i32,
+        &crate::astar::cm_passes::tile_units_in(world, &tl),
+    )
+}
+
+/// `EEAIGetTileKind(tile)`.
+pub fn tile_kind(x: i32, y: i32) -> i32 {
+    crate::astar::world_view::with_manager(|world, manager| {
+        let r = manager.record().expect("the continent manager");
+        tile_kind_in(world, r, EePoint { x, y })
+    })
+}
+
+pub(crate) fn wall_id_in(world: &crate::World, p: EePoint) -> i32 {
+    tile(world, p.x, p.y)
+        .map_or(-1, |tl| crate::astar::tile_kind::tile_wall_id(&crate::astar::cm_passes::tile_units_in(world, &tl)))
 }
 
 /// The tile's wall ID, or -1 off the map.
 pub fn wall_id(x: i32, y: i32) -> i32 {
-    read_world(|world| {
-        tile(world, x, y)
-            .map_or(-1, |tl| crate::astar::tile_kind::tile_wall_id(&crate::astar::cm_passes::tile_units_in(world, &tl)))
-    })
+    read_world(|world| wall_id_in(world, EePoint { x, y }))
 }
 
 /// Collect the active map's terrain and (land pass only) wood weights.
@@ -123,14 +133,20 @@ pub(super) fn tile_inputs(world: &crate::World, size: i64, terrain: &mut [i32], 
     }
 }
 
-pub(crate) fn map_size() -> i64 {
-    read_world(|world| MapView::from_world(world).map_or(-1, |m| m.size()))
+pub(crate) fn map_size_in(world: &crate::World) -> i64 {
+    MapView::from_world(world).map_or(-1, |m| m.size())
+}
+pub(crate) fn has_tile_in(world: &crate::World, p: EePoint) -> bool {
+    tile(world, p.x, p.y).is_some()
 }
 pub(crate) fn has_tile(x: i32, y: i32) -> bool {
-    read_world(|world| tile(world, x, y).is_some())
+    read_world(|world| has_tile_in(world, EePoint { x, y }))
+}
+pub(crate) fn terrain_in(world: &crate::World, p: EePoint) -> i64 {
+    tile(world, p.x, p.y).map_or(-1, |t| t.terrain_type())
 }
 pub(crate) fn terrain(x: i32, y: i32) -> i64 {
-    read_world(|world| tile(world, x, y).map_or(-1, |t| t.terrain_type()))
+    read_world(|world| terrain_in(world, EePoint { x, y }))
 }
 pub(crate) fn ai_value(world: &crate::World, x: i32, y: i32) -> i8 {
     tile(world, x, y).map_or(0, |t| t.ai_value())
@@ -141,19 +157,20 @@ pub(crate) fn set_ai_value(world: &mut crate::World, x: i32, y: i32, value: i8) 
     }
 }
 
-/// Typed entry for `EEAIArea::Create(tiles)` called from `cm_repair::create`.
-pub(crate) fn area_create_tiles(h: u64, tiles: &[EeHullPoint]) {
-    if read_world(|w| objects::area_ref_in(w.areas(), w.towns(), h).map(|ar| ar.area.area_type)) == Some(AREA_HERD) {
+/// Typed entry for `EEAIArea::Create(tiles)` in `owner` called from `cm_repair::create`.
+pub(crate) fn area_create_tiles_in(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, tiles: &[EeHullPoint]) {
+    let area_type = owner.inspect(|w| objects::area_ref_in(w.areas(), w.towns(), h).map(|ar| ar.area.area_type));
+    if area_type == Some(AREA_HERD) {
         #[cfg(not(test))]
         {
             let herd_pts: Vec<crate::cp::herd::EeHerdPoint> =
                 tiles.iter().map(|q| crate::cp::herd::EeHerdPoint { mX: q.x as i32, mY: q.y as i32 }).collect();
-            crate::cp::herd_game::herd_create(h, &herd_pts);
+            crate::cp::herd_game::herd_create_in(owner, h, &herd_pts);
             return;
         }
     }
     let points: Vec<EePoint> = tiles.iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect();
-    crate::astar::world_view::write_world(|w| area_create_in(w, h, &points));
+    owner.update(|w| area_create_in(w, h, &points));
 }
 
 #[cfg(test)]

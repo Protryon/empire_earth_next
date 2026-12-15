@@ -12,24 +12,18 @@ use crate::astar::world_view::RegisteredManager;
 use crate::world::game_hooks::GameWorld;
 
 struct Game<'a> {
-    owner: Option<&'a dyn GameWorld>,
+    owner: &'a dyn GameWorld,
     transition: (bool, bool),
     town: u64,
 }
 
 impl Game<'_> {
     fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.inspect(f),
-            None => crate::astar::world_view::read_world(f),
-        }
+        self.owner.inspect(f)
     }
 
     fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(f),
-            None => crate::astar::world_view::write_world(f),
-        }
+        self.owner.update(f)
     }
 
     fn with_manager<R>(&self, f: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
@@ -39,10 +33,10 @@ impl Game<'_> {
 
 impl TownHost for Game<'_> {
     fn unit(&self, unit: u64) -> EeTownUnit {
-        town_world::unit(unit).unwrap_or_default()
+        town_world::unit_in(self.owner, unit).unwrap_or_default()
     }
     fn is_town_unit(&self, unit: u64) -> bool {
-        town_world::ee_cp_town_is_town_unit(unit)
+        town_world::is_town_unit_in(self.owner, unit)
     }
     fn has_tiles(&self) -> bool {
         self.inspect(|w| objects::area_ref_in(w.areas(), w.towns(), self.town).is_some_and(|a| a.tiles.set.size() != 0))
@@ -141,7 +135,7 @@ impl TownHost for Game<'_> {
         town_world::find_patrol(self.town, f)
     }
     fn new_patrol(&mut self, f: &mut EeTownFields) {
-        town_world::new_patrol(f)
+        town_world::new_patrol_in(self.owner, f)
     }
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
         town_world::set_patrol(f, points)
@@ -160,14 +154,7 @@ fn edit_town_in<'a, R>(
     body: impl FnOnce(&mut Town<'_, Game<'a>>) -> R,
 ) -> (u64, R) {
     edit.run_in(owner, |town, fields, runtime| {
-        let mut game = Game { owner: Some(owner), town, transition: runtime.transition };
-        (town, body(&mut Town::new(&mut game, fields)))
-    })
-}
-
-fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game<'_>>) -> R) -> (u64, R) {
-    edit.run(|town, fields, runtime| {
-        let mut game = Game { owner: None, town, transition: runtime.transition };
+        let mut game = Game { owner, town, transition: runtime.transition };
         (town, body(&mut Town::new(&mut game, fields)))
     })
 }
@@ -176,18 +163,9 @@ fn with_town_in<'a, R>(owner: &'a dyn GameWorld, town: u64, body: impl FnOnce(&m
     edit_town_in(owner, AreaEdit::Update(town), body).1
 }
 
-fn with_town<R>(town: u64, body: impl FnOnce(&mut Town<'_, Game<'_>>) -> R) -> R {
-    edit_town(AreaEdit::Update(town), body).1
-}
-
 /// `EETown::AddUnit`.
 pub fn add_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
     with_town_in(owner, town, |t| t.add_unit(unit))
-}
-
-/// `EETown::AddUnit`.
-pub(crate) fn add_unit(town: u64, unit: u64) -> bool {
-    with_town(town, |t| t.add_unit(unit))
 }
 
 /// `EETown::RemoveUnit`.
@@ -195,19 +173,9 @@ pub fn remove_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
     with_town_in(owner, town, |t| t.remove_unit(unit))
 }
 
-/// `EETown::RemoveUnit`.
-pub(crate) fn remove_unit(town: u64, unit: u64) -> bool {
-    with_town(town, |t| t.remove_unit(unit))
-}
-
 /// `EETown::CanTake`.
 pub fn can_take_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
     with_town_in(owner, town, |t| t.can_take(unit))
-}
-
-/// `EETown::CanTake`.
-pub(crate) fn can_take(town: u64, unit: u64) -> bool {
-    with_town(town, |t| t.can_take(unit))
 }
 
 /// `EETown::Merge` snapshots both towns in `owner` before entering the simulation.
@@ -217,20 +185,7 @@ pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64) {
         |world| world.towns().get(other).map(|obj| obj.town),
         |_, fields, runtime, source| {
             if let Some(source) = source {
-                let mut game = Game { owner: Some(owner), town, transition: runtime.transition };
-                Town::new(&mut game, fields).merge(other, &source);
-            }
-        },
-    );
-}
-
-/// `EETown::Merge` snapshots both towns before entering the simulation.
-pub(crate) fn ee_cp_town_merge(town: u64, other: u64) {
-    AreaEdit::<EeTownFields>::Update(town).run_with(
-        |world| world.towns().get(other).map(|obj| obj.town),
-        |_, fields, runtime, source| {
-            if let Some(source) = source {
-                let mut game = Game { owner: None, town, transition: runtime.transition };
+                let mut game = Game { owner, town, transition: runtime.transition };
                 Town::new(&mut game, fields).merge(other, &source);
             }
         },
@@ -242,11 +197,6 @@ pub fn update_near_water_in(owner: &dyn GameWorld, town: u64) -> bool {
     with_town_in(owner, town, |t| t.update_near_water())
 }
 
-/// `EETown::UpdateNearWater`.
-pub(crate) fn update_near_water(town: u64) -> bool {
-    with_town(town, |t| t.update_near_water())
-}
-
 /// `EETown::RefreshPatrolGroup`.
 pub fn refresh_patrol_group_in(owner: &dyn GameWorld, town: u64) {
     with_town_in(owner, town, |t| t.refresh_patrol_group())
@@ -254,7 +204,7 @@ pub fn refresh_patrol_group_in(owner: &dyn GameWorld, town: u64) {
 
 /// `EETown::RefreshPatrolGroup`.
 pub fn ee_cp_town_refresh_patrol_group(town: u64) {
-    with_town(town, |t| t.refresh_patrol_group())
+    refresh_patrol_group_in(&crate::astar::world_view::RegisteredWorld, town)
 }
 
 /// `new EETown(player, id)` in `owner`.
@@ -269,11 +219,7 @@ pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
 /// constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: i32) -> u64 {
-    edit_town(AreaEdit::Create(player), |t| {
-        t.set_town_id(id);
-        t.reset();
-    })
-    .0
+    new_town_in(&crate::astar::world_view::RegisteredWorld, player, id)
 }
 
 /// `delete` of a town in `owner` (0: nothing).
@@ -289,8 +235,5 @@ pub fn delete_town_in(owner: &dyn GameWorld, h: u64) {
 /// # Safety
 /// `h` 0 or a live town from [`new_town`], not used after.
 pub fn delete_town(h: u64) {
-    if h == 0 {
-        return;
-    }
-    edit_town(AreaEdit::Delete(h), |t| t.reset());
+    delete_town_in(&crate::astar::world_view::RegisteredWorld, h);
 }

@@ -270,12 +270,17 @@ pub mod game {
 
     use super::super::{herd::*, EditUnit, Owner, UnitKey};
     use super::*;
+    use crate::astar::continent_grid::EePoint;
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
-    use crate::units::rec::MapSource;
     use ee_base::math::types::Ge3DPoint;
 
+    // Keeps unowned `crate::cp::Change::apply` referenced until `cp/mod.rs` drops it.
+    const _: fn(JoinHerd) -> (bool, u32) = Change::apply;
+
     pub(crate) trait HerdAccess {
+        fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
+        fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R;
         fn select<S: Selection, R>(
             &self,
             selection: S,
@@ -290,6 +295,12 @@ pub mod game {
     }
 
     impl HerdAccess for &dyn crate::world::game_hooks::GameWorld {
+        fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+            self.inspect(read)
+        }
+        fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.update(edit)
+        }
         fn select<S: Selection, R>(
             &self,
             selection: S,
@@ -324,36 +335,6 @@ pub mod game {
         }
     }
 
-    impl HerdAccess for () {
-        fn select<S: Selection, R>(
-            &self,
-            selection: S,
-            read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
-        ) -> Option<R> {
-            selection.read(read)
-        }
-        fn change<C: Change>(&self, edit: C) -> C::Output {
-            edit.apply()
-        }
-        fn unit_by_id(&self, id: u32) -> u64 {
-            crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
-        }
-        fn hull_contains(&self, herd: u64, point: EeHullPoint) -> bool {
-            crate::astar::world_view::read_world(|w| crate::astar::area_ops::hull_contains_in(w, herd, point))
-        }
-        fn closest_hull(&self, herd: u64, point: EeHullPoint) -> Option<EeHullPoint> {
-            crate::astar::world_view::read_world(|w| crate::astar::area_ops::closest_in(w, herd, point))
-        }
-        fn active_map<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> Option<R> {
-            MapSource::Active(0).read(|_, map| read(map))
-        }
-        fn map_size(&self) -> MapSize {
-            let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
-            let side = MapSource::Active(0).read(|_, m| m.size() as i32).unwrap_or(0);
-            MapSize { width, height, side }
-        }
-    }
-
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: u32 = 0x11;
     const FAMILY_FISH: u32 = 0x12;
@@ -373,25 +354,34 @@ pub mod game {
             && tile_y != -10000
     }
 
+    pub(crate) fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        is_placed_animal(
+            owner.inspect(|w| {
+                UnitKey::Handle(unit).select_in(w).and_then(|id| animal_on_map_facts(w, w.units().get(id)?))
+            }),
+        )
+    }
+
     /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
     /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
     pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
-        is_placed_animal(UnitKey::Handle(unit).read(|w, id| animal_on_map_facts(w, w.units().get(id)?)).flatten())
+        is_animal_on_map_in(&crate::astar::world_view::RegisteredWorld, unit)
     }
 
-    pub(crate) struct Game<T = ()> {
+    pub(crate) struct Game<T> {
         pub(crate) tick: T,
         pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
     }
 
-    fn bounds(area: u64) -> EeHerdRect {
-        let b = objects::with_area(area, |a, _| a.hull_bounds).unwrap_or_default();
-        EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
-    }
-
     impl<T: HerdAccess> Game<T> {
+        fn bounds(&self, area: u64) -> EeHerdRect {
+            let b = self.tick.inspect_world(|w| {
+                objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
+            });
+            EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
+        }
         // Return the map handle only for an existing tile. Terrain callbacks run
         // after the borrow ends.
         fn map_at(&self, x: i32, y: i32) -> Option<u64> {
@@ -460,7 +450,11 @@ pub mod game {
         /// map's unit regions, each region's units from its last.
         fn units_in_rect(&self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-            let Some(cm) = crate::astar::world_view::cm() else { return Vec::new() };
+            let Some(cm) =
+                self.tick.inspect_world(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
+            else {
+                return Vec::new();
+            };
             let mut units = Vec::new();
             let mut pending = Vec::new();
             self.tick.select(crate::cp::place_world::Grid, |_, grid| {
@@ -492,7 +486,14 @@ pub mod game {
                 })
             });
             for (unit, x, y, facts, waypoints) in pending {
-                if herd_filter(huntable, moving, continent, &facts, || cm.continent_id_at(x, y), || waypoints) {
+                if herd_filter(
+                    huntable,
+                    moving,
+                    continent,
+                    &facts,
+                    || self.tick.inspect_world(|w| cm.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 })),
+                    || waypoints,
+                ) {
                     units.push(unit);
                 }
             }
@@ -505,7 +506,7 @@ pub mod game {
             self.tick.hull_contains(self.herd, EeHullPoint::new(x, y))
         }
         fn hull_bounds(&mut self) -> EeHerdRect {
-            bounds(self.herd)
+            self.bounds(self.herd)
         }
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
             self.assets.random.generate_int(min, max)
@@ -557,41 +558,55 @@ pub mod game {
             self.runtime.time.unwrap_or(-1)
         }
         fn continent_of(&mut self, u: u64) -> u16 {
-            let Some(r) = crate::astar::world_view::cm() else { return 0 };
             let (x, y) = self.read_unit(u, |_, u| u.tile_xy()).unwrap_or_default();
-            if (x as u32) < r.width && (y as u32) < r.height {
-                r.continent_id_at(x as i32, y as i32)
-            } else {
-                0
-            }
+            self.tick.inspect_world(|w| {
+                let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
+                if (x as u32) < r.width && (y as u32) < r.height {
+                    r.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 })
+                } else {
+                    0
+                }
+            })
         }
         fn continent_at(&mut self, x: i32, y: i32) -> u16 {
-            crate::astar::world_view::cm().map_or(0, |r| r.continent_id_at(x, y))
+            self.tick.inspect_world(|w| {
+                crate::astar::world_view::RegisteredManager::in_world(w)
+                    .record()
+                    .map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y }))
+            })
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
-            let c = crate::astar::world_view::cm()?.tables().tables
-                [crate::astar::cm::EeAStarCmTable::Continents as usize]
-                .get(id as usize)
-                .copied()?;
-            if c == 0 {
-                return None;
-            }
-            let rect = bounds(c);
-            Some((i64::from(objects::with_continent(c, |co| co.category).unwrap_or(0)), rect))
+            let (c, category) = self.tick.inspect_world(|w| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+                let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
+                    .get(id as usize)
+                    .copied()
+                    .filter(|&h| h != 0)?;
+                let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
+                Some((c, cat))
+            })?;
+            Some((category, self.bounds(c)))
         }
         fn area(&mut self, id: u32) -> u64 {
-            crate::astar::world_view::cm().map_or(0, |r| r.tables().area(id))
+            self.tick.inspect_world(|w| {
+                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| r.tables().area(id))
+            })
         }
         fn map_edge(&mut self) -> u64 {
-            crate::astar::world_view::registered().random_continent(5, &self.assets.random)
+            let r = self
+                .tick
+                .inspect_world(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
+                .expect("the continent manager's record is registered");
+            r.random_continent(5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
-            let points: Vec<_> =
-                tiles.iter().map(|t| crate::astar::continent_grid::EePoint { x: t.mX, y: t.mY }).collect();
-            crate::astar::cm_host::area_create(self.herd, &points);
+            let points: Vec<_> = tiles.iter().map(|t| EePoint { x: t.mX, y: t.mY }).collect();
+            self.tick.update_world(|w| crate::astar::cm_host::area_create_in(w, self.herd, &points));
         }
         fn num_tiles(&mut self) -> i64 {
-            objects::with_area(self.herd, |_, t| i64::from(t.set.size())).unwrap_or(0)
+            self.tick.inspect_world(|w| {
+                objects::area_ref_in(w.areas(), w.towns(), self.herd).map_or(0, |a| i64::from(a.tiles.set.size()))
+            })
         }
         fn closest_hull(&mut self, x: i32, y: i32) -> (i32, i32) {
             self.tick.closest_hull(self.herd, EeHullPoint::new(x, y)).map(|p| (p.x, p.y)).unwrap_or_default()
@@ -603,10 +618,13 @@ pub mod game {
             members
         }
         fn tiles(&mut self) -> Vec<EeHerdPoint> {
-            crate::astar::cm_io::area_tile_points(self.herd)
-                .into_iter()
-                .map(|p| EeHerdPoint { mX: p.x, mY: p.y })
-                .collect()
+            let mut points = Vec::new();
+            self.tick.inspect_world(|w| {
+                if let Some(area) = objects::area_ref_in(w.areas(), w.towns(), self.herd) {
+                    area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
+                }
+            });
+            points.into_iter().map(|p| EeHerdPoint { mX: p.x, mY: p.y }).collect()
         }
         fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             Self::units_in_rect(self, rect, continent, huntable, moving)
