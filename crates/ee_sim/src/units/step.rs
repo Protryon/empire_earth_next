@@ -198,7 +198,6 @@ impl<'w> UnitStep<'w> {
         Self { world, handle, key, id, capture }
     }
 
-    #[cfg(not(test))]
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
         crate::world::game_hooks::with_world_mut(|world| {
             let capture = world.recording.active();

@@ -205,8 +205,8 @@ pub trait BuildHost: GoalHost {
     fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool;
     /// whether another goal than `goal` that is no automatic waypoint is queued in the unit's queue 0
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
-    /// `gWorld.GetResourceUsers(unit)`
-    fn resource_users(&mut self, unit: u64) -> i32;
+    /// The target and, only for farms, its current worker count.
+    fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32);
     /// a new gather goal of the resource and storage
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64;
     /// the unit's `SetGoal(goal, queue, flag)`
@@ -499,10 +499,10 @@ fn shift_queue_next(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
 /// build nearby).
 fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     let Held::Object(t) = get(goal).target else { return };
-    let u = host.build_unit(t);
+    let (u, users) = host.work_target(t);
     let target = u.complex;
     if u.unit_type == UNIT_TYPE_FARM {
-        if host.resource_users(t) < 1 {
+        if (users as i32) < 1 {
             let gather = host.new_gather(t, 0, false);
             host.set_goal(unit, gather, 0, 0);
             host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
@@ -1293,8 +1293,8 @@ pub(crate) mod tests {
         fn other_goal_queued(&mut self, _u: u64, _g: u64) -> bool {
             self.queued
         }
-        fn resource_users(&mut self, _u: u64) -> i32 {
-            self.users
+        fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
+            (self.build_unit(unit), self.users as u32)
         }
         fn new_gather(&mut self, r: u64, s: u64, a: bool) -> u64 {
             self.log.push(format!("new gather {r:x} {s:x} {a}"));

@@ -248,8 +248,12 @@ impl UuHost for World {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn resource_users(&mut self, _unit: u64) -> i32 {
-        0
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
         min
