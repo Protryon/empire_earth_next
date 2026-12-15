@@ -136,6 +136,14 @@ struct Rec {
 }
 
 impl EditorFormHost for Rec {
+    fn open_world(
+        &mut self,
+        _camera: &ee_sim::world::camera_targets::CameraTargets,
+        _players: usize,
+        _scroll: usize,
+    ) -> [f32; 4] {
+        [0.0, 25.0, 1382.0, 783.0]
+    }
     fn new_scroll(&mut self) -> usize {
         self.log.push("basics".into());
         0x100
@@ -198,10 +206,6 @@ impl SeplHost for Rec {
         match op {
             EE_SCREENS_SEFM_OP_MOUSE => {
                 *f = [71.0, 93.0, 0.0, 0.0];
-                return 0;
-            }
-            EE_SCREENS_SEFM_OP_OPEN_WORLD => {
-                *f = [0.0, 25.0, 1382.0, 783.0];
                 return 0;
             }
             EE_SCREENS_SEFM_OP_UNIT_ID => return (p[0] - 0x1000) as i32,

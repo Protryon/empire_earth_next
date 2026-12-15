@@ -9,6 +9,14 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
+    fn open_world(
+        &mut self,
+        camera: &ee_sim::world::camera_targets::CameraTargets,
+        players: usize,
+        scroll: usize,
+    ) -> [f32; 4] {
+        super::editor_sefmx::open_world(&mut super::editor_sefmx::cpp, camera, players, scroll)
+    }
     fn new_scroll(&mut self) -> usize {
         super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
@@ -462,8 +470,8 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => EDITORS.dispatch(world.address(), |_| {
-            super::editor_sefmx::close(&mut super::editor_sefmx::cpp);
+        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, &editor.session.camera);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {

@@ -65,10 +65,8 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         // ---- the fonts and the game's flags
         EE_SCREENS_SEFMX_FONT_SMALL => crate::gamecpp::startup::select_editor_font(false),
         EE_SCREENS_SEFMX_FONT_LARGE => crate::gamecpp::startup::select_editor_font(true),
-        EE_SCREENS_SEFMX_FREE_CAMERA => crate::sim_world::shared().camera.set_free(i[0] != 0),
         EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
         EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
-        EE_SCREENS_SEFMX_FOLLOWING_OFF => crate::sim_world::shared().camera.set_following(false),
         EE_SCREENS_SEFMX_B529068_OFF => set!(gB529068, false),
         EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => {
             let _guard = crate::gamecpp::WorldReadGuard::acquire();

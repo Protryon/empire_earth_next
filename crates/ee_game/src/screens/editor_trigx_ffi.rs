@@ -392,9 +392,9 @@ pub(crate) fn setr(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     trgx::setr(&mut live(), op, p, i)
 }
 
-/// The trigger tab's host.
-pub(crate) fn sets(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::sets(&mut live(), op, p, i, f)
+/// Switch between the full editor and trigger panel view.
+pub(crate) fn sets_view(editor: usize, enter: bool, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    trgx::sets_view(&mut live(), editor, enter, camera)
 }
 
 /// The area screen's host.
