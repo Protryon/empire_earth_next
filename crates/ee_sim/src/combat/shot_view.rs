@@ -143,7 +143,7 @@ impl Shot {
     pub(super) fn clear_health(&self) {
         crate::units::eu_body::game::set_hit_points(self.unit, 0);
     }
-    pub(super) fn flammable(&self) -> bool {
+    pub(super) fn ignition_roll(&self) -> Option<IgnitionRoll> {
         read_world(|w| {
             let set = w
                 .shared
@@ -160,12 +160,10 @@ impl Shot {
             let target_type = UnitView::from_world_handle(w, target)
                 .and_then(|t| t.class_in(w))
                 .map_or(0, |class| class.unit_type() as u32);
-            Some(crate::app::unit_sets::contains_in(w, set, target_type))
+            crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
         })
-        .unwrap_or(false)
-    }
-    pub(super) fn random(&self) -> f32 {
-        crate::units::uc_view::physics_generate()
+        // The trace callback may inspect the simulation. Release the arena first.
+        .map(|stream| IgnitionRoll::from_draw(stream.generate()))
     }
     pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
