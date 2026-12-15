@@ -9,7 +9,7 @@ use crate::units::{
     unit_sweep::{PlacementHost, UnitOrders},
 };
 
-use crate::units::{cls_dispatch, goal_calls as goals};
+use crate::units::goal_calls as goals;
 pub(super) struct Game;
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
@@ -43,9 +43,6 @@ impl PlacementHost for Game {
     }
 }
 impl UnitOrders for Game {
-    fn is_building(&mut self, class: u64) -> bool {
-        crate::units::uu_host::class_read(class, |c| cls_dispatch::is_building(c.category() as usize))
-    }
     fn produce(&mut self, from: u64, class: u64) -> bool {
         let producer = crate::units::rec::unit_class_handle(from);
         crate::units::uc_produce::produce_unit(
