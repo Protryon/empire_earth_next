@@ -1460,11 +1460,14 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     Ev { h: &mut host }.trigger(event, id, actor, first)
 }
 
-/// Install both databases after reading them without holding a world borrow.
-pub fn ee_scenario_ev_load(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> i32 {
-    let (table, status) = EvTable::load(&mut events, &mut effects);
-    crate::tech::store::with_mut(|store| store.events.install(table));
-    status
+impl EvTable {
+    /// Finish all file callbacks before the caller borrows the destination world.
+    pub fn read_files(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> (Self, i32) {
+        Self::load(&mut events, &mut effects)
+    }
+    pub fn install_in(self, store: &mut crate::tech::store::TechStore) {
+        store.events.install(self);
+    }
 }
 
 #[cfg(test)]

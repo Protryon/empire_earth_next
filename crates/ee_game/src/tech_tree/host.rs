@@ -182,33 +182,25 @@ impl TechGame for Game {
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
 /// epoch range reset to all epochs.
-pub(crate) fn load_database(tree: ee_sim::ids::TechTreeId, file: P) -> i32 {
+pub(crate) fn load_database(cell: &crate::sim_world::WorldCell, file: P) -> i32 {
+    let tree = cell.update(std::panic::Location::caller(), |w| w.tech_mut().global_tree());
     let mut result = TK_OK;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut length: u32 = 0;
     crate::gamecpp::db_text::file_length(file, &mut length);
     let mut position: i32 = 0;
     let mut count = 0;
-    store::with_mut(store::TechStore::begin_database);
+    cell.update(std::panic::Location::caller(), |w| w.tech_mut().begin_database());
     while result == TK_OK
         && ee_base::fs::CppFile(file as *mut _).position(&mut position) as i64 == TK_OK
         && (position as u32) < length
     {
-        result = load::load_epoch(tree, count, crate::gamecpp::persistent::Pf(file));
+        result = load::load_epoch(cell, tree, count, crate::gamecpp::persistent::Pf(file));
         count += 1;
     }
-    store::with_mut(|s| s.finish_database(tree, count as i32));
+    cell.update(std::panic::Location::caller(), |w| w.tech_mut().finish_database(tree, count as i32));
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as i32
-}
-
-/// EETechTree::UnloadAll: every epoch unloaded.
-pub(crate) fn unload_database(tree: ee_sim::ids::TechTreeId) {
-    let count = store::with_tree(tree, |t| t.epochs().len());
-    for i in 0..count {
-        let epoch = store::with_tree(tree, |t| t.epochs()[i]);
-        unload_epoch(epoch);
-    }
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
@@ -241,16 +233,6 @@ fn with_lists<R>(epoch: TechNodeId, f: impl FnOnce(&mut store::EpochLists) -> R)
 /// The epoch's nodes, in their map's order.
 pub(crate) fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
     store::epoch_nodes(epoch)
-}
-
-/// Database unload frees shared node data before each node record.
-fn unload_epoch(epoch: TechNodeId) {
-    for node in epoch_nodes(epoch) {
-        load::ee_gamecpp_tech_node_unload(node);
-        ee_sim::tech::tree_objects::delete_node(node);
-    }
-    with_lists(epoch, |l| l.nodes.clear());
-    ob::data_delete(epoch);
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.

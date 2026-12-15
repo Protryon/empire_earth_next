@@ -75,11 +75,6 @@ pub(crate) fn button(node: TechNodeId) -> P {
     nf(node).mButton.raw()
 }
 
-/// `delete std::exchange(mData, nullptr)` (its data the load made: not shared with a live copy, Unload's contract).
-pub(crate) fn data_delete(node: TechNodeId) {
-    to::data_delete(node);
-}
-
 pub(crate) fn is_epoch(node: TechNodeId) -> bool {
     to::is_epoch(node)
 }

@@ -1243,9 +1243,6 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
     }
     res as i32
 }
-fn load_tech_tree(f: *mut c_void) -> i32 {
-    crate::tech_tree::host::load_database(ee_sim::tech::store::global_tree(), f as P)
-}
 fn load_ai_targeting(f: *mut c_void) -> i32 {
     super::db_media::read_records(
         f as P,
@@ -1346,7 +1343,6 @@ const TABLES_1: [TableLoad; 7] = [
     (crate::preload_media::load_music_file, 949),
     (load_world, 962),
 ];
-const TABLES_AFTER_FAMILY: [TableLoad; 2] = [(super::db_media::ee_gamecpp_db_button_load, 978), (load_tech_tree, 986)];
 const TABLES_2: [TableLoad; 4] = [
     (super::db_media::ee_gamecpp_db_animal_load, 1006),
     (load_color_table, 1014),
@@ -1389,11 +1385,9 @@ fn ee_gamecpp_startup_database(
         k += 1;
     }
     load_table(k, |file| load_family(cell, &shared.recording, file), 970);
-    k += 1;
-    for (load, line) in TABLES_AFTER_FAMILY {
-        load_table(k, load, line);
-        k += 1;
-    }
+    load_table(k + 1, super::db_media::ee_gamecpp_db_button_load, 978);
+    load_table(k + 2, |file| crate::tech_tree::host::load_database(cell, file as P), 986);
+    k += 3;
     let (mut events, mut effects): (P, P) = (0, 0);
     let r = super::db_text::find_in_data_path(super::db_text::DB_EVENTS_FILE, &mut events);
     verify(r == KESE_OK, 0x3e2);
@@ -1401,11 +1395,12 @@ fn ee_gamecpp_startup_database(
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
-    let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(
+    let (table, status) = ee_sim::scenario::event::EvTable::read_files(
         ee_base::fs::CppFile(events as *mut c_void),
         ee_base::fs::CppFile(effects as *mut c_void),
-    ));
-    verify(r == KESE_OK, 0x3e8);
+    );
+    cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
+    verify(i64::from(status) == KESE_OK, 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
     for (load, line) in TABLES_2 {
@@ -1580,7 +1575,7 @@ fn ee_gamecpp_startup_delete_database(
     ee_data_list_clear(EeDataList::StartingResources);
     ee_data_list_clear(EeDataList::GameVariants);
     ee_data::tables::ee_data_world_clear();
-    crate::tech_tree::host::unload_database(ee_sim::tech::store::global_tree());
+    cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
 }
@@ -1820,9 +1815,6 @@ mod tests {
 
     #[test]
     fn the_tables_are_twenty_six() {
-        assert_eq!(
-            TABLES_1.len() + 1 + TABLES_AFTER_FAMILY.len() + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(),
-            26
-        );
+        assert_eq!(TABLES_1.len() + 3 + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(), 26);
     }
 }
