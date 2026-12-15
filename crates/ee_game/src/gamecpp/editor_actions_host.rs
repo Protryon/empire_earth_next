@@ -399,7 +399,7 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::screens::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
         EE_SCREENS_SEAX_MAP_NEW => {
-            crate::gamecpp::map_more::map_new(iv(0) as i32, iv(1) as i32, iv(2) as u32, iv(3) as i32) as isize
+            crate::gamecpp::map_more::map_new(iv(0) as i32, iv(1) as i32, iv(2) as u32, iv(3) as i32).0 as isize
         }
         EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]

@@ -22,7 +22,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
-use crate::gfx::effect_reads::{self, Gobj, GraphicEffect};
+use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::ffi_manager::{self as mgr, EeGfxCaptureOp, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 
 const EFSW: u32 = mgr::tag(b"EFSW");
@@ -207,11 +207,11 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
             };
             let source = if borrowed != 0 { borrowed } else { kind };
             let mut rows = 0;
-            let count = (obj::world().graphic_effect_count)();
+            let count = token.session.graphic_effects.count();
             let mut row = 0u32;
             while row < count && rows < 2 {
-                let g = (obj::world().graphic_effect_by_id)(row);
-                if g == 0 || GraphicEffect(g as usize).fields().mKind as i32 != source {
+                let g = token.session.graphic_effects.get(row) as u64;
+                if g == 0 || token.graphic(g as usize).fields().mKind as i32 != source {
                     row += 1;
                     continue;
                 }
@@ -243,8 +243,8 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    let own_kind = GraphicEffect(g as usize).fields().mKind;
-    GraphicEffect(g as usize).set_kind(kind as _);
+    let own_kind = token.graphic(g as usize).fields().mKind;
+    token.graphic(g as usize).set_kind(kind as _);
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
@@ -280,7 +280,7 @@ fn sweep_case(
         }
     }
     let result = mgr::create_with(token, m, &args, &mut handle);
-    GraphicEffect(g as usize).set_kind(own_kind);
+    token.graphic(g as usize).set_kind(own_kind);
     for _ in 0..3 {
         mgr::ee_gfx_manager_update(token.world, m);
     }

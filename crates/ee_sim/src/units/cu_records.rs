@@ -181,6 +181,7 @@ pub enum Query {
     QueueSize,
     QueueEmpty,
     FrontFlag,
+    #[cfg(test)]
     BackTech,
     CargoRoom,
     GarrisonCount,
@@ -535,6 +536,7 @@ impl Query {
             Self::QueueSize => cx.mBuildQueue.len() as i64,
             Self::QueueEmpty => i64::from(cx.mBuildQueue.is_empty()),
             Self::FrontFlag => i64::from(cx.mBuildQueue[0].mFlag),
+            #[cfg(test)]
             Self::BackTech => i64::from(cx.mBuildQueue.last().expect("nonempty production queue").mTechnology),
             Self::CargoRoom => i64::from(cx.mCargoRoom),
             Self::GarrisonCount => i64::from(cx.mGarrisonCount),

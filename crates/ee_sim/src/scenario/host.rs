@@ -515,12 +515,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::world_views::can_favor(slot, class)
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
-        let graphic = G::graphic(index);
-        if graphic == 0 {
-            return None;
-        }
-        G::load_graphic(graphic);
-        Some((graphic, crate::scenario::world_views::graphic_kind(graphic)))
+        let (graphic, table) = G::load_graphic(index)?;
+        Some((graphic, crate::scenario::world_views::graphic_kind(&table, graphic)))
     }
     fn unload_graphic(&mut self, graphic: usize) {
         G::unload_graphic(graphic)

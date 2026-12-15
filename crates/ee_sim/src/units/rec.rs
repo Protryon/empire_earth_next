@@ -14,7 +14,6 @@ use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
 use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
 use crate::world::{UnitView, WorldRead, WorldView};
-use ee_data::tables::EeDataGraphicObjectFields;
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
 /// Do not call a host function or reacquire the world inside `f`.
@@ -80,21 +79,12 @@ pub(crate) fn with_unit<R>(handle: impl Into<UnitKey>, f: impl FnOnce(&Unit) -> 
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
 /// Do not call a host function or reacquire the world inside `f`.
-#[inline]
+#[cfg(test)]
 pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
-}
-
-/// Update the complex fields of this exact record. This does not follow
-/// the mComplexUnit link to a different part of a multi-part unit.
-pub(crate) fn write_complex(
-    unit: u64,
-    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
-) -> bool {
-    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read
@@ -503,16 +493,6 @@ pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) ->
 #[inline]
 pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&crate::tech::store::TechNodeData) -> R) -> Option<R> {
     crate::tech::tree_objects::with_node_data(crate::tech::tree_objects::from_handle(n as i64)?, f)
-}
-
-/// Runs `f` on a validated `EEGraphicObject`'s fields snapshot, returning `None` if `object` is 0 or not registered.
-#[inline]
-pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
-    if object == 0 {
-        return None;
-    }
-    let fields = crate::world::game_hooks::shared().graphics.fields(object)?;
-    Some(f(&fields))
 }
 
 #[cfg(test)]

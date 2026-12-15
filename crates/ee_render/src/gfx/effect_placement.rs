@@ -30,8 +30,6 @@ pub struct EeGfxDecalEffect {
 pub struct EeGfxDecalHost<'a> {
     pub(super) token: EffectScope<'a>,
     pub context: *mut c_void,
-    /// a graphic effect's numbers (`EEGraphicEffect*`)
-    pub effect: fn(context: *mut c_void, effect: *mut c_void) -> EeGfxDecalEffect,
     /// the manager's effect after `effect` in its list (newest first; null: the head), null past the last
     pub next: fn(context: *mut c_void, effect: *mut c_void) -> *mut c_void,
     /// an effect's record (`EEEffect::mRecord`)
@@ -52,7 +50,16 @@ pub trait DecalHost {
 
 impl DecalHost for &EeGfxDecalHost<'_> {
     fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
-        (self.effect)(self.context, effect)
+        let ge = self.token.graphic(effect as usize);
+        let f = ge.fields();
+        EeGfxDecalEffect {
+            param2: f.mParam2,
+            param3: f.mParam3,
+            param4: f.mParam4,
+            param5: f.mParam5,
+            int_param2: f.mIntParam2 as i32,
+            linked: [ge.linked(0) as *mut c_void, ge.linked(1) as *mut c_void, ge.linked(2) as *mut c_void],
+        }
     }
     fn next(&mut self, effect: *mut c_void) -> *mut c_void {
         (self.next)(self.context, effect)

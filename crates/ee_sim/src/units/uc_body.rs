@@ -187,7 +187,14 @@ pub enum UnitEdit {
     Roll(f32),
     HealEffect(u32),
     Camouflaged(bool),
-    ClearSpecial,
+    SpecialAttack(bool),
+    Formation {
+        slot: Option<u32>,
+        rank: i32,
+    },
+    EmptyLoad(u32),
+    BuilderDelta(i32),
+    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -312,7 +319,19 @@ impl UnitEdit {
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
-            Self::ClearSpecial => c.mIsSpecialAttack = false,
+            Self::SpecialAttack(v) => c.mIsSpecialAttack = v,
+            Self::Formation { slot, rank } => {
+                if let Some(slot) = slot {
+                    c.mFormationSlot = slot;
+                }
+                c.mFormationRank = rank;
+            }
+            Self::EmptyLoad(resource) => {
+                u.unit.mResourceAmount = 0;
+                u.unit.mResourceType = resource;
+            }
+            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
+            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
@@ -519,24 +538,18 @@ pub trait UcHost {
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            use crate::units::uc_anim::BreathWeather;
-            let weather = crate::units::step::UnitStep::live(unit, |step| {
-                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-                step.breath_weather(time)
-            });
-            match weather {
-                BreathWeather::Cold => true,
-                BreathWeather::CheckStorm(tile) => {
-                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
-                }
-                BreathWeather::MissingUnit => false,
-            }
+    #[cfg(not(test))]
+    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
+        use crate::units::uc_anim::BreathWeather;
+        let weather = crate::units::step::UnitStep::live(unit, |step| {
+            let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+            step.breath_weather(time)
+        });
+        match weather {
+            BreathWeather::Cold => true,
+            BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
+            BreathWeather::MissingUnit => false,
         }
-        #[cfg(test)]
-        panic!("unexpected horse weather check {unit}")
     }
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
@@ -552,7 +565,7 @@ pub trait UcHost {
                 )
                 .tag_count
                 .is_none()
-                || !self.cold_enough_for_breath(unit)
+                || !self.cold_enough_for_breath(unit, &model.assets.environment)
                 || !self.seen_by_current(unit)
             {
                 return;

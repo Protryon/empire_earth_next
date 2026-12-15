@@ -409,8 +409,8 @@ mod facing {
             .expect("a live unit")
         }
         fn model_parts(&mut self, unit: u64) -> i32 {
-            let model = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared().graphics.turret_count(model) as i32
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            model.assets.graphics.turret_count(model.handle) as i32
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
             use crate::combat::world_views::{read_world, stats_in};
@@ -419,8 +419,8 @@ mod facing {
         }
         fn turret(&mut self, unit: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
             let mut out = crate::combat::reads::EeCombatTurret::default();
-            let model = crate::units::host_fwd::unit_model(unit);
-            if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index as usize) {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            if let Some(part) = model.assets.graphics.turret(model.handle, index as usize) {
                 out.position = part.position;
                 out.transformation.copy_from_slice(part.transform.as_flattened());
             } else {

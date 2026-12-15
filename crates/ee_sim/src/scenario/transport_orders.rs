@@ -284,7 +284,7 @@ mod live {
                 |queue, delay| {
                     let cx = complex_unit(unit);
                     let now = crate::units::goals::game_time_now();
-                    goals::with_queue(cx, queue, |q| q.add_time(delay, now));
+                    goals::change_timer(cx, queue, goals::TimerUpdate::Extend { delay, now });
                 },
             );
         }
