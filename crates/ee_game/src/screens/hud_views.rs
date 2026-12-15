@@ -59,7 +59,7 @@ pub(super) struct ScreenWorld<'t> {
 }
 
 impl<'t> ScreenWorld<'t> {
-    fn new(token: &'t WorldRead) -> Self {
+    pub(super) fn new(token: &'t WorldRead) -> Self {
         Self { token, live: ee_sim::world::WorldView::global(token) }
     }
 
