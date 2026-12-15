@@ -504,18 +504,32 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     }
 }
 
+/// One transaction runs until the next effect installation. Never carry
+/// an upgrade or a unit reference across the installation callbacks.
+fn count_effect(first: bool) -> Change {
+    Change::Field(if first { Field::ResetEffectCount } else { Field::CountEffect })
+}
+
+fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<usize>) -> Option<AreaTemplate> {
+    step.change(count_effect(slots.start == 0));
+    let unit = step.world.units().get(step.key?)?;
+    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+    slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
+}
+
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-
-    s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
-    for i in 0..4 {
-        let Some(template) = s.h.stats_area_template(unit, i) else {
-            continue;
-        };
-        s.h.install_area_effect(unit, template);
-        s.h.write_record(s.unit, Change::Field(Field::CountEffect));
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+    let mut slots = 0..4;
+    #[cfg(not(test))]
+    while let Some(template) = super::step::UnitStep::live(unit, |step| next_effect(step, &mut slots)) {
+        h.install_area_effect(unit, template);
+    }
+    #[cfg(test)]
+    loop {
+        h.write_record(unit, count_effect(slots.start == 0));
+        let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
+        h.install_area_effect(unit, template);
     }
 }
 
