@@ -1376,7 +1376,7 @@ pub mod game {
                 group_obj::{self, GroupHost},
             };
             let group = std::ptr::with_exposed_provenance_mut(GameGroups.player_group(player, slot as i64) as usize);
-            if group_obj::contains(group, unit) {
+            if GameGroups.inspect(|w, _| group_obj::contains(w, group, unit)) {
                 match replacement {
                     Some(new) => group_obj::add(&mut GameGroups, group, new),
                     None => group_obj::remove_unit(&mut GameGroups, group, unit),

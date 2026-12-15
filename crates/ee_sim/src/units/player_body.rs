@@ -215,7 +215,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
             continue;
         }
         let same_player = h.unit(old).player == h.unit(new).player;
-        if go::contains(group, old) {
+        if h.inspect(|w, _| go::contains(w, group, old)) {
             go::remove_unit(h, group, old);
             if same_player {
                 go::add(h, group, new);
@@ -226,7 +226,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
         }
         for i in 0..20 {
             let g = h.player_group(p, i) as G;
-            if !go::contains(g, old) {
+            if !h.inspect(|w, _| go::contains(w, g, old)) {
                 continue;
             }
             go::remove_unit(h, g, old);

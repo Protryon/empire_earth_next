@@ -12,7 +12,7 @@ use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
 use crate::units::save_prim::{Primitive, SaveIo};
-use crate::world::{RecordRead, UnitView, WorldView};
+use crate::world::{UnitView, WorldView};
 
 /// The game's world for the groups.
 pub struct GameGroups;
@@ -69,11 +69,6 @@ fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
 /// Runs `f` on a live player's group lists.
 pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
     go::with_player_groups_mut(player, f).expect("live player for group lists")
-}
-
-/// Runs `f` on a live `PlayerView` for `player`.
-fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| crate::units::host_fwd::player_view(t, player).map(f))
 }
 
 /// Runs `f` on a live path request.
@@ -281,7 +276,7 @@ impl GroupHost for GameGroups {
         .unwrap_or(0)
     }
     fn player_id(&mut self, player: u64) -> u32 {
-        with_player(player, |p| p.id()).unwrap_or(0)
+        self.inspect(|world, _| world.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
     }
     fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
         with_lists(player, |l| l.get_mut(list).clear())
@@ -377,7 +372,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         .mLongValue as u32
     }
     fn viewed_unit(&mut self, player: u64) -> u64 {
-        with_player(player, |p| p.viewed_unit_handle()).unwrap_or(0)
+        self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
         crate::units::player::with_player_mut(player, |p| {
@@ -385,7 +380,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn sees_all(&mut self, player: u64) -> bool {
-        with_player(player, |p| p.sees_all()).unwrap_or(false)
+        self.inspect(|world, _| world.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll))
     }
     fn acknowledged(&mut self, player: u64) -> (i32, i32) {
         crate::units::player::with_player(player, |p| {
@@ -517,7 +512,7 @@ impl SavedPaths for SaveFile {
 /// # Safety
 /// `g` is a live group (as for every entry point below).
 pub fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
-    go::len(g) as u32
+    GameGroups.inspect(|world, _| go::len(world, g)) as u32
 }
 
 /// `GetUnit(i)`.
@@ -525,7 +520,7 @@ pub fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
 /// # Safety
 /// As [`ee_units_group_reference`].
 pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
-    go::unit_at(g, i as usize) as usize as *mut c_void
+    GameGroups.inspect(|world, _| go::unit_at(world, g, i as usize)) as usize as *mut c_void
 }
 
 /// `Contains(unit)`.
@@ -533,7 +528,7 @@ pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
 /// # Safety
 /// As [`ee_units_group_reference`].
 pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
-    go::contains(g, unit as u64)
+    GameGroups.inspect(|world, _| go::contains(world, g, unit as u64))
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
@@ -552,7 +547,7 @@ pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void) 
     if save {
         go::save(&mut GameGroups, g, &mut s)
     } else {
-        go::load(g, &mut s)
+        go::load(&GameGroups, g, &mut s)
     }
 }
 

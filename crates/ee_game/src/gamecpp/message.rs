@@ -1358,7 +1358,8 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let mut location;
     let mut ground;
     let mut index = goal_queue as u32;
-    let (mut formation, effects) = group_obj::marker_assets(group as u64);
+    use ee_sim::units::group_obj::GroupHost;
+    let (mut formation, effects) = gh::GameGroups.inspect(|world, _| group_obj::marker_assets(world, group as u64));
     let mut best_time: u32 = 0;
     let mut markers: i32 = 0;
     let mut done = false;

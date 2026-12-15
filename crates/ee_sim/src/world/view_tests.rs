@@ -594,7 +594,7 @@ fn group_and_stats_links() {
     s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);
-    let group = player.selected_group().unwrap();
+    let group = player.selected_group(&t).unwrap();
     assert_eq!(group.handle(), g as u64);
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
@@ -611,7 +611,7 @@ fn group_and_stats_links() {
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
-    assert!(player.selected_group().is_none());
+    assert!(player.selected_group(&t).is_none());
     crate::units::group_obj::free_detached(g);
     crate::units::group_obj::free_detached(empty);
 }

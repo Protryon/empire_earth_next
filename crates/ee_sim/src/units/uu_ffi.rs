@@ -1077,11 +1077,23 @@ pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
     if player == 0 {
         return -1;
     }
-    crate::units::uu_host::player_read(player, |p| {
-        let first = p.selected_group().filter(|g| !g.is_empty()).map(|g| with_unit(g.unit_handle(0), |u| u.id()));
-        let viewed = p.selected_viewed_unit_handle();
-        uu_reads::lead_unit_id(first, (viewed != 0).then(|| with_unit(viewed, |u| u.id()))).map_or(-1, i64::from)
-    })
+    use super::player::PlayerQuery;
+    struct Lead;
+    impl PlayerQuery for Lead {
+        type Output = i64;
+        fn read(self, w: &crate::World, player: u64) -> i64 {
+            let Some(p) = w.player_by_handle(player) else { return 0 };
+            let unit_id = |handle| w.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
+            let first = w
+                .groups()
+                .get_raw(p.objects.mSelectedGroup.raw() as u64)
+                .and_then(|g| g.units.first())
+                .map(|&u| unit_id(u));
+            let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
+            uu_reads::lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
+        }
+    }
+    Lead.query(player)
 }
 
 /// `EEGetAimPoint` (63).

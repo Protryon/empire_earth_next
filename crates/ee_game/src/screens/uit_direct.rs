@@ -302,7 +302,7 @@ use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
 /// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
 pub(crate) fn cur_flags(ctx: &CursorRead) -> i32 {
     let group = ctx.group as u64;
-    ee_sim::units::group_obj::kind_flags_of(group)
+    ee_sim::world::GroupView::of(ctx.token, group).map_or(0, |g| g.kind_flags())
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {

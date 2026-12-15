@@ -163,14 +163,14 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         // the current player's selected group (the group's Rust calls, as EEGroup's inline members make them)
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => group_len(selection()) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_KIND_FLAGS) => {
-            ee_sim::units::group_obj::kind_flags_of(selection() as u64) as u32 as i64
+            current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.kind_flags()) as u32 as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => {
             i64::from(group_obj::count_units_of_kind(&mut GameGroups, group(selection()), i[1] as i32 as i64))
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(selection(), i[1] as i32) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_TYPE_COUNT) => {
-            group_obj::unit_type_count(group(selection()), i[1] as i32 as i64) as i32 as i64
+            i64::from(current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.unit_type_count(i[1] as i32)))
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => {
             group_obj::find_unit_of_category(&mut GameGroups, group(selection()), i[1] as i32 as i64) as i64

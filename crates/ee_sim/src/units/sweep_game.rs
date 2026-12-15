@@ -89,7 +89,8 @@ impl ActiveGroups for Game {
         go::set_goal(&mut GameGroups, group as go::G, goal, queued);
     }
     fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender) {
-        let player = go::player_of(group);
+        use super::group_obj::GroupHost;
+        let player = GameGroups.inspect(|w, _| go::player_of_in(w, group));
         crate::units::group_host::with_lists(player, |groups| groups.pending.push(group));
         crate::units::ag_host::ee_units_ag_plan(markers, group);
     }

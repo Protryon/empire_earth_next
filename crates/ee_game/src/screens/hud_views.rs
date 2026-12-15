@@ -158,7 +158,7 @@ fn current_handle(t: &WorldScope) -> u64 {
 /// Snapshot the local selection before picking can re-enter the HUD.
 pub(crate) fn cursor_selection(t: &WorldScope) -> Option<super::hud_direct::EeScreensCursorRead<'_>> {
     let player = current(t)?;
-    let selected = player.selected_group()?;
+    let selected = player.selected_group(t.token())?;
     let player = player.handle() as *mut _;
     let group = selected.handle() as *mut _;
     let first = selected.first_unit_handle() as *mut _;
@@ -198,7 +198,7 @@ pub(crate) fn portrait_queue(handle: usize) -> (Option<u32>, f32) {
 
 /// The current player's `mSelectedGroup`.
 fn group(t: &WorldScope) -> Option<GroupView<'_>> {
-    current(t)?.selected_group()
+    current(t)?.selected_group(t.token())
 }
 
 fn unit(t: &WorldScope, handle: i64) -> Option<UnitView<'_>> {
