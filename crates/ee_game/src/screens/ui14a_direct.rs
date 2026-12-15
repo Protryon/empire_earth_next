@@ -22,8 +22,7 @@ use crate::screens::es_direct;
 use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
-use crate::screens::main_group_ffi::ee_screens_main_group_member;
+use crate::screens::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
 
@@ -149,15 +148,17 @@ pub(crate) fn first_min_range(rec: &FormCallHead) -> f32 {
 pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
+fn panel(rec: &FormCallHead) -> Panel<'_> {
+    Panel { group: main_group_key(form(rec) as usize), token: &rec.token }
+}
 pub(crate) fn mf_group_refresh(rec: &FormCallHead) {
-    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_REFRESH, 0, 0);
+    super::main_group::refresh(&mut panel(rec));
 }
 pub(crate) fn mf_group_wants_refresh(rec: &FormCallHead) -> bool {
-    let group = main_group_key(form(rec) as usize);
-    ee_screens_main_group_member(group, EE_SCREENS_MGR_DO_WANTS_REFRESH, 0, 0) != 0
+    super::main_group::wants_refresh(&mut panel(rec))
 }
 pub(crate) fn mf_main_group_open(rec: &FormCallHead) {
-    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_OPEN, 0, 0);
+    super::main_group::open(&mut panel(rec));
 }
 pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mL20 = 0)
