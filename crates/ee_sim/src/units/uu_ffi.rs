@@ -681,30 +681,6 @@ pub fn ee_units_uu_block_takes(
     u8::from(r)
 }
 
-/// `EEBlockTakes` (12): [`ee_units_uu_block_takes`] for the unit's player (none for no unit).
-pub fn ee_units_uu_unit_block_takes(
-    unit: u64,
-    unit_type: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    ignore_owner: i32,
-) -> u8 {
-    let (id, player, recording) = super::uu_cases::read_records(|reader| {
-        let world = reader.0;
-        let actor = UnitView::from_world_handle(world, unit);
-        let id = actor.as_ref().map_or(-2, |u| i64::from(u.id()));
-        let player = actor.and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
-        (id, player, Session::from_world(world))
-    });
-    let n = Note::for_session(12, Some(recording));
-    n.i(id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).i(ignore_owner.into());
-    let r = uu_place::block_takes(&mut Game, player, unit_type, x, y, width, height, ignore_owner != 0);
-    n.b(r);
-    u8::from(r)
-}
-
 /// `EEAdjustNavalPath` (1): with `smooth`, the kept points' indices (every point without `smooth`).
 pub fn naval_path(unit: u64, path: &[[f32; 3]], smooth: bool) -> Vec<u32> {
     let n = Note::begin(1);

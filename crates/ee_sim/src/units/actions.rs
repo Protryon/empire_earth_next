@@ -4,7 +4,7 @@
 use crate::units::store::EeUnitRecord;
 
 #[cfg(not(test))]
-type ActionHost<'a> = crate::units::unit_queries::UnitQueries;
+type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
 #[cfg(test)]
 type ActionHost<'a> = &'a mut tests::Mock;
 
@@ -302,17 +302,41 @@ impl ActionReads<'_> {
     }
     fn queued_goals(&mut self) -> bool {
         (self.record)()
-            .and_then(|r| crate::units::goals::queue_len(r.object, 0))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                if let Some(owner) = self.owner {
+                    return owner.inspect(|w| {
+                        crate::units::rec::unit_in(w, r.object)?
+                            .owned_goal_queue(0)
+                            .map(crate::units::goals::EeUnitsGoalQueue::len)
+                    });
+                }
+                crate::units::goals::queue_len(r.object, 0)
+            })
             .map_or_else(|| self.host.queued_goals(), |n| n > 1)
     }
     fn fire_over_walls(&mut self) -> bool {
         (self.record)()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                if let Some(owner) = self.owner {
+                    return owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)));
+                }
+                crate::units::stats::stats_of(r.stats)
+            })
             .map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
     }
     fn gather_time_2(&mut self) -> i32 {
         (self.record)()
-            .and_then(|r| crate::units::stats::stats_of(r.stats))
+            .and_then(|r| {
+                #[cfg(not(test))]
+                if let Some(owner) = self.owner {
+                    return owner
+                        .inspect(|w| w.upgrade(r.stats).map(|u| crate::units::stats::stats_from_fields(&u.fields)));
+                }
+                crate::units::stats::stats_of(r.stats)
+            })
             .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
     fn command(&mut self) -> u32 {

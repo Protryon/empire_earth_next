@@ -869,13 +869,14 @@ pub mod game {
             if object == 0 {
                 return false;
             }
-            crate::units::rec::with_unit_and_class(object, |world, _, cls| {
-                cls.is_some_and(|c| {
-                    !c.fields.mIsFlare
-                        && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
-                })
+            self.owner.inspect(|world| {
+                crate::units::rec::unit_in(world, object).and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(
+                    |c| {
+                        !c.fields.mIsFlare
+                            && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
+                    },
+                )
             })
-            .unwrap_or(false)
         }
         fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
             UhGame(self.owner).rally_targetable(unit, seen)
@@ -973,7 +974,8 @@ pub mod game {
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             use crate::units::host_fwd::p;
             let object = self.by_id(unit);
-            let atc = crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.inspect_target(|target| {
+            let atc = self.owner.inspect(|world| {
+                let target = crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(world);
                 let idx = target
                     .unit()?
                     .unit

@@ -120,16 +120,8 @@ impl PlayerFile<'_> {
         record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr()))
     }
     fn unit_file(&self, unit: u64, reading: bool) -> i32 {
-        let kind =
-            self.owner.inspect(|w| i32::from(w.units().get_by_handle(unit).expect("unit file").rts.mObjectKind.mValue));
-        crate::units::unit_file::ee_units_unit_file(
-            reading,
-            unit,
-            kind,
-            self.file.major,
-            self.file.minor,
-            SaveCtx(self.file.file),
-        )
+        let kind = self.owner.inspect(|w| w.units().get_by_handle(unit).expect("unit file").rts.mObjectKind.mValue);
+        crate::units::unit_file::transfer_unit(self.owner, reading, unit, kind, self.file)
     }
 }
 impl PlayerArchive for PlayerFile<'_> {

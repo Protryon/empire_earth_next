@@ -388,4 +388,150 @@ mod tests {
         assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle));
         assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
     }
+
+    #[test]
+    fn independent_owners_with_matching_ids_isolate_stores_notes_and_reentry() {
+        use crate::ids::{ClassId, SavedUnitId};
+        use crate::world::game_hooks::GameWorld;
+
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl Owner {
+            fn lock(&self) -> std::sync::MutexGuard<'_, crate::World> {
+                match self.0.try_lock() {
+                    Ok(guard) => guard,
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => panic!("reentrant borrow of World"),
+                }
+            }
+        }
+        impl GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.lock());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.lock());
+            }
+        }
+
+        let setup = |ammunition: i32, heal_delay: f32, hp: i32| {
+            let mut world = crate::World::new();
+            let class_slot = ClassId::new(7);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mAmmunition = ammunition;
+            class.fields.mHealDelay = heal_delay;
+            let class_handle = world.unit_classes_mut().insert(class_slot, class);
+
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 77;
+            unit.unit.mUnitClass = Some(class_slot);
+            unit.unit.mHitPoints = hp;
+            let (id, handle) = world.units_mut().insert(unit, true);
+            world.units_mut().register_saved_id(SavedUnitId::new(77), id);
+            world.unit_ids.register(77, handle as usize);
+            world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+            let recording = world.shared.recording.clone();
+            (Owner(std::sync::Mutex::new(world)), recording, id, handle, class_handle)
+        };
+
+        let (first, rec_a, id_a, handle_a, class_a) = setup(12, 3.5, 40);
+        let (second, rec_b, id_b, handle_b, class_b) = setup(99, 8.25, 85);
+        assert_eq!(id_a, id_b);
+        let owner_a: &dyn GameWorld = &first;
+        let owner_b: &dyn GameWorld = &second;
+
+        rec_a.unit_notes().action_begin(77);
+        rec_b.unit_notes().action_begin(77);
+
+        // Interleave commits across both owners, including cross-world commits while borrowing `first`.
+        owner_a.inspect(|w_a| {
+            assert_eq!(w_a.units().get(id_a).unwrap().unit.mHitPoints, 40);
+            PendingStore::Ammunition.commit(Some(owner_b), handle_b, class_b, (ActionNote::SetAmmunition as i32, 0, 0));
+            UnitStore::LastHitPoints.commit_update(owner_b, handle_b, 20, 0);
+        });
+
+        // Re-entering the same owner while borrowed is rejected and releases cleanly afterwards.
+        let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            owner_a.inspect(|_| {
+                PendingStore::HealDelay.commit(
+                    Some(owner_a),
+                    handle_a,
+                    class_a,
+                    (ActionNote::ResetHealSearch as i32, 0, 0),
+                );
+            });
+        }));
+        assert!(nested.is_err());
+
+        PendingStore::Ammunition.commit(Some(owner_a), handle_a, class_a, (ActionNote::SetAmmunition as i32, 0, 0));
+        PendingStore::HealDelay.commit(Some(owner_a), handle_a, class_a, (ActionNote::ResetHealSearch as i32, 0, 0));
+        PendingStore::Ready(UnitStore::WorkTimer(61)).commit(
+            Some(owner_a),
+            handle_a,
+            class_a,
+            (ActionNote::SetWorkTimer as i32, 61, 0),
+        );
+
+        // Retire `first`'s unit in a callback; a follow-up store still records its note on `first` only
+        // and leaves `second`'s live unit with the same generational UnitId untouched.
+        owner_a.update(|w| {
+            w.units_mut().remove(id_a);
+        });
+        PendingStore::Ready(UnitStore::WorkTimer(19)).commit(
+            Some(owner_a),
+            handle_a,
+            class_a,
+            (ActionNote::SetWorkTimer as i32, 19, 0),
+        );
+        // Cross-applying `first`'s stale handle to `second` never matches `second`'s arena entry.
+        PendingStore::Ready(UnitStore::PhysicsOrder(55)).commit(
+            Some(owner_b),
+            handle_a,
+            class_b,
+            (ActionNote::SetPhysicsOrder as i32, 55, 0),
+        );
+
+        owner_a.inspect(|w_a| assert!(w_a.units().get(id_a).is_none()));
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mAmmunition, 99);
+            assert_eq!(cx.mLastHitPoints, 85);
+            assert_eq!(cx.mHealSearchTimer, 0.0);
+            assert_eq!(cx.mWorkTimer, 0);
+            assert_eq!(cx.mCurrentPhysicsOrder, 0);
+        });
+
+        let mut expected_a = crate::units::notes::Notes::default();
+        expected_a.action_begin(77);
+        expected_a.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_a.action(ActionNote::ResetHealSearch as i32, 0, 0);
+        expected_a.action(ActionNote::SetWorkTimer as i32, 61, 0);
+        expected_a.action(ActionNote::SetWorkTimer as i32, 19, 0);
+        expected_a.action_end();
+        expected_a.update_commit(77);
+
+        let mut expected_b = crate::units::notes::Notes::default();
+        expected_b.action_begin(77);
+        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_b.update(20, 0, 0);
+        expected_b.action(ActionNote::SetPhysicsOrder as i32, 55, 0);
+        expected_b.action_end();
+        expected_b.update_commit(77);
+
+        let digest_a = {
+            let mut notes = rec_a.unit_notes();
+            notes.action_end();
+            notes.update_commit(77);
+            notes.commit(5)
+        };
+        let digest_b = {
+            let mut notes = rec_b.unit_notes();
+            notes.action_end();
+            notes.update_commit(77);
+            notes.commit(5)
+        };
+        assert_eq!(digest_a, expected_a.commit(5));
+        assert_eq!(digest_b, expected_b.commit(5));
+        assert_ne!(digest_a, digest_b);
+    }
 }

@@ -74,6 +74,30 @@ pub fn has_swim_animation(obj: u64) -> bool {
 const TERRAIN_DEEP_WATER: i64 = 1;
 
 /// `IsSwimming()`: it has a swim animation, stands on deep water and cruises above the ground.
+pub(crate) fn is_swimming_in(w: &crate::World, obj: u64) -> bool {
+    let Some(u) = crate::units::rec::unit_in(w, obj) else { return false };
+    let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
+    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
+        return false;
+    }
+    let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
+    if !model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1) {
+        return false;
+    }
+    let deep = u
+        .rts
+        .mTile
+        .and_then(|pos| w.map()?.tile_at_pos(pos))
+        .is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER);
+    if !deep {
+        return false;
+    }
+    let m = &u.physical_model.location.m;
+    let z = crate::units::rec::MapSource::terrain(0).select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
+    c.fields.mCruiseAltitude > z
+}
+
 pub fn is_swimming(obj: u64) -> bool {
     if !has_swim_animation(obj) {
         return false;

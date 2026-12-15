@@ -565,9 +565,17 @@ impl QueueTick {
 
 /// EEGoalQueueContainer::Update (0x605780): clear expired queues, then
 /// refresh each running nonempty queue, including those which just expired.
-fn update_unit(queries: &UnitQueries, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
+fn update_unit(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    queries: &UnitQueries,
+    host: &mut dyn GoalQueueHost,
+    w: &mut dyn GoalWorld,
+) {
     let mut tick = QueueTick::default();
-    while let Some(clear) = queries.inspect_target(|target| tick.scan(target)) {
+    while let Some(clear) = match owner {
+        Some(owner) => owner.inspect(|world| tick.scan(queries.resolve(world))),
+        None => queries.inspect_target(|target| tick.scan(target)),
+    } {
         if let Some(clear) = clear {
             w.expire(queries.unit, clear);
         }
@@ -695,8 +703,8 @@ pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_vo
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
 #[cfg(not(test))]
-pub(super) fn tick(queries: &UnitQueries) {
-    update_unit(queries, &mut file_host(std::ptr::null_mut(), 0, 0, queries.unit), &mut Goals);
+pub(super) fn tick(owner: &dyn crate::world::game_hooks::GameWorld, queries: &UnitQueries) {
+    update_unit(Some(owner), queries, &mut file_host(std::ptr::null_mut(), 0, 0, queries.unit), &mut Goals);
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -1163,7 +1171,7 @@ mod tests {
         let running = clock.snapshot().is_some();
         clock.update(|p| p.mGameTime = 2);
         clock.publish();
-        update_unit(&UnitQueries { unit, class: 0 }, &mut file, &mut fake);
+        update_unit(None, &UnitQueries { unit, class: 0 }, &mut file, &mut fake);
         if !running {
             clock.retire();
         }
@@ -1237,7 +1245,7 @@ mod tests {
         });
         let mut host = Reentrant { unit, deleted: Vec::new() };
         let mut file = File::default();
-        update_unit(&UnitQueries { unit, class: 0 }, &mut file, &mut host);
+        update_unit(None, &UnitQueries { unit, class: 0 }, &mut file, &mut host);
         assert_eq!(host.deleted, [10, 30]);
         assert_eq!(file.refreshes, 1);
         let removed = crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();

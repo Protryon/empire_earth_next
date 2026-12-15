@@ -168,7 +168,9 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::player_kind::unit_goal_done(crate::units::cu_fwd_view::owner(unit), unit);
+            let player =
+                self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
+            crate::units::player_kind::unit_goal_done(player, unit);
         }
     }
     pub(super) fn deselect(&mut self) {
@@ -176,11 +178,9 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::selection::deselect_unit(
-                &mut crate::units::group_host::GameGroups,
-                crate::units::cu_fwd_view::owner(unit),
-                unit,
-            );
+            let player =
+                self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
+            crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, player, unit);
         }
     }
     pub(super) fn kill(&mut self, visible: bool) {
@@ -195,10 +195,10 @@ impl ActionReads<'_> {
         self.note(ActionNote::PlaceTrackDecal, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
             use crate::world::effects::{EffectPlace, EffectRequest};
-            let decal = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
-                let c = class?;
+            let decal = self.host.inspect_link(|world, u| {
+                let u = u?;
+                let c = world.class(u.unit.mUnitClass?)?;
                 let t = &u.physical_model.location;
                 let request = EffectRequest {
                     graphic_effect: c.links.mBloodStainEffect.raw() as u64,
@@ -209,8 +209,7 @@ impl ActionReads<'_> {
                     },
                 };
                 (request.graphic_effect != 0).then_some((world.shared.effects, request))
-            })
-            .flatten();
+            });
             if let Some((effects, request)) = decal {
                 effects.create(&request);
             }
@@ -225,7 +224,7 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let (graphics, random, (model, anim)) = UnitStep::live(self.host.unit, |step| {
+            let (graphics, random, (model, anim)) = self.host.step(|step| {
                 (step.world.shared.graphics.clone(), step.world.shared.random.clone(), step.animation_source())
             });
             let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
@@ -239,7 +238,7 @@ impl ActionReads<'_> {
             self.note(ActionNote::OpaqueChain, 0, 0);
         }
         #[cfg(not(test))]
-        UnitStep::live(self.host.unit, |step| step.begin_space_fade());
+        self.host.step(|step| step.begin_space_fade());
     }
     pub(super) fn move_to_tile_centre(&mut self) {
         self.note(ActionNote::MoveToTileCentre, 0, 0);
@@ -312,11 +311,7 @@ impl ActionReads<'_> {
         tag: ActionNote,
         action: crate::units::rust_goal::GoalAction,
     ) -> crate::units::goal_obj::GoalCall {
-        let unit = self.host.unit;
-        match self.owner {
-            Some(owner) => owner.update(|world| UnitStep::for_tick(world, unit).prepare_goal_action(tag, action)),
-            None => UnitStep::live(unit, |step| step.prepare_goal_action(tag, action)),
-        }
+        self.host.step(|step| step.prepare_goal_action(tag, action))
     }
     pub(super) fn goal_step(&mut self) {
         #[cfg(test)]
@@ -345,10 +340,7 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.note(ActionNote::GoalStartTime, 0, 0);
         #[cfg(not(test))]
-        match self.owner {
-            Some(owner) => owner.update(|world| UnitStep::for_tick(world, self.host.unit).start_action_goal()),
-            None => UnitStep::live(self.host.unit, |step| step.start_action_goal()),
-        }
+        self.host.step(|step| step.start_action_goal());
     }
     pub(super) fn drop_path(&mut self) {
         self.drop_path_after(None);
@@ -357,7 +349,7 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.note(ActionNote::DropPath, 0, 0);
         #[cfg(not(test))]
-        UnitStep::live(self.host.unit, |step| step.finish_path(_hold));
+        self.host.step(|step| step.finish_path(_hold));
     }
     pub(super) fn release_heal_effect(&mut self) {
         self.note(ActionNote::ReleaseHealEffect, 0, 0);

@@ -21,14 +21,6 @@ impl CzHost for Game {
             crate::units::rec::unit_view(t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
         })
     }
-    fn class_tile_size(&mut self, unit_type: i32) -> i32 {
-        crate::world::game_hooks::with_world(|w| {
-            u16::try_from(unit_type)
-                .ok()
-                .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .map_or(0, |c| c.fields.mTileSize)
-        })
-    }
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
         // `gMapWidth`, `gMapHeight` (units round 20: the C++ cases of the continent manager went)
         let map = crate::astar::world_view::search_map();
@@ -36,9 +28,6 @@ impl CzHost for Game {
         (w, h, map.random)
     }
     // the tile rings: the unit utilities' noted entry points (the C++ forwarders' replaced the list)
-    fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile> {
-        uu_direct::square_ring_tiles(x, y, radius)
-    }
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
         *tiles = uu_direct::square_ring(x, y, size, size, true);
     }
@@ -50,16 +39,6 @@ impl CzHost for Game {
     }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
-    }
-    fn tile_continent(&mut self, x: i32, y: i32) -> u16 {
-        // `gContinentManager.GetContinent(U2DPoint(x, y), kAIPathLandMass)` (cm_queries.rs)
-        crate::units::group_host::cm().region_id(x as _, y as _, 2)
-    }
-    fn unit_continent(&mut self, u: u64) -> u16 {
-        crate::units::group_host::cm().unit_region_id(u, 2)
-    }
-    fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool {
-        crate::units::uu_ffi::ee_units_uu_unit_block_takes(u, unit_type, x, y, size, size, 0) != 0
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64

@@ -224,7 +224,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
-        crate::units::goals::tick(&self.queries);
+        crate::units::goals::tick(self.owner, &self.queries);
     }
 
     fn hide_conversion_effects(&mut self) {
@@ -404,7 +404,9 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         self.note(55, i64::from(resource), i64::from(amount));
-        let owner = p(crate::units::cu_fwd_view::owner(self.queries.unit));
+        let owner = p(self.owner.inspect(|w| {
+            crate::units::rec::player_handle_in(w, self.queries.resolve(w).unit().and_then(|u| u.rts.mPlayer))
+        }));
         crate::units::player_kind::ee_units_player_add_resource(owner, resource, amount);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
