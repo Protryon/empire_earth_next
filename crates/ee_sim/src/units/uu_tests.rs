@@ -587,9 +587,9 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
     assert!(out.is_empty());
     let terrain = m.tile_terrain(t);
-    assert!(!is_tile_unblocked(&mut m, 1, 40, terrain, vec![0, friend, foe]));
-    assert!(!is_tile_unblocked(&mut m, 1, 40, UU_TERRAIN_SPACE, Vec::new()));
-    assert!(is_tile_unblocked(&mut m, 1, 40, terrain, vec![0, foe]));
+    assert!(!is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain, units: vec![0, friend, foe] }));
+    assert!(!is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain: UU_TERRAIN_SPACE, units: Vec::new() }));
+    assert!(is_tile_unblocked(&mut m, 1, 40, TileOccupancy { terrain, units: vec![0, foe] }));
     let _ = placed;
 }
 
