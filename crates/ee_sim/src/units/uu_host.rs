@@ -9,7 +9,7 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, PublishedMap, UuHost};
+use crate::units::uu::{class_flags, inspect_unit, EeUnitsUuClass, EeUnitsUuUnit, Overlap, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
@@ -103,8 +103,8 @@ impl UuHost for Game {
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
         crate::terrain::ground::mesh_z(x, y)
     }
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        crate::world::game_hooks::with_world(|world| unit_record(world, obj))
+    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        crate::world::game_hooks::with_world(|world| inspect_unit(world, obj, overlap))
     }
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
         class_for_slot(unit_type as usize).unwrap_or_default()
@@ -229,10 +229,6 @@ impl UuHost for Game {
     }
     fn is_human(&mut self, player: u64) -> bool {
         crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human
-    }
-    fn unit_set_contains(&mut self, unit_type: u32, set: i32) -> bool {
-        // SAFETY: a C++ read of the unit set manager (the type in the player's place)
-        crate::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as i32 as u32)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         crate::units::player_units::Roster::Slot(index as usize).handles(false)
