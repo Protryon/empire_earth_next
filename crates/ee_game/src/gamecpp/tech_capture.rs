@@ -97,7 +97,7 @@ fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<
 
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 pub fn ee_gamecpp_tech_capture_sweep() {
-    let players = crate::gamecpp::records::PlayerRoster::capture();
+    let players = crate::gamecpp::records::PublishedWorld::capture();
     let classes = ee_sim::world::unit_class::with_class_table(class_technologies);
     for p in 1..players.count {
         let player = players.at(p as i64);
