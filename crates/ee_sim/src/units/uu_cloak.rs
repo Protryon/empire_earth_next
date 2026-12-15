@@ -8,13 +8,9 @@ use crate::world::effects::EffectCreated;
 const TERRAIN_SPACE: i64 = 12;
 #[cfg(not(test))]
 const ACTION_UNIT_ROTTING: i64 = 6002;
-#[cfg(not(test))]
 const MOVEMENT_AIR: i64 = 1;
-#[cfg(not(test))]
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-#[cfg(not(test))]
 const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-#[cfg(not(test))]
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;
@@ -318,6 +314,58 @@ pub fn land_continent_of<H: CkHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
     }
 }
 
+/// Both the list member and its complex unit may be replaced while the
+/// terrain query runs. Resume on the live link of the original member only.
+#[derive(Clone, Copy)]
+struct PlanetTarget {
+    member: crate::ids::UnitId,
+    complex: crate::ids::UnitId,
+    member_handle: u64,
+    complex_handle: u64,
+}
+
+impl PlanetTarget {
+    fn resolve(world: &crate::World, member: crate::ids::UnitId, u: &crate::world::Unit) -> Option<Self> {
+        let complex = u.unit.mComplexUnit?;
+        let cx = world.units().get(complex)?;
+        let class = &world.class(cx.unit.mUnitClass?)?.fields;
+        let updates = i64::from(class.mDomains) & MOVEMENT_AIR != 0
+            || matches!(
+                i64::from(class.mUnitType),
+                UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
+            );
+        updates.then_some(Self { member, complex, member_handle: u.as_handle(), complex_handle: cx.as_handle() })
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    /// Apply the prior result and walk over ineligible units in the same
+    /// borrow. Each terrain query runs outside it and can change the chain.
+    fn next_planet_target(self, result: Option<(PlanetTarget, u16)>) -> Option<PlanetTarget> {
+        if let Some((target, planet)) = result {
+            if let Some(unit) = self.world.units_mut().get_mut(target.complex) {
+                unit.complex.mPlanetID = planet;
+            }
+            if self.key != Some(target.member) {
+                return None;
+            }
+        }
+        let units = self.world.units();
+        let next = |u: &crate::world::Unit| units.id_of_handle(super::us_fill::tile_link(units, u)?.next as u64);
+        let mut member = self.key?;
+        if result.is_some() {
+            member = next(units.get(member)?)?;
+        }
+        loop {
+            let u = units.get(member)?;
+            if let Some(target) = PlanetTarget::resolve(self.world, member, u) {
+                return Some(target);
+            }
+            member = next(u)?;
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -423,27 +471,14 @@ pub mod game {
     /// Update the planet of every air unit, space dock, space turret and orbital station.
     pub fn update_land_continents() {
         let mut unit = crate::world::game_hooks::world_units_first();
+        let mut result = None;
         while unit != 0 {
-            let complex = rec::complex_handle(unit);
-            if complex != 0
-                && rec::with_unit_class(complex, |_, cls| {
-                    i64::from(cls.fields.mDomains) & MOVEMENT_AIR != 0
-                        || matches!(
-                            i64::from(cls.fields.mUnitType),
-                            UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
-                        )
-                })
-                .unwrap_or(false)
-            {
-                let planet = land_continent_of(&mut Game, complex);
-                rec::with_unit_mut(complex, |u| u.complex.mPlanetID = planet);
-            }
-            unit = rec::with_units(|units| {
-                units
-                    .get_by_handle(unit)
-                    .and_then(|u| crate::units::us_fill::tile_link(units, u))
-                    .map_or(0, |link| link.next as u64)
-            });
+            let Some(target) = crate::units::step::UnitStep::live(unit, |step| step.next_planet_target(result)) else {
+                break;
+            };
+            let planet = land_continent_of(&mut Game, target.complex_handle);
+            result = Some((target, planet));
+            unit = target.member_handle;
         }
     }
 }
@@ -453,6 +488,42 @@ mod tests {
     use super::*;
     use crate::world::effects::EffectHandle;
     use std::collections::BTreeMap;
+    #[test]
+    fn planet_scan_skips_other_units_resumes_at_live_successor_and_ignores_retired_targets() {
+        use crate::ids::{ClassId, TileNodeHandle};
+        use crate::units::step::UnitStep;
+        use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let class = ClassId::new(1);
+        let mut air = UnitClass::new();
+        air.fields.mDomains = MOVEMENT_AIR as u8;
+        world.unit_classes_mut().insert(class, air);
+        let mut make = |air: bool| {
+            let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
+            u.tile_node = Some(RtsUnitLink { prev: 0, next: 0 });
+            u.unit.mComplexUnit = Some(id);
+            u.unit.mUnitClass = air.then_some(class);
+            (id, handle)
+        };
+        let (walk, start) = make(false);
+        let (first, a) = make(true);
+        let (second, b) = make(true);
+        world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
+        let job = UnitStep::new(&mut world, start, false).next_planet_target(None).unwrap();
+        assert_eq!((job.member_handle, job.complex_handle), (a, a));
+        world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
+        let job = UnitStep::new(&mut world, a, false).next_planet_target(Some((job, 4))).unwrap();
+        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
+        assert_eq!(job.member_handle, b);
+        world.units_mut().remove(second);
+        let (new, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 7;
+        assert!(UnitStep::new(&mut world, replacement, false).next_planet_target(Some((job, 6))).is_none());
+        assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
+    }
+
     #[derive(Default)]
     struct Mock {
         tiles: BTreeMap<(i64, i64), i64>,
