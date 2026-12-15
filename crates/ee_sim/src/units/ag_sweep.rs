@@ -119,56 +119,70 @@ impl Sweep<'_> {
     }
 }
 
-fn usable(u: &UnitView<'_>) -> bool {
-    let Some(c) = u.complex_unit() else { return false };
-    u.hit_points() > 0
-        && c.valid()
-        && c.has_tile_node()
-        && c.tile_xy().0 != -10000
-        && c.stats().is_some()
-        && c.class().is_some()
+fn usable<'a>(
+    world: &crate::World,
+    u: &UnitView<'a>,
+) -> Option<(UnitView<'a>, crate::world::StatsView<'a>, crate::world::ClassView<'a>)> {
+    let c = u.complex_unit_in(world)?;
+    if u.hit_points() <= 0 || !c.valid() || !c.has_tile_node() || c.tile_xy().0 == -10000 {
+        return None;
+    }
+    let stats = c.stats()?;
+    let class = c.class_in(world)?;
+    Some((c, stats, class))
 }
 
-/// `EEActiveGroupCaptureSweep()` over a host.
-pub fn sweep(h: &mut dyn ActiveGroups) {
-    // SAFETY: the physics thread's sweep, at the game's end, reads the world it steps
-    crate::units::goal_obj::with_world_read(|t| {
-        let Some(world) = WorldView::global(t) else { return };
-        let n = world.num_players() as usize;
-        // the resources (gaia's first units with an amount) and each player's newest usable unit (the targets)
-        let mut resources = Vec::new();
-        let mut newest = vec![0u64; n];
-        for (p, last) in newest.iter_mut().enumerate() {
-            let Some(player) = world.player(p) else { continue };
-            for u in player.units() {
-                if p == 0 && u.resource_amount() > 0 && u.has_tile_node() && resources.len() < 4 {
+/// Capture the targets once. Each player's own roster is read later, after the preceding orders.
+fn targets(world: &crate::World) -> Option<(Vec<u64>, Vec<u64>)> {
+    let view = WorldView::from_world(world)?;
+    let mut resources = Vec::new();
+    let mut newest = vec![0u64; view.num_players() as usize];
+    for (p, last) in newest.iter_mut().enumerate() {
+        let Some(player) = view.player(p) else { continue };
+        for u in player.units_in(world) {
+            if p == 0 {
+                if u.resource_amount() > 0 && u.has_tile_node() && resources.len() < 4 {
                     resources.push(u.handle());
                 }
-                if p != 0 && usable(&u) {
-                    *last = u.complex_unit_handle();
-                }
+            } else if let Some((c, _, _)) = usable(world, &u) {
+                *last = c.handle();
             }
         }
+    }
+    Some((resources, newest))
+}
+
+struct Roster {
+    player: u64,
+    mobile: Vec<u64>,
+    buildings: Vec<u64>,
+}
+
+fn roster(world: &crate::World, index: usize) -> Option<Roster> {
+    let player = WorldView::from_world(world)?.player(index)?;
+    let (mut mobile, mut buildings) = (Vec::new(), Vec::new());
+    for u in player.units_in(world) {
+        let Some((c, stats, class)) = usable(world, &u) else { continue };
+        let velocity: f32 = stats.upgrade().fields.mMaxVelocity;
+        let ty = class.unit_type();
+        if velocity > 0.0 && mobile.len() < 10 {
+            mobile.push(c.handle());
+        } else if (ty == TYPE_AIRPORT || ty == TYPE_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
+            buildings.push(c.handle());
+        }
+    }
+    (!mobile.is_empty()).then_some(Roster { player: player.handle(), mobile, buildings })
+}
+
+/// Exercise the group commands without retaining a world borrow across any order.
+pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn ActiveGroups) {
+    let Some((resources, newest)) = groups.inspect(|world, _| targets(world)) else { return };
+    let n = newest.len();
+    crate::units::goal_obj::with_world_read(|t| {
         for p in 1..n {
-            let Some(player) = world.player(p) else { continue };
-            let (mut mobile, mut buildings) = (Vec::new(), Vec::new());
-            for u in player.units() {
-                if !usable(&u) {
-                    continue;
-                }
-                let Some(c) = u.complex_unit() else { continue };
-                let (Some(stats), Some(class)) = (c.stats(), c.class()) else { continue };
-                let velocity: f32 = stats.upgrade().fields.mMaxVelocity;
-                let ty = class.unit_type();
-                if velocity > 0.0 && mobile.len() < 10 {
-                    mobile.push(c.handle());
-                } else if (ty == TYPE_AIRPORT || ty == TYPE_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
-                    buildings.push(c.handle());
-                }
-            }
-            if mobile.is_empty() {
+            let Some(Roster { player, mobile, buildings }) = groups.inspect(|world, _| roster(world, p)) else {
                 continue;
-            }
+            };
             let mut all = mobile.clone();
             all.extend_from_slice(&buildings);
             let mut target = 0;
@@ -180,7 +194,7 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
             }
             // SAFETY: live units of the world (the views' handles)
             let view = |u: u64| crate::units::rec::unit_view(t, u).expect("a live unit");
-            if target == 0 || view(target).player().map(|q| q.handle()) == Some(player.handle()) {
+            if target == 0 || view(target).player().map(|q| q.handle()) == Some(player) {
                 target = *mobile.last().expect("a mobile unit");
             }
             let far = position(&view(target));
@@ -190,7 +204,7 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
             let resource = if resources.is_empty() { 0 } else { resources[p % resources.len()] };
             let storage = buildings.first().copied().unwrap_or(mobile[0]);
             let (tx, ty) = view(target).tile_xy();
-            let mut s = Sweep { h: &mut *h, player: player.handle(), case: 0 };
+            let mut s = Sweep { h: &mut *h, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
@@ -234,7 +248,7 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
             s.run(g, goal, ACTION_DISBAND, false, false);
             s.record(g, &mobile, &[]);
             // patrol along the player's first town patrol with a last point (the host finds it)
-            if let Some(patrol) = crate::units::player_lists::first_town_patrol(player.handle()) {
+            if let Some(patrol) = crate::units::player_lists::first_town_patrol(player) {
                 let g = s.group(&all, 5);
                 let goal = s.h.patrol(patrol.to_raw());
                 s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false);
@@ -402,7 +416,7 @@ pub fn ee_units_ag_sweep() {
     // SAFETY: one tag
     crate::app::capture::ee_app_capture_only(&[tag]);
     crate::app::capture::ee_app_capture_exclusive(true);
-    sweep(&mut crate::units::sweep_game::Game);
+    sweep(&crate::units::group_host::GameGroups, &mut crate::units::sweep_game::Game);
     crate::app::capture::ee_app_capture_exclusive(false);
     // SAFETY: no tag
     crate::app::capture::ee_app_capture_only(&[]);
