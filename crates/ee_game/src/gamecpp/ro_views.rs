@@ -211,7 +211,7 @@ pub fn ee_gamecpp_gs_render_scene() {
     let mut units = Vec::new();
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
+        super::ro_lists::with_view(None, |frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -752,7 +752,8 @@ pub(super) fn rc_fill(
             let world_key = super::render_object::world_key(owner, world, player, group);
             (picked, world_key, rfil::ClassNames::capture(world, handles))
         });
-    super::ro_lists::with_view(|lists| {
+    let session = owner.shared();
+    super::ro_lists::with_view(Some(&session.graphics), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,

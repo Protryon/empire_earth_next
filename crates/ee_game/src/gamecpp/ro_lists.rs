@@ -179,8 +179,12 @@ pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, ee_render::gfx::raster::Ee
 }
 
 /// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs), lent to `f` with both locks held: the pools'
-/// used entries and vectors, the maps in their order, the session's graphic objects. `f` must not fill the lists.
-pub fn with_view<R>(f: impl FnOnce(EeGfxRfilFrame<'_>) -> R) -> R {
+/// used entries and vectors, the maps in their order, and `graphics` (the session's graphic objects, which the entries
+/// name). `f` must not fill the lists.
+pub fn with_view<R>(
+    graphics: Option<&ee_sim::geom::graphic_store::GraphicLibrary>,
+    f: impl FnOnce(EeGfxRfilFrame<'_>) -> R,
+) -> R {
     let pools = POOLS.lock().unwrap_or_else(|e| e.into_inner());
     let mut guard = lists();
     let lists = &mut *guard;
@@ -191,7 +195,6 @@ pub fn with_view<R>(f: impl FnOnce(EeGfxRfilFrame<'_>) -> R) -> R {
         }
     }
     let lists = &*lists;
-    let shared = crate::sim_world::shared();
     f(EeGfxRfilFrame {
         units: &pools.units[..pools.unit_count as usize],
         shadows: &pools.objects[..pools.object_count as usize],
@@ -205,7 +208,7 @@ pub fn with_view<R>(f: impl FnOnce(EeGfxRfilFrame<'_>) -> R) -> R {
         picked_ids: &pools.picked,
         ghosts: &pools.ghosts,
         lines: &pools.lines,
-        graphics: Some(&shared.graphics),
+        graphics,
         ..EeGfxRfilFrame::default()
     })
 }
