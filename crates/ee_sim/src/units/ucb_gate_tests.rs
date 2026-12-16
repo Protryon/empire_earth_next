@@ -17,7 +17,6 @@ struct Mock {
     at: [i32; 2],
     point: [f32; 3],
     occupants: Vec<u64>,
-    completion: Option<(u64, u64, u64)>,
     posts: Vec<(u64, f32)>,
     ratios: VecDeque<f32>,
     units: Vec<u64>,
@@ -35,6 +34,52 @@ fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
     h.replaced.push((r.unit, r.player, r.class));
     r.unit + if r.class == 42 { 10 } else { 20 }
 }
+impl GateConstruction for Mock {
+    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
+        assert_eq!(tiles, [self.gate.unwrap().0]);
+        self.filter = kind;
+        units.extend_from_slice(&self.units);
+    }
+    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
+        self.player_lists.pop_front().unwrap()
+    }
+
+    fn created(&mut self, _: u64, _: u64) {
+        self.events.push("building")
+    }
+    fn close_head(&mut self, _: u64, _: u64) {
+        self.events.push("close")
+    }
+    fn complete_space(&mut self, _: u64) {
+        self.events.push("space")
+    }
+    fn post(&mut self, p: u64) -> [f32; 3] {
+        [p as f32, 0., 0.]
+    }
+    fn height(&mut self, x: f32, _: f32) -> f32 {
+        x
+    }
+    fn place_post(&mut self, p: u64, at: [f32; 3]) {
+        self.posts.push((p, at[2]))
+    }
+    fn set_health(&mut self, p: u64, health: f32) {
+        self.health = Some((p, health))
+    }
+    fn level(&mut self, _: &[[i32; 2]]) -> bool {
+        self.level_checks += 1;
+        self.level
+    }
+    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
+        self.fits.push((tile, direction, kind));
+        if let Some(walls) = &self.sides[direction as usize - 1] {
+            units.extend_from_slice(walls);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 impl GateHost for Mock {
     fn owner_class(&mut self, _: i32, _: i32) -> GatePlan {
         GatePlan { player: 5, class: 42 }
@@ -56,21 +101,6 @@ impl GateHost for Mock {
     }
     fn start(&mut self, p: u64, a: u32) {
         self.actions.push((p, a))
-    }
-    fn post(&mut self, p: u64) -> [f32; 3] {
-        [p as f32, 0., 0.]
-    }
-    fn height(&mut self, x: f32, _: f32) -> f32 {
-        x
-    }
-    fn place_post(&mut self, p: u64, at: [f32; 3]) {
-        self.posts.push((p, at[2]))
-    }
-    fn set_health(&mut self, p: u64, health: f32) {
-        self.health = Some((p, health))
-    }
-    fn complete(&mut self, plan: GatePlan, g: u64) {
-        self.completion = Some((plan.player, plan.class, g))
     }
     fn replacement(&mut self, _: u64) -> (u64, i32) {
         (6, 3)
@@ -135,15 +165,6 @@ impl GateHost for Mock {
             out.extend([[1, 2], [3, 2], [1, 2], [0, 1]])
         }
     }
-    fn created(&mut self, _: u64, _: u64) {
-        self.events.push("building")
-    }
-    fn close_head(&mut self, _: u64, _: u64) {
-        self.events.push("close")
-    }
-    fn complete_space(&mut self, _: u64) {
-        self.events.push("space")
-    }
     fn sinking(&mut self, _: u64) -> bool {
         false
     }
@@ -154,28 +175,7 @@ impl GateHost for Mock {
         self.gate = Some((tile, direction));
         vec![tile]
     }
-    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
-        assert_eq!(tiles, [self.gate.unwrap().0]);
-        self.filter = kind;
-        units.extend_from_slice(&self.units);
-    }
-    fn level(&mut self, _: &[[i32; 2]]) -> bool {
-        self.level_checks += 1;
-        self.level
-    }
-    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
-        self.player_lists.pop_front().unwrap()
-    }
-    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
-        self.fits.push((tile, direction, kind));
-        if let Some(walls) = &self.sides[direction as usize - 1] {
-            units.extend_from_slice(walls);
-            true
-        } else {
-            false
-        }
-    }
-    fn ring(&mut self, _: [i32; 2], radius: i32) -> Vec<[i32; 2]> {
+    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
         self.rings.push(radius);
         if radius == 2 {
             vec![[3, 4]]
@@ -222,7 +222,7 @@ fn a_dead_wall_stops_the_check() {
 fn a_gate_is_built_from_the_five_walls() {
     let mut h = Mock { units: (10..16).collect(), ratios: [1., 0.75, 0.5, 0.75, 1.].into(), ..Default::default() };
     h.sides[2] = Some(vec![10, 11, 12, 13, 14]);
-    build_gate(&mut h, [7, 8], 1, 99, 3, replace);
+    let completion = build_gate(&mut h, [7, 8], 1, 99, 3, replace);
     assert_eq!(h.replaced, (10..15).map(|u| (u, i64::from(u32::MAX), 42)).collect::<Vec<_>>());
     assert_eq!(h.turns, [(20, 3, 0), (21, 3, 1), (22, 3, 2), (23, 3, 3), (24, 3, 4)]);
     assert_eq!(h.links, [(24, 20), (20, 23), (23, 21), (21, 22)]);
@@ -232,12 +232,13 @@ fn a_gate_is_built_from_the_five_walls() {
     );
     assert_eq!(h.health, Some((22, 0.5)));
     assert_eq!(h.posts, [(24, 20.), (20, 20.)]);
-    assert_eq!(h.completion, Some((5, 42, 22)));
+    assert_eq!(completion.map(|(plan, g)| (plan.player, plan.class, g)), Some((5, 42, 22)));
 }
 #[test]
 fn no_wall_no_gate() {
     let mut h = Mock::default();
-    build_gate(&mut h, [7, 8], 1, 99, 3, replace);
+    let completion = build_gate(&mut h, [7, 8], 1, 99, 3, replace);
+    assert!(completion.is_none());
     assert!(h.fits.is_empty());
     assert!(h.replaced.is_empty());
 }

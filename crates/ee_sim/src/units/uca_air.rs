@@ -77,7 +77,6 @@ pub trait UcaRust: UcHost {
     fn velocity(&mut self, unit: u64) -> f32;
     fn range(&mut self, unit: u64) -> f32;
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32;
-    fn add_weight(&mut self, unit: u64);
     fn transform(&mut self, unit: u64) -> GeTransformation;
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3];
     fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3];
@@ -320,14 +319,15 @@ fn secondary_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, goal:
 }
 
 /// `LandableUnitCreated(unit)`: the plane's weight on its air traffic control, on the ground.
-pub fn landable_created<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+#[cfg(not(test))]
+pub(super) fn landable_created(h: &mut crate::units::uc_body::game::SessionGame<'_>, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
-    h.add_weight(unit);
+    h.records.owner.update(|world| crate::units::atc::register_plane_weight(world, unit));
     h.edit_unit(unit, UnitEdit::FlightHeight(0.));
 }
 
 /// `AirAnimalUnitCreated(unit)`: on the ground (height 0).
-pub fn air_animal_created<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn air_animal_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.));
 }
@@ -461,12 +461,13 @@ impl DeparturePlan {
 /// `FlyOffMap(unit)`: the leaving plane handed to player 0, fuelled for 1000 s and flown out 1000 tiles along its
 /// direction from the map origin.
 fn fly_off_map<H: UcaRust + ?Sized>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut H,
     class: u64,
     unit: u64,
     DeparturePlan { tile: [x, y], instruction }: DeparturePlan,
 ) {
-    let plane = (instruction.transfer_to_neutral)(unit);
+    let plane = (instruction.transfer_to_neutral)(owner, unit);
     h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let goal = UcaRust::new_location(h, [fx, fy, 0.], true);
@@ -593,16 +594,18 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    impl Carrier for Game {
+    impl Carrier for crate::units::uc_body::game::SessionGame<'_> {
         fn owner(&self, carrier: u64) -> i32 {
-            crate::units::host_fwd::player_id_of(crate::units::rec::unit_player_handle(carrier)) as i32
+            crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }
+                .inspect_target_for(self.records.owner, |target| target.owner().map_or(0, crate::world::Player::raw_id))
+                as i32
         }
         fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
-            crate::units::tech_cases::carrier_fighter(player, priority)
+            crate::units::tech_cases::carrier_fighter(self.records.owner, player, priority)
         }
         fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32) {
             crate::units::player_units::UnitQuery::Unit(carrier)
-                .read(|w, u| {
+                .read_for(self.records.owner, |w, u| {
                     let class = w.unit_classes().handle_at(index).unwrap_or(0);
                     let count = w.units().get_by_handle(u).map_or(0, |u| u.complex.mCargo.len() as i32);
                     (class, count)
@@ -610,16 +613,25 @@ pub(crate) mod game {
                 .unwrap_or_default()
         }
         fn capacity(&self, carrier: u64) -> i32 {
-            crate::units::rec::with_unit_class(carrier, |_, class| class.fields.mTransportCapacity).unwrap_or_default()
+            crate::units::rec::with_unit_class_in(self.records.owner, carrier, |_, class| {
+                class.fields.mTransportCapacity
+            })
+            .unwrap_or_default()
         }
         fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
-            let plane =
-                crate::units::uck_dispatch::game::create_unit_at(class, carrier, Some(at.m), i64::from(player), 0);
-            crate::units::rec::complex_handle(plane as u64)
+            let plane = crate::units::uck_dispatch::game::create_unit_at(
+                self.records.owner,
+                class,
+                carrier,
+                Some(at.m),
+                i64::from(player),
+                0,
+            );
+            self.records.owner.inspect(|w| crate::units::rec::complex_handle_in(w, plane as u64))
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
             crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 carrier,
                 aircraft,
                 true,
@@ -629,10 +641,12 @@ pub(crate) mod game {
     }
 
     /// Position and executable command come from the same live plane.
-    pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::player_units::UnitQuery::Unit(unit).read(DeparturePlan::read).flatten();
+    pub(crate) fn depart(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        let flight = owner
+            .inspect(|w| crate::units::player_units::UnitQuery::Unit(unit).read_in(w, DeparturePlan::read))
+            .flatten();
         if let Some(plan) = flight {
-            fly_off_map(&mut Game::default(), class, unit, plan);
+            fly_off_map(owner, &mut Game::for_owner(owner), class, unit, plan);
         }
     }
 }

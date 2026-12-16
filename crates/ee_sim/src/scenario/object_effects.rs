@@ -28,11 +28,17 @@ pub(super) fn evaluate<G: super::entry::ScenarioGame>(
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> ObjectEffects for super::host::EeScenarioHost<'_, G> {
     fn evaluate_object(&mut self, index: u32) -> Option<bool> {
-        evaluate_indexed(index, super::entry::current_element, |id| evaluate::<G>(self.scene, id))
+        let scene = self.scene;
+        evaluate_indexed(
+            index,
+            |kind, idx| super::entry::current_element(scene, kind, idx),
+            |id| evaluate::<G>(scene, id),
+        )
     }
 
     fn pick_object_class(&mut self, index: u32) -> Option<u32> {
-        let id = super::entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
+        let id = super::entry::current_element(self.scene, ScenarioElementKind::Objects, index as usize)
+            .expect("live object");
         u32::try_from(super::entry::ee_scenario_en_object_pick_unit_type::<G>(self.scene, super::entry::elem_ptr(id)))
             .ok()
     }

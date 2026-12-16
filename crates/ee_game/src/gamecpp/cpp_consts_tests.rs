@@ -181,8 +181,5 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kSoundHotKeyAlarm", 0x3c2),
         ("kPixelFormatZPrefer16", 12),
     ]);
-    assert_eq!(
-        core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(),
-        core::mem::size_of::<ee_data::tables::EeDataCpBehavior>(),
-    );
+    assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

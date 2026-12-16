@@ -3,14 +3,14 @@
 
 use ee_sim::tech::area_effect::{EeAreaEffectCall, EeAreaEffectOp, EeAreaEffectReply};
 
-use crate::screens::game_cpp::Cpp;
+use crate::screens::game_cpp::AreaCpp;
 
 /// `kUnitTypeSpaceDock` and `kUnitTypeSpaceTurret` (`ee/EEUnitClassIDs.h`).
 const SPACE_DOCK: u64 = 0x2d8;
 const SPACE_TURRET: u64 = 0x302;
 
 /// The effect's owner unit (0 without an effect or an owner).
-fn owner<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> usize {
+fn owner<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> usize {
     if effect != 0 {
         c.aeh_owner(effect)
     } else {
@@ -23,7 +23,7 @@ pub(super) fn relation_bits(same: bool, allied: bool, enemy: bool) -> i32 {
 }
 
 /// One area effect host call: its reply in `r`.
-pub(crate) fn host<C: Cpp + ?Sized>(
+pub(crate) fn host<C: AreaCpp + ?Sized>(
     c: &mut C,
     effect: usize,
     target: usize,
@@ -44,9 +44,7 @@ pub(crate) fn host<C: Cpp + ?Sized>(
             r.y = pos[1];
         }
         EeAreaEffectOp::Continent => {
-            c.aeh_tile_x(call.a);
-            c.aeh_tile_y(call.b);
-            r.value = c.aeh_continent();
+            r.value = c.aeh_continent(call.a, call.b);
         }
         EeAreaEffectOp::TargetCarrierPlanet => {
             let carrier = c.aeh_carrier(t);

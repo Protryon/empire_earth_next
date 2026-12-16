@@ -33,15 +33,21 @@ pub struct ResearchProperties {
     pub makes_unit: bool,
 }
 
-impl ResearchProperties {
-    pub(super) fn read(world: &crate::World, player: u64, technology: i32) -> Option<Self> {
+/// Read the technology and its production flags against the same player and class table.
+pub(super) struct ResearchOptions(pub i32);
+
+impl super::player::PlayerQuery for ResearchOptions {
+    type Output = Option<ResearchProperties>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if player == 0 {
             return None;
         }
-        let tree = world.player(world.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, technology)?;
-        Some(Self::from_node(world, node))
+        let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
+        Some(ResearchProperties::from_node(world, node))
     }
+}
+
+impl ResearchProperties {
     fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
         // A registered node still counts as found before its data is attached.
         let Some(data) = world.tech().node_data(node) else { return Self::default() };
@@ -87,7 +93,6 @@ pub trait UnitOrders {
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32);
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
@@ -103,15 +108,18 @@ pub trait UnitOrders {
 
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
-    fn finish_placement(&mut self, source: Creation, player: i64) -> u64;
-    fn play_sound(&mut self, sound: u64);
+    fn finish_placement(&mut self, source: Creation, player: i64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
 
 /// Services used by unit orders, placement, patrol and research.
 pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitProperties {
     /// The node's class and command metadata in one manager lookup.
-    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot>;
+    fn technology_calamity(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     /// The tile list in traversal order, detached before the first unit callback.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
@@ -351,29 +359,12 @@ pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u64, i32, bool) {
-    let node = h.tech_node(player, i64::from(technology));
-    if node == 0 {
-        return (0, 0, false);
-    }
-    h.node_calamity(node).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
+    h.technology_calamity(player, technology).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
 pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i32 {
     h.can_cast_at(unit, class, [x, y], target)
-}
-
-/// `ee_units_host_group_split_calamity_casters`
-pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
-    h: &mut H,
-    group: u64,
-    class: u64,
-    player: u64,
-    technology: i32,
-    target: u32,
-) {
-    let node = h.tech_node(player, i64::from(technology));
-    h.split_casters(group, (class, node), target);
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by
@@ -390,38 +381,33 @@ pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, ch
     have == 1 || have == resource(carrier)
 }
 
-pub(super) fn targetable_fields(
-    class: crate::world::ClassView<'_>,
-    has_attacker: bool,
-    attacker: Option<crate::world::UnitView<'_>>,
-) -> crate::combat::leaves::EeCombatTargetableIn {
-    use crate::combat::leaves;
-    let mut input = leaves::EeCombatTargetableIn {
-        attacker: i32::from(has_attacker),
+pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
+    crate::combat::leaves::EeCombatTargetableIn {
         category: class.category() as i32,
         unit_type: class.unit_type() as u32,
-        family: class.family() as u32,
         can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
         ..Default::default()
-    };
-    if let Some(unit) = attacker {
-        let ac = unit.class().expect("an attacker has a class");
-        input.ammo_type = ac.unit_class().fields.mAmmoType;
-        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
-        input.computer = i32::from(unit.player().is_some_and(|p| p.has_computer_player()));
     }
-    input
 }
 
-/// Resolve both classes under this borrow. Evaluate anti-air attacks only
-/// after releasing the world, since damage lookup needs its own read.
 pub(crate) fn targetable_input(
     world: &crate::World,
     attacker: u64,
     class: crate::world::ClassView<'_>,
 ) -> crate::combat::leaves::EeCombatTargetableIn {
-    let view = crate::world::UnitView::from_world_handle(world, attacker);
-    targetable_fields(class, attacker != 0, view)
+    use crate::combat::leaves;
+    let mut input = target_class(class);
+    input.attacker = i32::from(attacker != 0);
+    if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
+        let ac = unit.class_in(world).expect("an attacker has a class");
+        input.ammo_type = ac.unit_class().fields.mAmmoType;
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
+        if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
+            input.anti_air_damage = world.unit_classes().damage_factor(class.family() as i32, input.ammo_type);
+        }
+    }
+    input
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
@@ -539,10 +525,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         row[3] = coordinate;
     }
     let unit = h.create_at(unit_type, player_id as i32, transform.m);
-    let sound = h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
@@ -559,10 +542,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    let sound = h.finish_placement(Creation::Building(unit), player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Building(unit), player_id);
 }
 
 #[cfg(not(test))]
@@ -570,38 +550,55 @@ pub(crate) mod game {
     use super::*;
 
     /// Unit helpers, patrol groups and unit utilities.
-    #[derive(Default)]
-    pub(crate) struct UhGame {}
-    impl UhHost for UhGame {
-        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            let index = crate::units::rec::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
+    pub(crate) struct UhGame<'a>(pub(crate) &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl UhGame<'_> {
+        pub(super) fn terrain<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> R {
+            self.0.inspect(|world| read(crate::units::rec::MapSource::Published.select(world).expect("terrain map")))
+        }
+
+        pub(in crate::units) fn tile<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
+            self.0.inspect(|world| {
+                let map = world.map()?;
+                let idx = map.array_index_of_handle(handle)?;
+                map.tile_by_array_index(idx as usize).map(read)
+            })
+        }
+    }
+    impl UhHost for UhGame<'_> {
+        fn technology_calamity(
+            &mut self,
+            player: u64,
+            technology: i32,
+        ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+            use crate::units::player::PlayerQuery;
+            self.0.inspect(|w| crate::units::tech_cases::TechnologyCalamity(technology).read(w, player))?.1
         }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+            self.tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
+            self.terrain(|m| m.terrain.mesh_z(x, y))
         }
         fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
-            crate::terrain::ground::closest_tile([x as f32 + 0.5, y as f32 + 0.5, 0.0])
+            self.terrain(|m| crate::terrain::ground::closest_tile_in(m, [x as f32 + 0.5, y as f32 + 0.5, 0.0]))
         }
-        fn nearest_footprint(&mut self, first: u32, other: u64, mut tile: [i32; 2]) -> [i32; 2] {
-            let [x, y] = &mut tile;
-            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
-                crate::units::goal_spec::resolve(first),
-                other,
-                x,
-                y,
-            );
-            tile
+        fn nearest_footprint(&mut self, first: u32, other: u64, _tile: [i32; 2]) -> [i32; 2] {
+            let unit = self.resolve_unit(first);
+            let (_, x, y) = self.0.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, other)));
+            [x as i32, y as i32]
         }
         fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
-            crate::terrain::ground::project(0, [x, y, 0.0])
+            self.terrain(|map| {
+                let p =
+                    crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, 0.));
+                [p.x, p.y, p.z]
+            })
         }
         fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::create_unit_at(
+                self.0,
                 crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0)),
                 0,
                 Some(transform),
@@ -611,23 +608,20 @@ pub(crate) mod game {
         }
         fn pg_new(&mut self, player: u64) -> (u64, u32) {
             use crate::units::player_native::PlayerMutation;
-            crate::units::patrol_group::NewLone(player).apply()
+            self.0.update(|w| crate::units::patrol_group::NewLone(player).apply_in(w))
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
-            crate::units::patrol_group::game_add_point(group, x, y, player)
+            crate::units::patrol_group::game_add_point(self.0, group, x, y, player)
         }
         fn pg_dereference(&mut self, group: u64) {
-            crate::units::patrol_group::game_dereference(group)
+            crate::units::patrol_group::game_dereference(self.0, group)
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
             let mut pieces = Vec::new();
-            crate::units::uu_ffi::plan_wall(
-                start.0,
-                start.1,
-                end.0,
-                end.1,
-                class,
-                player,
+            crate::units::uu_ffi::plan_wall_in(
+                self.0,
+                ([start.0, start.1], [end.0, end.1]),
+                (class, player),
                 crate::units::uu_world::WallPlacement::Foundation,
                 false,
                 &mut pieces,
@@ -635,34 +629,45 @@ pub(crate) mod game {
             pieces
         }
         fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-            crate::units::uu_ffi::farm_drop_sites(farm)
+            crate::units::uu_ffi::farm_drop_sites_in(self.0, farm)
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
-            crate::units::rec::with_unit(unit, |u| FarmKey {
-                built: u.complex.mIsBuilt,
-                paid: u.complex.mIsPaidFor,
-                tile_x: u.rts.mTileX,
-                tile_y: u.rts.mTileY,
-            })
-            .unwrap_or_default()
+            self.0
+                .inspect(|w| {
+                    w.units().get_by_handle(unit).map(|u| FarmKey {
+                        built: u.complex.mIsBuilt,
+                        paid: u.complex.mIsPaidFor,
+                        tile_x: u.rts.mTileX,
+                        tile_y: u.rts.mTileY,
+                    })
+                })
+                .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::new_load(kind, arg, container, units)
+            crate::units::goal_calls::new_load_in(self.0, kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
             for &unit in units {
-                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::LoadAddUnit, (unit, 0));
+                crate::units::goal_obj::invoke_in(
+                    self.0,
+                    goal,
+                    crate::units::rust_goal::GoalAction::LoadAddUnit,
+                    (unit, 0),
+                );
             }
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
             // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
-            let class = crate::units::uu_host::read(|t| {
-                let c = crate::units::rec::unit_view(t, transport)?.class()?;
-                let kinds = crate::units::kinds::class_kinds_of(c.category() as u32);
-                (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.handle())
-            })
-            .unwrap_or(0);
-            crate::units::ucn_noted::filter_loadable_list(class, units, transport, rejected);
+            let class = self
+                .0
+                .inspect(|w| {
+                    let u = crate::units::rec::unit_in(w, transport)?;
+                    let c = w.class(u.unit.mUnitClass?)?;
+                    let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory);
+                    (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.as_handle())
+                })
+                .unwrap_or(0);
+            crate::units::ucn_noted::filter_loadable_list(self.0, class, units, transport, rejected);
         }
     }
 }

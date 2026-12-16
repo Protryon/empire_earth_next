@@ -64,10 +64,28 @@ const TYPE_ORBITAL_STATION: u64 = 0x31f;
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
 
+/// One caller's borrowed session. No borrow survives a fill, capture or
+/// callback. A region pass never changes owners during a nested operation.
+#[derive(Clone, Copy)]
+pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
+
+impl RegionOwner<'_> {
+    #[track_caller]
+    pub(super) fn inspect<R>(self, read: impl FnOnce(&crate::World) -> R) -> R {
+        self.0.inspect(read)
+    }
+    #[track_caller]
+    pub(super) fn update<R>(self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.0.update(edit)
+    }
+}
+
 /// Capture the pass geometry, never a map reference across a fill or capture.
 /// The caller's handle enables the callbacks. The RTS header chooses the map,
 /// which may be older than the most recently installed map during loading.
-struct Pass {
+struct Pass<'a> {
+    session: RegionOwner<'a>,
+    recording: std::sync::Arc<crate::app::capture::Recording>,
     handle: u64,
     published: u64,
     size: i32,
@@ -83,7 +101,15 @@ struct Terrain {
     height: f32,
 }
 
-impl Pass {
+impl Pass<'_> {
+    /// Never reacquire the world on a grid hit. A pass without a grid
+    /// resolves sparse sector membership through the same session.
+    fn continent_id(&self, manager: &EeAStarCmRecord, x: i32, y: i32) -> u16 {
+        manager
+            .grid_continent_id(x, y)
+            .unwrap_or_else(|| self.session.inspect(|world| manager.continent_id_at_in(world, EePoint { x, y })))
+    }
+
     fn tile_in<'w>(&self, world: &'w crate::World, x: i32, y: i32) -> Option<TileView<'w>> {
         let map = world.map_by_handle(self.published)?;
         map.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)
@@ -100,21 +126,27 @@ impl Pass {
 
     /// Reuse one row and read the next after the preceding fills have finished.
     fn row(&self, x: i32, row: &mut Vec<Option<Terrain>>) {
-        crate::astar::world_view::read_world(|world| self.row_in(world, x, row));
+        self.session.inspect(|world| self.row_in(world, x, row));
     }
 }
 
 /// A fill and its view (`EEAIAStarView` of the pass's map).
-struct Fill {
+struct Fill<'a> {
+    session: RegionOwner<'a>,
     f: Box<EeAStarFlood>,
     cb: EeAStarViewCallbacks,
 }
 
-impl Fill {
-    fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
+impl<'a> Fill<'a> {
+    fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass<'a>) -> Self {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let cb = world_view_callbacks(EeAStarWorldView { map: p.handle, quiet: false, ..Default::default() });
-        Fill { f, cb }
+        let cb = world_view_callbacks(EeAStarWorldView {
+            map: p.handle,
+            quiet: false,
+            notes: crate::astar::search_note::Notes::new(p.recording.clone()),
+            ..Default::default()
+        });
+        Fill { f, cb, session: p.session }
     }
     fn state_ref(&self) -> &EeAStarFloodState {
         self.f.state()
@@ -132,7 +164,7 @@ impl Fill {
         self.f.set_check_corners(on)
     }
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
-        self.f.run((x, y), (gx, gy), &self.cb)
+        self.f.run((x, y), (gx, gy), &self.cb, self.session.0)
     }
     fn collect(&mut self, id: u32) -> Vec<EePoint> {
         self.f.collect(id);
@@ -151,22 +183,21 @@ struct Cm(NonNull<EeAStarCmRecord>);
 
 /// Publish a restored town or herd under a fresh serial before its owner
 /// adds it to the player list. No area borrow spans table insertion.
-#[cfg(not(test))]
-pub(crate) fn register_player_area(handle: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
+pub fn register_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
     let serial = cm.new_serial();
-    objects::with_area(handle, |area, _| area.serial = serial).expect("live town or herd");
-    cm.add_area(handle);
+    session.update(|world| objects::restore_serial(world, handle, Some(serial))).expect("live town or herd");
+    cm.rec_mut().tables_mut().add_area(serial, handle);
 }
 
 impl Cm {
     /// The registered record (none before the game made it).
-    fn registered() -> Option<Cm> {
-        NonNull::new(crate::astar::world_view::cm_ptr()).map(Cm)
+    fn for_session(session: RegionOwner<'_>) -> Option<Cm> {
+        session.inspect(|w| NonNull::new(w.continent_record.load(std::sync::atomic::Ordering::Relaxed)).map(Cm))
     }
-
-    fn rec(&self) -> &EeAStarCmRecord {
-        crate::astar::world_view::cm().expect("the continent manager's record is registered")
+    fn rec(&mut self) -> &EeAStarCmRecord {
+        self.rec_mut()
     }
 
     fn rec_mut(&mut self) -> &mut EeAStarCmRecord {
@@ -184,28 +215,44 @@ impl Cm {
         }
     }
 
-    fn at(&self, t: EeAStarCmTable, id: usize) -> u64 {
+    fn at(&mut self, t: EeAStarCmTable, id: usize) -> u64 {
         self.rec().table_at(t, id)
     }
 
-    fn new_serial(&mut self) -> u32 {
-        let r = self.rec_mut();
-        r.last_serial = r.last_serial.wrapping_add(1);
-        r.last_serial
+    /// Register filled areas in ascending ID order, preserving their original
+    /// serial assignment and the insertion order in each continent's list.
+    fn register_areas(
+        &mut self,
+        store: &mut objects::AreaTable,
+        areas: BTreeMap<u16, (u64, u16)>,
+        table: EeAStarCmTable,
+        list: EeAStarContinentList,
+    ) {
+        for (id, (handle, continent)) in areas {
+            let serial = self.new_serial();
+            let Some(base) = store.payload_mut(handle).and_then(AreaPayload::area_base_mut) else { continue };
+            base.area.serial = serial;
+            self.set(table, id as usize, handle);
+            let c = self.at(EeAStarCmTable::Continents, continent as usize);
+            if let Some(c) = store.continent_mut(c) {
+                c.rec.lists_mut().add_id(list, id);
+            }
+            self.rec_mut().tables_mut().add_area(serial, handle);
+        }
     }
 
-    fn add_area(&mut self, h: u64) {
-        self.rec_mut().add_area_handle(h);
+    fn new_serial(&mut self) -> u32 {
+        self.rec_mut().next_area_serial()
     }
 }
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
-fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[EePoint], region: i32) -> AStarRect {
+fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[EePoint], p: &Pass<'_>) -> AStarRect {
     let area = &mut base.area;
     area.area_type = area_type;
     base.tiles.set.create(tiles);
-    area_ops::update_hull_captured(area, &base.tiles, region);
-    area.update_bounds(region);
+    area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
+    area.update_bounds(p.region);
     let b = area.hull_bounds;
     AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
@@ -236,9 +283,9 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
 
 impl Cm {
     /// `CreateContinents(map)`.
-    fn create_continents(&mut self, p: &Pass) {
+    fn create_continents(&mut self, p: &Pass<'_>) -> Vec<u8> {
         let mut fill = Fill::new(EeAStarFloodKind::Continent, 6, p);
-        let mut continents: BTreeMap<u16, u64> = BTreeMap::new();
+        let mut continents = BTreeMap::new();
         fill.init(p.size, p.size);
         let edges = p.edges;
         let mut row = Vec::new();
@@ -256,36 +303,44 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarContinentObj>::default();
                 obj.rec.id = id;
                 obj.rec.category = fill.state().continent.kind;
-                let bounds = create_area(&mut obj.base, AREA_CONTINENT, &tiles, p.region);
-                let h = objects::publish(AreaPayload::Continent(obj));
+                let bounds = create_area(&mut obj.base, AREA_CONTINENT, &tiles, p);
+                let category = obj.rec.category;
+                let count = obj.base.tiles.set.size() as i32;
+                let h = objects::publish(p.session, AreaPayload::Continent(obj));
                 fill.finish(Some(bounds));
-                continents.insert(id, h);
+                continents.insert(id, (h, category, count));
                 fill.state().next_id += 1;
             }
         }
-        self.rec_mut().delete_continents();
+        p.session.update(|world| self.rec_mut().delete_continents(world.areas_mut()));
         self.resize(EeAStarCmTable::Continents, fill.state().next_id as usize);
-        for (&id, &h) in &continents {
-            let n = cm_io::area_tile_count(h);
-            let category = objects::with_continent(h, |c| c.category).unwrap_or(0);
-            let rec = self.rec_mut();
-            match category {
-                CATEGORY_WATER => rec.num_water_tiles += n,
-                CATEGORY_SPACE => rec.num_space_tiles += n,
-                _ => rec.num_land_tiles += n,
+        // Reuse the fill's classifications for the grid and hills, in table order.
+        let mut categories = vec![0; fill.state_ref().next_id as usize];
+        p.session.update(|w| {
+            for (id, (h, category, n)) in continents {
+                categories[id as usize] = category;
+                let rec = self.rec_mut();
+                match category {
+                    CATEGORY_WATER => rec.num_water_tiles += n,
+                    CATEGORY_SPACE => rec.num_space_tiles += n,
+                    _ => rec.num_land_tiles += n,
+                }
+                let serial = self.new_serial();
+                if let Some(c) = w.areas_mut().continent_mut(h) {
+                    c.base.area.serial = serial;
+                }
+                self.rec_mut().tables_mut().add_area(serial, h);
+                self.set(EeAStarCmTable::Continents, id as usize, h);
             }
-            let serial = self.new_serial();
-            objects::with_area(h, |a, _| a.serial = serial);
-            self.add_area(h);
-            self.set(EeAStarCmTable::Continents, id as usize, h);
-        }
-        self.create_continent_grid(&fill, p);
+        });
+        self.create_continent_grid(&fill, p, &categories);
+        categories
     }
 }
 
 impl Cm {
     /// `CreateContinentGrid(fill, map)`.
-    fn create_continent_grid(&mut self, fill: &Fill, p: &Pass) {
+    fn create_continent_grid(&mut self, fill: &Fill, p: &Pass<'_>, categories: &[u8]) {
         let size = p.size as usize;
         {
             let rec = self.rec_mut();
@@ -309,37 +364,36 @@ impl Cm {
                 terrain[i] = row[y as usize].map_or(-1, |t| t.kind);
             }
         }
-        let w = self.rec().flags_width as usize;
-        let mut categories = vec![0u8; w];
-        for (i, c) in categories.iter_mut().enumerate() {
-            let h = self.at(EeAStarCmTable::Continents, i);
-            *c = objects::with_continent(h, |rec| rec.category).unwrap_or(0);
-        }
         let fill_tiles: Vec<crate::astar::continent_grid::FillTile> =
             ids.iter().zip(&kinds).map(|(&id, &kind)| crate::astar::continent_grid::FillTile { id, kind }).collect();
-        let grid =
-            crate::astar::continent_grid::create_continent_grid(p.size, &fill_tiles, &terrain, &categories, w as i32);
-        self.rec_mut().apply_continent_grid(grid);
+        let grid = crate::astar::continent_grid::create_continent_grid(
+            p.size,
+            &fill_tiles,
+            &terrain,
+            categories,
+            categories.len() as i32,
+        );
+        p.session.update(|w| self.rec_mut().apply_continent_grid(w.areas_mut(), grid));
     }
 }
 
 impl Cm {
     /// `CreateHills(map)`.
-    fn create_hills(&mut self, p: &Pass) {
+    fn create_hills(&mut self, p: &Pass<'_>, categories: &[u8]) {
         let step = p.step;
         let mut fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
-        let mut hills: BTreeMap<u16, u64> = BTreeMap::new();
+        let mut hills = BTreeMap::new();
         fill.init(p.size, p.size);
         fill.corners(false);
         let mut row = Vec::new();
         for x in (0..p.size).rev() {
             p.row(x, &mut row);
             for y in (0..p.size).rev() {
-                let c = self.rec().continent_at(x as i32, y as i32);
-                if c == 0 {
+                let id = p.continent_id(self.rec(), x, y);
+                if self.rec().continent_of_id(id) == 0 {
                     continue;
                 }
-                let category = objects::with_continent(c, |rec| rec.category).unwrap_or(0);
+                let category = categories[id as usize];
                 if category == CATEGORY_WATER || category == CATEGORY_SPACE || fill.id(x, y) != 0 {
                     continue;
                 }
@@ -353,38 +407,28 @@ impl Cm {
                 let tiles = fill.collect(id as u32);
                 let mut obj = Box::<objects::EeAStarHillObj>::default();
                 obj.rec.id = id;
-                obj.rec.continent_id = fill.state().hill.continent_id;
-                let bounds = create_area(&mut obj.base, AREA_HILL, &tiles, p.region);
-                let h = objects::publish(AreaPayload::Hill(obj));
+                let continent_id = fill.state().hill.continent_id;
+                obj.rec.continent_id = continent_id;
+                let bounds = create_area(&mut obj.base, AREA_HILL, &tiles, p);
+                let h = objects::publish(p.session, AreaPayload::Hill(obj));
                 fill.finish(Some(bounds));
-                hills.insert(id, h);
+                hills.insert(id, (h, continent_id));
                 fill.state().next_id += 1;
             }
         }
         self.resize(EeAStarCmTable::Hills, fill.state().next_id as usize);
-        for &h in hills.values() {
-            let serial = self.new_serial();
-            objects::with_area(h, |a, _| a.serial = serial);
-            let Some((id, continent)) = objects::with_hill(h, |hr| (hr.id, hr.continent_id)) else {
-                continue;
-            };
-            self.set(EeAStarCmTable::Hills, id as usize, h);
-            let c = self.at(EeAStarCmTable::Continents, continent as usize);
-            if c != 0 {
-                objects::with_continent(c, |rec| rec.lists_mut().add_id(EeAStarContinentList::Hills, id));
-            }
-            self.add_area(h);
-        }
+        p.session
+            .update(|w| self.register_areas(w.areas_mut(), hills, EeAStarCmTable::Hills, EeAStarContinentList::Hills));
     }
 }
 
 // ---- the path areas, forests and region ids
 
 /// A path area fill's areas (`EEAIAStarPathAreaGoal`'s maps) and, in a kind pass, the map's path areas by tile.
-struct PathAreaFill {
-    fill: Fill,
-    path_areas: BTreeMap<u16, u64>,
-    forests: BTreeMap<u16, u64>,
+struct PathAreaFill<'a> {
+    fill: Fill<'a>,
+    path_areas: BTreeMap<u16, (u64, u16)>,
+    forests: BTreeMap<u16, (u64, u16)>,
     /// `x * size + y`
     areas: Vec<u64>,
     size: usize,
@@ -392,11 +436,11 @@ struct PathAreaFill {
 
 impl Cm {
     /// `EEAIAssignKindIDs`: the next kind id to every path area under the tiles and to their continents' lists.
-    fn assign_kind_ids(&mut self, pf: &PathAreaFill, tiles: &[EePoint]) {
+    fn assign_kind_ids(&mut self, session: RegionOwner<'_>, pf: &PathAreaFill, tiles: &[EePoint]) {
         let mode = pf.fill.state_ref().path_area.mode;
         let kind_id = pf.fill.state_ref().next_kind_id;
         let cm = self.rec();
-        crate::astar::world_view::write_world(|world| {
+        session.update(|world| {
             let store = world.areas_mut();
             // Keep deterministic AreaId slot order, independent of the transient handles.
             let mut ids = BTreeSet::new();
@@ -429,7 +473,7 @@ impl Cm {
 impl Cm {
     /// `CreateAreas`: a new path area (and a forest for forest tiles) of the filled tiles, or in a kind pass the next
     /// kind id; then the fill finished.
-    fn path_area_create(&mut self, pf: &mut PathAreaFill, region: i32) {
+    fn path_area_create(&mut self, pf: &mut PathAreaFill, p: &Pass<'_>) {
         let next_id = pf.fill.state_ref().next_id as u32;
         let tiles = pf.fill.collect(next_id);
         let st = pf.fill.state();
@@ -441,12 +485,12 @@ impl Cm {
             obj.rec.id = id;
             obj.rec.continent_id = continent_id;
             obj.rec.kind = kind as i32;
-            create_area(&mut obj.base, AREA_PATH_AREA, &tiles, region);
+            create_area(&mut obj.base, AREA_PATH_AREA, &tiles, p);
             if kind == TILE_UNIT_OBSTACLE {
                 obj.rec.unit_id = st.path_area.owner_id as i32;
             }
-            let h = objects::publish(AreaPayload::PathArea(obj));
-            pf.path_areas.insert(id, h);
+            let h = objects::publish(p.session, AreaPayload::PathArea(obj));
+            pf.path_areas.insert(id, (h, continent_id));
             st.next_id += 1;
             if kind == TILE_FOREST {
                 let mut obj = Box::<objects::EeAStarForestObj>::default();
@@ -454,18 +498,18 @@ impl Cm {
                 let resources = st.path_area.resources;
                 obj.rec.id = forest_id;
                 obj.rec.continent_id = continent_id;
-                create_area(&mut obj.base, AREA_FOREST, &tiles, region);
+                create_area(&mut obj.base, AREA_FOREST, &tiles, p);
                 obj.rec.num_resources1 = resources[0] as i32;
                 obj.rec.num_resources3 = resources[2] as i32;
                 obj.rec.num_resources2 = resources[1] as i32;
                 obj.rec.update_resource_kind();
-                let f = objects::publish(AreaPayload::Forest(obj));
-                pf.forests.insert(forest_id, f);
+                let f = objects::publish(p.session, AreaPayload::Forest(obj));
+                pf.forests.insert(forest_id, (f, continent_id));
                 st.path_area.next_forest_id = st.path_area.next_forest_id.wrapping_add(1);
             }
         } else {
             st.next_kind_id = st.next_kind_id.wrapping_add(1);
-            self.assign_kind_ids(pf, &tiles);
+            self.assign_kind_ids(p.session, pf, &tiles);
         }
         pf.fill.finish(None);
     }
@@ -473,17 +517,23 @@ impl Cm {
 
 impl Cm {
     /// `GetPathAreas(map, areas)`: the path area of every tile (the manager's `GetPathAreaAt`, its CNTQ records).
-    fn path_areas_by_tile(&mut self, p: &Pass) -> Vec<u64> {
+    fn path_areas_by_tile(&mut self, p: &Pass<'_>) -> Vec<u64> {
         let size = p.size as usize;
         let mut out = vec![0u64; size * size];
         let mut row = Vec::new();
         for x in (0..p.size).rev() {
             p.row(x, &mut row);
             for y in (0..p.size).rev() {
-                let rec = self.rec_mut();
+                let rec = self.rec();
                 let i = x as usize * size + y as usize;
                 out[i] = if (x as u32) < rec.width && (y as u32) < rec.height && row[y as usize].is_some() {
-                    self.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, x as i32, y as i32)
+                    p.session.inspect(|w| {
+                        rec.area_at_in(
+                            w,
+                            crate::astar::cm_queries::CmArea::PathArea,
+                            EePoint { x: x as i32, y: y as i32 },
+                        )
+                    })
                 } else {
                     0
                 };
@@ -495,7 +545,7 @@ impl Cm {
 
 impl Cm {
     /// `CreatePathAreaKind(map, kind)`.
-    fn create_path_area_kind(&mut self, p: &Pass, kind: i32) {
+    fn create_path_area_kind(&mut self, p: &Pass<'_>, kind: i32) {
         let mut pf = PathAreaFill {
             fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, p),
             path_areas: BTreeMap::new(),
@@ -514,17 +564,23 @@ impl Cm {
             for y in (0..p.size).rev() {
                 let Some(tl) = row[y as usize] else { continue };
                 let h = pf.areas[x as usize * pf.size + y as usize];
-                let ids = objects::with_path_area(h, |a| EePathAreaIDs {
-                    present: true,
-                    kind: a.kind as i32,
-                    land_mass: a.land_mass,
-                    water_body: a.water_body,
-                    space_region: a.space_region,
-                    surface_region: a.surface_region,
-                })
-                .unwrap_or_default();
-                let units = crate::astar::world_view::read_world(|world| {
-                    p.tile_in(world, x, y).map_or_else(Vec::new, |tile| tile_units_in(world, &tile))
+                let (ids, units) = p.session.inspect(|world| {
+                    let ids = match world.areas().payload(h) {
+                        Some(AreaPayload::PathArea(area)) => {
+                            let a = &area.rec;
+                            EePathAreaIDs {
+                                present: true,
+                                kind: a.kind as i32,
+                                land_mass: a.land_mass,
+                                water_body: a.water_body,
+                                space_region: a.space_region,
+                                surface_region: a.surface_region,
+                            }
+                        }
+                        _ => EePathAreaIDs::default(),
+                    };
+                    let units = p.tile_in(world, x, y).map_or_else(Vec::new, |tile| tile_units_in(world, &tile));
+                    (ids, units)
                 });
                 let terrain = tl.kind;
                 if !crate::astar::path_area_kind::starts_fill(kind, terrain, x, y, &edges, &ids, &units, &mut flag) {
@@ -534,7 +590,7 @@ impl Cm {
                 // terrain 3 here, as the original
                 pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, 3, x, y, &edges));
                 pf.fill.run(x, y, p.size, p.size);
-                self.path_area_create(&mut pf, p.region);
+                self.path_area_create(&mut pf, p);
             }
         }
         let next = pf.fill.state().next_kind_id as i32;
@@ -551,7 +607,7 @@ impl Cm {
 
 impl Cm {
     /// `CreatePathAreas(map)`.
-    fn create_path_areas(&mut self, p: &Pass) {
+    fn create_path_areas(&mut self, p: &Pass<'_>) {
         let mut pf = PathAreaFill {
             fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, p),
             path_areas: BTreeMap::new(),
@@ -563,64 +619,54 @@ impl Cm {
         pf.fill.corners(true);
         for x in (0..p.size).rev() {
             for y in (0..p.size).rev() {
-                if self.rec().continent_at(x as i32, y as i32) == 0 || pf.fill.id(x, y) != 0 {
+                let id = p.continent_id(self.rec(), x, y);
+                if self.rec().continent_of_id(id) == 0 || pf.fill.id(x, y) != 0 {
                     continue;
                 }
                 pf.fill.run(x, y, p.size, p.size);
-                self.path_area_create(&mut pf, p.region);
+                self.path_area_create(&mut pf, p);
             }
         }
         let count = pf.fill.state().next_id as u16;
         self.resize(EeAStarCmTable::PathAreas, count as usize);
         self.rec_mut().next_path_area_id = count;
-        for &h in pf.path_areas.values() {
-            let serial = self.new_serial();
-            objects::with_area(h, |a, _| a.serial = serial);
-            let Some((id, continent)) = objects::with_path_area(h, |a| (a.id, a.continent_id)) else {
-                continue;
-            };
-            self.set(EeAStarCmTable::PathAreas, id as usize, h);
-            let c = self.at(EeAStarCmTable::Continents, continent as usize);
-            if c != 0 {
-                objects::with_continent(c, |rec| rec.lists_mut().add_id(EeAStarContinentList::PathAreas, id));
-            }
-            self.add_area(h);
-        }
+        p.session.update(|w| {
+            self.register_areas(
+                w.areas_mut(),
+                pf.path_areas,
+                EeAStarCmTable::PathAreas,
+                EeAStarContinentList::PathAreas,
+            )
+        });
         self.resize(EeAStarCmTable::Forests, pf.fill.state().path_area.next_forest_id as usize);
-        for &f in pf.forests.values() {
-            let serial = self.new_serial();
-            objects::with_area(f, |a, _| a.serial = serial);
-            let Some((id, continent)) = objects::with_forest(f, |fr| (fr.id, fr.continent_id)) else {
-                continue;
-            };
-            self.set(EeAStarCmTable::Forests, id as usize, f);
-            let c = self.at(EeAStarCmTable::Continents, continent as usize);
-            if c != 0 {
-                objects::with_continent(c, |rec| rec.lists_mut().add_id(EeAStarContinentList::Forests, id));
-            }
-            self.add_area(f);
-        }
+        p.session.update(|w| {
+            self.register_areas(w.areas_mut(), pf.forests, EeAStarCmTable::Forests, EeAStarContinentList::Forests)
+        });
         let areas = std::sync::Arc::from(pf.fill.f);
         self.create_path_sectors(p, areas);
-        let subs = self.rec().tables().tables[EeAStarCmTable::PathSubSectors as usize].clone();
-        for &s in subs.iter().rev() {
-            let Some((continent_id, sector_h)) = objects::with_sub(s, |sr, _| (sr.continent_id, sr.sector)) else {
-                continue;
-            };
-            let c = self.at(EeAStarCmTable::Continents, continent_id as usize);
-            if c != 0 {
-                objects::with_sector(sector_h, |sec| sec.add_neighbor(c, true));
+        p.session.update(|w| {
+            let areas = w.areas_mut();
+            let record = self.rec();
+            for &s in record.table(EeAStarCmTable::PathSubSectors).iter().rev() {
+                let Some(sub) = areas.sub(s) else { continue };
+                let c = record.table_at(EeAStarCmTable::Continents, sub.continent_id as usize);
+                let sector = sub.sector;
+                if c != 0 {
+                    if let Some(sector) = areas.sector_mut(sector) {
+                        sector.add_neighbor(c, true);
+                    }
+                }
             }
-        }
+        });
     }
 }
 
 // ---- the path sectors and sub sectors
 
 /// `ComputeCenterPoint(true)` of a sub sector's tiles (`U2DComputeCenterPoint`).
-fn center_point(s: u64) -> EeHullPoint {
+fn center_point(tiles: &crate::astar::ffi::EeSparseArray) -> EeHullPoint {
     let mut points: Vec<EePoint> = Vec::new();
-    objects::with_sub(s, |_, tiles| tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points));
+    tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
     let n = points.len() as i32;
     let mut center = EeHullPoint::default();
     if points.is_empty() {
@@ -654,7 +700,13 @@ fn center_point(s: u64) -> EeHullPoint {
 
 impl Cm {
     /// `EEAIPathSectorCreate`: a sub sector of the sorted filled tiles under a new id, in its sector and `out`.
-    fn sub_sector_create(&mut self, fill: &mut Fill, sector: u64, out: &mut BTreeMap<u16, u64>) {
+    fn sub_sector_create(
+        &mut self,
+        session: RegionOwner<'_>,
+        fill: &mut Fill,
+        sector: u64,
+        out: &mut BTreeMap<u16, u64>,
+    ) {
         let id = self.rec_mut().new_sub_sector_id();
         let mut tiles = fill.collect(id as u32);
         let st = fill.state().sector.clone();
@@ -668,24 +720,24 @@ impl Cm {
         sr.num_tiles = st.tile_count as i32;
         sub_tiles.set.create(&tiles);
         sr.kind = (if !st.classify_tiles { st.path_area_kind } else { st.kind }) as i32;
-        let s = objects::publish(AreaPayload::SubSector(sub));
+        let s = objects::publish(session, AreaPayload::SubSector(sub));
         out.insert(id, s);
         fill.finish(None);
     }
 }
 
-fn sector_rect(s: u64) -> AStarRect {
-    let b = objects::with_sector(s, |sec| sec.bounds).unwrap_or_default();
+fn sector_rect(session: RegionOwner<'_>, s: u64) -> AStarRect {
+    let b = session.inspect(|w| w.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default());
     AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
 
 impl Cm {
     /// `CreatePathSectors(map, areas)`: `areas` the path area fill (its id grid).
-    fn create_path_sectors(&mut self, p: &Pass, areas: std::sync::Arc<EeAStarFlood>) {
+    fn create_path_sectors(&mut self, p: &Pass<'_>, areas: std::sync::Arc<EeAStarFlood>) {
         let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
         let mut subs: BTreeMap<u16, u64> = BTreeMap::new();
         let mut id: u16 = 1;
-        self.rec_mut().delete_path_sectors();
+        p.session.update(|world| self.rec_mut().delete_path_sectors(world.areas_mut()));
         let sizes = crate::astar::sectors::sector_sizes(p.edges.half);
         self.rec_mut().set_archive_region_size(sizes.region_size as i32);
         fill.init(p.size, p.size);
@@ -705,7 +757,7 @@ impl Cm {
                 sr.bounds.left = rect.left as i32;
                 sr.bounds.bottom = rect.bottom as i32;
                 sr.bounds.right = rect.right as i32;
-                let s = objects::publish(AreaPayload::Sector(obj));
+                let s = objects::publish(p.session, AreaPayload::Sector(obj));
                 self.set(EeAStarCmTable::PathSectors, sid as usize, s);
             }
         }
@@ -719,40 +771,46 @@ impl Cm {
                     continue;
                 }
                 let s = self.rec().sector_at(i as i32, j as i32);
-                fill.state().sector.sector_bounds = sector_rect(s);
+                fill.state().sector.sector_bounds = sector_rect(p.session, s);
                 fill.run(i, j, p.size, p.size);
-                self.sub_sector_create(&mut fill, s, &mut subs);
+                self.sub_sector_create(p.session, &mut fill, s, &mut subs);
             }
         }
         let last = self.rec().last_sub_sector_id as usize;
         self.resize(EeAStarCmTable::PathSubSectors, last + 1);
-        for (&sid, &s) in &subs {
-            let loc = center_point(s);
-            let path_area_id = objects::with_sub(s, |sr, _| {
-                sr.location = loc;
-                sr.path_area_id
-            })
-            .unwrap_or(0);
-            self.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
-            let a = self.at(EeAStarCmTable::PathAreas, path_area_id as usize);
-            if a != 0 {
+        p.session.update(|w| {
+            let store = w.areas_mut();
+            for (&sid, &s) in &subs {
+                let (loc, path_area_id) = store
+                    .sub_mut(s)
+                    .map(|sub| {
+                        sub.rec.location = center_point(&sub.tiles);
+                        (sub.rec.location, sub.rec.path_area_id)
+                    })
+                    .unwrap_or_default();
+                self.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
+                let a = self.at(EeAStarCmTable::PathAreas, path_area_id as usize);
+                if a == 0 {
+                    continue;
+                }
                 let sector = self.rec().sector_at(loc.x, loc.y);
-                if sector != 0 {
-                    if let (Some(sec_id), Some(area_id)) =
-                        (objects::with_sector(sector, |sr| sr.id), objects::with_path_area(a, |ar| ar.id))
-                    {
-                        objects::with_path_area(a, |ar| ar.add_sector_id(sec_id));
-                        objects::with_sector(sector, |sr| sr.add_path_area_id(area_id));
+                let Some(sec_id) = store.sector(sector).map(|s| s.id) else { continue };
+                if let Some(area) = store.path_record_mut(a) {
+                    area.add_sector_id(sec_id);
+                    let id = area.id;
+                    if let Some(s) = store.sector_mut(sector) {
+                        s.add_path_area_id(id);
                     }
                 }
             }
-        }
-        self.link_sub_sector_grid(&fill);
+        });
+        self.link_sub_sector_grid(p.session, &fill);
     }
 }
 
 /// The link walks' view of the sub sectors: the id at a tile from the fill's grid (null: the manager's lookup).
 struct GridView<'a> {
+    world: &'a crate::World,
     r: &'a EeAStarCmRecord,
     fill: Option<&'a EeAStarFlood>,
 }
@@ -766,7 +824,7 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
         if (x as i32 as u32) >= r.width || (y as i32 as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at(x as i32, y as i32)
+        r.sub_sector_id_at_in(self.world, EePoint { x: x as i32, y: y as i32 })
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize) != 0
@@ -774,17 +832,19 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
 }
 
 impl Cm {
-    fn walk(&mut self, fill: Option<&EeAStarFlood>, x0: i32, x1: i32, y0: i32, y1: i32) {
-        let mut view = GridView { r: self.rec(), fill };
+    fn walk(&mut self, session: RegionOwner<'_>, fill: Option<&EeAStarFlood>, x0: i32, x1: i32, y0: i32, y1: i32) {
         let mut links = Vec::new();
-        crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
-        self.rec().apply_links(&links);
+        session.inspect(|world| {
+            let mut view = GridView { world, r: self.rec(), fill };
+            crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        });
+        session.update(|w| self.rec().apply_links(w.areas_mut(), &links));
     }
 }
 
 impl Cm {
     /// `LinkSubSectorGrid(fill)`: the fill's ids into the grid, then every neighbouring pair linked.
-    fn link_sub_sector_grid(&mut self, fill: &Fill) {
+    fn link_sub_sector_grid(&mut self, session: RegionOwner<'_>, fill: &Fill) {
         let (w, h) = (self.rec().width, self.rec().height);
         self.rec_mut().set_grid(EeAStarCmGrid::SubSectorIds, Some((h * w) as usize));
         let (sx, sy) = fill.f.size();
@@ -795,7 +855,7 @@ impl Cm {
                 }
             }
         }
-        self.walk(Some(&fill.f), 0, sx, 0, sy);
+        self.walk(session, Some(&fill.f), 0, sx, 0, sy);
     }
 }
 
@@ -803,7 +863,7 @@ impl Cm {
 
 impl Cm {
     /// `CreateScenarioAreas`: one rectangle area per scenario area with a rectangle (`ids` the scenario areas' ids).
-    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[i32], region: i32) {
+    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[i32], p: &Pass<'_>) {
         let plan = manager::scenario_area_plan(inputs);
         if plan.is_empty() {
             return;
@@ -835,12 +895,12 @@ impl Cm {
             area.serial = serial;
             area.area_type = AREA_RECTANGLE;
             tile_set.set.create(&tiles);
-            area_ops::update_hull_captured(area, tile_set, region);
-            let h = objects::publish(AreaPayload::Rect(obj));
+            area_ops::update_hull_captured(&p.recording, area, tile_set, p.region);
+            let h = objects::publish(p.session, AreaPayload::Rect(obj));
             // `AddRectangleArea`
             self.set(EeAStarCmTable::RectangleAreas, e.id as usize, h);
-            self.rec().rect_update_continents(h);
-            self.add_area(h);
+            self.rec().rect_update_continents_in(p.session, h);
+            self.rec_mut().tables_mut().add_area(serial, h);
         }
     }
 }
@@ -942,17 +1002,16 @@ impl ChainGraph for ContinentChains {
 }
 
 impl Cm {
-    fn number_chains(&mut self) {
+    fn number_chains(&mut self, session: RegionOwner<'_>, notes: &crate::astar::search_note::Notes) {
         let manager = self.rec();
         let order = manager.table(EeAStarCmTable::Continents).to_vec();
         let next_ids = manager.next_ids;
-        let mut graph =
-            crate::astar::world_view::read_world(|world| ContinentChains::read(world.areas(), order, next_ids));
+        let mut graph = session.inspect(|world| ContinentChains::read(world.areas(), order, next_ids));
         for kind in 1..=6 {
-            flood::number_chains(kind, &mut graph);
+            flood::number_chains(kind, &mut graph, notes);
         }
         self.rec_mut().next_ids = graph.next_ids;
-        crate::astar::world_view::write_world(|world| graph.publish(world.areas_mut()));
+        session.update(|world| graph.publish(world.areas_mut()));
     }
 }
 
@@ -1000,7 +1059,7 @@ fn choke_forest(
 
 impl Cm {
     /// `EEAIBuildChokePoints(map, passes)`: the tiles classified, smoothed, flood-filled into choke points.
-    fn build_choke_points(&mut self, p: &Pass, passes: i32) {
+    fn build_choke_points(&mut self, p: &Pass<'_>, passes: i32) {
         let size = p.size;
         let mut infos =
             vec![crate::astar::choke::EeChokeTileInfo::default(); (size.max(0) as usize) * (size.max(0) as usize)];
@@ -1010,7 +1069,7 @@ impl Cm {
             let row = &mut infos[(x * size) as usize..((x + 1) * size) as usize];
             let by_grid = manager.continent_ids.is_some();
             if by_grid {
-                crate::astar::world_view::read_world(|world| {
+                p.session.inspect(|world| {
                     for y in (0..size).rev() {
                         let id = manager.grid_continent_id(x, y).unwrap_or(0);
                         let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
@@ -1024,17 +1083,21 @@ impl Cm {
                 let info = &mut row[y as usize];
                 if !by_grid {
                     // Fallback containment emits hull records. Keep them in
-                    // order with each tile's forest query, outside the read.
+                    // order with each tile's forest query.
                     if terrain[y as usize].is_none() {
                         continue;
                     }
-                    let id = manager.continent_id_at(x, y);
-                    let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
-                    *info = crate::astar::world_view::read_world(|w| choke_tile_info(w, p.tile_in(w, x, y), continent));
+                    *info = p.session.inspect(|w| {
+                        let id = manager.continent_id_at_in(w, EePoint { x, y });
+                        let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
+                        choke_tile_info(w, p.tile_in(w, x, y), continent)
+                    });
                 }
                 if info.resource {
-                    let forest = manager.area_at(crate::astar::cm_queries::CmArea::Forest, x, y);
-                    crate::astar::world_view::read_world(|w| choke_forest(w.areas(), manager, forest, info));
+                    p.session.inspect(|w| {
+                        let forest = manager.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, EePoint { x, y });
+                        choke_forest(w.areas(), manager, forest, info)
+                    });
                 }
             }
         }
@@ -1045,11 +1108,11 @@ impl Cm {
 
 impl Cm {
     /// `EEAIChokeCreate`: every flagged tile not yet in a choke point flood-filled into one.
-    fn choke_create(&mut self, p: &Pass, grids: crate::astar::choke::Grids) {
+    fn choke_create(&mut self, p: &Pass<'_>, grids: crate::astar::choke::Grids) {
         let size = p.size;
         let mut fill = Fill::new(EeAStarFloodKind::Choke, 9, p);
         fill.cb.view.choke = Some(Box::new(grids));
-        let mut chokes: BTreeMap<i32, u64> = BTreeMap::new();
+        let mut chokes = BTreeMap::new();
         fill.init(size, size);
         fill.corners(false);
         for x in (0..size).rev() {
@@ -1064,51 +1127,54 @@ impl Cm {
                 let tiles = fill.collect(number as u32);
                 let mut obj = Box::<objects::EeAStarChokeObj>::default();
                 obj.rec.index = number as i32;
-                let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p.region);
+                let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p);
                 let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
-                let continent_id = tiles.first().map(|t| self.rec().continent_id_at(t.x as i32, t.y as i32));
+                let continent_id = tiles.first().map(|t| p.continent_id(self.rec(), t.x, t.y));
                 let c = &mut obj.rec;
                 c.add_area_serials(&serials, false);
                 if let Some(cid) = continent_id {
                     c.continent_id = cid;
                 }
-                let h = objects::publish(AreaPayload::Choke(obj));
+                let continent = c.continent_id;
+                let h = objects::publish(p.session, AreaPayload::Choke(obj));
                 fill.finish(Some(bounds));
-                chokes.insert(number, h);
+                chokes.insert(number, (h, continent));
                 fill.state().next_id += 1;
             }
         }
         self.resize(EeAStarCmTable::ChokePoints, fill.state().next_id as usize);
-        for &h in chokes.values() {
-            let serial = self.new_serial();
-            objects::with_area(h, |a, _| a.serial = serial);
-            // `AddChokePoint`
-            let Some((index, continent)) = objects::with_choke(h, |c| (c.index, c.continent_id)) else {
-                continue;
-            };
-            self.set(EeAStarCmTable::ChokePoints, index as usize, h);
-            let c = self.at(EeAStarCmTable::Continents, continent as usize);
-            if c != 0 {
-                objects::with_continent(c, |rec| rec.lists_mut().add_choke_point(index));
+        p.session.update(|world| {
+            let store = world.areas_mut();
+            for (index, (h, continent)) in chokes {
+                let serial = self.new_serial();
+                let Some(base) = store.payload_mut(h).and_then(AreaPayload::area_base_mut) else { continue };
+                base.area.serial = serial;
+                self.set(EeAStarCmTable::ChokePoints, index as usize, h);
+                let c = self.at(EeAStarCmTable::Continents, continent as usize);
+                if let Some(c) = store.continent_mut(c) {
+                    c.rec.lists_mut().add_choke_point(index);
+                }
+                self.rec_mut().tables_mut().add_area(serial, h);
             }
-            self.add_area(h);
-        }
+        });
     }
 }
 
 struct Prune<'a> {
-    cm: &'a mut Cm,
+    cm: &'a mut EeAStarCmRecord,
+    world: &'a mut crate::World,
+    measurements: &'a mut super::area_continent::Measurements,
 }
 
 impl Prune<'_> {
-    fn rec(&self) -> &EeAStarCmRecord {
-        self.cm.rec()
-    }
     fn choke(&self, i: usize) -> u64 {
-        self.cm.at(EeAStarCmTable::ChokePoints, i)
+        self.cm.table_at(EeAStarCmTable::ChokePoints, i)
     }
-    fn serial(&self, choke: usize, k: usize) -> u32 {
-        objects::with_choke(self.choke(choke), |c| c.area_serials()[k]).unwrap_or(0)
+    fn serials(&self, choke: usize) -> &[u32] {
+        match self.world.areas().payload(self.choke(choke)) {
+            Some(AreaPayload::Choke(obj)) => obj.rec.area_serials(),
+            _ => &[],
+        }
     }
 }
 
@@ -1117,80 +1183,85 @@ impl PruneHost for Prune<'_> {
         self.choke(choke) != 0
     }
     fn area_count(&mut self, choke: usize) -> usize {
-        objects::with_choke(self.choke(choke), |c| c.area_serials().len()).unwrap_or(0)
+        self.serials(choke).len()
     }
     fn area(&mut self, choke: usize, k: usize) -> i32 {
-        let a = self.rec().tables().area(self.serial(choke, k));
+        let a = self.cm.tables().area(self.serials(choke)[k]);
         if a == 0 {
             return -2;
         }
-        let continents = &self.rec().tables().tables[EeAStarCmTable::Continents as usize];
+        let continents = &self.cm.tables().tables[EeAStarCmTable::Continents as usize];
         continents.iter().rposition(|&c| c == a).map_or(-1, |i| i as i32)
     }
     fn near(&mut self, edge: usize, choke: usize, k: Option<usize>) -> bool {
         let target = match k {
             None => self.choke(choke),
-            Some(k) => self.rec().tables().area(self.serial(choke, k)),
+            Some(k) => self.cm.tables().area(self.serials(choke)[k]),
         };
-        let c = self.cm.at(EeAStarCmTable::Continents, edge);
-        let (a, b) = crate::astar::area_continent::closest_points_of(c, target).1;
+        let c = self.cm.table_at(EeAStarCmTable::Continents, edge);
+        let (a, b) = self.measurements.closest_points(self.world, c, target).1;
         let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 1
     }
     fn remove(&mut self, choke: usize) {
         let h = self.choke(choke);
-        let serial = crate::astar::world_view::write_world(|world| {
-            let store = world.areas_mut();
-            let serial = store.serial(h);
-            store.free_by_handle(h);
-            serial
-        });
+        let store = self.world.areas_mut();
+        let serial = store.serial(h);
+        store.free_by_handle(h);
         if let Some(serial) = serial {
-            self.cm.rec_mut().tables_mut().remove_area(serial);
+            self.cm.tables_mut().remove_area(serial);
         }
-        self.cm.set(EeAStarCmTable::ChokePoints, choke, 0);
+        self.cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize][choke] = 0;
     }
 }
 
 impl Cm {
-    /// `PruneChokePoints()`.
-    fn prune_choke_points(&mut self) {
-        let categories: Vec<i32> = self
-            .rec()
-            .table(EeAStarCmTable::Continents)
-            .iter()
-            .map(|&c| objects::with_continent(c, |rec| rec.category as i32).unwrap_or(-1))
-            .collect();
-        let chokes = self.rec().table(EeAStarCmTable::ChokePoints).len();
-        manager::prune_choke_points(&categories, chokes, &mut Prune { cm: self });
+    /// Geometry and deletions are local to these two tables. No search
+    /// callbacks run until pruning finishes.
+    fn prune_choke_points(&mut self, session: RegionOwner<'_>) {
+        let mut measurements = super::area_continent::Measurements::default();
+        session.update(|world| {
+            let cm = self.rec_mut();
+            let categories: Vec<i32> = cm
+                .table(EeAStarCmTable::Continents)
+                .iter()
+                .map(|&c| match world.areas().payload(c) {
+                    Some(AreaPayload::Continent(obj)) => obj.rec.category as i32,
+                    _ => -1,
+                })
+                .collect();
+            let chokes = cm.table(EeAStarCmTable::ChokePoints).len();
+            manager::prune_choke_points(&categories, chokes, &mut Prune { cm, world, measurements: &mut measurements });
+        });
+        measurements.commit();
     }
 }
 
 // ---- the deletes and the whole passes
 
 impl EeAStarCmRecord {
-    fn delete_continents(&mut self) {
-        cm_io::delete_table(self, EeAStarCmTable::Continents);
+    fn delete_continents(&mut self, areas: &mut objects::AreaTable) {
+        cm_io::delete_table(areas, self, EeAStarCmTable::Continents);
         self.num_land_tiles = 0;
         self.num_water_tiles = 0;
         self.num_space_tiles = 0;
     }
 
-    fn delete_path_sectors(&mut self) {
-        cm_io::delete_table(self, EeAStarCmTable::PathSectors);
+    fn delete_path_sectors(&mut self, areas: &mut objects::AreaTable) {
+        cm_io::delete_table(areas, self, EeAStarCmTable::PathSectors);
         self.sectors_deleted();
     }
 
     /// `Reset()`: every object deleted, the tables, lists and counters emptied (not the grids).
-    fn reset(&mut self) {
+    fn reset(&mut self, areas: &mut objects::AreaTable) {
         self.tables_mut().sector_tiles.clear();
         for t in [EeAStarCmTable::ChokePoints, EeAStarCmTable::Forests, EeAStarCmTable::Hills] {
-            cm_io::delete_table(self, t);
+            cm_io::delete_table(areas, self, t);
         }
-        self.delete_continents();
-        cm_io::delete_table(self, EeAStarCmTable::RectangleAreas);
-        cm_io::delete_table(self, EeAStarCmTable::PathAreas);
-        self.delete_path_sectors();
+        self.delete_continents(areas);
+        cm_io::delete_table(areas, self, EeAStarCmTable::RectangleAreas);
+        cm_io::delete_table(areas, self, EeAStarCmTable::PathAreas);
+        self.delete_path_sectors(areas);
         self.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize].clear();
         self.reset_tables();
     }
@@ -1207,30 +1278,39 @@ impl EeAStarCmRecord {
     }
 
     /// `Shutdown()` of the manager: `Reset`, then the four grids freed.
-    pub fn shutdown(&mut self) {
-        self.reset();
+    pub fn shutdown(&mut self, areas: &mut objects::AreaTable) {
+        self.reset(areas);
         self.free_grids();
     }
 
     /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
-    pub fn add_sector_tiles(&mut self, tiles: &[EeHullPoint]) {
+    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[EeHullPoint]) {
         let mut list = tiles.to_vec();
         list.sort_by(crate::astar::cm::point_cmp);
         list.dedup();
         for &t in list.iter().rev() {
             let s = self.sector_at(t.x, t.y);
-            if let Some(id) = objects::with_sector(s, |sec| sec.id) {
+            if let Some(id) = areas.sector(s).map(|sec| sec.id) {
                 self.tables_mut().add_sector_tile(id, t);
             }
         }
     }
 }
 
-fn pass(map: u64) -> Option<Pass> {
+/// Resolve the wall footprint before borrowing the manager. Queue its
+/// sectors in that session, then release the read before notifying paths.
+#[cfg(not(test))]
+pub(super) fn queue_wall_tiles(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[EeHullPoint]) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.inspect(|world| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles));
+}
+
+fn pass(session: RegionOwner<'_>, map: u64) -> Option<Pass<'_>> {
     if map == 0 {
         return None;
     }
-    crate::astar::world_view::read_world(|owner| {
+    session.inspect(|owner| {
         let world = crate::world::WorldView::from_world(owner)?;
         let published = world.rts().get().mMap as usize as u64;
         let m = owner.map_by_handle(published)?;
@@ -1238,6 +1318,8 @@ fn pass(map: u64) -> Option<Pass> {
         let region = world.influence_table().map_or(0, |(_, size)| size);
         let keep_continent_ids = r.mL195610 >= 0x4b || world.num_players() >= 5 || world.population_limit() >= 1000;
         Some(Pass {
+            session,
+            recording: owner.shared.recording.clone(),
             handle: map,
             published,
             size: m.size() as i32,
@@ -1255,15 +1337,15 @@ fn pass(map: u64) -> Option<Pass> {
 /// # Safety
 /// `map` a live `EEMap*`; the world readable; no reference to the registered record lives across the call (the
 /// fills' views read it).
-pub fn clear(map: u64) {
-    let Some(mut cm) = Cm::registered() else { return };
+pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
+    let session = RegionOwner(owner);
+    let Some(mut cm) = Cm::for_session(session) else { return };
     let r = cm.rec_mut();
     r.clearing = true;
-    r.reset();
-    r.free_grids();
-    let Some(p) = pass(map) else { return };
-    cm.create_continents(&p);
-    cm.create_hills(&p);
+    session.update(|w| r.shutdown(w.areas_mut()));
+    let Some(p) = pass(session, map) else { return };
+    let categories = cm.create_continents(&p);
+    cm.create_hills(&p, &categories);
 }
 
 /// `BuildRegions(map)` of the registered manager after `Clear`: the tile values, path areas and sectors, choke
@@ -1272,28 +1354,34 @@ pub fn clear(map: u64) {
 ///
 /// # Safety
 /// As [`clear`].
-pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]) {
-    let Some(mut cm) = Cm::registered() else { return };
-    let Some(p) = pass(map) else { return };
+pub fn build_regions(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    map: u64,
+    scenario: &[EeScenarioArea],
+    scenario_ids: &[i32],
+) {
+    let session = RegionOwner(owner);
+    let Some(mut cm) = Cm::for_session(session) else { return };
+    let Some(p) = pass(session, map) else { return };
     {
         let rec = cm.rec_mut();
         let n = (rec.height * rec.width) as usize;
         rec.set_grid(EeAStarCmGrid::TileValues, Some(n));
     }
-    cm.rec_mut().update_tile_values(true);
+    cm.rec_mut().update_tile_values(session, true);
     cm.create_path_areas(&p);
     // `Build(map)`: the choke points, then the pruning
     cm.build_choke_points(&p, crate::astar::sectors::choke_passes(p.edges.half));
-    cm.prune_choke_points();
-    cm.rec_mut().update_tile_values(false);
+    cm.prune_choke_points(p.session);
+    cm.rec_mut().update_tile_values(session, false);
     for kind in [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE] {
         cm.create_path_area_kind(&p, kind);
     }
     if !scenario.is_empty() {
-        cm.create_scenario_areas(scenario, scenario_ids, p.region);
+        cm.create_scenario_areas(scenario, scenario_ids, &p);
     }
-    cm.number_chains();
-    cm.rec().capture(CNTB);
+    cm.number_chains(p.session, &crate::astar::search_note::Notes::new(p.recording.clone()));
+    cm.rec().capture_in(p.session, CNTB, &p.recording);
     let rec = cm.rec_mut();
     rec.set_grid(EeAStarCmGrid::TileValues, None);
     if !p.keep_continent_ids {
@@ -1309,9 +1397,10 @@ pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]
 ///
 /// # Safety
 /// As [`clear`].
-pub fn rebuild(map: u64) -> bool {
-    let Some(mut cm) = Cm::registered() else { return true };
-    let Some(p) = pass(map) else { return cm.rec().tables().sector_tiles.is_empty() };
+pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> bool {
+    let session = RegionOwner(owner);
+    let Some(mut cm) = Cm::for_session(session) else { return true };
+    let Some(p) = pass(session, map) else { return cm.rec().tables().sector_tiles.is_empty() };
     let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
     let mut new_subs: BTreeMap<u16, u64> = BTreeMap::new();
     let mut tiles: BTreeMap<u16, Vec<EeHullPoint>> = BTreeMap::new();
@@ -1329,9 +1418,12 @@ pub fn rebuild(map: u64) -> bool {
     } else {
         for &id in tiles.keys() {
             let s = cm.at(EeAStarCmTable::PathSectors, id as usize);
-            cm.rec_mut().remove_sub_sectors(s);
-            cm_queries::remove_sector_tiles_of(cm.rec_mut(), s);
-            let b = objects::with_sector(s, |sec| sec.bounds).unwrap_or_default();
+            session.update(|w| {
+                let areas = w.areas_mut();
+                cm.rec_mut().remove_sub_sectors(areas, s);
+                cm_queries::remove_sector_tiles_in(areas, cm.rec_mut(), s);
+            });
+            let b = sector_rect(p.session, s);
             for (px, py) in [(b.left, b.top), (b.right, b.bottom)] {
                 left = left.min(px);
                 right = right.max(px);
@@ -1345,19 +1437,20 @@ pub fn rebuild(map: u64) -> bool {
     fill.init(p.size, p.size);
     let mut row = Vec::new();
     for &id in tiles.keys() {
-        // the C++'s `theSector`: the loops' bounds are read from it at every test, and a fill makes it the filled
-        // tile's sector
-        let mut s = cm.at(EeAStarCmTable::PathSectors, id as usize);
-        let mut x = objects::with_sector(s, |sec| sec.bounds.right).unwrap_or(0);
-        while x >= objects::with_sector(s, |sec| sec.bounds.left).unwrap_or(0) {
+        // A fill can switch the active sector. Its immutable rectangle
+        // governs both subsequent loop tests until the next switch.
+        let mut bounds = sector_rect(p.session, cm.at(EeAStarCmTable::PathSectors, id as usize));
+        let mut x = bounds.right;
+        while x >= bounds.left {
             p.row(x as i32, &mut row);
-            let mut y = objects::with_sector(s, |sec| sec.bounds.bottom).unwrap_or(0);
-            while y >= objects::with_sector(s, |sec| sec.bounds.top).unwrap_or(0) {
+            let mut y = bounds.bottom;
+            while y >= bounds.top {
                 if fill.id(x as i32, y as i32) == 0 && row.get(y as usize).is_some_and(Option::is_some) {
-                    s = cm.rec().sector_at(x, y);
-                    fill.state().sector.sector_bounds = sector_rect(s);
+                    let s = cm.rec().sector_at(x, y);
+                    bounds = sector_rect(p.session, s);
+                    fill.state().sector.sector_bounds = bounds;
                     fill.run(x as i32, y as i32, p.size, p.size);
-                    cm.sub_sector_create(&mut fill, s, &mut new_subs);
+                    cm.sub_sector_create(p.session, &mut fill, s, &mut new_subs);
                 }
                 y -= 1;
             }
@@ -1368,82 +1461,176 @@ pub fn rebuild(map: u64) -> bool {
     if cm.rec().tables().tables[EeAStarCmTable::PathSubSectors as usize].len() <= last {
         cm.resize(EeAStarCmTable::PathSubSectors, last + 1);
     }
-    for (&sid, &s) in &new_subs {
-        let loc = center_point(s);
-        objects::with_sub(s, |sr, _| {
-            sr.location = loc;
-            sr.is_stale = true;
-        });
-        cm.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
-        subs.push(s);
-    }
+    session.update(|w| {
+        let areas = w.areas_mut();
+        for (&sid, &s) in &new_subs {
+            if let Some(sub) = areas.sub_mut(s) {
+                sub.rec.location = center_point(&sub.tiles);
+                sub.rec.is_stale = true;
+            }
+            cm.set(EeAStarCmTable::PathSubSectors, sid as usize, s);
+            subs.push(s);
+        }
+    });
     cm.relink_sub_sectors(&p, &tiles, &subs);
     cm.rec_mut().state = 2;
     let stale = fill.f.stale().to_vec();
     for t in stale.iter().rev() {
-        cm_queries::repair_path_area(cm.rec_mut(), t.x as i32, t.y as i32);
+        cm_queries::repair_path_area(session, cm.rec_mut(), t.x as i32, t.y as i32);
     }
     drop(fill);
     for &s in subs.iter().rev() {
-        let loc = objects::with_sub(s, |sr, _| {
-            sr.is_stale = true;
-            sr.location
-        })
-        .unwrap_or_default();
-        let a = cm.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, loc.x, loc.y);
-        if let Some(area_id) = objects::with_path_area(a, |ar| ar.id) {
-            let sector = cm.rec().sector_at(loc.x, loc.y);
-            if let Some(sec_id) = objects::with_sector(sector, |sr| {
-                sr.add_path_area_id(area_id);
-                sr.id
-            }) {
-                objects::with_path_area(a, |ar| ar.add_sector_id(sec_id));
+        let loc = session.update(|w| {
+            w.areas_mut()
+                .sub_mut(s)
+                .map(|sub| {
+                    sub.rec.is_stale = true;
+                    sub.rec.location
+                })
+                .unwrap_or_default()
+        });
+        // Containment and the CNTQ record observe the stale subsector.
+        let a = session.inspect(|w| {
+            cm.rec().area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, EePoint { x: loc.x, y: loc.y })
+        });
+        session.update(|w| {
+            let areas = w.areas_mut();
+            let area_id = areas.path_record_mut(a).map(|ar| ar.id);
+            if let Some(area_id) = area_id {
+                let sector = cm.rec().sector_at(loc.x, loc.y);
+                if let Some(sec) = areas.sector_mut(sector) {
+                    sec.add_path_area_id(area_id);
+                    let sec_id = sec.id;
+                    if let Some(path) = areas.path_record_mut(a) {
+                        path.add_sector_id(sec_id);
+                    }
+                }
             }
-            objects::with_sub(s, |sr, _| sr.path_area_id = area_id);
-        }
-        objects::with_sub(s, |sr, _| sr.is_stale = false);
+            if let Some(sub) = areas.sub_mut(s) {
+                if let Some(id) = area_id {
+                    sub.rec.path_area_id = id;
+                }
+                sub.rec.is_stale = false;
+            }
+        });
     }
     let rec = cm.rec_mut();
     rec.state = 0;
     rec.checksum = 0;
-    rec.capture(CNTR);
+    rec.capture_in(session, CNTR, &p.recording);
     rec.tables().sector_tiles.is_empty()
 }
 
 impl Cm {
     /// `RelinkSubSectors(sectors, subs)`: the new sub sectors into the id grid, then every pending sector's tiles (grown
     /// by one) linked again through the manager's lookup.
-    fn relink_sub_sectors(&mut self, p: &Pass, sectors: &BTreeMap<u16, Vec<EeHullPoint>>, subs: &[u64]) {
-        for &s in subs.iter().rev() {
-            let mut points: Vec<EePoint> = Vec::new();
-            let Some(id) = objects::with_sub(s, |sr, tiles| {
-                tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
-                sr.id
-            }) else {
-                continue;
-            };
-            let w = self.rec().width as usize;
-            let Some(ids) = self.rec_mut().sub_sector_ids.as_mut() else { continue };
-            for t in points.iter().rev() {
-                ids[t.x as i32 as usize * w + t.y as i32 as usize] = id;
+    fn relink_sub_sectors(&mut self, p: &Pass<'_>, sectors: &BTreeMap<u16, Vec<EeHullPoint>>, subs: &[u64]) {
+        p.session.inspect(|w| {
+            let rec = self.rec_mut();
+            let width = rec.width as usize;
+            let Some(ids) = rec.sub_sector_ids.as_mut() else { return };
+            for &s in subs.iter().rev() {
+                let Some(sub) = w.areas().sub_object(s) else { continue };
+                let mut points = Vec::new();
+                sub.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+                for t in points.iter().rev() {
+                    ids[t.x as usize * width + t.y as usize] = sub.rec.id;
+                }
             }
-        }
+        });
         for &id in sectors.keys() {
             let s = self.at(EeAStarCmTable::PathSectors, id as usize);
-            let b = objects::with_sector(s, |sec| sec.bounds).unwrap_or_default();
+            let b = sector_rect(p.session, s);
             let size = p.size as i32;
             let end_x = (b.right + 2).min(size);
             let end_y = (b.bottom + 2).min(size);
             let x = if b.left - 1 < 1 { 0 } else { b.left - 1 };
             let y = if b.top - 1 < 1 { 0 } else { b.top - 1 };
-            self.walk(None, x as i32, end_x as i32, y as i32, end_y as i32);
+            self.walk(p.session, None, x as i32, end_x as i32, y as i32, end_y as i32);
         }
     }
+}
+
+/// Remove a town or herd from the continent manager before erasing its list entry.
+#[cfg(not(test))]
+pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.inspect(|world| cm.rec_mut().remove_object_area_in(world, handle));
+}
+
+/// Update the registered forest after the departing tree has stopped supplying wood.
+#[cfg(not(test))]
+pub(crate) fn remove_player_forest_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.update(|world| cm_queries::remove_forest_tile(world, cm.rec_mut(), unit));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fill_publishes_into_its_supplied_session() {
+        struct Isolated;
+        impl crate::world::game_hooks::GameWorld for Isolated {
+            fn read(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+                panic!("publishing a completed fill only needs a single write");
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+                let mut world = crate::World::new();
+                edit(&mut world);
+                // The first area in this isolated world must have been the supplied hill.
+                assert_eq!(world.areas().len(), 1);
+            }
+        }
+        let handle = objects::publish(RegionOwner(&Isolated), AreaPayload::Hill(Default::default()));
+        assert_ne!(handle, 0);
+    }
+
+    #[test]
+    fn subsector_center_breaks_distance_ties_in_sparse_column_order() {
+        let mut tiles = crate::astar::ffi::EeSparseArray::default();
+        assert_eq!(center_point(&tiles), EeHullPoint::default());
+        tiles.set.create(&[EePoint { x: 2, y: 1 }, EePoint { x: 4, y: 1 }]);
+        assert_eq!(center_point(&tiles), EeHullPoint::new(4, 1));
+    }
+
+    #[test]
+    fn filled_areas_keep_id_order_for_serials_and_continent_lists() {
+        let mut record = EeAStarCmRecord::new();
+        record.last_serial = 20;
+        let mut cm = Cm(NonNull::from(&mut record));
+        let owner = crate::world::game_hooks::TestOwner::default();
+        let session = RegionOwner(&owner);
+        let land = objects::publish(session, AreaPayload::Continent(Default::default()));
+        let second = objects::publish(session, AreaPayload::Hill(Default::default()));
+        let first = objects::publish(session, AreaPayload::Hill(Default::default()));
+        cm.resize(EeAStarCmTable::Continents, 2);
+        cm.set(EeAStarCmTable::Continents, 1, land);
+        cm.resize(EeAStarCmTable::Hills, 4);
+        session.update(|w| {
+            cm.register_areas(
+                w.areas_mut(),
+                BTreeMap::from([(3, (second, 1)), (1, (first, 1))]),
+                EeAStarCmTable::Hills,
+                EeAStarContinentList::Hills,
+            )
+        });
+        assert_eq!(cm.rec().table(EeAStarCmTable::Hills), &[0, first, 0, second]);
+        for (serial, handle) in [(21, first), (22, second)] {
+            assert_eq!(cm.rec().tables().area(serial), handle);
+            assert_eq!(session.inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)), Some(serial));
+        }
+        let ids = session.inspect(|w| {
+            objects::inspect_continent_in(w, land, |c| c.lists().unwrap().ids(EeAStarContinentList::Hills).to_vec())
+        });
+        assert_eq!(ids, Some(vec![1, 3]));
+        for handle in [first, second, land] {
+            session.update(|w| assert!(w.areas_mut().free_by_handle(handle)));
+        }
+    }
 
     #[test]
     fn a_fill_reads_the_published_map_row_even_when_a_new_map_is_staged() {
@@ -1458,7 +1645,11 @@ mod tests {
         map.tile_mut(0, 1).unwrap().set_terrain_type(3);
         let published = owner.install_map(map);
         let handle = owner.install_map(Box::new(crate::world::Map::new(1.)));
+        let recording = owner.shared.recording.clone();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(owner));
         let pass = Pass {
+            session: RegionOwner(&owner),
+            recording,
             handle,
             published,
             size: 2,
@@ -1468,18 +1659,20 @@ mod tests {
             step: 1.,
         };
         let mut row = Vec::new();
-        pass.row_in(&owner, 0, &mut row);
+        pass.row(0, &mut row);
         assert!(row[0].is_none());
         let cell = row[1].unwrap();
         assert_eq!((cell.kind, cell.height), (3, -0.5));
-        assert!(pass.tile_in(&owner, 0, 1).is_some());
-        owner.map_by_handle_mut(published).unwrap().tile_mut(0, 1).unwrap().set_height(1.);
-        pass.row_in(&owner, 0, &mut row);
+        assert!(pass.session.inspect(|w| pass.tile_in(w, 0, 1).is_some()));
+        pass.session.update(|w| w.map_by_handle_mut(published).unwrap().tile_mut(0, 1).unwrap().set_height(1.));
+        pass.row(0, &mut row);
         assert_eq!(row[1].unwrap().height, 1.);
-        owner.remove_map(published).unwrap();
-        pass.row_in(&owner, 0, &mut row);
+        pass.session.update(|w| {
+            w.remove_map(published).unwrap();
+        });
+        pass.row(0, &mut row);
         assert!(row.iter().all(Option::is_none));
-        assert!(pass.tile_in(&owner, 0, 1).is_none());
+        assert!(pass.session.inspect(|w| pass.tile_in(w, 0, 1).is_none()));
     }
 
     #[test]
@@ -1523,7 +1716,7 @@ mod tests {
         }
         let mut graph = ContinentChains::read(&areas, vec![0, first, second, last], [0; 7]);
         for kind in 1..=6 {
-            flood::number_chains(kind, &mut graph);
+            flood::number_chains(kind, &mut graph, &Default::default());
         }
         assert_eq!(graph.next_ids, [0, 2, 2, 2, 2, 2, 2]);
         assert!(areas.free(first_id));
@@ -1552,18 +1745,4 @@ mod tests {
         assert_eq!(CNTB.to_le_bytes(), *b"CNTB");
         assert_eq!(CNTR.to_le_bytes(), *b"CNTR");
     }
-}
-
-/// Remove a town or herd from the continent manager before erasing its list entry.
-#[cfg(not(test))]
-pub(crate) fn unregister_player_area(handle: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
-    cm.rec_mut().remove_object_area(handle);
-}
-
-/// Update the registered forest after the departing tree has stopped supplying wood.
-#[cfg(not(test))]
-pub(crate) fn remove_player_forest_tile(unit: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
-    cm_queries::remove_forest_tile(cm.rec_mut(), unit);
 }

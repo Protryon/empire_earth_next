@@ -37,6 +37,8 @@ pub type Lists = [TechList; 2];
 
 #[derive(Clone, Debug)]
 pub struct Request {
+    #[cfg(not(test))]
+    pub(super) owner: &'static crate::sim_world::WorldCell,
     pub filter: super::TechFilter,
     pub player: u32,
     pub by_epoch: bool,
@@ -50,7 +52,7 @@ impl Request {
     #[cfg(not(test))]
     pub fn run(self) -> Lists {
         if let Some(lists) = self.rebuild {
-            return live::rebuild(lists.map(|list| list.ids.to_vec()), self.filter, self.by_epoch);
+            return live::rebuild(self.owner, lists.map(|list| list.ids.to_vec()), self.filter, self.by_epoch);
         }
         let mut result = Lists::default();
         crate::screens::editor_world::host(
@@ -58,7 +60,7 @@ impl Request {
             &mut self.query(),
             &mut [0.0; 4],
             |_, _| {
-                result = live::fill(self.filter, self.player, self.by_epoch);
+                result = live::fill(self.owner, self.filter, self.player, self.by_epoch);
                 0
             },
         );
@@ -140,9 +142,14 @@ pub(crate) mod live {
         editor_form_ffi as form, editor_players::TechFilter, editor_seplx, tech_direct as tech, ui14a_direct as tree,
     };
 
-    pub fn rebuild(input: [Vec<i32>; 2], filter: TechFilter, by_epoch: bool) -> Lists {
+    pub fn rebuild(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        input: [Vec<i32>; 2],
+        filter: TechFilter,
+        by_epoch: bool,
+    ) -> Lists {
         use crate::tech_tree::objects::{global_tree, tree_data};
-        use ee_sim::tech::tech_ids::epoch_of;
+        let epoch_of = |id| ee_sim::tech::tech_ids::epoch_of_in(owner, id);
         let name = |t: i32| {
             let id = if filter == TechFilter::Technologies {
                 tech::sh_tech_name_id(i64::from(t))
@@ -170,9 +177,14 @@ pub(crate) mod live {
         })
     }
 
-    pub fn fill(filter: TechFilter, player: u32, by_epoch: bool) -> Lists {
+    pub fn fill(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        filter: TechFilter,
+        player: u32,
+        by_epoch: bool,
+    ) -> Lists {
         let ids = editor_seplx::visible_techs(filter, player);
-        rebuild(ids, filter, by_epoch)
+        rebuild(owner, ids, filter, by_epoch)
     }
 
     pub fn marks(list: &TechList, side: Side, player: u32) -> Vec<usize> {
@@ -193,6 +205,7 @@ pub(crate) mod live {
     /// Only hold a form lock when reading or publishing the two lists.
     pub fn transfer(shell: usize, side: Side, range: std::ops::RangeInclusive<usize>) {
         let Some((lists, player, filter, by_epoch)) = form::technologies(shell) else { return };
+        let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
         let tree = tech::sh_player_tree(player);
@@ -208,7 +221,7 @@ pub(crate) mod live {
         let next = source.neighbor(range, |id| (tree::sh_tree_obsoleted(tree, i64::from(id)) != 0) != disable);
         let other = side.other() as usize;
         let saved = lists[other].selected_id();
-        let mut rebuilt = fill(filter, player + 1, by_epoch);
+        let mut rebuilt = fill(owner, filter, player + 1, by_epoch);
         rebuilt[side as usize].restore(next);
         rebuilt[other].restore(saved);
         form::update_model(shell, |state| state.tech_lists = rebuilt);

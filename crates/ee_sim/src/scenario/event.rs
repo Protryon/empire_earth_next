@@ -358,6 +358,7 @@ pub trait EvHost: EventEffects {
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
+    fn record(&self, tag: u32) -> Record;
     /// A record committed.
     fn commit(&mut self, record: &Record);
     /// EVUN: one unit of a walk (`UnitSteps::push`: dropped when not capturing).
@@ -422,9 +423,10 @@ impl EventEdits for crate::World {
         let target = slot(to);
         let origin = slot(source.unit_type);
         if let Some(levels) = self.upgrade(origin).map(|upgrade| upgrade.levels) {
-            if let Some((upgrade, classes)) = self.upgrade_and_class_table_mut(target) {
+            if let Some((upgrade, classes, data)) = self.upgrade_with_data_mut(target) {
                 let (own, projectile) = upgrade.linked_classes(classes);
-                let mut record = crate::units::improvement::Record { upgrade, classes: (own, projectile), file: () };
+                let mut record =
+                    crate::units::improvement::Record { upgrade, data, classes: (own, projectile), file: () };
                 crate::units::improvement::copy_levels_to(&mut record, &levels);
             }
         }
@@ -529,7 +531,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if !self.h.capturing() {
             return self.run_uncaptured(step, index, id, player, unit);
         }
-        let mut r = Record::new(tag(b"EVRN"));
+        let mut r = self.h.record(tag(b"EVRN"));
         let EventStep { key, effect: e, enabled } = step;
         r.u32(key);
         r.i32(e.map_or(-1, |e| e.mKind));
@@ -865,7 +867,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut classes = Vec::new();
         let mut result: i32 = 0;
         let capture = self.h.capturing();
-        let mut call = Record::new(tag(b"EVAT"));
+        let mut call = self.h.record(tag(b"EVAT"));
         if capture {
             call.u32(0);
             call.i32(k as i32);
@@ -902,7 +904,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 let cf = self.h.class_fields(class);
                 let unit_type = cf.mUnitType;
                 let upgrade = self.h.upgrade(p, unit_type as usize);
-                let mut rec = Record::new(tag(b"EVAT"));
+                let mut rec = self.h.record(tag(b"EVAT"));
                 if capture {
                     rec.u32(1);
                     rec.i32(k as i32);
@@ -1361,16 +1363,22 @@ impl EventActor {
 
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
-pub struct EeScenarioEvGame<'a, C> {
+pub struct EeScenarioEvGame<'a> {
     pub(super) scene: super::world_views::ScenarioContext<'a>,
-    game: std::marker::PhantomData<C>,
+    // Keep the original world's registration alive, but look up the active
+    // UI for each dispatch: earlier effects can replace it.
+    pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
 
 #[cfg(not(test))]
-impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioEvGame<'_, C> {
+impl EvHost for EeScenarioEvGame<'_> {
     fn capturing(&mut self) -> bool {
-        crate::app::capture_record::active()
+        self.recording.active()
+    }
+    fn record(&self, tag: u32) -> Record {
+        Record::for_recording(tag, self.recording.clone())
     }
     fn commit(&mut self, record: &Record) {
         record.commit();
@@ -1388,16 +1396,16 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         ]);
     }
     fn unit_walk(&mut self, record: WalkRecord) {
-        self.unit_steps.commit(record.fields());
+        self.unit_steps.commit(&self.recording, record.fields());
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
-        crate::tech::capture_rec::ee_tech_capture_rescale(what, unit, value, old, new, amount);
+        crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
-        crate::units::uu_direct::player_units_of_type(unit_type, index)
+        crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index)
     }
     fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
-        crate::scenario::world_views::read_world(|w| {
+        self.scene.owner().inspect(|w| {
             w.unit_classes()
                 .iter()
                 .filter(|(_, class)| crate::app::unit_sets::contains_in(w, set as usize, class.fields.mUnitType))
@@ -1406,45 +1414,59 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         })
     }
     fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
-        crate::tech::store::with(|store, _| store.events.event_step(event, Some(index), None))
+        self.scene.owner().inspect(|world| world.tech().events.event_step(event, Some(index), None))
     }
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::scenario::world_views::read_world(|w| {
-            w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default()
-        })
+        self.scene.owner().inspect(|w| w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default())
     }
     type Records = crate::World;
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
-        crate::scenario::world_views::write_world(edit)
+        self.scene.owner().update(edit)
     }
 }
 
 /// `EEEvent::Trigger`: runs every effect of event `event` for a player (a given player's own index wins); the last
 /// effect's result.
 #[cfg(not(test))]
-pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+pub(crate) fn ee_scenario_ev_trigger(
+    arena: &dyn crate::world::game_hooks::GameWorld,
     tree: crate::ids::TechTreeId,
     event: i32,
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first) = crate::tech::store::with(|store, world| {
-        (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None))
+    let (actor, first, owner, recording, publication) = arena.inspect(|world| {
+        (
+            EventActor::from_tree(world, tree, unit),
+            world.tech().events.event_step(event, Some(0), None),
+            world.shared.clone(),
+            world.shared.recording.clone(),
+            crate::world::view::WorldPublication::from_world(world),
+        )
     });
-    let token = super::world_views::token();
-    let mut host = EeScenarioEvGame::<Game> {
-        scene: super::world_views::ScenarioContext::new(&token),
-        game: std::marker::PhantomData,
+    let read = publication.read_for(arena);
+    let mut host = EeScenarioEvGame {
+        scene: super::world_views::ScenarioContext {
+            owner: Some(arena),
+            view: read.view(),
+            random: Some(&owner.random),
+            recording: Some(&owner.recording),
+        },
+        owner: owner.clone(),
+        recording,
         unit_steps: Default::default(),
     };
     Ev { h: &mut host }.trigger(event, id, actor, first)
 }
 
-/// Install both databases after reading them without holding a world borrow.
-pub fn ee_scenario_ev_load(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> i32 {
-    let (table, status) = EvTable::load(&mut events, &mut effects);
-    crate::tech::store::with_mut(|store| store.events.install(table));
-    status
+impl EvTable {
+    /// Finish all file callbacks before the caller borrows the destination world.
+    pub fn read_files(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> (Self, i32) {
+        Self::load(&mut events, &mut effects)
+    }
+    pub fn install_in(self, store: &mut crate::tech::store::TechStore) {
+        store.events.install(self);
+    }
 }
 
 #[cfg(test)]

@@ -15,14 +15,15 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::EffectScope;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::UnitView;
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
-use crate::gfx::effect_reads::{self, Gobj, GraphicEffect};
-use crate::gfx::ffi_manager::{self as mgr, EeGfxCaptureOp, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::gfx::effect_reads::{self, Gobj};
+use crate::gfx::ffi_manager::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use ee_sim::world::effect_store::EffectEntry;
 
 const EFSW: u32 = mgr::tag(b"EFSW");
 
@@ -165,22 +166,25 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(token: &WorldRead) {
+pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
     let m = (w.current)();
     if m.is_null() {
         return;
     }
+    let session = mgr::session(m);
+    let token = EffectScope { world, session: &session };
     let tags = [EFSW, EFST, EFMU];
-    (w.capture)(EeGfxCaptureOp::Only(&tags));
-    (w.capture)(EeGfxCaptureOp::Exclusive(true));
+    let recording = &session.recording;
+    recording.only(&tags);
+    recording.exclusive(true);
     let graphic = obj::world().unit_graphic;
     let mut scan = SweepUnits::default();
-    assert!(token.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
+    assert!(token.world.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
-        let model = graphic(std::ptr::null_mut(), source.handle);
+        let model = graphic(mgr::manager_units(m), source.handle);
         if model == 0 {
             continue;
         }
@@ -192,40 +196,39 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
     }
     if let Some(first) = units[0] {
         let b = units[1].unwrap_or(first);
-        let detail = (w.effect_detail)(-1);
-        (w.effect_detail)(0xff);
-        for case in SWEEP {
-            let &Case(kind, entry, borrowed, needs_arms) = case;
-            let a = if needs_arms {
-                let Some(armed) = armed else { continue };
-                armed
-            } else {
-                first
-            };
-            let source = if borrowed != 0 { borrowed } else { kind };
-            let mut rows = 0;
-            let count = (obj::world().graphic_effect_count)();
-            let mut row = 0u32;
-            while row < count && rows < 2 {
-                let g = (obj::world().graphic_effect_by_id)(row);
-                if g == 0 || GraphicEffect(g as usize).fields().mKind as i32 != source {
+        token.session.graphic_effects.with_capture_detail(|| {
+            for case in SWEEP {
+                let &Case(kind, entry, borrowed, needs_arms) = case;
+                let a = if needs_arms {
+                    let Some(armed) = armed else { continue };
+                    armed
+                } else {
+                    first
+                };
+                let source = if borrowed != 0 { borrowed } else { kind };
+                let mut rows = 0;
+                let count = token.session.graphic_effects.count();
+                let mut row = 0u32;
+                while row < count && rows < 2 {
+                    let g = token.session.graphic_effects.get(row) as u64;
+                    if g == 0 || token.graphic(g as usize).fields().mKind as i32 != source {
+                        row += 1;
+                        continue;
+                    }
+                    rows += 1;
+                    sweep_case(token, m, kind, entry, g, row, [a, b]);
                     row += 1;
-                    continue;
                 }
-                rows += 1;
-                sweep_case(token, m, kind, entry, g, row, [a, b]);
-                row += 1;
             }
-        }
-        (w.effect_detail)(i64::from(detail));
+        });
     }
-    (w.capture)(EeGfxCaptureOp::Exclusive(false));
-    (w.capture)(EeGfxCaptureOp::Only(&[]));
+    recording.exclusive(false);
+    recording.only(&[]);
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
 fn sweep_case(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     m: *mut EeGfxEffectManager,
     kind: i32,
     entry: Entry,
@@ -240,46 +243,46 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    let own_kind = GraphicEffect(g as usize).fields().mKind;
-    GraphicEffect(g as usize).set_kind(kind as _);
+    let own_kind = token.graphic(g as usize).fields().mKind;
+    token.graphic(g as usize).set_kind(kind as _);
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
-            args.entry = EeGfxEffectEntry::Unit;
+            args.entry = EffectEntry::Unit;
             args.unit = a;
         }
         AtPoint => {
-            args.entry = EeGfxEffectEntry::Placed;
+            args.entry = EffectEntry::Placed;
             args.at = at;
         }
         BetweenUnits => {
-            args.entry = EeGfxEffectEntry::BetweenUnits;
+            args.entry = EffectEntry::BetweenUnits;
             args.unit = a;
             args.to_unit = b;
         }
         UnitToPoint => {
-            args.entry = EeGfxEffectEntry::UnitToPoint;
+            args.entry = EffectEntry::UnitToPoint;
             args.unit = a;
             args.at = to;
         }
         Transformation => {
-            args.entry = EeGfxEffectEntry::Transformation;
+            args.entry = EffectEntry::Transformation;
             args.transformation = location;
         }
         Line => {
-            args.entry = EeGfxEffectEntry::Line;
+            args.entry = EffectEntry::Line;
             args.line = Ge3DLine { start: at, direction: GeVector { x: to.x - at.x, y: to.y - at.y, z: to.z - at.z } };
         }
         BetweenPoints => {
-            args.entry = EeGfxEffectEntry::Between;
+            args.entry = EffectEntry::Between;
             args.at = at;
             args.to = to;
         }
     }
     let result = mgr::create_with(token, m, &args, &mut handle);
-    GraphicEffect(g as usize).set_kind(own_kind);
+    token.graphic(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     let made = mgr::ee_gfx_manager_find(m, handle);
     let (mut load, mut repair) = (-1, -1);
@@ -290,7 +293,7 @@ fn sweep_case(
         let first = (w.memory_file)();
         // SAFETY: a live effect; the memory file
         unsafe { obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor) };
-        let copy = mgr::ee_gfx_effect_new_loaded(kind as u32);
+        let copy = mgr::ee_gfx_effect_new_loaded(obj::effect_units(made), kind as u32);
         let second = (w.memory_file)();
         if !copy.is_null() {
             (w.memory_file_rewind)(first.context);
@@ -314,12 +317,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     if handle != 0 {
         mgr::ee_gfx_manager_destroy(m, handle);
     }
-    mgr::ee_gfx_manager_update(token, m);
+    mgr::ee_gfx_manager_update(token.world, m);
     let mut words = vec![
         kind as u32,
         row,
@@ -333,7 +336,7 @@ fn sweep_case(
     for i in 0..2 {
         words.extend_from_slice(&[lengths[i], hashes[i] as u32, (hashes[i] >> 32) as u32]);
     }
-    mgr::commit(EFSW, &words, &bytes);
+    token.session.recording.commit(EFSW, &mgr::capture_payload(&words, &bytes));
 }
 
 #[cfg(test)]

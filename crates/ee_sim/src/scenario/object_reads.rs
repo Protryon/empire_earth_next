@@ -42,16 +42,16 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
     op: ScenarioRead,
 ) -> Option<i64> {
-    use super::{entry, lists::ScenarioElementKind, world_views};
+    use super::{entry, lists::ScenarioElementKind};
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(world_views::read_saved_unit(unit, |w, handle| selected_by(w, player, handle)))
+            i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
-            let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);
+            let area = entry::current_element(scene, ScenarioElementKind::Areas, index as u32 as usize);
             area_contains_unit(area, |id| {
-                let handle = entry::unit_by_id(i64::from(unit));
+                let handle = scene.saved_unit(unit as i32, |_, unit| unit);
                 entry::ee_scenario_en_area_contains_unit::<G>(
                     scene,
                     entry::elem_ptr(id),
@@ -59,9 +59,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
                 )
             })
         }
-        ScenarioRead::MapTileDry(x, y) => {
-            i64::from(dry_tile(world_views::read_tile(x, y, crate::world::Tile::terrain_type)))
-        }
+        ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
         _ => return None,
     })
 }
@@ -82,28 +80,39 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 /// Produce a fresh list in the order emitted by each geometry query.
 pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(a, b, c, c, true),
-        TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
+        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(scene.owner(), a, b, c, c, true),
+        TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true),
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();
             // The live entry adds the capture note before invoking the geometry query.
 
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point([a as f32, b as f32, 0.0], distance, &mut list);
+            crate::units::uu_ffi::tiles_near_point_in(scene.owner(), [a as f32, b as f32, 0.0], distance, &mut list);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list
         }
         TileQuery::Town(a, b) => {
-            let points = crate::scenario::world_views::read_world(|w| {
-                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
-                Some(crate::astar::area_ops::area_get_tiles(area, 0))
-            })
-            .unwrap_or_default();
+            let Some(player) = scene.player(a as usize) else { return Vec::new() };
+            let points = scene
+                .owner()
+                .inspect(|w| {
+                    let area = crate::units::player_lists::town_area_in(w, player, b as u32 as usize)?;
+                    Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
+                })
+                .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Continent(a) => {
-            let points = crate::astar::world_view::registered().continent_tiles(a as u16, &[]).unwrap_or_default();
+            let points = scene
+                .owner()
+                .inspect(|w| {
+                    crate::astar::world_view::RegisteredManager::in_world(w)
+                        .record()
+                        .expect("live continent manager")
+                        .continent_tiles_in(w, a as u16, &[])
+                })
+                .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Area(_) => return Vec::new(),

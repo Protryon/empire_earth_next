@@ -23,6 +23,8 @@
 
 pub mod binding_trace;
 pub mod chat;
+mod inputs;
+pub use inputs::{Inputs, LuaModules};
 pub mod json;
 pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
@@ -40,6 +42,12 @@ pub mod next_save;
 mod next_scan;
 pub mod next_state;
 mod next_sync;
+pub use next_sync::checksum;
+#[cfg(not(test))]
+mod command_gate;
+#[cfg(not(test))]
+pub mod command_improve;
+pub(crate) mod command_trade;
 pub mod next_value;
 pub mod personality;
 mod reflex_times;
@@ -65,7 +73,10 @@ mod golden_lua;
 /// is already borrowed, so these short operations use their own locks.
 #[derive(Debug, Default)]
 pub struct Session {
-    pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
+    inputs: std::sync::OnceLock<Inputs>,
+    modules: std::sync::OnceLock<LuaModules>,
+    switches: std::sync::OnceLock<switches::Switches>,
+    pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
     reflexes: reflex_times::ReflexTimes,
     inbox: chat::Inbox,
@@ -74,16 +85,28 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn data(&self) -> std::sync::Arc<ee_data::tables::SimulationData> {
+        self.shared.data()
+    }
+
+    pub(crate) fn with_shared(shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> Self {
+        Self {
+            shared,
+            inputs: Default::default(),
+            modules: Default::default(),
+            switches: Default::default(),
+            traces: Default::default(),
+            reflexes: Default::default(),
+            inbox: Default::default(),
+            names: Default::default(),
+            llm: Default::default(),
+        }
+    }
+
     pub(crate) fn clear(&self) {
         self.inbox.clear();
         self.llm.clear();
     }
-}
-
-/// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
 }
 
 /// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
@@ -93,6 +116,21 @@ pub struct CpHandle(pub(crate) u64);
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
+    /// Snapshot the publication from this installed or staged player before
+    /// calling game code. No player reference or arena guard spans the callback.
+    pub(super) fn read_world<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
+    ) -> R {
+        let publication = owner.inspect(|world| {
+            // During setup the allocation can belong to this world before it has a slot.
+            let player = world.player_by_handle(self.0).map(crate::world::PlayerView::from_player);
+            crate::world::view::WorldPublication::for_player(player)
+        });
+        read(&publication.read_for(owner))
+    }
+
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)
@@ -126,7 +164,7 @@ impl From<u64> for CpHandle {
 /// Shared-read helper for a live player handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn player_view<'t>(
-    t: &'t crate::world::WorldRead,
+    t: &'t crate::world::WorldRead<'t>,
     player: impl Into<CpHandle>,
 ) -> Option<crate::world::PlayerView<'t>> {
     crate::units::rec::player_view(t, player.into().0)
@@ -134,7 +172,7 @@ pub(crate) fn player_view<'t>(
 
 /// Shared-read helper for a live upgrade/stats handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::StatsView<'t>> {
+pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead<'t>, handle: u64) -> Option<crate::world::StatsView<'t>> {
     crate::units::rec::stats_view(t, handle)
 }
 
@@ -147,6 +185,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 
 /// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
 #[cfg(not(test))]
-pub fn reset_cp_states(cp: u64) {
-    next_game::retire_scripts(CpHandle(cp), units_state::Retirement::Reset);
+pub fn reset_cp_states(owner: &dyn crate::world::game_hooks::GameWorld, cp: u64) {
+    next_game::retire_scripts_in(owner, CpHandle(cp), units_state::Retirement::Reset);
 }

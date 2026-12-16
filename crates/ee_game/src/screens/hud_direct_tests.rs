@@ -69,7 +69,7 @@ fn call_text_is_copied_before_the_next_operation() {
 
 #[test]
 fn cursor_snapshot_preserves_the_previous_target() {
-    let token = ee_sim::world::WorldRead::begin();
+    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
     let mut read = EeScreensCursorRead::empty(&token);
     let previous = read.target;
     let mut item = 0u8;
@@ -144,7 +144,7 @@ fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
 #[test]
 fn the_cursor_reads_answer_zero_without_units() {
     use crate::screens::cursor::*;
-    let token = ee_sim::world::WorldRead::begin();
+    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
     let read = EeScreensCursorRead::empty(&token);
     let mut f = [1.0f32; 3];
     for op in [
@@ -234,10 +234,11 @@ fn the_status_box_fields_and_formats() {
 fn the_main_game_events_ops_on_the_form_record() {
     use crate::screens::main_form_fields::*;
     use crate::screens::main_game::*;
-    let form = crate::screens::world_form::register_hud(crate::screens::world_form::FormSpec {
-        form_id: crate::iced_ui::FORM_MAIN_GAME,
-        ..Default::default()
-    });
+    let form = crate::screens::world_form::register_hud(
+        crate::screens::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        crate::sim_world::cell(),
+        Default::default(),
+    );
     with_fields(form as usize, |fields| fields.mUIState = 6);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0), Some(6));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1), Some(0));

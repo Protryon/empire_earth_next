@@ -18,7 +18,6 @@
 )]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 /// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
@@ -41,7 +40,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::view::WorldView;
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
-/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
 #[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Default)]
@@ -54,17 +53,29 @@ pub struct EePhysicsMembers {
     pub mLastOutOfSynchChecksum: u32,
     /// the queued save and load requests (Rust's: [`Lists`]; were two `std::vector`s)
     mLists: Box<Lists>,
+    /// Restored after load fixups and before processing the first tick.
+    loaded_seed: Option<u32>,
 }
 
-/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+/// The RTS fields remain the prefix. The worker shares its saved record with its own session.
 #[repr(C)]
-#[derive(Default)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
-    pub saved: EeUnitsPhysicsSaved,
+    pub shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     pub members: EePhysicsMembers,
-    /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
-    pub random: ee_base::random::EeURandom,
+    pub(crate) owner: &'static crate::sim_world::WorldCell,
+}
+
+#[cfg(test)]
+impl Default for EePhysicsObject {
+    fn default() -> Self {
+        Self {
+            owner: crate::sim_world::cell(),
+            shared: Default::default(),
+            rts: Default::default(),
+            members: Default::default(),
+        }
+    }
 }
 
 /// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`).
@@ -88,15 +99,28 @@ impl EePhysicsObject {
     /// The worker has finished and the global has been cleared. Release the save
     /// lock before the engine's thread and events, then drop the owned queues.
     pub(crate) fn destroy(mut self: Box<Self>) {
+        self.shared.clock.retire();
         self.members.mSaveGameLock = None;
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
+        // Keep the original allocation alive through the native teardown call.
+        drop(self);
     }
 }
 
 /// Construct the thread and events first, then initialize save state and start the loop.
-pub(crate) fn new_physics(graphics: usize, timer: usize) -> *mut EePhysicsObject {
-    let p = Box::into_raw(Box::<EePhysicsObject>::default());
+pub(crate) fn new_physics(
+    owner: &'static crate::sim_world::WorldCell,
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    graphics: usize,
+    timer: usize,
+) -> *mut EePhysicsObject {
+    let p = Box::into_raw(Box::new(EePhysicsObject {
+        owner,
+        shared,
+        rts: Default::default(),
+        members: Default::default(),
+    }));
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
@@ -133,7 +157,6 @@ enum EePhysCpp {
     LogResponse,
     PauseGame,
     // ---- the world
-    ScenarioCanShowDialog,
     UnitNext,
     // ---- a player (p: an EEPlayer*)
     PlayerSavedGroupLast,
@@ -156,16 +179,20 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub use crate::screens::area_effect_ffi::ee_screens_aem_tick;
+    pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
-    pub(crate) fn update_after_ai(unit: u64) {
-        ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
+    pub(crate) fn update_after_ai(owner: &crate::sim_world::WorldCell, unit: u64) {
+        ee_sim::units::uck_kinds::game::update_after_ai(owner, unit);
     }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
-    pub(crate) use ee_sim::units::us_check::game::check_store;
+    pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
+        let publish =
+            owner.update(std::panic::Location::caller(), |w| ee_sim::units::us_check::game::check_store(w, at, tick));
+        crate::sim_world::check_capture(&owner.shared.recording, publish());
+    }
 }
 
 /// The physics' calls, answered in Rust (game core round 27: were EEPhysics.cpp's `ee_physcpp` cases, one C++
@@ -225,13 +252,11 @@ mod answers {
                 ee_net::net::ffi_server::ee_net_sv_pause_game(gc::net::global().server, true);
                 0
             }
-            // gWorld.mScenarioManager && !gScenarioSimDialogs
-            O::ScenarioCanShowDialog => i64::from(
-                ee_sim::scenario::entry::current_manager().is_some() && !gc::globals::get!(gScenarioSimDialogs),
-            ),
             // unit->mTileNode->mNext
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
-            O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
+            O::PlayerSavedGroupLast => {
+                i64::from(gc::world_stats::player_last(crate::sim_world::cell(), p, a[0] as u32 as usize))
+            }
             // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
             O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
             // ((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)
@@ -262,22 +287,22 @@ mod sys {
     pub fn physics_set_speed(_: usize, _: f32) {
         panic!("no engine in the tests")
     }
-    pub fn check_store(_: u64, _: Option<u32>) {
+    pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
-    pub fn checksum(_: u64, _: u32) -> i64 {
+    pub fn checksum(_: &crate::sim_world::WorldCell, _: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_units_cu_ai_step(_: u64) {
+    pub fn ee_units_cu_ai_step(_: &crate::sim_world::WorldCell, _: u64) {
         panic!("no world in the tests")
     }
-    pub fn update_after_ai(_: u64) {
+    pub fn update_after_ai(_: &crate::sim_world::WorldCell, _: u64) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: f32) {
+    pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
+    pub fn ee_screens_civm_has_power(_: &dyn ee_sim::world::game_hooks::GameWorld, _: usize, _: i32) -> bool {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -291,15 +316,9 @@ fn random(p: P) -> f32 {
     crate::rts::physics::random(p)
 }
 
-/// `gPhysics->mRandom.Generate()`
-#[cfg(not(test))]
-pub(crate) fn random_generate() -> f32 {
-    random(crate::gamecpp::globals::get!(gPhysics) as P)
-}
-
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
-    object(p).random.seed
+    object(p).shared.random.seed()
 }
 
 /// A live player's pointer members (`EeUnitsPlayerObjects`).
@@ -310,33 +329,22 @@ fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObj
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
-pub(crate) fn show_dialog() {
+pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'_>) {
+    #[cfg(test)]
+    let _ = (view, owner);
     #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(owner, view, |host| {
         ee_sim::scenario::round::show_dialog(host)
     });
     #[cfg(test)]
     panic!("no world in the tests");
 }
-fn scenario_replace_unit(old: i32, new: i32) {
-    #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
-        ee_sim::scenario::cinematic::replace_unit(host, old, new)
-    });
-    #[cfg(test)]
-    panic!("no world in the tests ({old}, {new})");
-}
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
-fn unit_step(unit: P) {
+fn unit_step(owner: &crate::sim_world::WorldCell, unit: P) {
     if !crate::gamecpp::records::cx(unit).mIsDisabled {
-        sys::ee_units_cu_ai_step(unit as u64);
+        sys::ee_units_cu_ai_step(owner, unit as u64);
     }
-    sys::update_after_ai(unit as u64);
-}
-
-/// `gContinentManagerChecksum`
-fn continent_checksum() -> u32 {
-    ee_sim::astar::world_view::cm().map_or(0, |record| record.checksum as u32)
+    sys::update_after_ai(owner, unit as u64);
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`
@@ -356,11 +364,6 @@ fn rts_handle_message(p: P, message: u32) {
 }
 
 type P = usize;
-
-/// `mActiveGroup` of a live player (its `EeUnitsPlayerObjects` record)
-fn active_group(p: P) -> P {
-    objects(p).mActiveGroup.raw()
-}
 
 fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let mut ai = [0i64; 6];
@@ -395,12 +398,17 @@ use crate::gamecpp::records::g_world as world;
 /// layout is stable across callbacks. Resolve player slots anew on each use.
 #[derive(Clone, Copy)]
 struct PhysicsFrame<'t> {
-    token: &'t ee_sim::world::WorldRead,
+    owner: &'static crate::sim_world::WorldCell,
+    token: &'t ee_sim::world::WorldRead<'t>,
     world: WorldView<'t>,
 }
 impl<'t> PhysicsFrame<'t> {
     fn for_scope(scope: &'t WorldScope) -> Self {
-        Self { token: scope.token(), world: scope.view().expect("the world's layout") }
+        Self {
+            owner: scope.owner.expect("physics world owner"),
+            token: scope.token(),
+            world: scope.view().expect("the world's layout"),
+        }
     }
 
     fn player_at(self, index: usize) -> P {
@@ -456,9 +464,13 @@ fn wind_yaw<'a>() -> &'a mut f32 {
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
-fn set_game_result(player: P, result: i32) {
+fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
     // SAFETY: a live player of the world, on the physics thread
-    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, player as u64, result);
+    ee_sim::units::player_rest::set_game_result(
+        &mut ee_sim::units::player_rest::game::Game(owner),
+        player as u64,
+        result,
+    );
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
@@ -474,26 +486,16 @@ fn cstr(text: &str) -> Vec<u8> {
     bytes
 }
 
-/// `physics->mRandom.SetSeed(seed)` (no 0 -> 1 fix-up; a seed is taken as its low 32 bits).
-pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
-    object(physics as P).random.seed = seed;
-}
-
-/// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
-pub(crate) fn rec(p: P) -> *mut EeUnitsPhysicsSaved {
-    &mut object(p).saved
-}
-
 macro_rules! get {
     ($p:expr, $f:ident) => {
-        object($p).saved.$f
+        object($p).shared.clock.saved().$f
     };
 }
 
 macro_rules! set {
     ($p:expr, $f:ident, $v:expr) => {{
         let value = $v;
-        object($p).saved.$f = value
+        object($p).shared.clock.update(|s| s.$f = value)
     }};
 }
 
@@ -518,90 +520,10 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 /// the wind direction's random walk step
 const WIND_DRIFT: f32 = 0.005;
 
-// ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
-/// A loaded game's fixup: a C function and its data (the C++ callers': ee_physics_after_load_call) or a Rust
-/// body's (ee_sim's, through game_hooks.rs), in one queue so they run in the order they were queued.
-#[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
-enum Fixup {
-    Cpp(extern "C" fn(usize), usize),
-    Rust(Box<dyn FnOnce() + Send>),
-    World(WorldFixup),
-}
-
-use ee_sim::world::game_hooks::WorldFixup;
-
-/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
-/// continue").
-static AFTER_LOAD: Mutex<(Vec<Fixup>, Vec<Fixup>)> = Mutex::new((Vec::new(), Vec::new()));
-
-fn queue_fixup(last: bool, fixup: Fixup) {
-    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup);
-}
-
-/// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
-/// EEAfterLoad / EEAfterLoadLast's `std::function`).
-pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
-    queue_fixup(last, Fixup::Cpp(run, data));
-}
-
-/// Queues a game fixup on EEAfterLoad’s list.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(false, Fixup::Rust(fixup));
-}
-
-/// Queues a simulation fixup in its original first-tick phase.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_sim(phase: ee_sim::world::game_hooks::LoadPhase, fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(phase == ee_sim::world::game_hooks::LoadPhase::Resolve, Fixup::Rust(fixup));
-}
-
-/// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_world_rust(fixup: WorldFixup) {
-    queue_fixup(false, Fixup::World(fixup));
-}
-
-/// Unit release can re-enter the simulation. Clear the records immediately
-/// afterwards without letting the next fixup observe a partial cleanup.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_ghosts() {
-    after_load_world_rust(WorldFixup::Then(Box::new(|world| {
-        let release = ee_sim::units::world_save::take_ghost_references(world);
-        Some(Box::new(move || {
-            for unit in release {
-                crate::gamecpp::unit_dereference(unit);
-            }
-            Some(Box::new(ee_sim::units::world_save::clear_ghost_records))
-        }))
-    })));
-}
-
-/// Run both batches in order. Restoring the active list updates the tick's
-/// World order directly. Reentrant fixups for the current batch wait for the next tick.
-fn run_after_load() {
-    for last in [false, true] {
-        let fixups = {
-            let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(if last { &mut lists.1 } else { &mut lists.0 })
-        };
-        if fixups.is_empty() {
-            continue;
-        }
-        for fixup in fixups {
-            match fixup {
-                Fixup::Cpp(run, data) => run(data),
-                Fixup::Rust(f) => f(),
-                Fixup::World(mut task) => {
-                    while let Some(next) = crate::sim_world::with_world_mut(|world| task.apply(world)) {
-                        let Some(edit) = next() else { break };
-                        task = WorldFixup::Apply(edit);
-                    }
-                }
-            }
-        }
-    }
+/// Restore the current batch in file order. Work added during restoration
+/// stays in the queue according to its load phase.
+fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
+    queue.run_for(owner, |record| crate::gamecpp::persist_world::restore_record(owner, record));
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
@@ -696,12 +618,12 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
-    let mut saved = object(p).saved;
+    let mut saved = object(p).shared.clock.saved();
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
-    object(p).saved = saved;
+    object(p).shared.clock.update(|s| *s = saved);
     HUD_CLOCK.store(saved.mGameClock);
     if result == 0 {
-        ee_physics_loaded_seed(random_seed(p));
+        object(p).members.loaded_seed = Some(random_seed(p));
     }
     result as i32
 }
@@ -709,17 +631,14 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
-    let saved = object(p).saved;
+    let saved = object(p).shared.clock.saved();
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
-static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
-static LOADED_SEED_PENDING: AtomicBool = AtomicBool::new(false);
-
-/// A loaded game's seed, put back at its first tick.
-pub fn ee_physics_loaded_seed(seed: u32) {
-    LOADED_SEED.store(seed, Ordering::Relaxed);
-    LOADED_SEED_PENDING.store(true, Ordering::Relaxed);
+fn restore_loaded_seed(physics: &mut EePhysicsObject) {
+    if let Some(seed) = physics.members.loaded_seed.take() {
+        physics.shared.random.set_seed(seed);
+    }
 }
 
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
@@ -734,7 +653,7 @@ fn init(p: P) {
     set!(r, mTickRandom, 0);
     set!(r, mTimeOfDayStep, 0.0);
     set!(r, mTickTime, 0.0);
-    set_clock(&mut object(r).saved, 0.0, &HUD_CLOCK);
+    object(r).shared.clock.update(|s| set_clock(s, 0.0, &HUD_CLOCK));
     set!(r, mTickStartTime, time() as i32);
     set!(r, mPreviousTickStartTime, time() as i32);
     set!(r, mAreaEffectsClock, 0.0);
@@ -816,28 +735,6 @@ fn auto_save(_p: P) {
     }
 }
 
-/// `FlushWorld`: the queued placements, every player's pending units, the born units' deactivations, the queued unit
-/// swaps, then every player's killed units removed.
-fn flush_world(frame: PhysicsFrame<'_>) {
-    let players = frame.world.num_players() as usize;
-    ee_sim::units::placement::flush_physics();
-    for i in 0..players {
-        let player = frame.player_at(i);
-        if player != 0 {
-            // `AddPendingUnits(false, true)`
-            ee_sim::units::player_units::add_pending_units(player as u64, false, true);
-        }
-    }
-    crate::gamecpp::world::ee_gamecpp_world_queue_born();
-    process_unit_swaps(frame);
-    for i in 0..players {
-        let player = frame.player_at(i);
-        if player != 0 {
-            crate::gamecpp::world::rts_remove_killed(player);
-        }
-    }
-}
-
 /// `EndGame`: every non-observer player but player 0 wins or loses, a won campaign scenario is recorded, the in-game
 /// options button blinks, the teams are cleared and a server pauses the game.
 fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
@@ -845,11 +742,12 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
     for i in 1..frame.world.num_players() as usize {
         if !frame.world.player(i).expect("installed player").observer() {
             crate::gamecpp::world::ee_gamecpp_world_remove_player(
+                frame.owner,
                 frame.world.handle() as *mut c_void,
                 victory,
                 i as u32,
             );
-            set_game_result(frame.player_at(i), if victory { 1 } else { 2 });
+            set_game_result(frame.owner, frame.player_at(i), if victory { 1 } else { 2 });
         }
     }
     if campaign_name_length() > 0 && options().mCampaignChecksum > 0 && frame.current_result() == 1 {
@@ -861,7 +759,7 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
             h0(O::OptionsButtonBlink);
         }
     }
-    ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+    object(p).owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
     if crate::gamecpp::net::global().is_server() {
         h0(O::PauseGame);
     }
@@ -900,7 +798,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let dump = GameGroups.inspect(|world, _| {
+        let dump = GameGroups::for_owner(frame.owner).inspect(|world, _| {
             PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump()
         });
         if let Some(ids) = dump.selected {
@@ -932,36 +830,42 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
             }
         }
         for atc in objects(player).mAirTraffic.into_iter().flatten() {
-            ee_sim::units::atc::ee_units_atc_dump(atc, |line| put(file, &line));
+            ee_sim::units::atc::ee_units_atc_dump(frame.owner, atc, |line| put(file, &line));
         }
     }
-    let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
+    let pm_dump = ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::OutOfSynch);
     if !pm_dump.is_empty() {
         put(file, &pm_dump);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
+        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
-        crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
-        crate::gamecpp::calamity_objects::contagion_rust()
-            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
+        crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
+        frame
+            .owner
+            .inspect(std::panic::Location::caller(), |world| world.contagions.clone())
+            .dump(&mut crate::gamecpp::calamity_io::contagion(frame.owner), file as u64);
     }
-    use crate::gamecpp::records::{read_unit, UnitKey};
+    use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
-    let mut next = read_unit(UnitKey::Handle(crate::gamecpp::records::world_units_first()), UnitDump::first);
+    let owner = object(p).owner;
+    let mut next = read_unit_in(owner, UnitKey::FirstPlaced, UnitDump::first);
     while let Some(report) = next {
         let id = report.id();
-        let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);
+        let text = report.render_in(owner, crate::gamecpp::unit_ai_host::goal_dump);
         put(file, &text);
-        next = read_unit(UnitKey::Id(id), UnitDump::following);
+        next = read_unit_in(owner, UnitKey::Id(id), UnitDump::following);
     }
     let r = p;
     put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
     put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
     put(
         file,
-        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continent_checksum() as i32),
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
+            frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum) as i32
+        ),
     );
     put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
@@ -1007,7 +911,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     };
     let include_groups = flags & (0x200 | 0x40) != 0;
     let (mut sum, mut unit) = if flags & (3 | 8 | 0x20) != 0 || include_groups {
-        GameGroups.inspect(|world, _| {
+        GameGroups::for_owner(frame.owner).inspect(|world, _| {
             let (mut sum, first) = world.checksum_inputs(flags);
             if first == 0 && include_groups {
                 sum = sum.wrapping_add(groups(world));
@@ -1021,12 +925,12 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if unit != 0 {
         let unit_flags = flags & !3;
         while unit != 0 {
-            add(&mut sum, sys::checksum(unit as u64, unit_flags) as i32 as i64);
+            add(&mut sum, sys::checksum(frame.owner, unit as u64, unit_flags) as i32 as i64);
             unit = hp(O::UnitNext, unit, &[]);
         }
         // A unit or goal callback may change the player lists or group members.
         if include_groups {
-            sum = sum.wrapping_add(GameGroups.inspect(|world, _| groups(world)));
+            sum = sum.wrapping_add(GameGroups::for_owner(frame.owner).inspect(|world, _| groups(world)));
         }
     }
     let r = p;
@@ -1035,18 +939,27 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
             .wrapping_add(random_seed(p) as u32)
             .wrapping_add(h(O::InputMessages, p, &[]) as u32);
     sum = sum.wrapping_add(tick_sum);
-    add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
+    add(&mut sum, i64::from(object(p).owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum)));
     if flags & 4 != 0 {
         let map = frame.world.rts().get().mMap as usize;
-        add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(map as *mut c_void) as i64);
+        let recording = object(p).shared.recording.clone();
+        add(
+            &mut sum,
+            crate::gamecpp::map::ee_gamecpp_map_checksum(object(p).owner, &recording, map as *mut c_void) as i64,
+        );
     }
     if flags & 0x100 != 0 {
-        add(&mut sum, continent_checksum() as i64);
+        add(
+            &mut sum,
+            i64::from(
+                frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum),
+            ),
+        );
     }
     if flags & 0x10 != 0 {
         add(
             &mut sum,
-            crate::gamecpp::calamity_objects::calamity_checksum_all(crate::gamecpp::calamity_objects::calamity_manager())
+            crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities.clone())
                 as i64,
         );
     }
@@ -1096,11 +1009,13 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
             gc::world_write_lock(false);
         }
-        0x508 => {
-            if h0(O::ScenarioCanShowDialog) != 0 {
-                show_dialog();
+        0x508 => WorldScope::with_current(|scope| {
+            if let Some(view) = scope.view().filter(|view| {
+                !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)
+            }) {
+                show_dialog(scope.owner.expect("live scenario owner"), view);
             }
-        }
+        }),
         0x509 => init(p),
         0x50a => auto_save(p),
         0x50b => {
@@ -1118,27 +1033,33 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
 
 /// `Idle`: with the free camera on, drains the input queue and flushes the world under the world's lock.
 fn idle(p: P) {
-    if !crate::sim_world::shared().camera.free() {
+    if !object(p).shared.camera.free() {
         return;
     }
     let scope = WorldScope::write();
     let frame = PhysicsFrame::for_scope(&scope);
     drain_input(p, frame);
-    flush_world(frame);
+    ee_sim::app::active::flush_world(frame.owner);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
-fn update_units(view: WorldView<'_>, tick: ee_sim::units::player_tick::PlayerTick) {
+fn update_units(
+    owner: &crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    view: WorldView<'_>,
+    tick: ee_sim::units::player_tick::PlayerTick,
+) {
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    tick.update_units(view, detection_unit, &mut |id, unit| {
-        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
-        unit_step(unit);
-        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+    tick.update_units(owner, view, detection_unit, &mut |id, unit| {
+        shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
+        unit_step(owner, unit);
+        ee_sim::units::notes::ee_units_note_update_commit(id, &shared.recording);
     });
-    crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
+    shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
-    ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
+    let result = ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32, &shared.recording);
+    crate::sim_world::check_capture(&shared.recording, result);
 }
 
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
@@ -1154,10 +1075,11 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
 fn with_scenario<R>(
+    owner: &crate::sim_world::WorldCell,
     view: WorldView<'_>,
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
-    ee_sim::scenario::store::with_manager_mut(scenario_id(view), |mgr| f(&mut mgr.fields))
+    ee_sim::scenario::store::with_manager_mut(owner, scenario_id(view), |mgr| f(&mut mgr.fields))
         .expect("live scenario manager")
 }
 
@@ -1170,34 +1092,34 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
 fn tick(p: P, frame: PhysicsFrame<'_>) {
-    if ee_sim::app::capture::ee_app_capture_active() {
+    object(p).shared.clock.set_presentation_ms(ee_base::time::ee_time_get());
+    if object(p).shared.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;
-        sys::check_store(0, Some(ticks));
+        sys::check_store(frame.owner, 0, Some(ticks));
     }
-    if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
-        // a loaded game goes on from the saved seed
-        set_random_seed(p as *mut c_void, LOADED_SEED.load(Ordering::Relaxed) as u32);
-    }
-    run_after_load();
+    restore_loaded_seed(object(p));
+    let fixups = object(p).shared.fixups.clone();
+    run_after_load(frame.owner, &fixups);
     report_statistics(frame);
     let r = p;
     if get!(r, mTicksToProcess) == 0 {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
     }
+    let session = object(p).shared.clone();
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(0) == 0
+        || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
     {
-        crate::gamecpp::camera_io::update(crate::gamecpp::records::physics_rts(p).mSpeed);
+        crate::gamecpp::camera_host::update(frame.owner, &session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;
     }
     let clock = get!(r, mTickTime) + get!(r, mGameClock);
-    set_clock(&mut object(r).saved, clock, &HUD_CLOCK);
+    object(r).shared.clock.update(|s| set_clock(s, clock, &HUD_CLOCK));
     set!(r, mGameTime, get!(r, mGameClock) as i32);
     set!(r, mTickRandom, lrintf(random(p)) as i32);
     set!(r, mPreviousTickStartTime, get!(r, mTickStartTime));
@@ -1214,7 +1136,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     let view = frame.world;
     let r = p;
-    crate::gamecpp::world::ee_gamecpp_world_update_active();
+    ee_sim::app::active::update_active_units(frame.owner);
     if get!(r, mCivTimerRuns) {
         update_civ_timer(p, view);
     }
@@ -1224,7 +1146,11 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
         if resource_time as f32 <= get!(r, mGameClock) {
             set!(r, mResourceTimerPending, false);
             if options().mResources == 4
-                && sys::ee_screens_civm_has_power(view.current_player().map_or(0, |pl| pl.handle() as P), JIT_POWER)
+                && sys::ee_screens_civm_has_power(
+                    object(p).owner,
+                    view.current_player().map_or(0, |pl| pl.handle() as P),
+                    JIT_POWER,
+                )
             {
                 chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
             }
@@ -1232,10 +1158,12 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     }
     update_weather(p);
     // `gPathManager.Update()`
-    ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::Update);
+    ee_sim::astar::pm::update(frame.owner);
     update_area_effects_clock(p);
     check_shift_mode(p, view);
     update_units(
+        object(p).owner,
+        &object(p).shared.clone(),
         view,
         ee_sim::units::player_tick::PlayerTick {
             game_time: get!(r, mGameTime) as u32,
@@ -1246,10 +1174,14 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(scope.token(), effect_manager())
     });
-    crate::gamecpp::calamity_objects::calamity_update_all(
-        crate::gamecpp::calamity_objects::calamity_manager(),
-        get!(r, mTickTime),
-    );
+    {
+        let owner = object(p).owner;
+        crate::gamecpp::calamity_objects::calamity_update_all(
+            owner,
+            &object(p).shared.environment.clone(),
+            get!(r, mTickTime),
+        );
+    }
     finish_tick(p, frame);
 }
 
@@ -1260,52 +1192,68 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let r = p;
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
-    crate::game_log::ee_game_log_tick(ai_time, &view);
+    let game_log = object(p).shared.log.clone();
+    crate::game_log::ee_game_log_tick(frame.owner, &game_log, ai_time, &view);
     #[cfg(not(test))]
     let ai_tick = {
-        let log = crate::game_log::ee_game_log_on();
+        let log = game_log.is_open();
         let physics = object(p);
         ee_sim::ai::next_game::schedule::Tick::begin(
+            physics.owner,
             ai_time,
             log,
-            &physics.random.seed,
             &physics.members.mInputMessagesProcessed,
         )
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
-        let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+        let scripts = ee_sim::ai::next_game::ScriptInputs::new(
+            object(p).owner,
+            frame.token,
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),
         );
-        if let Some(turn) = tick.prepare(scripts) {
+        if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
+            let start = std::time::Instant::now();
+            move || start.elapsed().as_micros() as i64
+        }) {
             if let Some((player, path)) = turn.civilization_file() {
-                crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
+                crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
             }
             turn.finish();
         }
+        let shared = object(p).shared.clone();
+        crate::gamecpp::minimap::flush_redraw(&shared);
     }
     let mut result = 0;
     if !view.in_cinematic() {
-        result = with_scenario(view, |s| s.mGameResult) as i64;
+        result = with_scenario(frame.owner, view, |s| s.mGameResult) as i64;
     }
     #[cfg(not(test))]
     {
         let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty, view);
+        let shared = object(p).shared.clone();
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
+            manager,
+            difficulty,
+            view,
+            frame.owner,
+            &shared,
+        );
     }
-    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
+    let mut new_result =
+        if view.in_cinematic() { 0 } else { with_scenario(frame.owner, view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
-        new_result = crate::gamecpp::game_over::result(frame.token, view) as i32 as i64;
+        new_result = crate::gamecpp::game_over::result(object(p).owner, frame.token, view) as i32 as i64;
         if new_result != 0 {
-            with_scenario(view, |s| s.mGameResult = new_result as i32);
+            with_scenario(frame.owner, view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1, frame);
         }
     } else if result == 0 {
         end_game(p, new_result == 1, frame);
     }
-    flush_world(frame);
+    ee_sim::app::active::flush_world(frame.owner);
     let start = get!(r, mTickStartTime) as u32;
     set!(r, mTickWorkSum, get!(r, mTickWorkSum).wrapping_add((time() as u32).wrapping_sub(start)));
     set!(r, mTickWorkCount, get!(r, mTickWorkCount).wrapping_add(1));
@@ -1340,7 +1288,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
-        || with_scenario(view, |s| s.mIsShowingDialog)
+        || with_scenario(frame.owner, view, |s| s.mIsShowingDialog)
     {
         return;
     }
@@ -1351,23 +1299,29 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
 }
 
 /// `EEPhysicsLog`: the game log's human orders and selections (TEST ONLY; ee_sim units order_log.rs).
-fn physics_log(message: P, time: i32, select: u8) {
-    let player = if crate::game_log::ee_game_log_on() {
-        let slot = crate::lle::nemsg::originating_slot(message);
-        crate::gamecpp::world::ee_gamecpp_world_player_by_slot(world() as *mut c_void, slot) as P
-    } else {
-        0
+fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, message: P, time: i32, select: u8) {
+    if !log.is_open() {
+        return;
+    }
+    let slot = crate::lle::nemsg::originating_slot(message);
+    let Some(player) =
+        (1..frame.world.num_players() as usize).find_map(|i| frame.world.player(i).filter(|p| p.slot() == slot))
+    else {
+        return;
     };
-    if player != 0 {
-        let group = active_group(player);
-        let kind = crate::lle::nemsg::message_type(message);
-        let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
-        let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-        if let Some(line) =
-            ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select)
-        {
-            crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
-        }
+    let kind = crate::lle::nemsg::message_type(message);
+    let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
+    let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
+    if let Some(line) = ee_sim::units::order_log::ee_units_order_log(
+        log,
+        (frame.owner, frame.token),
+        player,
+        kind,
+        bytes,
+        time as u32,
+        select,
+    ) {
+        log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }
 
@@ -1375,7 +1329,9 @@ fn physics_log(message: P, time: i32, select: u8) {
 /// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
 /// dropped.
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
-    let _queue = object(p).rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
+    let physics = object(p);
+    let shared = physics.shared.clone();
+    let _queue = physics.rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(p, mTicksToProcess) != 0 && crate::gamecpp::records::physics_rts(p).timer_running() {
             break;
@@ -1437,9 +1393,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as i32).wrapping_add(1) as i64]);
             }
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
-            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(input);
-            if ee_sim::app::capture::ee_app_capture_active() {
-                sys::check_store(u64::from(crate::lle::nemsg::message_type(input)), None);
+            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, input);
+            if shared.recording.active() {
+                sys::check_store(frame.owner, u64::from(crate::lle::nemsg::message_type(input)), None);
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
                 hook(input, 0);
@@ -1456,14 +1412,15 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                crate::gamecpp::mrecord::execute(input, 1);
-                physics_log(input, game_time, 1);
+                crate::gamecpp::mrecord::execute(frame.owner, input, 1, &shared);
+                physics_log(&shared.log, frame, input, game_time, 1);
             } else {
-                physics_log(input, game_time, 0);
+                physics_log(&shared.log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
-                    crate::gamecpp::mrecord::execute(input, 2); // ExecuteMessage
+                    crate::gamecpp::mrecord::execute(frame.owner, input, 2, &shared);
+                // ExecuteMessage
                 } else {
-                    crate::lle::nemsg::execute(input);
+                    crate::lle::nemsg::execute(frame.owner, input, &shared);
                 }
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
@@ -1536,55 +1493,19 @@ fn queue_message(p: P, message: P) {
     drop(save);
 }
 
-/// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
-/// switch to it.
-fn swap_unit(old: P, new: P) {
-    let unit_a = crate::gamecpp::camera_io::unit(0);
-    if crate::gamecpp::camera_io::unit(1) == old && unit_a == old {
-        crate::gamecpp::camera_io::follow_swapped(new);
-    } else {
-        if unit_a == old {
-            crate::gamecpp::camera_io::clear_unit_a();
-        }
-        if crate::gamecpp::camera_io::unit(1) == old {
-            crate::gamecpp::camera_io::clear_unit_b();
-        }
-    }
-    crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut crate::gamecpp::calamity_io::GameContagion,
-        old as u64,
-        new as u64,
-    );
-    let (old_id, new_id) =
-        crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(old), |world, before| {
-            let after = world.units().get_by_handle(new as u64)?;
-            Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
-        })
-        .expect("live swap units");
-    scenario_replace_unit(old_id, new_id);
-    ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
+/// Run while the simulation still holds both units, before it replaces
+/// references in scenario objects.
+pub(crate) fn swap_camera(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
+    let [old, new] =
+        owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.shared().camera, old as P, new as P);
 }
 
-/// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
-fn process_unit_swaps(frame: PhysicsFrame<'_>) {
-    ee_sim::app::active::flush_swaps(
-        |swaps| {
-            #[cfg(not(test))]
-            for i in 1..frame.world.num_players() as usize {
-                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
-                    frame.player_at(i) as *mut c_void,
-                    swaps,
-                );
-            }
-            #[cfg(test)]
-            let _ = (swaps, frame);
-        },
-        |old, new| {
-            swap_unit(old, new);
-            ee_sim::units::cu_fwd_view::unit_dereference(old as u64);
-            ee_sim::units::cu_fwd_view::unit_dereference(new as u64);
-        },
-    );
+/// Scenario references have changed, but the swap queue has yet to release its holders.
+pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
+    let [old, new] =
+        owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
+    ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old, new);
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
@@ -1606,7 +1527,8 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        sys::ee_screens_aem_tick(AREA_EFFECT_INTERVAL);
+        let shared = object(p).shared.clone();
+        sys::ee_screens_aem_tick(object(p).owner, &shared, AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }
@@ -1661,7 +1583,8 @@ fn serve_load_save_requests(p: P, frame: PhysicsFrame<'_>) {
             let mut result = 0;
             let mut i = 0;
             while i < h(O::LoadSaveCount, p, &[]) {
-                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i])) as i64;
+                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(frame.owner, hp(O::LoadSaveAt, p, &[i]))
+                    as i64;
                 crate::lle::nemsg::release(hp(O::LoadSaveAt, p, &[i]));
                 h(O::LoadSaveSetNull, p, &[i]);
                 i += 1;
@@ -1733,7 +1656,8 @@ fn update_weather(p: P) {
     // SAFETY: the world's live environment manager (set for every game)
     let env = crate::gamecpp::records::env_mut(manager);
     if env.mNextStep <= time && env.mIsEnabled {
-        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time);
+        let recording = object(p).shared.recording.clone();
+        crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
     }
 }
 
@@ -1749,10 +1673,6 @@ pub fn ee_physics_init(p: *mut c_void) {
 
 pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
-}
-
-pub fn ee_physics_flush_world(_p: *mut c_void) {
-    WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope)))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
@@ -1789,26 +1709,27 @@ fn game_clock_keeps_hours_past_two_digits() {
 
 #[test]
 fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
-    use ee_base::random::{set_trace_hook, EeURandom};
-    thread_local! {
-        static DRAWS: std::cell::RefCell<Vec<(usize,u32)>> = const {std::cell::RefCell::new(Vec::new())};
-    }
-    fn record(r: &EeURandom) {
-        DRAWS.with_borrow_mut(|draws| draws.push((std::ptr::from_ref(r) as usize, r.seed)));
-    }
+    use std::sync::{Arc, Mutex};
+    let draws = Arc::new(Mutex::new(Vec::new()));
+    let recorded = draws.clone();
     let mut physics = Box::<EePhysicsObject>::default();
     let handle = std::ptr::from_mut(&mut *physics) as usize;
-    let stream = std::ptr::from_ref(&physics.random) as usize;
-    set_trace_hook(Some(record));
+    let stream = Arc::as_ptr(&physics.shared.random) as usize;
+    physics.shared.random.set_trace(Some(Arc::new(move |r, seed| {
+        recorded.lock().unwrap().push((std::ptr::from_ref(r) as usize, seed));
+    })));
     let first = random(handle);
     let second = crate::rts::physics::random(handle);
-    set_trace_hook(None);
-    let mut expected = EeURandom::default();
+    let third = physics.shared.random.generate();
+    physics.shared.random.set_trace(None);
+    let mut expected = ee_base::random::EeURandom::default();
     assert_eq!(first.to_bits(), expected.generate().to_bits());
     let first_seed = expected.seed;
     assert_eq!(second.to_bits(), expected.generate().to_bits());
-    assert_eq!(physics.random.seed, expected.seed);
-    assert_eq!(DRAWS.take(), [(stream, first_seed), (stream, expected.seed)]);
+    let second_seed = expected.seed;
+    assert_eq!(third.to_bits(), expected.generate().to_bits());
+    assert_eq!(physics.shared.random.seed(), expected.seed);
+    assert_eq!(*draws.lock().unwrap(), [(stream, first_seed), (stream, second_seed), (stream, expected.seed)]);
     physics.destroy();
 }
 
@@ -1818,10 +1739,12 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     let b = Box::<EePhysicsObject>::default();
     a.members.mLists.load_save.push(17);
     assert!(b.members.mLists.load_save.is_empty());
-    assert_eq!(
-        a.random,
-        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 }
-    );
+    let mut expected =
+        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+    assert_eq!(a.shared.random.seed(), expected.seed);
+    assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(a.shared.random.seed(), expected.seed);
+    assert_eq!(b.shared.random.seed(), 1);
     assert_eq!(core::mem::offset_of!(EePhysicsObject, rts), 0);
     assert_eq!(core::mem::offset_of!(EePhysicsMembers, mLists), core::mem::size_of::<usize>() + 8);
     a.destroy();
@@ -1892,10 +1815,20 @@ mod tests {
 
     #[test]
     fn a_loaded_seed_is_pending_until_spent() {
-        ee_physics_loaded_seed(77);
-        assert!(LOADED_SEED_PENDING.load(Ordering::Relaxed));
-        assert_eq!(LOADED_SEED.load(Ordering::Relaxed), 77);
-        LOADED_SEED_PENDING.store(false, Ordering::Relaxed);
+        let mut physics = EePhysicsObject::default();
+        let mut other = EePhysicsObject::default();
+        physics.members.loaded_seed = Some(77);
+        physics.shared.random.generate();
+        restore_loaded_seed(&mut other);
+        assert_eq!(other.shared.random.seed(), 1);
+        assert_eq!(physics.members.loaded_seed, Some(77));
+        restore_loaded_seed(&mut physics);
+        assert_eq!(physics.shared.random.seed(), 77);
+        physics.shared.random.generate();
+        let advanced = physics.shared.random.seed();
+        restore_loaded_seed(&mut physics);
+        assert_eq!(physics.shared.random.seed(), advanced);
+        assert_ne!(advanced, 77);
     }
 
     #[test]

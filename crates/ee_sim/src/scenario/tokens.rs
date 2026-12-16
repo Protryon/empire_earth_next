@@ -1,7 +1,7 @@
 //! `EESMEffect::ExpandTokens`: a dialogue or chat text's `/#OA`, `/#PA` and `/#OC` tags with the number after each
 //! replaced by an object's attribute value, a player condition's value or an object's unit count. The scan is the
 //! original's over `UWideString` (characters are UTF-8 code points, decision D6: `Find`, `GetIndexedSubstring` and
-//! `GetLength` count them as ee_plat_core's `PlatMbs*` do); the world through three reads (`ScenarioRead`).
+//! `GetLength` count them as ee_plat_core's `PlatMbs*` do); the world through typed object and condition queries.
 //!
 //! The original's quirks, kept: the number is the 5 characters after the tag (`GetIndexedSubstring` is inclusive)
 //! and the 5th stays in the text after the replacement; a tag is used only when it starts before `GetLength() - 4`.
@@ -10,6 +10,7 @@
 //! empty replacement (no object or condition 0, or one that gives nothing) the text did not change and the loop never
 //! ended: the game hung. Here that case goes on to the next tag (the reads of the one pass are made, as before).
 
+#[cfg(test)]
 use crate::scenario::host::ScenarioRead;
 use ee_base::plat_core::utf8;
 
@@ -66,37 +67,28 @@ fn atoi(s: &[u8]) -> i32 {
     }
 }
 
+pub trait TokenHost: Host {
+    /// Evaluate the named object before reading the resulting count or attribute.
+    fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64>;
+    /// The player choice and attribute of a player-attribute condition.
+    fn player_token(&mut self, number: i32) -> Option<(u32, u32)>;
+}
+
 /// The replacement of tag `marker` with id `index` (the original's switch; `sprintf` "%ld" / "%zu").
-fn replacement<H: Host>(host: &mut H, marker: usize, index: i32) -> Vec<u8> {
-    match marker {
-        0 => {
-            if host.read(ScenarioRead::TokenObject(index, 1)) > 0 {
-                return host.read(ScenarioRead::TokenValue(index)).to_string().into_bytes();
-            }
-        }
-        1 => {
-            let kind = host.read(ScenarioRead::TokenCondition(index, 0));
-            if kind >= 0 {
-                let (_, players) = choose_player_recorded(host, kind as i32, true, true);
-                if let Some(&player) = players.first() {
-                    let attribute = host.read(ScenarioRead::TokenCondition(index, 1)) as u32;
-                    // the unsigned long value into a long (32 bits in the original)
-                    return (player_value(host, player, attribute) as i32).to_string().into_bytes();
-                }
-            }
-        }
-        _ => {
-            let count = host.read(ScenarioRead::TokenObject(index, 0));
-            if count >= 0 {
-                return count.to_string().into_bytes();
-            }
-        }
-    }
-    Vec::new()
+fn replacement<H: TokenHost>(host: &mut H, marker: usize, index: i32) -> Vec<u8> {
+    let value = if marker == 1 {
+        host.player_token(index).and_then(|(kind, attribute)| {
+            let (_, players) = choose_player_recorded(host, kind as i32, true, true);
+            players.first().map(|&player| i64::from(player_value(host, player, attribute) as i32))
+        })
+    } else {
+        host.object_token(index, marker == 0)
+    };
+    value.map_or_else(Vec::new, |value| value.to_string().into_bytes())
 }
 
 /// `EESMEffect::ExpandTokens(inText, outText)`: the expanded text.
-pub fn expand_tokens<H: Host>(host: &mut H, text: &[u8]) -> Vec<u8> {
+pub fn expand_tokens<H: TokenHost>(host: &mut H, text: &[u8]) -> Vec<u8> {
     let mut out = text.to_vec();
     let mut marker = 0;
     while marker < MARKERS.len() {
@@ -133,8 +125,23 @@ mod tests {
         objects: Vec<(i32, bool, i64, i64)>,
         conditions: Vec<(i32, i64, i64)>,
         reads: Vec<ScenarioRead>,
+        object_calls: usize,
     }
 
+    impl TokenHost for Mock {
+        fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
+            self.object_calls += 1;
+            let o = self.objects.iter().find(|o| o.0 == number)?;
+            if attribute {
+                (o.1 && o.2 > 0).then_some(o.3)
+            } else {
+                Some(o.2)
+            }
+        }
+        fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
+            self.conditions.iter().find(|c| c.0 == number).map(|c| (c.1 as u32, c.2 as u32))
+        }
+    }
     impl Host for Mock {
         fn read(&mut self, op: ScenarioRead) -> i64 {
             self.reads.push(op);
@@ -142,21 +149,6 @@ mod tests {
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::NumPlayers => 4,
                 ScenarioRead::PlayerExists(_a) => 1,
-                ScenarioRead::TokenObject(a, b) => match self.objects.iter().find(|o| o.0 == a) {
-                    Some(o) if b == 0 || o.1 => o.2,
-                    _ => -1,
-                },
-                ScenarioRead::TokenValue(a) => self.objects.iter().find(|o| o.0 == a).unwrap().3,
-                ScenarioRead::TokenCondition(a, b) => match self.conditions.iter().find(|c| c.0 == a) {
-                    Some(c) => {
-                        if b == 0 {
-                            c.1
-                        } else {
-                            c.2
-                        }
-                    }
-                    None => -1,
-                },
                 // the variables: player * 100 + variable
                 ScenarioRead::Variable(a, b) => (a * 100 + b) as i64,
                 _ => 0,
@@ -212,7 +204,7 @@ mod tests {
         // no object 0: the original never ended; the port moves on
         let mut m = Mock::default();
         assert_eq!(run(&mut m, "ok"), "ok");
-        assert_eq!(m.reads.iter().filter(|r| matches!(r, ScenarioRead::TokenObject(_, _))).count(), 2);
+        assert_eq!(m.object_calls, 2);
     }
 
     #[test]

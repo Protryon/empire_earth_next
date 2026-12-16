@@ -143,16 +143,17 @@ fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
 // ---- the condition screen
 
 /// The model-backed condition screen (`EESETSCondition`).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ConditionScreen {
+    owner: &'static crate::sim_world::WorldCell,
     pub types: ConditionTypes,
     pub ty: AtomicU32,
 }
 
 impl ConditionScreen {
-    pub(crate) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
+    pub(crate) fn new(owner: &'static crate::sim_world::WorldCell, index: &mut u32, model: SharedEditorModel) -> Self {
         *index += 25; // Retain the original form positions of the following screens.
-        Self { types: ConditionTypes::new(model), ty: AtomicU32::new(C_OBJECT) }
+        Self { owner, types: ConditionTypes::new(model), ty: AtomicU32::new(C_OBJECT) }
     }
 
     fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
@@ -160,12 +161,14 @@ impl ConditionScreen {
         // as the body runs host calls that take the World (the store) themselves; what the body changed is written
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
+        let before = id
+            .and_then(|id| ee_sim::scenario::store::with_condition(self.owner, id, |c| c.mFields))
+            .unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_condition_mut(id, |c| {
+            ee_sim::scenario::store::with_condition_mut(self.owner, id, |c| {
                 write_back_numbers(&mut c.mFields, before, local, std::convert::identity)
             });
         }
@@ -298,31 +301,38 @@ impl ConditionScreen {
 // ---- the effect screen
 
 /// The effect screen (`EESETSEffect`): its controls, types and current type.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct EffectScreen {
+    owner: &'static crate::sim_world::WorldCell,
     pub types: EffectTypes,
     pub ty: AtomicU32,
 }
 
 impl EffectScreen {
-    pub(crate) fn new<H: SeplHost + ?Sized>(h: &mut H, index: &mut u32, model: SharedEditorModel) -> EffectScreen {
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        owner: &'static crate::sim_world::WorldCell,
+        h: &mut H,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> EffectScreen {
         // Retain the logical indices of the 49 parameter controls and the title and selector.
         model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
         *index += 51;
         let types = EffectTypes::new(&mut at(h, model, None));
-        EffectScreen { types, ty: AtomicU32::new(1) }
+        EffectScreen { owner, types, ty: AtomicU32::new(1) }
     }
 
     fn with_fx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Fx<'_, H>) -> R) -> R {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
+        let before =
+            id.and_then(|id| ee_sim::scenario::store::with_effect(self.owner, id, |ef| ef.mFields)).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_effect_mut(id, |ef| {
+            ee_sim::scenario::store::with_effect_mut(self.owner, id, |ef| {
                 write_back_numbers(&mut ef.mFields, before, local, effect_key)
             });
         }
@@ -441,7 +451,7 @@ mod tests {
 
     impl Drop for Log {
         fn drop(&mut self) {
-            ee_sim::scenario::store::remove_element(self.effect);
+            ee_sim::scenario::store::remove_element(crate::sim_world::cell(), self.effect);
         }
     }
 
@@ -466,19 +476,23 @@ mod tests {
     }
 
     fn log(ty: u32) -> Log {
-        let effect = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
-        ee_sim::scenario::store::with_effect_mut(effect, |e| {
+        let effect = ee_sim::scenario::store::new_element(
+            crate::sim_world::cell(),
+            ee_sim::scenario::lists::ScenarioElementKind::Effects,
+        );
+        ee_sim::scenario::store::with_effect_mut(crate::sim_world::cell(), effect, |e| {
             e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
         });
         Log { ops: Vec::new(), effect }
     }
 
     fn effect_type(h: &Log) -> u32 {
-        ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields.mType).unwrap()
+        ee_sim::scenario::store::with_effect(crate::sim_world::cell(), h.effect, |e| e.mFields.mType).unwrap()
     }
 
     #[test]
     fn model_selectors_keep_the_following_control_indices() {
+        let owner = crate::sim_world::cell();
         struct Empty;
         impl SeplHost for Empty {
             fn op(&mut self, _: u32, _: [usize; 3], _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
@@ -487,9 +501,9 @@ mod tests {
         }
         let mut index = 151;
         let model = SharedEditorModel::default();
-        let _condition = ConditionScreen::new(&mut index, model.clone());
+        let _condition = ConditionScreen::new(owner, &mut index, model.clone());
         assert_eq!(index, 176);
-        let _effect = EffectScreen::new(&mut Empty, &mut index, model.clone());
+        let _effect = EffectScreen::new(owner, &mut Empty, &mut index, model.clone());
         assert_eq!(model.lock().trigger_draft.effect_slider_start, Some(216));
         assert_eq!(index, 227);
     }
@@ -516,7 +530,7 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_MOVE_UP, 5), Some((EE_SCREENS_SEOB_SM_UP, 5)));
         assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
-        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
@@ -533,7 +547,7 @@ mod tests {
 
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
-        let screen = EffectScreen { ty: AtomicU32::new(0), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(0), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(4);
         screen.call(&mut h, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
@@ -555,7 +569,8 @@ mod tests {
     /// store (the original wrote through; a copy without the write-back lost them).
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
+        let owner = crate::sim_world::cell();
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
         let mut h = log(3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
@@ -565,13 +580,13 @@ mod tests {
             target.select(5);
         }
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
+        let numbers = ee_sim::scenario::store::with_effect(owner, h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 
     #[test]
     fn change_type_does_nothing_for_the_shown_type() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
@@ -586,7 +601,7 @@ mod tests {
 
     #[test]
     fn effect_load_publishes_the_builtin_type() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
@@ -605,7 +620,11 @@ mod tests {
 
     #[test]
     fn condition_activate_switches_object_to_player_attribute() {
-        let screen = ConditionScreen { ty: AtomicU32::new(C_OBJECT), ..Default::default() };
+        let screen = ConditionScreen {
+            ty: AtomicU32::new(C_OBJECT),
+            owner: crate::sim_world::cell(),
+            types: Default::default(),
+        };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);

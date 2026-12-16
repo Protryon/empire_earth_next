@@ -13,18 +13,26 @@ fn tile(w: &crate::World, handle: u64) -> Option<&crate::world::Tile> {
 }
 
 impl SaveView for crate::World {
-    fn save_record(&self, handle: u64) -> SaveRecord {
+    type Tail =
+        (super::obj_fields::EeUnitsComplexDopFields, std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>);
+    fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail> {
         let Some(image) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else {
             return SaveRecord::default();
         };
         let ids = rec::unit_in(self, image.base.mUnit.raw() as u64)
             .filter(|unit| unit.rts.mIsValid)
             .map(|unit| (unit.rts.mUnitID, self.viewer(image.base.mPlayer.raw() as u64).id as u32));
-        SaveRecord { ids, tail: image.base.mIsComplex.then_some(image.complex) }
+        SaveRecord { ids, tail: image.base.mIsComplex.then(|| (image.complex, self.shared.graphics.clone())) }
     }
 }
 
 impl Records for crate::World {
+    fn tile_at(&self, x: i32, y: i32) -> u64 {
+        self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
+    }
+    fn snapshot_units(&self, t: u64) -> Vec<u64> {
+        tile(self, t).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+    }
     fn image(&self, handle: u64) -> Image {
         let Some(d) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else { return Image::default() };
         // An image can outlive the unit. Keep its own fields when the unit or class is gone.
@@ -117,12 +125,16 @@ fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
     let key = world.register_doppelganger(image);
     let live = world.save_record(key.to_raw());
     assert_eq!(live.ids, Some((47, 0)));
-    assert_eq!(live.tail.unwrap().mFrame, 73);
+    let (tail, graphics) = live.tail.unwrap();
+    assert_eq!(tail.mFrame, 73);
+    assert!(std::sync::Arc::ptr_eq(&graphics, &world.shared.graphics));
     world.units_mut().remove(id);
     let orphan = world.image(key.to_raw());
     let record = world.save_record(key.to_raw());
     assert_eq!(record.ids, None);
-    assert_eq!(record.tail.unwrap().mFrame, 73);
+    let (tail, saved_graphics) = record.tail.unwrap();
+    assert_eq!(tail.mFrame, 73);
+    assert!(std::sync::Arc::ptr_eq(&graphics, &saved_graphics));
     assert_eq!(orphan.unit, handle);
     world.remove_doppelganger(key);
     assert_eq!(world.image(key.to_raw()).unit, 0);

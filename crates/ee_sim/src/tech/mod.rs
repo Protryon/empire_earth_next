@@ -51,6 +51,7 @@ pub mod capture_rec;
 pub mod civ;
 pub mod civ_apply;
 pub mod civ_file;
+pub mod civ_session;
 #[cfg(test)]
 mod civ_tests;
 pub mod civilization;
@@ -65,6 +66,7 @@ pub mod nodes;
 pub mod nodes_capture;
 pub mod pricing;
 pub mod store;
+pub mod sweep;
 pub mod tech_ids;
 pub mod tree;
 pub mod tree_objects;

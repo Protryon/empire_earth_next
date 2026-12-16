@@ -23,8 +23,12 @@ pub(crate) fn sh_tech_name_id(technology: i64) -> i64 {
 
 /// `gUnitClassTable[gTechTree.Get(technology)->mData->mUnitClass]->mNameStringID`.
 pub(crate) fn sh_tech_class_name_id(technology: i64) -> i64 {
-    let index = data(global_tree(), technology).mUnitClass;
-    crate::gamecpp::records::with_class_at(index as usize, |c| c.unit_class().fields.mNameStringID as i64).unwrap_or(0)
+    let index = data(global_tree(), technology).mUnitClass as usize;
+    let read = |c: ee_sim::world::view::ClassView<'_>| c.unit_class().fields.mNameStringID as i64;
+    match super::ui_objects::ui() {
+        Some(ui) => crate::gamecpp::records::with_class_at_in(ui.owner, index, read).unwrap_or(0),
+        None => crate::gamecpp::records::with_class_at(index, read).unwrap_or(0),
+    }
 }
 
 /// `gWorld.mPlayers[selection + 1]->GetTechTree()`.
@@ -60,14 +64,4 @@ pub(crate) fn up_node(technology: i64) -> usize {
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(id)` (the portrait's).
 pub(crate) fn pt_node(id: i64) -> usize {
     handle_of(get(player_tree(current_player()), id as i32))
-}
-
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->mStartEpoch`.
-pub(crate) fn group_start_epoch() -> i32 {
-    with_tree(player_tree(current_player()), |t| t.mStartEpoch as i32)
-}
-
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->mEndEpoch`.
-pub(crate) fn group_end_epoch() -> i32 {
-    with_tree(player_tree(current_player()), |t| t.mEndEpoch as i32)
 }

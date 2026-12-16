@@ -114,6 +114,17 @@ struct ButtonRows {
 pub struct ButtonTable(RwLock<ButtonRows>);
 
 impl ButtonTable {
+    /// Keep the game in control of media teardown, including texture release.
+    pub(crate) fn simulation_rows(&self) -> Vec<Option<crate::tables::ButtonRef>> {
+        self.0
+            .read()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|slot| slot.as_ref().map(|r| (Self::handle(r), Arc::downgrade(r))))
+            .collect()
+    }
+
     fn handle(row: &Arc<dyn Button>) -> usize {
         Arc::as_ptr(row).cast::<()>() as usize
     }
@@ -170,6 +181,10 @@ pub struct Animal {
 pub struct AnimalTable(RwLock<Vec<Animal>>);
 
 impl AnimalTable {
+    pub(crate) fn simulation_rows(&self) -> Vec<(EeDataAnimalFields, usize)> {
+        self.0.read().unwrap().iter().map(|row| (row.fields, row.media)).collect()
+    }
+
     pub fn push(&self, row: Animal) {
         self.0.write().unwrap().push(row);
     }

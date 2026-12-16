@@ -4,6 +4,7 @@
 //! `golden_store.txt` holds the first 60 sequences; `EE_USTRING_STORE_GOLDEN=<file>` replays a longer run.
 
 use super::*;
+use crate::fs::TextDecoding;
 
 fn unhex(s: &str) -> Vec<u8> {
     if s == "-" {
@@ -40,6 +41,7 @@ fn split_pair(slots: &mut [EeUString], k: usize, j: usize) -> (&mut EeUString, &
 }
 
 struct Replay {
+    mode: TextDecoding,
     slots: Vec<EeUString>,
 }
 
@@ -60,7 +62,7 @@ impl Replay {
             "seq" | "def" | "leg" => {
                 match f[0] {
                     "def" => set_default_allocation(n(1)),
-                    "leg" => ee_ustring_set_legacy_text_load(f[1] == "1"),
+                    "leg" => self.mode = if f[1] == "1" { TextDecoding::Windows1252 } else { TextDecoding::Auto },
                     _ => {}
                 }
                 String::new()
@@ -239,7 +241,7 @@ impl Replay {
                         result = 9;
                     }
                 }
-                k.load_end(result == 0 && length != 0, length);
+                k.load_end(result == 0 && length != 0, length, self.mode);
                 format!(" = {result}{}", state(k))
             }
             "save" => {
@@ -294,12 +296,12 @@ impl Replay {
 
 /// -> (lines, lines that differ, the first difference)
 fn replay(golden: &str) -> (usize, usize, Option<String>) {
-    // the legacy text flag and the default capacities are process-wide: one replay at a time
+    // the default capacities are process-wide: one replay at a time
     let _held = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut failed, mut first) = (0, None);
     let mut count = 0;
     let null = || EeUString { string: Box::default(), length: 0, capacity: 0 };
-    let mut r = Replay { slots: (0..4).map(|_| null()).collect() };
+    let mut r = Replay { mode: TextDecoding::Auto, slots: (0..4).map(|_| null()).collect() };
     for line in golden.lines() {
         count += 1;
         let f: Vec<&str> = line.split(' ').collect();

@@ -5,6 +5,7 @@ use std::ffi::c_void;
 
 use ee_sim::tech::calamity_record::*;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamityState};
+use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor};
 use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
 use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update};
@@ -21,13 +22,14 @@ use super::P;
 const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
-struct CalamityIoCtx {
+struct CalamityIoCtx<'a> {
+    db: &'a ee_sim::tech::calamity_record::Calamities,
     calamity: P,
     file: Pf,
     loading: bool,
 }
 
-impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
+impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
         self.file.read_ulong(out) as i32
     }
@@ -53,7 +55,7 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
         self.file.write_bool(value) as i32
     }
 }
-impl CalamityFile for CalamityIoCtx {
+impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self) -> u32 {
         unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit as P)
     }
@@ -88,7 +90,7 @@ impl CalamityFile for CalamityIoCtx {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
+        ee_gamecpp_calamity_io_class(self.db, self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
         ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, false)
@@ -156,9 +158,14 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 ///
 /// # Safety
 /// `calamity` and `file` are live.
-pub fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io(
+    db: &ee_sim::tech::calamity_record::Calamities,
+    calamity: *mut c_void,
+    file: *mut c_void,
+    loading: bool,
+) -> i32 {
     let c = calamity as P;
-    let mut io = CalamityIoCtx { calamity: c, file: Pf(file as P), loading };
+    let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file as P), loading };
     let fields = super::records::ref_mut(crate::gamecpp::records::cal_fields(c));
     if loading {
         let mut f = *fields;
@@ -187,6 +194,8 @@ pub struct CalHost {
 
 /// The active phase owns its input, including the time step only for updates.
 pub fn class_run(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
     phase: ee_sim::tech::calamity_class::Phase,
     class: P,
     calamity: P,
@@ -197,14 +206,14 @@ pub fn class_run(
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
+    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(owner, env, &mut host, s, c);
     let r = match phase {
-        Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
+        Phase::Start => ee_calamity_start(owner, params, &mut state, call) as i32,
         Phase::Stop => {
-            ee_calamity_stop(params, &mut state, call);
+            ee_calamity_stop(owner, params, &mut state, call);
             0
         }
-        Phase::Update { elapsed } => ee_calamity_update(params, &mut state, elapsed, call) as i32,
+        Phase::Update { elapsed } => ee_calamity_update(owner, params, &mut state, elapsed, call) as i32,
     };
     ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
     r
@@ -214,73 +223,27 @@ pub fn class_run(
 /// run synchronously so capture events and unit reference changes stay ordered.
 pub(crate) struct GameContagion;
 
-impl ContagionWorld for GameContagion {
-    fn reference(&mut self, unit: u64, on: bool) {
-        if on {
-            super::unit_reference(unit as P)
-        } else {
-            super::unit_dereference(unit as P)
-        }
+pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> ContagionSession<'_, GameContagion> {
+    ContagionSession::new(owner, GameContagion)
+}
+
+impl ContagionIo for GameContagion {
+    fn class_flags(&mut self, calamity: u64) -> u32 {
+        let class = super::records::cal_links(calamity as P).mClass as P;
+        super::records::kl_mut(class).mClassFlags
     }
 
-    fn mark(&mut self, unit: u64, calamity: u64, on: bool) {
-        let cx = super::records::complex_of(unit as P);
-        if cx != 0 {
-            let class = super::records::cal_links(calamity as P).mClass as P;
-            let flags = super::records::kl_mut(class).mClassFlags;
-            let bits = &mut super::records::cx(cx).mCalamityFlags;
-            if on {
-                *bits |= flags;
-            } else {
-                *bits &= !flags;
-            }
-        }
+    fn functor(&self, id: u64) -> ContagionFunctor {
+        *super::calamity_objects::fobj(id as P)
     }
-
-    fn infect(&mut self, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_infect(functor as P, unit as P, calamity as P);
+    fn cast(&self, calamity: u64) -> Cast {
+        super::calamity_objects::cast(calamity as P)
     }
-    fn cure(&mut self, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_cure(functor as P, unit as P, calamity as P);
-    }
-    fn apply(&mut self, functor: u64, unit: u64, calamity: u64, elapsed: f32) {
-        super::calamity_objects::functor_apply(functor as P, unit as P, elapsed, calamity as P);
-    }
-    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
-    }
-    fn near(&mut self, unit: u64, radius: f32, out: &mut Vec<u64>) {
-        let at = super::gameops_direct::unit_position(unit as P);
-        if super::records::cx(unit as P).mContainer.is_some() {
-            return;
-        }
-        let [bottom, left, right, top] = near_area(at, radius);
-        ee_sim::units::uu_ffi::collect_units((left, top, right, bottom), |_| true, out);
-    }
-    fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
-        super::calamity_objects::functor_can_infect(functor as P, unit as P)
-    }
-    fn immune(&mut self, unit: u64) -> bool {
-        let record = self.unit(unit);
-        let Some(effect) = ee_sim::units::cu_world::immunity_graphic(record.complex) else { return false };
-        self.capture(EE_CONTAGION_EVENT_NEW, record.id as i32, 2, 0.0, 0.0);
-        if effect != 0 {
-            super::gameops_direct::eff_unit(record.complex as P, &[effect as i64, 0, 0, 0, 0], &[]);
-        }
-        true
-    }
-    fn random(&mut self) -> f32 {
-        super::physics_random()
-    }
-    fn unit_by_id(&mut self, id: u32) -> u64 {
-        super::map::world_unit(i64::from(id)) as u64
+    fn timers(&mut self, functor: u64, calamity: u64) -> (&mut ContagionFunctor, &mut EeCalamityFields) {
+        (super::calamity_objects::fobj(functor as P), super::calamity_objects::cal(calamity as P))
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
-    }
-    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
-        let manager = super::calamity_objects::calamity_manager();
-        super::calamity_objects::calamity_index(manager, calamity as P, false).and_then(|i| u32::try_from(i).ok())
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         let class = super::records::cal_links(calamity as P).mClass as P;
@@ -302,8 +265,5 @@ impl ContagionWorld for GameContagion {
             ContagionNumber::WriteLong(v) => f.write_long(v),
             ContagionNumber::WriteFloat(v) => f.write_f32(v),
         }) as i32
-    }
-    fn capture(&mut self, kind: i32, a: i32, b: i32, x: f32, y: f32) {
-        super::calamity_capture::ee_gamecpp_capture_contagion_event(kind, a, b, x, y);
     }
 }

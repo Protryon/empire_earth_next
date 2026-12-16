@@ -19,7 +19,7 @@ impl SeplHost for Host {
                 0
             }
             900.. => seel(&mut seelx, op, p, i, f),
-            _ => super::editor_world::host(op, i, f, |i, f| super::editor_direct::sepl(op, p, i, f)),
+            _ => super::editor_world::host(op, i, f, |i, f| super::editor_direct::sepl(None, op, p, i, f)),
         }
     }
 }

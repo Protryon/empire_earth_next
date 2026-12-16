@@ -15,11 +15,20 @@ fn string(id: i32) -> Vec<u8> {
 }
 
 /// Read scenario data and localized strings shared by both trigger screens.
-pub fn seet(condition: bool, op: u32, call: &mut Statement<'_>, i: &[i32; 4]) -> Option<i32> {
+pub fn seet(
+    owner: &crate::sim_world::WorldCell,
+    condition: bool,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &[i32; 4],
+) -> Option<i32> {
     let p = call.args;
     Some(match op {
         // class i2's name string (`gUnitClassTable[i2]`'s record)
         EE_SCREENS_SEET_OP_UNIT_NAME => {
+            #[cfg(not(test))]
+            let c = crate::gamecpp::records::uc_at_in(owner, i[2] as usize);
+            #[cfg(test)]
             let c = crate::gamecpp::records::uc_at(i[2] as usize);
             if c == 0 {
                 return Some(0);
@@ -28,10 +37,10 @@ pub fn seet(condition: bool, op: u32, call: &mut Statement<'_>, i: &[i32; 4]) ->
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| ee_sim::scenario::store::with_effect(id, |e| e.mObjects.items.len() as i32))
+            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items.len() as i32))
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_OBJECT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
-            .and_then(|id| ee_sim::scenario::store::with_effect(id, |e| e.mObjects.items[i[2] as usize] as i32))
+            .and_then(|id| ee_sim::scenario::store::with_effect(owner, id, |e| e.mObjects.items[i[2] as usize] as i32))
             .unwrap_or(0),
         EE_SCREENS_SEET_OP_STRING => call.write(&string(i[2])),
         _ => return None,
@@ -40,14 +49,20 @@ pub fn seet(condition: bool, op: u32, call: &mut Statement<'_>, i: &[i32; 4]) ->
 
 /// Shared world and player operations for the scenario editor.
 #[cfg(not(test))]
-pub(crate) fn sepl(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn sepl(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    q: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> i32 {
     if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_MAX_PLAYERS {
         return crate::gamecpp::records::g_fields().mMaxPlayers as i32;
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
         if let Some(r) =
-            crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
+            crate::screens::editor_seplx::record(owner, op, i).or_else(|| crate::screens::editor_seplx::counted(op, p))
         {
             return r;
         }
@@ -59,7 +74,7 @@ pub(crate) fn sepl(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         {
             return r;
         }
-        if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
+        if let Some(r) = crate::screens::editor_tech::sepx(owner, op, i, f) {
             return r;
         }
         crate::screens::editor_more_direct::sepx(op, i).unwrap_or(0)
