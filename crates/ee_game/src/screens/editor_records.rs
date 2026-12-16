@@ -69,7 +69,7 @@ impl Fields {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Text {
+pub(crate) enum RecordText {
     ConditionName,
     ConditionText,
     ConditionChat,
@@ -86,7 +86,7 @@ pub(crate) enum Text {
     AreaText,
 }
 
-impl Text {
+impl RecordText {
     fn value(self, row: &ScenarioElement) -> Option<&ee_sim::wide_text::WideText> {
         Some(match self {
             Self::ConditionName => &row.as_condition()?.mName,
@@ -132,7 +132,7 @@ impl Text {
 }
 
 pub(crate) enum Edit<'a> {
-    Text(Text, &'a [u8]),
+    Text(RecordText, &'a [u8]),
     Objects(&'a [u32]),
     AddObject(u32),
     Units(&'a [u32]),
@@ -152,7 +152,7 @@ pub(crate) enum Edit<'a> {
 impl Edit<'_> {
     pub(crate) fn commit(self, owner: &WorldCell, id: ScenarioElementId) {
         owner.update(Location::caller(), |world| {
-            if let Self::Text(Text::ObjectName, name) = self {
+            if let Self::Text(RecordText::ObjectName, name) = self {
                 ee_sim::scenario::entry::object_set_name_for(world, id, name);
             } else {
                 let _ = self.apply(world.scenario_mut(), id);
@@ -196,12 +196,12 @@ mod tests {
         let effect = store.new_element(Effects);
         let object = store.new_element(Objects);
         let area = store.new_element(Areas);
-        Edit::Text(Text::EffectMessage, b"first").apply(&mut store, effect).unwrap();
-        Edit::Text(Text::EffectDescription, b"second").apply(&mut store, effect).unwrap();
+        Edit::Text(RecordText::EffectMessage, b"first").apply(&mut store, effect).unwrap();
+        Edit::Text(RecordText::EffectDescription, b"second").apply(&mut store, effect).unwrap();
         let row = store.element(effect).unwrap();
-        assert_eq!(Text::EffectMessage.value(row).unwrap().bytes_vec(), b"first");
-        assert_eq!(Text::EffectDescription.value(row).unwrap().bytes_vec(), b"second");
-        assert!(Edit::Text(Text::AreaText, b"bad").apply(&mut store, effect).is_none());
+        assert_eq!(RecordText::EffectMessage.value(row).unwrap().bytes_vec(), b"first");
+        assert_eq!(RecordText::EffectDescription.value(row).unwrap().bytes_vec(), b"second");
+        assert!(Edit::Text(RecordText::AreaText, b"bad").apply(&mut store, effect).is_none());
         Edit::Units(&[7, 9]).apply(&mut store, object).unwrap();
         Edit::SelectMode(2).apply(&mut store, area).unwrap();
         assert_eq!(store.element(object).unwrap().as_object().unwrap().mUnits.items, [7, 9]);

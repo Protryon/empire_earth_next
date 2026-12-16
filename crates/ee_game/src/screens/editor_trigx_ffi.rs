@@ -1,7 +1,7 @@
 //! Live trigger editor actions, scenario records, sorting and navigation.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use super::editor_records::{Edit, Fields, Text};
+use super::editor_records::{Edit, Fields, RecordText};
 use crate::screens::editor_world::current_manager;
 
 use crate::screens::editor_trigx::{self as trgx, *};
@@ -126,16 +126,17 @@ fn scenario(
         edit.commit(owner, eid());
         0
     };
-    let text = |field: Text| field.read(owner, eid()).unwrap_or_default();
-    const EFFECT_TEXT: [Text; 6] = [
-        Text::EffectNewName,
-        Text::EffectMessage,
-        Text::EffectFile,
-        Text::EffectDescription,
-        Text::EffectText,
-        Text::EffectName,
+    let text = |field: RecordText| field.read(owner, eid()).unwrap_or_default();
+    const EFFECT_TEXT: [RecordText; 6] = [
+        RecordText::EffectNewName,
+        RecordText::EffectMessage,
+        RecordText::EffectFile,
+        RecordText::EffectDescription,
+        RecordText::EffectText,
+        RecordText::EffectName,
     ];
-    const CONDITION_TEXT: [Text; 3] = [Text::ConditionChat, Text::ConditionText, Text::ConditionName];
+    const CONDITION_TEXT: [RecordText; 3] =
+        [RecordText::ConditionChat, RecordText::ConditionText, RecordText::ConditionName];
     fn edit_lists<R>(owner: &crate::sim_world::WorldCell, edit: impl FnOnce(&mut LiveLists<'_>) -> R) -> R {
         let manager = current_manager().expect("live manager");
         owner.update(std::panic::Location::caller(), |world| edit(&mut LiveLists::in_world(world, manager)))
@@ -143,9 +144,9 @@ fn scenario(
     Some(match op {
         // ee_screenscpp_seetx: the elements and their texts
         EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(owner, ScenarioElementKind::Objects, index(i[0]))),
-        EE_SCREENS_SEETX_OBJECT_NAME => call.write(&text(Text::ObjectName)),
+        EE_SCREENS_SEETX_OBJECT_NAME => call.write(&text(RecordText::ObjectName)),
         EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(owner, ScenarioElementKind::Triggers, index(i[0]))),
-        EE_SCREENS_SEETX_TRIGGER_NAME | EE_SCREENS_SETRX_NAME => call.write(&text(Text::TriggerName)),
+        EE_SCREENS_SEETX_TRIGGER_NAME | EE_SCREENS_SETRX_NAME => call.write(&text(RecordText::TriggerName)),
         EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(owner, ScenarioElementKind::Effects, index(i[0]))),
         EE_SCREENS_SEETX_CONDITION_ENTRY => {
             call.found(scenario_entry(owner, ScenarioElementKind::Conditions, index(i[0])))
@@ -197,14 +198,14 @@ fn scenario(
             owner.update(std::panic::Location::caller(), |world| object_set_parent_for(world, eid(), i[1]));
             0
         }
-        EE_SCREENS_SEOBX_SET_NAME => commit(Edit::Text(Text::ObjectName, input)),
-        EE_SCREENS_SETRX_SET_NAME => commit(Edit::Text(Text::TriggerName, input)),
-        EE_SCREENS_SETRX_SET_TEXT => commit(Edit::Text(Text::TriggerText, input)),
+        EE_SCREENS_SEOBX_SET_NAME => commit(Edit::Text(RecordText::ObjectName, input)),
+        EE_SCREENS_SETRX_SET_NAME => commit(Edit::Text(RecordText::TriggerName, input)),
+        EE_SCREENS_SETRX_SET_TEXT => commit(Edit::Text(RecordText::TriggerText, input)),
         SET_ON => commit(Edit::Enabled(i[0] != 0)),
         SET_DURATION => commit(Edit::Duration(i[0] as u32)),
         SET_LOOPING => commit(Edit::Looping(i[0] != 0)),
         SET_CINEMATIC => commit(Edit::Cinematic(i[0] != 0)),
-        EE_SCREENS_SETRX_TEXT => call.write(&text(Text::TriggerText)),
+        EE_SCREENS_SETRX_TEXT => call.write(&text(RecordText::TriggerText)),
         EE_SCREENS_SETRX_CONDITION | EE_SCREENS_SETRX_EFFECT => {
             let id = owner.inspect(std::panic::Location::caller(), |world| {
                 let t = world.scenario().element(eid())?.as_trigger()?;
@@ -252,8 +253,8 @@ fn scenario(
         }
         // ee_screenscpp_searx: the area
         EE_SCREENS_SEARX_AREA => call.found(scenario_entry(owner, ScenarioElementKind::Areas, i[0] as u32)),
-        EE_SCREENS_SEARX_NAME => call.write(&text(Text::AreaName)),
-        EE_SCREENS_SEARX_TEXT => call.write(&text(Text::AreaText)),
+        EE_SCREENS_SEARX_NAME => call.write(&text(RecordText::AreaName)),
+        EE_SCREENS_SEARX_TEXT => call.write(&text(RecordText::AreaText)),
         EE_SCREENS_SEARX_RECT..=RECT_END
         | EE_SCREENS_SEARX_ANCHOR_X
         | EE_SCREENS_SEARX_ANCHOR_Y
@@ -272,8 +273,8 @@ fn scenario(
                 _ => area.map_or(0, |a| a.mSelectMode as i32),
             }
         }
-        EE_SCREENS_SEARX_SET_NAME => commit(Edit::Text(Text::AreaName, input)),
-        EE_SCREENS_SEARX_SET_TEXT => commit(Edit::Text(Text::AreaText, input)),
+        EE_SCREENS_SEARX_SET_NAME => commit(Edit::Text(RecordText::AreaName, input)),
+        EE_SCREENS_SEARX_SET_TEXT => commit(Edit::Text(RecordText::AreaText, input)),
         EE_SCREENS_SEARX_SET_SELECT_MODE => commit(Edit::SelectMode(i[0] as u32)),
         EE_SCREENS_SEARX_SET_RECT => commit(Edit::Rectangle(*f)),
         EE_SCREENS_SEARX_SET_ANCHOR => commit(Edit::Anchor([i[0], i[1]])),
