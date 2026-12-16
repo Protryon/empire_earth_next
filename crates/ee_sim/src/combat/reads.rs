@@ -97,6 +97,7 @@ pub trait QueryHost: QueryReads {
     fn goal_target(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn attack_target(&mut self) -> u64;
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     fn ignore_target(&mut self, object: u64);
@@ -429,8 +430,10 @@ pub fn in_reach(
     if !(distance <= limit * limit) {
         return false;
     }
-    let count = h.weapon_tag_count(unit);
-    let first = h.weapon_tag(unit);
+    #[cfg(not(test))]
+    let (count, first) = h.read_records(|world| super::world::weapon_tags(world, unit));
+    #[cfg(test)]
+    let (count, first) = (h.weapon_tag_count(unit), h.weapon_tag(unit));
     let mut index = first;
     loop {
         if h.weapon_tag(unit) != index {
@@ -449,10 +452,25 @@ pub fn in_reach(
 
 /// `EEUGAttackUnit::IsStillReachable(unit)`: a melee unit must reach the target, any unit find an attack spot, at
 /// most 25 path attempts; if not, the unit starts ignoring the target (unless it already does).
-pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
-    let target = h.attack_target();
+pub fn still_reachable(
+    #[cfg(not(test))] h: &mut Stored<'_, EeCombatQueryHost<'_>>,
+    #[cfg(test)] h: &mut impl QueryHost,
+    unit: EeCombatHandle,
+) -> bool {
+    #[cfg(not(test))]
+    let (target, melee) = {
+        let goal = h.host.ctx.map(|ctx| ctx.borrow().goal);
+        h.read_records(|w| {
+            let target = goal.map_or(0, |goal| super::goal_objects::GoalRecord::in_world(w, goal).attack().target);
+            let melee =
+                store::unit_of_in(w, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
+            (target, melee)
+        })
+    };
+    #[cfg(test)]
+    let (target, melee) = (h.attack_target(), h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0);
     let mut result = false;
-    if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE == 0 || h.can_reach_unit(target) {
+    if !melee || h.can_reach_unit(target) {
         let complex = h.complex_unit(target);
         result = h.attack_reachable(complex);
         if result {
@@ -827,6 +845,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.read_records(|w| store::unit_of_in(w, object).map(|r| r.player))
             .unwrap_or_else(|| self.host.unit_player(object))
     }
+    #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
     }
@@ -902,12 +921,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_player(object)
-    }
-    #[cfg(not(test))]
-    fn attack_target(&mut self) -> u64 {
-        let Some(ctx) = self.ctx else { return 0 };
-        let goal = ctx.borrow().goal;
-        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
     }
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {

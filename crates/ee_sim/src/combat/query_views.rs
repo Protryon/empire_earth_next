@@ -1,7 +1,7 @@
-//! Typed combat queries. Store-backed reads use the host only when the
-//! source object is missing. A missing stats record still yields zero.
+//! Combat callbacks and fixture queries. Live code reads plain fields in borrowed phases.
 
 use super::reads::{EeCombatQueryHost, QueryHost, Stored};
+#[cfg(test)]
 use super::store;
 use super::world::EeCombatWorldHost;
 
@@ -11,12 +11,12 @@ macro_rules! query_reads {
     (stored { $($key:ident $method:ident ($($arg:ident:$arg_ty:ident),*) -> $ret:ident |$world:ident| $select:expr;)* }
      direct { $($(#[$attr:meta])* $direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
         pub trait QueryReads {
-            $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
+            $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
             $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out;)*
         }
 
         impl<H:QueryHost> QueryReads for Stored<'_,H> {
-            $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
+            $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.read_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
             })*
             $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
@@ -25,7 +25,7 @@ macro_rules! query_reads {
         }
 
         impl QueryReads for EeCombatWorldHost<'_> {
-            $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
+            $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.query.$method($($arg),*)
             })*
             $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
@@ -35,11 +35,6 @@ macro_rules! query_reads {
 
         #[cfg(not(test))]
         impl QueryReads for EeCombatQueryHost<'_> {
-            // The live host has no record of its own for a missing store object.
-            $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
-                let _=($($arg,)*);
-                Default::default()
-            })*
             $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out { live::$direct(self,$($d),*) })*
         }
 
@@ -49,7 +44,7 @@ macro_rules! query_reads {
 
         #[cfg(test)]
         impl<T:FixtureReads> QueryReads for T {
-            $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
+            $(#[cfg(test)] fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 fixture_value!($ret,self.sample(Field::$key, fixture_object!($($arg),*), fixture_arg!($($arg:$arg_ty),*)))
             })*
             $($(#[$attr])* fn $direct(&mut self,$($d:$dt),*)->$out {
@@ -146,8 +141,8 @@ query_reads! {
     direct {
         #[cfg(test)] Model has_model(object:u64) -> bool;
         #[cfg(test)] Targetable class_targetable(object:u64, include_attacker:bool) -> bool;
-        FiringHigh firing_high(object:u64) -> bool;
-        Passable passable(object:u64) -> bool;
+        #[cfg(test)] FiringHigh firing_high(object:u64) -> bool;
+        #[cfg(test)] Passable passable(object:u64) -> bool;
         #[cfg(test)] UnitSet in_unit_set(object:u64, set:i32) -> bool;
         #[cfg(test)] Scale model_scale(object:u64) -> f32;
         PathAttempts path_attempts(object:u64) -> u32;
@@ -160,7 +155,7 @@ query_reads! {
         #[cfg(test)] ProjectileCategory projectile_category(object:u64) -> u32;
         #[cfg(test)] CollisionRadius collision_radius(object:u64) -> f32;
         #[cfg(test)] HitDistanceSquared hit_distance_squared(object:u64) -> f32;
-        TagCount weapon_tag_count(object:u64) -> u32;
+        #[cfg(test)] TagCount weapon_tag_count(object:u64) -> u32;
         WeaponTag weapon_tag(object:u64) -> u32;
         #[cfg(test)] InRangeToHit in_range_to_hit(object:u64) -> bool;
         BallisticHit ballistic_hit(object:u64) -> bool;
@@ -173,8 +168,8 @@ query_reads! {
         IgnoredCount ignored_count(object:u64) -> u32;
         #[cfg(test)] ClassMaxVelocity class_max_velocity(object:u64) -> f32;
         #[cfg(test)] DistanceSquared distance_squared(object:u64) -> f32;
-        HighTechTools high_tech_tools(object:u64) -> bool;
-        ResourceType resource_type(object:u64) -> u32;
+        #[cfg(test)] HighTechTools high_tech_tools(object:u64) -> bool;
+        #[cfg(test)] ResourceType resource_type(object:u64) -> u32;
         #[cfg(test)] InnerSphere inner_sphere(object:u64) -> f32;
         #[cfg(test)] ShootsHigh shoots_high(object:u64) -> bool;
         #[cfg(test)] Tower is_tower(object:u64) -> bool;
@@ -205,6 +200,7 @@ fn class_field<T>(
     Some(f(u, class))
 }
 
+#[cfg(test)]
 fn game_time(w: &crate::World) -> Option<u32> {
     Some(crate::world::WorldView::from_world(w)?.game_time() as u32)
 }
@@ -232,7 +228,7 @@ mod live {
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
-    use crate::units::{unit_geom::geometry_for, unit_queries::UnitQueries};
+    use crate::units::unit_geom::geometry_for;
 
     fn field<T: Default>(
         h: &Host<'_>,
@@ -249,14 +245,6 @@ mod live {
     // Copy the context handles before calling any nested query.
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
-    }
-
-    pub(super) fn firing_high(h: &Host<'_>, object: u64) -> bool {
-        field(h, object, true, |_, u, _| u.complex_fields().mIsFiringHigh)
-    }
-
-    pub(super) fn passable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::unit_calls::game::is_passable_by(h.owner, object, unit))
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
@@ -291,12 +279,6 @@ mod live {
         })
     }
 
-    pub(super) fn weapon_tag_count(h: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
-        let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
-        part.tag_count.unwrap_or(0) as u32
-    }
-
     pub(super) fn weapon_tag(h: &Host<'_>, object: u64) -> u32 {
         field(h, object, true, |_, u, _| u.complex_fields().mWeaponTagPoint)
     }
@@ -307,15 +289,6 @@ mod live {
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
         crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
-    }
-
-    pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
-        UnitQueries { unit: object, class: 0 }
-            .inspect_target_for(h.owner, |target| crate::units::host_fwd::high_tech_tools(target.world, object))
-    }
-
-    pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
-        field(h, object, false, |_, u, _| u.resource_type() as u32)
     }
 }
 
