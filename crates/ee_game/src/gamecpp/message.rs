@@ -311,16 +311,6 @@ fn chat_game_line(text: P) {
 
 // ---- the Execute bodies the C++ kept (kNetMsgBodies' order; ee_sim netmsg's GameMessage)
 
-/// The sender's selection (and its saved group) given a new formation of the requested type.
-fn change_formation(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
-    use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
-    set_player_formation_in(
-        &ee_sim::units::group_host::GameGroups::for_owner(owner),
-        sender(m) as u64,
-        FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) },
-    );
-}
-
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
 /// are bought; the choice locked for players other than the local one.
 fn civ_upgrades_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
@@ -746,34 +736,13 @@ pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) 
     }
 }
 
-/// The improvement queued for the unit's type if its owner can buy it; otherwise the local owner hears an error
-/// click and sees the reason in the chat log.
-fn improve_unit(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
-    let mut text = new_str();
-    let Some(key) = UnitKey::message(get_i32(m, 1) as u32) else { return };
-    if let Some((owner, ty)) = super::records::read_unit_in(world_owner, key, |world, unit| {
-        if unit.unit.mHitPoints <= 0 {
-            return None;
-        }
-        let owner = world.player_handle(unit.rts.mPlayer?) as P;
-        Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
-    }) {
-        let kind = get_i32(m, 2);
-        if md::player_refs(world_owner, owner)
-            .is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output()))))
-        {
-            if let Some(refs) = md::player_refs(world_owner, owner) {
-                refs.economy(|e| e.queue(world_owner, ty, kind as u32, false));
-            }
-        } else {
-            if owner == current() {
-                let button = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_BUTTON2], &[]) as usize;
-                crate::gamecpp::gameops_direct::so_play_once(button, &[], &[1.0, 0.0, 1.0]);
-            }
-            if wstr::len(text.0) > 0 && owner == current() {
-                chat(text.0, 0);
-            }
-        }
+/// The simulation only returns a rejection for the local owner. Even a
+/// rejection without a reason plays the button sound.
+pub(crate) fn improvement_feedback(bytes: &[u8]) {
+    let button = super::gameops_direct::sound_object_get(0, &[SOUND_BUTTON2], &[]) as usize;
+    super::gameops_direct::so_play_once(button, &[], &[1.0, 0.0, 1.0]);
+    if !bytes.is_empty() {
+        wstr::add_chat_text(bytes);
     }
 }
 
@@ -788,7 +757,14 @@ pub fn msg_body(
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
-        GameMessage::ImproveUnit => improve_unit(owner, m),
+        GameMessage::ImproveUnit => {
+            let mut fields = super::mrecord::fixed_fields(m);
+            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
+            // The target's owner pays, including for messages with no sender.
+            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, 0, &record) {
+                improvement_feedback(&reason);
+            }
+        }
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
@@ -800,7 +776,11 @@ pub fn msg_body(
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
         }
-        GameMessage::ChangeFormation => change_formation(owner, m),
+        GameMessage::ChangeFormation => {
+            let mut fields = super::mrecord::fixed_fields(m);
+            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
+            ee_sim::ai::command_improve::change_formation(owner, sender(m) as u64, &record);
+        }
     }
 }
 
