@@ -176,7 +176,7 @@ impl GoalMutation for Order<'_> {
 }
 
 fn make_from(owner: Option<&dyn crate::world::game_hooks::GameWorld>, order: Order<'_>) -> Option<u64> {
-    let (service, prepared) = order.commit_for(owner);
+    let (owner, (service, prepared)) = order.commit_bound(owner);
     let (goal, deferred) = prepared?;
     if let Some(body) = deferred {
         initialize(owner, service, goal, &body);
@@ -260,7 +260,7 @@ pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan) ->
 }
 
 fn initialize(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     service: Option<goal_obj::GoalServiceFn>,
     goal: u64,
     p: &GoalPlan,
@@ -270,7 +270,7 @@ fn initialize(
     io.f[..4].copy_from_slice(&p.f);
     crate::units::goal_obj::initialize_for_owner(owner, service, goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
-        crate::units::goal_calls::set_group_movement_for_owner(owner, goal, g);
+        crate::units::goal_calls::set_group_movement_for_owner(Some(owner), goal, g);
     }
 }
 

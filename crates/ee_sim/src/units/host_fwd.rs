@@ -729,8 +729,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         use super::uu_ffi::ResourceSearch;
-        let search = UnitStep::for_optional_owner(self.owner, unit, ResourceSearch::release)?;
-        Some(search.map_or(0, |search| search.waiting_worker(self.owner)))
+        let (owner, search) = UnitStep::bound(self.owner, unit, ResourceSearch::release);
+        Some(search?.map_or(0, |search| search.waiting_worker(owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(unit, entry);
