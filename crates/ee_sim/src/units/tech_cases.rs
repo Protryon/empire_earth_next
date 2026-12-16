@@ -452,9 +452,8 @@ pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWor
 }
 
 #[cfg(not(test))]
-pub(crate) fn gate_plan(owner: &dyn GameWorld, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
-    let Product { player, class, .. } =
-        owner.inspect(|w| TechnologyClass(technology).query_in(w, Roster::Slot(index as usize)));
+pub(crate) fn gate_plan(world: &crate::World, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
+    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, Roster::Slot(index as usize));
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
     let class = class.unwrap_or(0);

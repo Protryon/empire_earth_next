@@ -467,15 +467,17 @@ pub(crate) fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
 }
 
 /// `FindNearestTargetBuilding` (note 35).
-pub fn ee_units_ucn_nearest_target_building(owner: &dyn GameWorld, class: u64, unit: u64) -> u64 {
-    let n = begin(owner, CaptureTag::FindNearestTargetBuilding, |n, w| {
-        n.c(w, class).u(w, unit);
-    });
-    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::OwnedGate(owner), class, unit);
-    finish(owner, n, |n, w| {
-        n.u(w, r);
-    });
-    r
+pub(super) fn nearest_target_building(world: &crate::World, class: u64, unit: u64) -> u64 {
+    let mut n = note(world, CaptureTag::FindNearestTargetBuilding);
+    if n.is_on() {
+        n.c(world, class).u(world, unit);
+    }
+    let result = super::ucb_gate::nearest_target_building(world, unit);
+    if n.is_on() {
+        n.u(world, result);
+    }
+    n.commit();
+    result
 }
 
 /// `DoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
@@ -487,17 +489,25 @@ pub fn ee_units_ucn_wall_gate_fit(
     unit_type: u32,
     units: &mut Vec<u64>,
 ) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let mut n = note(reader.0, CaptureTag::DoesWallGateFit);
-        n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
-        let fits = super::ucb_gate::wall_gate_fit(reader, [x, y], direction, unit_type as i32, units);
-        n.i(i64::from(fits));
-        if n.is_on() {
-            n.ul(reader.0, units);
-        }
-        n.commit();
-        fits
-    })
+    super::uu_cases::read_records_in(owner, |reader| wall_gate_fit_in(reader, [x, y], direction, unit_type, units))
+}
+
+pub(super) fn wall_gate_fit_in(
+    reader: &mut super::uu_cases::View<'_>,
+    tile: [i32; 2],
+    direction: i32,
+    unit_type: u32,
+    units: &mut Vec<u64>,
+) -> bool {
+    let mut n = note(reader.0, CaptureTag::DoesWallGateFit);
+    n.t(tile).i(i64::from(direction)).i(i64::from(unit_type));
+    let fits = super::ucb_gate::wall_gate_fit(reader, tile, direction, unit_type as i32, units);
+    n.i(i64::from(fits));
+    if n.is_on() {
+        n.ul(reader.0, units);
+    }
+    n.commit();
+    fits
 }
 
 /// `GetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
