@@ -1164,11 +1164,6 @@ pub fn lead_unit_id_in(owner: &dyn GameWorld, player: u64) -> i64 {
     })
 }
 
-/// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
-pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
-    lead_unit_id_in(&crate::astar::world_view::RegisteredWorld, player)
-}
-
 /// `EEGetAimPoint` (63).
 pub fn aim_point_in(owner: &dyn GameWorld, unit: u64, target: [f32; 3]) -> [f32; 3] {
     let ((id, position, range), recording) = super::uu_cases::read_records_in(owner, |reader| {
