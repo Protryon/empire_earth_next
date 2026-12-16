@@ -203,8 +203,7 @@ pub fn build_unit(
         let complex = host.unit_complex_id(building);
         host.free_farms(complex, &mut farms);
         if !farms.is_empty() {
-            let (fx, fy) = tile(host, first);
-            host.sort_farms(&mut farms, fx, fy, false);
+            host.sort_farms(&mut farms, first, false);
         }
     }
     let mut moved = Vec::new();
@@ -289,8 +288,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
                 }
             }
             if farm == EE_UNIT_ID_NONE && !farms.is_empty() {
-                let (ux, uy) = tile(host, unit);
-                host.sort_farms(&mut farms, ux, uy, true);
+                host.sort_farms(&mut farms, unit, true);
                 farm = farms.pop().unwrap_or(EE_UNIT_ID_NONE);
             }
             if farm != EE_UNIT_ID_NONE {

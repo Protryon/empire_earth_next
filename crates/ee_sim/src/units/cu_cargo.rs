@@ -100,9 +100,68 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
     }
 }
 
-fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    let index = long(h.node_unit_class(unit, node));
-    index > 0 && h.read_record(unit, HeroClass(index))
+/// The affordability check runs first. Read the live node, class and
+/// scenario limit together, then count heroes only if required.
+#[derive(Clone, Copy)]
+struct ResearchAdmission(u64);
+
+enum Eligibility {
+    Disallowed,
+    Allowed,
+    CheckHeroes(i32),
+}
+
+impl crate::units::cu_records::RecordQuery for ResearchAdmission {
+    type Value = Eligibility;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Eligibility {
+        let node = super::tech_cases::nd(self.0).expect("live node");
+        if !world.tech().fields(node).mIsAllowed {
+            return Eligibility::Disallowed;
+        }
+        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.mUnitClass);
+        if kind > 0 && HeroClass(kind).resolve(world, unit) {
+            return HeroLimit.resolve(world, unit).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
+        }
+        Eligibility::Allowed
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Eligibility {
+        use super::cu_records::Trace;
+        if read(Trace::NodeAllowed, self.0, 0) == 0 {
+            return Eligibility::Disallowed;
+        }
+        let kind = long(read(Trace::NodeUnitClass, self.0, 0));
+        if kind > 0 && HeroClass(kind).recorded(peer, &mut read) {
+            return HeroLimit.recorded(peer, read).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
+        }
+        Eligibility::Allowed
+    }
+}
+
+/// Re-read the node after payment. Only a technology with no class and
+/// a non-upgrade kind needs to be disabled and announced to the UI.
+#[cfg(not(test))]
+struct PaidResearch(u64);
+
+#[cfg(not(test))]
+impl super::dop_records::RecordUpdate for PaidResearch {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        let node = super::tech_cases::nd(self.0).expect("live node");
+        let data = world.tech().node_data(node).map(|d| &d.fields);
+        let index = data.map_or(0, |d| d.mUnitClass);
+        if (index >= 0 && Query::LookupClass(index).get(world, unit) != 0) || data.is_some_and(|d| d.mKind == 3) {
+            return false;
+        }
+        world.tech_mut().fields_mut(node).mIsAllowed = false;
+        true
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,14 +178,19 @@ impl HeroSlot {
         }
     }
     fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
-        let index = long(h.node_unit_class(unit, node));
-        if index <= 0 {
-            return;
-        }
         #[cfg(not(test))]
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.apply_in(step, HeroClass(index)));
+        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+            let index = super::tech_cases::node_class(step.world, node);
+            if index > 0 {
+                self.apply_in(step, HeroClass(index));
+            }
+        });
         #[cfg(test)]
         {
+            let index = long(h.node_unit_class(unit, node));
+            if index <= 0 {
+                return;
+            }
             if !h.read_record(unit, HeroClass(index)) {
                 return;
             }
@@ -155,15 +219,44 @@ impl HeroSlot {
     }
 }
 
-/// A node's release: a technology made allowed again (`true`: the JIT list changed), or a hero's production slot
-/// given back.
-fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    if long(h.node_unit_class(unit, node)) <= 0 {
-        h.set_node_allowed(unit, node, true);
-        return true;
+/// Cancelling restores every node. JIT restores technologies only and
+/// reports a change for the notification after the last refund.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refund {
+    Cancel,
+    Jit,
+}
+
+impl Refund {
+    fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+                let index = super::tech_cases::node_class(step.world, node);
+                if self == Self::Cancel || index <= 0 {
+                    step.world.tech_mut().fields_mut(super::tech_cases::nd(node).expect("live node")).mIsAllowed = true;
+                }
+                if index > 0 {
+                    HeroSlot::Release.apply_in(step, HeroClass(index));
+                }
+                index <= 0
+            })
+        }
+        #[cfg(test)]
+        {
+            if self == Self::Cancel {
+                h.set_node_allowed(unit, node, true);
+                release_queued_hero(h, unit, node);
+                return false;
+            }
+            if long(h.node_unit_class(unit, node)) <= 0 {
+                h.set_node_allowed(unit, node, true);
+                return true;
+            }
+            HeroSlot::Release.apply(h, unit, node);
+            false
+        }
     }
-    HeroSlot::Release.apply(h, unit, node);
-    false
 }
 
 /// The last entry must be read again after each refund. When the queue
@@ -210,7 +303,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut changed = false;
     let node = h.current_node(unit);
-    if node != 0 && release_node(h, unit, node) {
+    if node != 0 && Refund::Jit.release(h, unit, node) {
         changed = true;
     }
     let notice = loop {
@@ -219,7 +312,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             Tail::Empty(notice) => break notice,
         };
         let node = h.research_node(unit, technology);
-        if node != 0 && release_node(h, unit, node) {
+        if node != 0 && Refund::Jit.release(h, unit, node) {
             changed = true;
         }
         h.refund_technology(unit, node, 1.0);
@@ -340,8 +433,7 @@ pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     while let Some(technology) = cancel_front(h, unit) {
         let node = h.research_node(unit, technology);
-        h.set_node_allowed(unit, node, true);
-        release_queued_hero(h, unit, node);
+        Refund::Cancel.release(h, unit, node);
         let node = h.research_node(unit, technology);
         h.refund_technology(unit, node, 1.0);
     }
@@ -354,8 +446,7 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         return;
     }
     let node = h.current_node(unit);
-    h.set_node_allowed(unit, node, true);
-    release_queued_hero(h, unit, node);
+    Refund::Cancel.release(h, unit, node);
     h.refund_technology(unit, node, 1.0);
     h.play_effect(unit, 100000);
     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
@@ -375,9 +466,8 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     if had_queue {
         while let Some(order) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
             let node = h.research_node(unit, order);
-            h.set_node_allowed(unit, node, true);
+            Refund::Cancel.release(h, unit, node);
             retained = true;
-            release_queued_hero(h, unit, node);
             let node = h.research_node(unit, order);
             h.refund_technology(unit, node, 1.0);
         }
@@ -450,12 +540,10 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     if !h.can_afford(unit, node) {
         return;
     }
-    let mut allowed = h.node_allowed(unit, node);
-    if allowed && makes_hero(h, unit, node) {
-        allowed = h.read_record(unit, HeroLimit).is_none_or(|limit| h.hero_count(unit) < limit);
-    }
-    if !allowed {
-        return;
+    match h.read_record(unit, ResearchAdmission(node)) {
+        Eligibility::Disallowed => return,
+        Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
+        _ => {}
     }
     let flag = h.read_record(unit, Query::JitManufacturing) != 0;
     let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
@@ -463,10 +551,23 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         h.production_edit(unit, if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) });
     HeroSlot::Reserve.apply(h, unit, node);
     h.pay(unit, node);
-    let index = long(h.node_unit_class(unit, node));
-    let no_class = index < 0 || h.read_record(unit, Query::LookupClass(i64::from(index) as i32)) == 0;
-    if no_class && h.node_kind(unit, node) != 3 {
-        h.set_node_allowed(unit, node, false);
+    #[cfg(not(test))]
+    let changed = {
+        use super::dop_records::RecordUpdate;
+        PaidResearch(node).commit_in(h.world_owner(), unit)
+    };
+    #[cfg(test)]
+    let changed = {
+        let index = long(h.node_unit_class(unit, node));
+        let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index)) == 0;
+        if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4]) != 3 {
+            h.set_node_allowed(unit, node, false);
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
         h.post_jit(notice);
     }
 }

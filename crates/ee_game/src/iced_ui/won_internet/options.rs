@@ -93,25 +93,6 @@ impl std::fmt::Debug for CurrentPassword {
     }
 }
 
-#[cfg(not(test))]
-impl Change {
-    pub(crate) fn apply(self) {
-        if !lanview::on_internet_screen() {
-            return;
-        }
-        match self {
-            Self::Shared(flag, v) => lanview::set_lobby_option_flag(flag, v),
-            Self::Internet(flag, v) => lanview::set_internet_option_flag(flag, v),
-            Self::Speed(i) => lanview::set_connection_speed_index(i),
-            Self::Tab(t) => lanview::set_default_tab(&t),
-            Self::ResetFilters => lanview::reset_filters(),
-            Self::Restore => lanview::restore_defaults(),
-            Self::Adapter => lanview::choose_network_adapter_dialog(),
-            Self::Profile(current, edit) => lanview::request_profile(&current.0, edit.as_ref()),
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub enum Edit {
     Change(Change),

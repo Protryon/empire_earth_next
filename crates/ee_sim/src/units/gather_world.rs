@@ -185,8 +185,8 @@ impl super::step::UnitStep<'_> {
 
 /// Read both inputs before starting the AI's living-unit scan.
 #[cfg(not(test))]
-pub(crate) fn workers_and_type(owner: &dyn crate::world::game_hooks::GameWorld, resource: u64) -> (i32, Option<u64>) {
-    super::step::UnitStep::for_owner(owner, resource, |step| step.workers_and_type())
+pub(crate) fn workers_and_type(world: &mut crate::World, resource: u64) -> (i32, Option<u64>) {
+    super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's
@@ -261,7 +261,7 @@ pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
 /// corner tiles, less those off the map or under a unit that is no citizen and does not let the gatherer pass,
 /// capped by the player's mining limit (the counts unsigned, as the original's).
 pub fn has_gather_room(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
-    let (r, users) = h.work_target(resource);
+    let (r, users) = h.resource_site(resource);
     if r.unit_type == UNIT_TYPE_FARM {
         return users < 1;
     }

@@ -17,8 +17,6 @@ use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
 
-use crate::units::rec::with_unit_and_class_in;
-
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
@@ -262,31 +260,45 @@ pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
     super::player_civ::power_in(owner, super::player_units::Roster::OwnerOf(unit), id)
 }
 
-/// Camouflage can outlast a cloak aura. Visibility is sampled before
-/// restoring the class default, but the tile is resolved after the chain.
-fn restore_cloak(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    if has_power(owner, unit, POWER_CAMOUFLAGE)
-        && with_unit_and_class_in(owner, unit, |world, unit, class| {
-            let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
-            let index = power.mUnitSet as u32 as usize;
-            let cx = &unit.complex;
-            crate::tech::area_effect::camouflage_active(
-                crate::units::script::command_kind(world, cx.mCommand) == 5000,
-                cx.mCamouflageTimer,
-                cx.mU32C > 0,
-            ) && crate::app::unit_sets::contains_in(world, index, class.map_or(0, |c| c.fields.mUnitType))
-        })
-        .unwrap_or(false)
-    {
-        return;
-    }
-    let (visible, cloakable) = with_unit_and_class_in(owner, unit, |world, unit, class| {
-        (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
-    })
-    .unwrap_or_default();
-    crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply_for(owner, unit);
-    if visible {
-        move_unit(owner, unit, Movement::Show);
+/// Scan until the next minimap callback. The unit can change during that
+/// callback, so only carry the next effect index across the boundary.
+fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Option<usize> {
+    use crate::units::rec;
+    loop {
+        let (record, class) = rec::unit_and_class_in(world, unit)?;
+        let effects = record.complex.mAffectingAreaEffects.items();
+        index = effects
+            .iter()
+            .enumerate()
+            .skip(index)
+            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.shared.areas.fields(effect.raw())))?
+            .0
+            + 1;
+
+        // Camouflage can outlast a cloak aura.
+        let player = super::player_units::Roster::OwnerOf(unit);
+        if super::player_civ::has_power_in(world, player, POWER_CAMOUFLAGE)
+            && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
+                let cx = &record.complex;
+                crate::tech::area_effect::camouflage_active(
+                    crate::units::script::command_kind(world, cx.mCommand) == 5000,
+                    cx.mCamouflageTimer,
+                    cx.mU32C > 0,
+                ) && crate::app::unit_sets::contains_in(
+                    world,
+                    power.mUnitSet as u32 as usize,
+                    class.map_or(0, |c| c.fields.mUnitType),
+                )
+            })
+        {
+            continue;
+        }
+        let show = crate::units::uu_reads::cloaked_from_viewer(world, record);
+        let cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
+        crate::units::player_rest::CloakChange::Cloakable(cloakable).apply_in(world.units_mut(), unit);
+        if show {
+            return Some(index);
+        }
     }
 }
 
@@ -630,24 +642,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             audio.catalog.referenced(self.world_owner(), sound as usize, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
-    fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let cloak = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-            let u = target.unit().expect("live effect owner");
-            let item = u.complex.mAffectingAreaEffects.items()[index];
-            crate::tech::area_effect::affects_cloak(&target.world.shared.areas.fields(item.raw()))
-        });
-        if cloak {
-            restore_cloak(owner, unit);
+    fn detach_affecting_effects(&mut self, unit: u64) {
+        let owner = self.world_owner();
+        let mut index = 0;
+        while let Some(next) = owner.update(|world| restore_cloaks(world, unit, index)) {
+            move_unit(owner, unit, Movement::Show);
+            index = next;
         }
-    }
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Affecting, index)
-            .live_in(self.world_owner(), unit)
-    }
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index)
-            .live_in(self.world_owner(), unit)
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32)
@@ -705,14 +706,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             y as i32,
         )
     }
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
-        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("live continent manager")
-                .region_id_in(w, crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 }, PATH_NON_SPACE)
-        })
-    }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         use super::uu_ffi::ResourceSearch;
         let owner = self.world_owner();
@@ -729,14 +722,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             unit,
             crate::units::goals::QueueEntry { index: queue as u32 as usize, goal },
         );
-    }
-    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
-        point[..3].fill(0.0);
-        if let Some((start, _)) =
-            self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit)?.path_start())
-        {
-            point[..3].copy_from_slice(&start);
-        }
     }
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
         let (keep, queue) = options;
@@ -891,11 +876,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
-    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let class = owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-        let height =
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
+    fn follow_waypoint(&mut self, unit: u64, old_tile: u64) {
+        use super::cu_records::Query;
+        let owner = self.world_owner();
+        // Contacts can move the unit or replace its route. Resolve both
+        // after contact callbacks and before height calculation re-enters.
+        let Some((class, point)) = owner.inspect(|world| {
+            let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
+            if tile == old_tile {
+                return None;
+            }
+            let (point, _) = super::waypoints::list_in(world, unit)?.path_start()?;
+            super::cu_world::follows_height(|field| Query::Class(field).get(world, unit))
+                .then(|| (super::rec::unit_class_handle_in(world, unit), point))
+        }) else {
+            return;
+        };
+        let height = super::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
         owner.update(|world| {
             UnitEdit::Height(height).apply_in(world, unit);
         });
@@ -967,12 +964,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn has_paratroopers(&mut self, unit: u64) -> bool {
         has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
     }
-    fn camouflage_timing2(&mut self, _unit: u64) -> u32 {
-        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue2)
-    }
-    fn camouflage_timing(&mut self, _unit: u64) -> u32 {
-        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue as u32)
-    }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)
             .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
@@ -1010,12 +1001,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             0,
         );
     }
-    fn continent_non_space(&mut self, unit: u64) -> u16 {
-        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("live continent manager")
-                .unit_region_id_in(w, unit, PATH_NON_SPACE)
+    fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool {
+        use super::cu_world::PlanetDestination;
+        self.world_owner().inspect(|w| {
+            let manager =
+                crate::astar::world_view::RegisteredManager::in_world(w).record().expect("live continent manager");
+            let current = manager.unit_region_id_in(w, unit, PATH_NON_SPACE);
+            match destination {
+                PlanetDestination::Tile([x, y]) => {
+                    current
+                        != manager.region_id_in(
+                            w,
+                            crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 },
+                            PATH_NON_SPACE,
+                        )
+                }
+                PlanetDestination::Planet(id) => i64::from(current) != id,
+            }
         })
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
@@ -1030,9 +1032,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
-    fn waypoint_count(&mut self, unit: u64) -> usize {
-        self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit).map_or(0, |l| l.len()))
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)

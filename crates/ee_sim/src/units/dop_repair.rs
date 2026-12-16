@@ -51,6 +51,58 @@ fn repair_build_queue(
     queue
 }
 
+/// The current task, its class and the queue refer to one player's
+/// technology tree. No media or action callback runs until repair ends.
+struct RepairResearch;
+
+impl super::dop_records::RecordUpdate for RepairResearch {
+    type Output = ();
+
+    fn apply(self, world: &mut crate::World, unit: u64) {
+        use super::tech_cases::repair_technology;
+        let Some(key) = world.units().id_of_handle(unit) else { return };
+        let Some(record) = world.units_mut().get_mut(key) else { return };
+        let current = record.complex.mCurrentResearch;
+        let class = record.unit.mUnitClass;
+        let queue = std::mem::take(&mut record.complex.mBuildQueue);
+        let building = class
+            .and_then(|id| world.class(id))
+            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+        let clear =
+            current == TECH_NONE || (current < TECH_LIMIT && !repair_technology(world, unit, current, building));
+        let queue = repair_build_queue(queue, |tech| repair_technology(world, unit, tech, true));
+        let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
+        if clear {
+            record.complex.mCurrentResearch = TECH_NONE;
+            record.complex.mProductionTime = 0;
+        }
+        record.complex.mBuildQueue = queue;
+    }
+}
+
+#[test]
+fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
+    use super::dop_records::RecordUpdate;
+    fn setup() -> (crate::World, u64) {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.complex.mCurrentResearch = 42;
+        unit.complex.mProductionTime = 44;
+        unit.complex.mBuildQueue.push(super::cu_records::production_entry(42, 0));
+        let (_, handle) = world.units_mut().insert(unit, true);
+        (world, handle)
+    }
+    let (mut first, unit) = setup();
+    let (second, other) = setup();
+    RepairResearch.apply(&mut first, unit);
+    let repaired = &first.units().get_by_handle(unit).unwrap().complex;
+    assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (TECH_NONE, 0));
+    assert!(repaired.mBuildQueue.is_empty());
+    let retained = &second.units().get_by_handle(other).unwrap().complex;
+    assert_eq!((retained.mCurrentResearch, retained.mProductionTime), (42, 44));
+    assert_eq!(retained.mBuildQueue.len(), 1);
+}
+
 pub(super) fn resize_turrets(c: &mut EeUnitsComplexUnitFields, parts: usize) {
     if c.mNumTurretAngles as i64 != parts as i64 {
         // The serialized count is retained. Only the angle storage is adapted.

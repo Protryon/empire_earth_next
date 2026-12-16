@@ -511,12 +511,11 @@ fn a_game_result_is_announced_once_for_another_player() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
     world.shared.defeat_guard.configure(true);
-    assert!(GameResult::prepare(&world, player, 2).is_none());
+    assert!(GameResult::prepare(&mut world, player, 2).is_none());
     assert_eq!(world.shared.defeat_guard.hits(), 1);
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 0);
-    let local = GameResult::prepare(&world, player, 1).unwrap();
-    assert!(local.announcement.is_none());
-    local.store(&mut world);
+    assert!(GameResult::prepare(&mut world, player, 1).is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
 
     let mut other = crate::World::new();
     let mut pl = Box::new(Player::new());
@@ -525,15 +524,15 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.saved.mGameResult = 0;
     let remote = pl.as_handle();
     other.set_player(PlayerId::new(1).unwrap(), pl);
-    let change = GameResult::prepare(&other, remote, 2).unwrap();
+    let change = GameResult::prepare(&mut other, remote, 2).unwrap();
     let pl = other.player_by_handle_mut(remote).unwrap();
     assert_eq!(pl.saved.mGameResult, 0, "chat precedes the saved result");
     pl.names.mName.assign_str("new name");
-    assert_eq!(change.announcement.as_deref(), Some(b"Ann".as_slice()));
+    assert_eq!(change.announcement, b"Ann");
     change.store(&mut other);
     assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 2);
-    assert!(GameResult::prepare(&other, remote, 2).unwrap().announcement.is_none());
-    GameResult::prepare(&other, remote, 0).unwrap().store(&mut other);
+    assert!(GameResult::prepare(&mut other, remote, 2).is_none());
+    assert!(GameResult::prepare(&mut other, remote, 0).is_none());
     assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 0);
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
 }
@@ -754,8 +753,8 @@ fn a_computer_players_result_names_its_civilization() {
     pl.saved.mGameResult = 0;
     let player = pl.as_handle();
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
-    let result = GameResult::prepare(&world, player, 1).unwrap();
-    let line = format_s(b"Player '%s' is victorious! 100%%", result.announcement.as_deref().unwrap());
+    let result = GameResult::prepare(&mut world, player, 1).unwrap();
+    let line = format_s(b"Player '%s' is victorious! 100%%", &result.announcement);
     assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");
 }
 

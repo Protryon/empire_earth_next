@@ -124,7 +124,7 @@ impl Tick {
         if let Some(response) = response {
             session.llm.complete(response);
         }
-        let mut scan = crate::ai::units_bind::MicroScan::new(scripts.owner);
+        let mut scan = crate::ai::units_bind::MicroScan::default();
         let mut pending = None;
         let (player, seat) = loop {
             let mut work = None;

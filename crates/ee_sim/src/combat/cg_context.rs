@@ -68,8 +68,7 @@ pub(super) fn damage_inputs(
     });
 }
 
-pub(super) fn goal_location(owner: &dyn GameWorld, object: u64) -> ee_base::math::types::Ge3DPoint {
-    let goal = unit(owner, object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
+pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
     crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true);
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])

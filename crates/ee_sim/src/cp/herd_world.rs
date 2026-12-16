@@ -389,7 +389,7 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 pub mod game {
 
-    use super::super::{herd::*, EditUnit, Owner, UnitKey};
+    use super::super::{herd::*, EditUnit, LiveUnit, Owner, UnitKey};
     use super::*;
     use crate::astar::continent_grid::TilePoint;
     use crate::astar::hull::EeHullPoint;
@@ -399,7 +399,6 @@ pub mod game {
     pub(crate) trait HerdAccess {
         fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
-        fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R;
         fn select<S: Selection, R>(
             &self,
             selection: S,
@@ -415,15 +414,12 @@ pub mod game {
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
             self.inspect(read)
         }
-        fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.update(edit)
-        }
         fn select<S: Selection, R>(
             &self,
             selection: S,
             read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
         ) -> Option<R> {
-            self.inspect(|world| selection.read_in(world, read))
+            selection.read_for(*self, read)
         }
         fn change<C: Change>(&self, edit: C) -> C::Output {
             self.update(|world| edit.apply_in(world))
@@ -444,9 +440,9 @@ pub mod game {
 
     /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type in `owner`.
     pub fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        owner.inspect(|w| {
-            UnitKey::Handle(unit).select_in(w).and_then(|id| w.units().get(id)).is_some_and(|u| is_placed_animal(w, u))
-        })
+        UnitKey::Handle(unit)
+            .read_for(owner, |w, id| w.units().get(id).is_some_and(|u| is_placed_animal(w, u)))
+            .unwrap_or(false)
     }
 
     pub(crate) struct Game<T> {
@@ -459,6 +455,18 @@ pub mod game {
     fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
         let b = objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
         EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
+    }
+
+    struct HerdHull {
+        herd: u64,
+        points: Vec<TilePoint>,
+    }
+    impl Change for HerdHull {
+        type Output = EeHerdRect;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            crate::astar::cm_host::area_create_in(world, self.herd, &self.points);
+            bounds_in(world, self.herd)
+        }
     }
 
     impl<T: HerdAccess> Game<T> {
@@ -476,7 +484,7 @@ pub mod game {
             key: impl Into<UnitKey>,
             read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
         ) -> Option<R> {
-            self.tick.select(key.into(), |w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
+            self.tick.select(LiveUnit(key.into()), read)
         }
 
         fn with_unit<R>(&self, handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
@@ -574,9 +582,6 @@ pub mod game {
     }
 
     impl<T: HerdAccess> HerdHost for Game<T> {
-        fn hull_bounds(&mut self) -> EeHerdRect {
-            self.tick.inspect_world(|w| bounds_in(w, self.herd))
-        }
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
             self.assets.random.generate_int(min, max)
         }
@@ -669,9 +674,9 @@ pub mod game {
                 .expect("the continent manager's record is registered");
             r.random_continent(self.tick.owner(), 5, &self.assets.random)
         }
-        fn area_create(&mut self, tiles: &[EeHerdPoint]) {
+        fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
             let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
-            self.tick.update_world(|w| crate::astar::cm_host::area_create_in(w, self.herd, &points));
+            self.tick.change(HerdHull { herd: self.herd, points })
         }
         fn num_tiles(&mut self) -> i64 {
             self.tick.inspect_world(|w| {
@@ -854,7 +859,7 @@ pub mod game {
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
             loop {
-                match self.tick.update(|world| next.apply_in(world)) {
+                match self.tick.change(next) {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
                         let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;

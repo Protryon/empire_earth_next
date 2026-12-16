@@ -89,33 +89,21 @@ pub enum EeWonLobbyPrvOp {
     AuthContextNew,
     /// `p->mAuthContext->SetServerContext(p->mAuthServers.get())`.
     AuthSetServers,
-    /// `p->mAccountLogic = new AccountLogic` (this op and the six after it: the game's host answers the new logic's
-    /// `mRust`, which [`logic`] gives the game layers; a driver's 0).
-    AccountLogicNew,
-    /// `p->mDialogLogic = new DialogLogic`.
+    /// `p->mDialogLogic = new DialogLogic` (this op and the three after it, in [`Logic`]'s order: the game's host
+    /// answers the new logic's `mRust`, which [`logic`] gives the game layers; a driver's 0).
     DialogLogicNew,
-    /// `p->mInitLogic = new InitLogic`.
-    InitLogicNew,
-    /// `p->mRoutingLogic = new RoutingLogic`.
-    RoutingLogicNew,
     /// `p->mStagingLogic = new StagingLogic`.
     StagingLogicNew,
     /// `p->mLanLogic = new LanLogic`.
     LanLogicNew,
     /// `p->mPingLogic = new PingLogic`.
     PingLogicNew,
-    /// `p->mLogicMgr.AddLogic(p->mAccountLogic.get())`.
-    AddAccountLogic,
     /// `p->mLogicMgr.AddLogic(p->mDialogLogic.get())`.
     AddDialogLogic,
     /// `p->mLogicMgr.AddLogic(p->mStagingLogic.get())`.
     AddStagingLogic,
-    /// `p->mLogicMgr.AddLogic(p->mInitLogic.get())`.
-    AddInitLogic,
     /// `p->mLogicMgr.AddLogic(p->mLanLogic.get())`.
     AddLanLogic,
-    /// `p->mLogicMgr.AddLogic(p->mRoutingLogic.get())`.
-    AddRoutingLogic,
     /// `p->mLogicMgr.AddLogic(p->mPingLogic.get())`.
     AddPingLogic,
     /// `p->mInitError = GUIString(PrvText(a))` (a config error's text: its bytes and length; R6 WON round 54).
@@ -196,7 +184,7 @@ struct Vals {
     suspended: bool,
     /// The logics' Rust objects, in [`Logic`]'s order (the game's host answers each `*LogicNew` op with its
     /// `mRust`; the drivers' 0: none, their hosts answer the logics' calls)
-    logics: [usize; 7],
+    logics: [usize; 4],
     /// `mChatCommandParser`, `mUDPManager` (the game's host answers their `*New` ops with them; the drivers' 0;
     /// the manager cleared by the destructor's `UdpClear`)
     parser: usize,
@@ -218,21 +206,13 @@ pub(crate) enum Servers {
     Patch,
 }
 
-/// `LobbyGetXServers()`: the context's `RefCount*`, borrowed (None without the game's lobby: the host's).
-pub(crate) fn servers(s: Servers) -> Option<*mut c_void> {
-    let p = vals().as_ref().map_or(0, |v| v.servers[s as usize]);
-    (p != 0).then_some(p as *mut c_void)
-}
-
-/// The lobby's logics (WONLobbyPrv's mAccountLogic .. mPingLogic, in the `*LogicNew` ops' order).
+/// The lobby's logics (WONLobbyPrv's mDialogLogic .. mPingLogic), in the `*LogicNew` ops' order: a logic's number
+/// is its op's place after `DialogLogicNew` (`logic_slots_follow_the_construct_ops` holds them together).
 // (every kind is a row of the table, in order, whether or not a game layer reads it yet)
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Logic {
-    Account,
     Dialog,
-    Init,
-    Routing,
     Staging,
     Lan,
     Ping,
@@ -243,12 +223,6 @@ pub(crate) enum Logic {
 pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
     let p = vals().as_ref().map_or(0, |v| v.logics[l as usize]);
     (p != 0).then_some(p as *mut c_void)
-}
-
-/// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
-pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize) -> Option<isize> {
-    let p = logic(Logic::Dialog)?;
-    Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a))
 }
 
 /// The lobby's DialogLogic (None without a lobby).
@@ -274,23 +248,11 @@ pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, 
     Some(crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0))
 }
 
-/// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
-pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
-    let p = logic(Logic::Routing)?;
-    let obj = crate::logicshell::made_route(p)?;
-    Some(obj.call(call, a, b))
-}
-
 /// `gLobbyData->mLanLogic->Call(call, 0, 0, c, 0)` (None: no lobby). The LAN logic's Rust object hangs on its
 /// shell (`gameprv::lan_logic`), not on the logic's `mRust` slot.
 pub(crate) fn lan_call(call: crate::lanobj::EeWonLanCall, c: isize) -> Option<isize> {
     let obj = crate::gameprv::lan_logic()?;
     Some(obj.call(call, core::ptr::null_mut(), core::ptr::null_mut(), c, 0))
-}
-
-/// `gLobbyData->mAccountLogic`'s Rust object (None: no lobby): the account flows' continuations find it again.
-pub(crate) fn account() -> Option<crate::logics::LogicRef> {
-    crate::logicshell::made_logic(logic(Logic::Account)?)
 }
 
 /// `gLobbyData->mStagingLogic`'s Rust object (None: no lobby).
@@ -325,12 +287,6 @@ pub(crate) fn my_client() -> Option<isize> {
     staging_slot(1)
 }
 
-/// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
-pub(crate) fn server_list() -> Option<isize> {
-    let p = logic(Logic::Routing)?;
-    Some(crate::logicshell::slot(p, 0) as isize)
-}
-
 /// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
 /// without a lobby).
 pub fn ee_won_lobbyprv_staging_slot(slot: i32) -> *mut c_void {
@@ -356,7 +312,7 @@ impl Vals {
             status: 0,
             run_mode: 1,
             suspended: false,
-            logics: [0; 7],
+            logics: [0; 4],
             parser: 0,
             udp: 0,
             servers: [0; 6],
@@ -424,21 +380,6 @@ pub(crate) fn ee_won_lobbyprv_set(f: EeWonLobbyPrvField, x: i64) {
         F::LobbyStatus => v.status = x as i32,
         F::RunMode => v.run_mode = x as i32,
         F::Suspended => v.suspended = x != 0,
-    }
-}
-
-/// `mHashFileList`, each file NUL-ended (empty without a lobby).
-#[cfg(test)]
-pub(crate) fn hash_files_joined() -> Vec<u8> {
-    vals().as_ref().map_or(Vec::new(), |v| v.hash_files.iter().flat_map(|f| f.iter().copied().chain([0])).collect())
-}
-
-/// Sets `mHashFileList` from NUL-ended byte slices (nothing without a lobby).
-#[cfg(test)]
-pub(crate) fn set_hash_files(b: &[u8]) {
-    if let Some(v) = vals().as_mut() {
-        v.hash_files = b.split(|&c| c == 0).map(<[u8]>::to_vec).collect();
-        v.hash_files.pop();
     }
 }
 
@@ -615,19 +556,13 @@ const CONSTRUCT: &[Op] = &[
     Op::PatchServersNew,
     Op::AuthContextNew,
     Op::AuthSetServers,
-    Op::AccountLogicNew,
     Op::DialogLogicNew,
-    Op::InitLogicNew,
-    Op::RoutingLogicNew,
     Op::StagingLogicNew,
     Op::LanLogicNew,
     Op::PingLogicNew,
-    Op::AddAccountLogic,
     Op::AddDialogLogic,
     Op::AddStagingLogic,
-    Op::AddInitLogic,
     Op::AddLanLogic,
-    Op::AddRoutingLogic,
     Op::AddPingLogic,
 ];
 
@@ -642,7 +577,7 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
                 if o == Op::ConfigNew {
                     crate::lobbyconf::ee_won_lobbyconf_set_current(r as *mut crate::lobbyconf::EeWonLobbyConf);
                 }
-                let first = Op::AccountLogicNew as u32;
+                let first = Op::DialogLogicNew as u32;
                 if o == Op::ChatParserNew || o == Op::UdpNew {
                     if let Some(v) = vals().as_mut() {
                         *(if o == Op::UdpNew { &mut v.udp } else { &mut v.parser }) = r as usize;
@@ -733,6 +668,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn logic_slots_follow_the_construct_ops() {
+        let first = Op::DialogLogicNew as u32;
+        for (logic, op) in [
+            (Logic::Dialog, Op::DialogLogicNew),
+            (Logic::Staging, Op::StagingLogicNew),
+            (Logic::Lan, Op::LanLogicNew),
+            (Logic::Ping, Op::PingLogicNew),
+        ] {
+            assert_eq!(logic as u32, op as u32 - first, "{logic:?}");
+        }
+    }
+
+    #[test]
     fn init_releases_its_locals_on_every_exit() {
         let _turn = LOBBY.lock().unwrap_or_else(|e| e.into_inner());
         let (r, log) = run(EeWonLobbyPrvCall::Init, 0, 0, &ok);
@@ -807,7 +755,7 @@ pub(crate) mod tests {
         // no config: no CD key check (lobbyconf.rs)
         assert_eq!(log, ["CommunitySet 7", "AuthSetCommunity 0"]);
         let (_, log) = run(EeWonLobbyPrvCall::Construct, 0, 0, &|_| 0);
-        assert_eq!((log.len(), log[0].as_str(), log[28].as_str()), (29, "CurGameTypeClear 0", "AddPingLogic 0"));
+        assert_eq!((log.len(), log[0].as_str(), log[22].as_str()), (23, "CurGameTypeClear 0", "AddPingLogic 0"));
     }
 
     #[test]
@@ -840,38 +788,5 @@ pub(crate) mod tests {
         assert_eq!(ee_won_lobbyprv_get(F::LobbyPort), 8888);
         ee_won_lobbyprv_drop(me);
         assert_eq!((ee_won_lobbyprv_get(F::VersionStatus), ee_won_lobbyprv_get(F::LobbyPort)), (100004, 0));
-    }
-
-    /// R6 WON round 39: InitLogic's private state ops (netlogicops.rs prv_op, the game's answer for the deleted
-    /// LobbySet* forwards) and the hash file list (InitAuth's read, GetLobbyAuthContext's once)
-    #[test]
-    fn init_logic_ops_and_the_hash_list_are_the_state() {
-        use crate::logics::EeWonLogicOp as LOp;
-        use crate::netlogicops::prv_op;
-        use EeWonLobbyPrvField as F;
-        let _turn = LOBBY.lock().unwrap_or_else(|e| e.into_inner());
-        let mut x = 0u8;
-        let me = &mut x as *mut u8 as *mut core::ffi::c_void;
-        call(me as usize, EeWonLobbyPrvCall::Construct, 0, 0, &|_, _| 0);
-        assert_eq!(prv_op(LOp::SetVersionStatus, 100002, 0, 0), Some(0));
-        assert_eq!(ee_won_lobbyprv_get(F::VersionStatus), 100002);
-        prv_op(LOp::SetBehindFirewall, 2, 0, 0);
-        assert_eq!((ee_won_lobbyprv_get(F::BehindFirewall), ee_won_lobbyprv_get(F::FirewallTestDone)), (1, 1));
-        prv_op(LOp::ResetFirewallTest, 0, 0, 0);
-        assert_eq!(ee_won_lobbyprv_get(F::FirewallTestDone), 0);
-        prv_op(LOp::SetTOUTimes, 5, 9, 0);
-        let (mut s, mut g) = (0i32, 0i32);
-        prv_op(LOp::TOUTimes, &mut s as *mut i32 as isize, &mut g as *mut i32 as isize, 0);
-        assert_eq!((s, g), (5, 9));
-        assert_eq!(prv_op(LOp::Exit, 0, 0, 0), None);
-        // InitAuth's list: cleared, read; the flag cleared
-        ee_won_lobbyprv_set(F::HashFilesSet, 1);
-        let (_, log) = run(EeWonLobbyPrvCall::InitAuth, 7, c"a.dat, b.dat".as_ptr() as isize, &|_| 0);
-        assert_eq!(log[0], "CommunitySet 7");
-        assert_eq!(ee_won_lobbyprv_get(F::HashFilesSet), 0);
-        assert_eq!(hash_files_joined(), b"a.dat\0b.dat\0");
-        set_hash_files(b"x\0");
-        assert_eq!(hash_files_joined(), b"x\0");
-        ee_won_lobbyprv_drop(me);
     }
 }

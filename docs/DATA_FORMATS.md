@@ -166,6 +166,7 @@ lost. The keys are the rows of `EESettingRows` (`src/Empire Earth/Empire Earth/E
 | `screenshots` | `jpg`, `end_game` |
 | `debug` | `game_log` (`Logs/game-*.log`), `oos_handling` |
 | `ai` | `scenario_engine`: the AI id (`Data/ai/ais.json`, e.g. `ageofai`) a scenario's or the scenario editor's computer player plays when the scenario names none; empty: Classic |
+| `lobby` | the Internet lobby (docs/progress/lobby-protocol-plan.md; read by `ee_net::lobby::settings`, not a row of `EESettingRows`): `server` (`https://` URL; empty, the default: LAN only), `allow_insecure_loopback` (`http://` only to 127.0.0.1/::1), `ca_file` (an extra CA, PEM). A refused value is reported on stderr and turns Internet play off |
 | `recent` | `game_file`, `scenario_file`, `quick_save`, `auto_save`, `post_game_stats_page` |
 | `game_options` | the last random map's options: `map: {size, type}`, `starting_resources`, `epochs: {start, end}`, `unit_limit`, `wonders_for_victory`, `variant`, `difficulty`, `speed`, `record_game`, `reveal_map`, `allow_custom_civs`, `lock_teams`, `lock_speed`, `cheat_codes`, `victory_allowed` |
 

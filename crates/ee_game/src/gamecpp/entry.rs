@@ -229,6 +229,14 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     wstr::append(version, entry_version_suffix(checksum).as_bytes());
 }
 
+/// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
+/// the LAN compares (`gBinaryChecksum`: the commit, the db, the AI scripts, the models), as eight hex digits. Read
+/// after [`ee_gamecpp_entry_initialize_network`] summed it.
+pub fn lobby_identity() -> ee_lobby_api::Identity {
+    let checksum: u32 = crate::gamecpp::globals::get!(gBinaryChecksum);
+    ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods: None }
+}
+
 /// A command line's command: the first argument token (lowered) starts with it (EEIsCommand).
 pub fn entry_is_command(argument: &[u8], command: &[u8]) -> bool {
     argument.len() >= command.len() && argument[..command.len()].eq_ignore_ascii_case(command)

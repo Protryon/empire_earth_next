@@ -501,10 +501,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool {
         self.record(Trace::PartIsLandBuilding, unit, part, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn affecting_count(&mut self, unit: u64) -> usize {
-        self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
-    }
-
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
@@ -577,14 +573,12 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
         f32::from_bits(self.record(Trace::AreaEffectRadius, unit, 0, index as i64, 0, &mut [0.0; 4]) as u32)
     }
-    fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        self.record(Trace::AffectingRemovedFrom, unit, 0, index as i64, 0, &mut [0.0; 4]);
-    }
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        self.record(Trace::AffectingChecksum, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32
-    }
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        self.record(Trace::AreaEffectChecksum, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32
+    fn detach_affecting_effects(&mut self, unit: u64) {
+        let mut index = 0;
+        while index < self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) {
+            self.record(Trace::AffectingRemovedFrom, unit, 0, index, 0, &mut [0.0; 4]);
+            index += 1;
+        }
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         self.record(Trace::UnitStatsReset, 0, other, series, 0, &mut [0.0; 4]);
@@ -610,9 +604,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
         self.record(Trace::CanGetTo, unit, 0, x, y, &mut [0.0; 4]) != 0
-    }
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
-        self.record(Trace::TileContinentNonSpace, 0, 0, x, y, &mut [0.0; 4]) as u16
     }
     fn continent_id(&mut self, x: i64, y: i64) -> u16 {
         self.record(Trace::ContinentId, 0, 0, x, y, &mut [0.0; 4]) as u16
@@ -643,9 +634,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
         let (goal, queue) = entry;
         self.record(Trace::QueueGoal, unit, goal, queue, 0, &mut [0.0; 4]);
-    }
-    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
-        self.record(Trace::NextWaypointPoint, unit, 0, 0, 0, point);
     }
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
         let (keep, queue) = options;
@@ -722,8 +710,16 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         };
         self.record(op, 0, unit, 0, 0, &mut [0.; 4]);
     }
-    fn set_height_at_point(&mut self, unit: u64, p: [f32; 3]) {
-        self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
+    fn follow_waypoint(&mut self, unit: u64, old_tile: u64) {
+        use crate::units::cu_records::Query;
+        if old_tile != self.unit_tile(unit)
+            && self.record(Trace::WaypointCount, unit, 0, 0, 0, &mut [0.; 4]) != 0
+            && crate::units::cu_world::follows_height(|field| self.read_record(unit, Query::Class(field)))
+        {
+            let mut p = [0.; 4];
+            self.record(Trace::NextWaypointPoint, unit, 0, 0, 0, &mut p);
+            self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
+        }
     }
     fn start_fanaticism(&mut self, unit: u64) -> f32 {
         self.record(Trace::StartFanaticism, unit, 0, 0, 0, &mut [0.; 4]);
@@ -755,12 +751,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn has_paratroopers(&mut self, unit: u64) -> bool {
         self.record(Trace::HasParatroopers, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn camouflage_timing2(&mut self, unit: u64) -> u32 {
-        self.record(Trace::CamouflageTiming2, unit, 0, 0, 0, &mut [0.0; 4]) as u32
-    }
-    fn camouflage_timing(&mut self, unit: u64) -> u32 {
-        self.record(Trace::CamouflageTiming, unit, 0, 0, 0, &mut [0.0; 4]) as u32
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         self.record(Trace::ResetStatistics, unit, 0, series, 0, &mut [0.0; 4]);
@@ -801,8 +791,15 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         self.record(Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.0; 4]);
     }
-    fn continent_non_space(&mut self, unit: u64) -> u16 {
-        self.record(Trace::ContinentNonSpace, unit, 0, 0, 0, &mut [0.0; 4]) as u16
+    fn other_planet(&mut self, unit: u64, destination: crate::units::cu_world::PlanetDestination) -> bool {
+        use crate::units::cu_world::PlanetDestination;
+        let current = self.record(Trace::ContinentNonSpace, unit, 0, 0, 0, &mut [0.; 4]) as u16;
+        match destination {
+            PlanetDestination::Tile([x, y]) => {
+                current != self.record(Trace::TileContinentNonSpace, 0, 0, x, y, &mut [0.; 4]) as u16
+            }
+            PlanetDestination::Planet(id) => i64::from(current) != id,
+        }
     }
     fn continent_at(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::ContinentAt, unit, other, 0, 0, &mut [0.0; 4]) as u64
@@ -821,9 +818,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         self.record(Trace::QueuePopFrontGoal, unit, 0, index as i64, 0, &mut [0.0; 4]);
-    }
-    fn waypoint_count(&mut self, unit: u64) -> usize {
-        self.record(Trace::WaypointCount, unit, 0, 0, 0, &mut [0.0; 4]) as usize
     }
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::AttackGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64

@@ -403,7 +403,8 @@ pub fn ee_gamecpp_startup_part1(
             return false;
         }
         ee_gamecpp_startup_thread_fp();
-        super::entry::ee_gamecpp_entry_initialize_network(net_handle);
+        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone());
+        crate::iced_ui::start_lobby_service(&net_handle);
         ee_gamecpp_startup_thread_fp();
         ee_gamecpp_startup_database(cell, &session.shared);
         ee_gamecpp_startup_thread_fp();

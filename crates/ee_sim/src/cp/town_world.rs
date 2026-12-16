@@ -84,8 +84,7 @@ pub(super) fn unit_in(w: &crate::World, handle: u64) -> Option<super::town::EeTo
 }
 
 /// The footprint search may record hull queries, so skip it for rejected units.
-pub(super) fn is_town_unit(w: &crate::World, handle: u64) -> bool {
-    let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { return false };
+fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     let Some(c) = u.class_in(w) else { return false };
     let facts = TownUnit {
         has_tile: u.tile_in(w).is_some(),
@@ -137,7 +136,8 @@ pub(crate) mod game {
         }
     }
     pub(crate) fn is_town_unit_in(owner: &dyn GameWorld, unit: u64) -> bool {
-        owner.inspect(|world| super::is_town_unit(world, unit))
+        use crate::cp::{LiveUnit, Selection};
+        LiveUnit(unit.into()).read_for(owner, super::is_town_unit).unwrap_or(false)
     }
 
     /// `FindPatrolGroup` (0xac116): an own path point's group on a hull vertex, referenced.
@@ -165,9 +165,9 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mUnitClass = Some(class);
         let (id, handle) = world.units_mut().insert(unit, false);
-        assert!(!is_town_unit(&world, handle));
+        assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
         world.units_mut().remove(id);
-        assert!(!is_town_unit(&world, handle));
+        assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
         assert!(unit_in(&world, handle).is_none());
     }
 

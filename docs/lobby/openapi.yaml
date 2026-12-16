@@ -87,7 +87,7 @@ paths:
     patch:
       tags: [accounts]
       operationId: updateMe
-      summary: Change the password or the email.
+      summary: Change the password or the email (a new email is unverified; a verification mail goes out).
       requestBody:
         required: true
         content:
@@ -100,7 +100,81 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Account" }
         "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [accounts]
+      operationId: deleteMe
+      summary: Delete the account (the current password is required); every session ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteAccount" }
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/accounts/me/verification-mail:
+    post:
+      tags: [accounts]
+      operationId: sendVerificationMail
+      summary: Mail a new verification token to the account's email.
+      responses:
+        "202": { description: "Sent (at most one mail per address a minute; none when already verified)." }
+        "401": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/email-verifications:
+    post:
+      tags: [accounts]
+      operationId: verifyEmail
+      summary: Confirm an email with the token from the verification mail (one use, 24 hours).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerifyEmail" }
+      responses:
+        "204": { description: Verified. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/password-resets:
+    post:
+      tags: [accounts]
+      operationId: requestPasswordReset
+      summary: Mail a password reset token to the account with this email, if there is one.
+      description: Always 202, whether an account has the address or not. At most one mail per address a minute.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestPasswordReset" }
+      responses:
+        "202": { description: Accepted. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/password-resets/confirmations:
+    post:
+      tags: [accounts]
+      operationId: resetPassword
+      summary: Set a new password with the token from the reset mail (one use, 24 hours); every session ends.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPassword" }
+      responses:
+        "204": { description: Reset. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
 
   /v1/session:
     post:
@@ -632,6 +706,7 @@ components:
       enum:
         - bad_credentials
         - name_taken
+        - email_taken
         - weak_password
         - terms_not_accepted
         - client_too_old
@@ -648,6 +723,8 @@ components:
         - too_large
         - rate_limited
         - invalid
+        - bad_token
+        - mail_unavailable
 
     ServerInfo:
       type: object
@@ -667,6 +744,11 @@ components:
           format: int32
           minimum: 0
           description: The terms' version; `CreateAccount.acceptTermsVersion` must name it.
+        passwordResetByEmail:
+          type: boolean
+          description: |-
+            Whether the server sends mail: email verification and password reset by email. Without mail, an admin
+            resets passwords.
 
     NewsItem:
       type: object
@@ -680,11 +762,15 @@ components:
     CreateAccount:
       type: object
       description: A new account (the terms of use must be accepted).
-      required: [name, password, acceptTermsVersion]
+      required: [name, password, email, acceptTermsVersion]
       properties:
         name: { type: string, minLength: 3, maxLength: 16, pattern: "^[A-Za-z0-9_ .-]+$" }
         password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
-        email: { type: string, format: email, maxLength: 254, description: Optional; only for password reset. }
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Required and unique (without regard to case); verified by mail when the server sends mail.
         acceptTermsVersion:
           type: integer
           format: int32
@@ -693,21 +779,55 @@ components:
 
     UpdateAccount:
       type: object
-      description: A change of the password (the current one is required) or of the email (null removes it).
+      description: |-
+        A change of the password or of the email; either needs the current password. The email can change, not be
+        removed; a new one is unverified until confirmed.
       properties:
         currentPassword: { type: string, writeOnly: true }
         newPassword: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
-        email: { type: [string, "null"], format: email, maxLength: 254 }
+        email: { type: string, format: email, maxLength: 254 }
 
     Account:
       type: object
       description: The signed-in account.
-      required: [id, name, created]
+      required: [id, name, email, emailVerified, created]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
-        email: { type: [string, "null"] }
+        email: { type: string }
+        emailVerified:
+          type: boolean
+          description: Whether the owner confirmed the email (always false on a server that sends no mail, unless an admin set it).
         created: { type: string, format: date-time }
+
+    DeleteAccount:
+      type: object
+      description: "`DELETE /v1/accounts/me`: the account's current password, to delete it."
+      required: [password]
+      properties:
+        password: { type: string, writeOnly: true }
+
+    VerifyEmail:
+      type: object
+      description: "`POST /v1/email-verifications`: the token from a verification mail."
+      required: [token]
+      properties:
+        token: { type: string, writeOnly: true }
+
+    RequestPasswordReset:
+      type: object
+      description: "`POST /v1/password-resets`: mail a reset token to the account with this email, if there is one."
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+
+    ResetPassword:
+      type: object
+      description: "`POST /v1/password-resets/confirmations`: the token from a reset mail and the new password."
+      required: [token, newPassword]
+      properties:
+        token: { type: string, writeOnly: true }
+        newPassword: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
 
     SignIn:
       description: Sign in with a password, or refresh with a refresh token.

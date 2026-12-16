@@ -37,7 +37,6 @@ const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
 const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -79,7 +78,7 @@ pub trait BuildingActions: UcbRust + TickHost {
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn regenerate_power(&mut self, class: u64, unit: u64);
-    fn work(&mut self, unit: u64, goal: u64);
+    fn update_healing(&mut self, class: u64, unit: u64);
 }
 
 pub trait UcbRust {
@@ -109,8 +108,6 @@ pub trait UcbRust {
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
-    fn is_medic(&mut self, class: u64) -> bool;
-    fn heal_search(&mut self, unit: u64);
     fn regenerates(&mut self, unit: u64) -> bool;
     fn converting(&mut self, unit: u64) -> bool;
     fn end_conversion(&mut self, class: u64, unit: u64);
@@ -429,13 +426,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     h.advance_camouflage(class, unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
-    if h.is_medic(class) {
-        h.heal_search(unit);
-        let goal = h.current_goal(unit);
-        if goal != 0 && h.goal_type(goal) == GOAL_HEAL_UNIT {
-            h.work(unit, goal);
-        }
-    }
+    h.update_healing(class, unit);
     if h.regenerates(unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
@@ -705,13 +696,20 @@ pub(crate) mod game {
         fn regenerate_power(&mut self, class: u64, unit: u64) {
             crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
         }
-        fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke_in(
-                self.records.owner,
-                goal,
-                crate::units::rust_goal::GoalAction::Work,
-                (unit, 0),
-            );
+        fn update_healing(&mut self, class: u64, unit: u64) {
+            let call = self.records.owner.update(|world| {
+                let medic = crate::world::ClassView::from_world_handle(world, class)?.unit_class().fields.mIsMedic;
+                if !medic {
+                    return None;
+                }
+                ucp_people::game::heal_search(world, unit);
+                let goal = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
+                goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit)
+                    .then(|| goal.prepare(crate::units::rust_goal::GoalAction::Work))
+            });
+            if let Some(call) = call {
+                call.invoke_in(self.records.owner, (unit, 0));
+            }
         }
     }
 
@@ -868,22 +866,7 @@ pub(crate) mod game {
             rec::with_unit_in(self.records.owner, unit, |u| u.complex.mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
-            let model = self
-                .records
-                .owner
-                .inspect(|world| crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit)));
-            if model.assets.graphics.turret_count(model.handle) != 0 {
-                let class = self.records.owner.inspect(|w| rec::unit_class_handle_in(w, unit));
-                crate::units::uc_anim::turn_turrets(self, class, unit)
-            }
-        }
-        fn is_medic(&mut self, class: u64) -> bool {
-            self.records.owner.inspect(|w| {
-                crate::world::ClassView::from_world_handle(w, class).is_some_and(|k| k.unit_class().fields.mIsMedic)
-            })
-        }
-        fn heal_search(&mut self, unit: u64) {
-            self.records.owner.update(|world| ucp_people::game::heal_search(world, unit));
+            self.update_turrets(unit);
         }
 
         fn regenerates(&mut self, unit: u64) -> bool {

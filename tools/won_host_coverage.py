@@ -20,11 +20,6 @@ CRATES = TOOLS.parent / "crates"
 # it. Restrict the search to those bodies so replay fixtures and unrelated ops
 # with identical names cannot satisfy the check.
 CHECKS = {
-    "EeWonRouteLogicOp": ("routelogic", """
-        modelobj.route_op modelobj.route_list_op modelobj.route_record_op_in routelogic.conn_request
-        persistobj.route_op netops.route_op netlogicops.route_op lobbytext.route_op logicshell.route_op
-        gamelogic.game_routing_host
-    """),
     "EeWonLobbyOp": ("lobbyhost", """
         hostops.lobby_ref modelobj.lobby_op lanown.op persistobj.lobby_op
         netops.lobby_op lobbyops.lobby_op logicshell.lobby_op lobbyops.game_lobby_op
@@ -64,9 +59,6 @@ CHECKS = {
     "EeWonModelBufOp": ("modelbuf", """
         modelbuf.game_op lobbytext.buf_op
     """),
-    "EeWonDirReadOp": ("dirread", """
-        dirread.game_op
-    """),
     "EeWonLogicMgrOp": ("logicmgr", """
         hostops.logicmgr_ref logicmgr.op
     """),
@@ -76,14 +68,6 @@ CHECKS = {
 # either performs the work directly or has no listener for a retired control.
 # List them individually so a newly added operation still needs a host.
 DIRECT_OR_REPLAY = {
-    "EeWonRouteLogicOp": """
-        RunWithStatus BroadcastLobby YesNo DialogDo DialogReset DialogText
-        EvClientChanged EvGroupChanged EvFriendChanged EvAnnounceFriend EvAnnounceClient
-        EvGameChanged EvLeftRoom EvSyncGameList
-        EvJoinedRoom EvServerChanged EvModeratedGroup EvModeratedServer
-        UserIdLookup DirOpRun
-        BufNew GameWriteSummary ConnCreateGameObject
-    """,  # Model dialogs, async lookups, list notifications and ConnAdvertise via summary_bytes.
     "EeWonLobbyOp": """
         StClientModerated ClientChanged ClientTeamChanged BroadcastLobbyEvent YesNo
         LanClientChanged LanRecvChat LanPasswordDialogRun

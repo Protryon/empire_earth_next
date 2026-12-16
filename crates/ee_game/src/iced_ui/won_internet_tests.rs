@@ -251,6 +251,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
+        account_rules: AccountRules::Won,
         staging_tab: None,
         texts: english(),
         login_names: Default::default(),

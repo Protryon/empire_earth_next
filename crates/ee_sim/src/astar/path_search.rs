@@ -662,32 +662,36 @@ fn insert_search(owner: &dyn GameWorld, s: PathSearch) -> u64 {
     owner.update(|world| world.tile_searches.insert(s))
 }
 
+#[cfg(test)]
 pub(crate) fn bounded_handle(owner: &dyn GameWorld) -> u64 {
     owner.inspect(|world| world.tile_searches.bounded)
 }
 
-fn take_search(owner: &dyn GameWorld, h: u64) -> Option<PathSearch> {
-    if h == 0 {
-        return None;
-    }
-    owner.update(|world| world.tile_searches.machines.remove(&h))
+/// Resolve the bounded slot and detach its machine atomically. Its handle
+/// remains published while the detached search may re-enter the manager.
+fn take_search(owner: &dyn GameWorld, handle: Option<u64>) -> Option<(u64, PathSearch)> {
+    owner.update(|world| {
+        let searches = &mut world.tile_searches;
+        let h = handle.unwrap_or(searches.bounded);
+        searches.machines.remove(&h).map(|s| (h, s))
+    })
 }
 
 /// Searches can invoke host and modifier callbacks. Detach the machine before
 /// running one so neither a world borrow nor a goal lock spans a callback.
 fn try_with_search<T: SearchSession, R>(
     host: &mut T,
-    h: u64,
+    handle: Option<u64>,
     f: impl FnOnce(&mut PathSearch, &mut T) -> R,
 ) -> Option<R> {
-    let mut s = take_search(host.session(), h)?;
+    let (h, mut s) = take_search(host.session(), handle)?;
     let r = f(&mut s, host);
     host.session().update(|world| world.tile_searches.machines.insert(h, s));
     Some(r)
 }
 
 fn with_search<T: SearchSession, R>(host: &mut T, h: u64, f: impl FnOnce(&mut PathSearch, &mut T) -> R) -> R {
-    try_with_search(host, h, f).expect("live path search handle")
+    try_with_search(host, Some(h), f).expect("live path search handle")
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -718,7 +722,7 @@ impl<T: TileWorld> TileMachines for T {
         insert_search(self.session(), PathSearch::new(false, 1, map))
     }
     fn delete_tile(&mut self, h: u64) {
-        if let Some(s) = take_search(self.session(), h) {
+        if let Some((_, s)) = take_search(self.session(), Some(h)) {
             s.destroy(self);
         }
     }
@@ -744,10 +748,10 @@ impl<T: TileWorld> TileMachines for T {
         with_search(self, h, |s, _| s.goal_mut().rev_limit = limit);
     }
     fn reset_tile(&mut self, h: u64) {
-        try_with_search(self, h, |s, host| s.reset(host));
+        try_with_search(self, Some(h), |s, host| s.reset(host));
     }
     fn release_tile(&mut self, h: u64, keep: bool) {
-        try_with_search(self, h, |s, host| {
+        try_with_search(self, Some(h), |s, host| {
             s.reset(host);
             s.m.found = false;
             if keep {
@@ -841,8 +845,7 @@ pub trait Bounded {
     fn tile_kind(&mut self, machine: u64) -> i64;
 }
 fn with_bounded<T: TileWorld, R>(host: &mut T, f: impl FnOnce(&mut PathSearch, &mut T) -> R) -> R {
-    let h = bounded_handle(host.session());
-    with_search(host, h, f)
+    try_with_search(host, None, f).expect("live bounded search handle")
 }
 impl<T: TileWorld> Bounded for T {
     fn prepare_bounded(&mut self, map: u64) -> u64 {
@@ -1063,16 +1066,17 @@ mod tests {
         assert_eq!(fake.prepare_bounded(17), first);
         let second = fake.prepare_bounded(18);
         assert_ne!(second, first);
-        assert!(take_search(fake.session(), first).is_none());
+        assert!(take_search(fake.session(), Some(first)).is_none());
         with_search(&mut fake, second, |s, fake| {
             assert_eq!(s.map, 18);
             assert!(s.m.check_corners);
             assert_eq!(bounded_handle(fake.session()), second);
-            assert!(take_search(fake.session(), second).is_none());
+            assert!(take_search(fake.session(), None).is_none());
+            assert!(take_search(fake.session(), Some(second)).is_none());
         });
         fake.free_bounded();
         assert_eq!(bounded_handle(fake.session()), 0);
-        assert!(take_search(fake.session(), second).is_none());
+        assert!(take_search(fake.session(), Some(second)).is_none());
     }
 
     #[test]

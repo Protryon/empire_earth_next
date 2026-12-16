@@ -159,9 +159,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         self.target
     }
-    fn active_goal_target(&mut self, _object: u64) -> u64 {
-        panic!("unexpected active goal")
-    }
     fn mark_firing_high(&mut self, object: u64) {
         self.acts.push(Effect::FiringHigh(object));
     }
@@ -547,9 +544,6 @@ impl QueryHost for Plain {
         0x77
     }
     fn attack_target(&mut self) -> u64 {
-        0x77
-    }
-    fn active_goal_target(&mut self, _object: u64) -> u64 {
         0x77
     }
     fn mark_firing_high(&mut self, _object: u64) {}

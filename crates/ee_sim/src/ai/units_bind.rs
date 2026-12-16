@@ -597,19 +597,17 @@ fn take(s: StateRef, c: &UnitView<'_>) {
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference
 /// across calls, since a script can affect subsequent seats.
+#[derive(Default)]
 pub(super) struct MicroScan {
     slots: Option<std::ops::Range<u8>>,
     size: (i32, i32),
 }
 
 impl MicroScan {
-    pub(super) fn new(owner: &dyn crate::world::game_hooks::GameWorld) -> Self {
-        // The continent grid dimensions do not change within a physics tick.
-        Self { slots: None, size: host_ops::map_size(owner, true) }
-    }
-
     pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<MicroDeadline> {
         let slots = self.slots.get_or_insert_with(|| {
+            // Sample both dimensions and the roster on the first seat.
+            self.size = host_ops::map_size(world, true);
             let count = WorldView::from_world(world).map_or(0, |view| view.num_players());
             1..count.min(64) as u8
         });
@@ -649,27 +647,36 @@ pub struct PlayerEvent {
     pub y: i32,
 }
 
-/// Unit damage notification payload.
+/// Transfer held IDs before the player updates its resource centres.
+pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
+    Notification::To(me, Event::Swaps(swaps))
+}
+
+/// The damaged unit may have disappeared during the player's damage callback.
+/// Always record the hit, but only react to the original unit's generation.
 pub(crate) struct DamageNotice {
+    pub me: CpHandle,
     pub attacker_player: i32,
     pub amount: i32,
     pub unit: u64,
+    pub uid: Option<crate::ids::UnitId>,
 }
 
-/// Transfer held IDs before the player updates its resource centres.
-pub(crate) fn on_swaps_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, swaps: &[(u64, u64)]) {
-    owner.update(|world| Notification::To(me, Event::Swaps(swaps)).apply_in(world));
-}
+impl PlayerMutation for DamageNotice {
+    type Output = (bool, u64);
 
-/// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
-pub(crate) fn on_damage_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, hit: DamageNotice) {
-    owner.update(|world| {
-        Notification::To(
-            me,
-            Event::Unit(hit.unit, Notice::Damage { attacker_player: hit.attacker_player, amount: hit.amount, lost: 0 }),
-        )
-        .apply_in(world);
-    });
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let hit = Notice::Damage { attacker_player: self.attacker_player, amount: self.amount, lost: 0 };
+        Notification::To(self.me, Event::Unit(self.unit, hit)).apply_in(world);
+        let Some(u) = self.uid.and_then(|id| UnitView::from_world_id(world, id)) else { return (false, 0) };
+        let building = u.class_in(world).is_some_and(|c| c.land_building());
+        let complex = u.complex_unit_handle_in(world);
+        if building {
+            let player = world.player_by_handle_mut(self.me.0).expect("registered player");
+            player.computer_mut().expect("computer player").fields.mBuildingDamaged = true;
+        }
+        (building, complex)
+    }
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
@@ -707,8 +714,8 @@ pub(crate) fn on_flare_in(owner: &dyn crate::world::game_hooks::GameWorld, me: C
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn on_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
-    owner.update(|world| Notification::To(me, Event::Unit(unit, Notice::Taken)).apply_in(world));
+pub(crate) fn taken_notice(me: CpHandle, unit: u64) -> impl PlayerMutation<Output = ()> {
+    Notification::To(me, Event::Unit(unit, Notice::Taken))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -921,9 +928,9 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.map()`
 fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    StateRef::charged(l, input.player, COST_CALL);
+    let s = StateRef::charged(l, input.player, COST_CALL);
     l.new_table();
-    let (w, h) = host_ops::map_size(input.owner, input.map().is_some());
+    let (w, h) = s.read(|world, _| host_ops::map_size(world, input.map().is_some()));
     set_int(l, c"width", w);
     set_int(l, c"height", h);
     1
@@ -1015,42 +1022,68 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
+struct ResourceList<'a, 't> {
+    state: UnitsStateId,
+    game: &'a Game<'t>,
+    filter: EeAiUnitsFilter<'a>,
+    room: bool,
+}
+
+impl Change for ResourceList<'_, '_> {
+    type Output = (i64, usize);
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self { state, game: g, filter: f, room } = self;
+        let mut sorted =
+            std::mem::take(&mut world.ai_units_states_mut().get_mut(state).expect("live UnitsState").sorted);
+        sorted.clear();
+        let mut tested = 0;
+        if let Some(gaia) = g.world.player(0) {
+            let counts = room.then(|| super::next_game::Assignments::collect(world, g.me));
+            let mut scan = crate::ai::next_scan::Scan::new(g.t, &gaia);
+            while let Some(u) = (&mut scan).select_in(world).and_then(|mut walk| walk.next()) {
+                tested += 1;
+                if !g.is_resource(&u, u.player_in(world))
+                    || u.tile_xy().0 == NO_TILE
+                    || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
+                    || (f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind)
+                {
+                    continue;
+                }
+                let Some(key) = passes(&u, &f, u.class_in(world), || true) else { continue };
+                if counts.as_ref().is_some_and(|a| !a.has_room(world, g.me_ptr, g.mining_limit(), u.handle())) {
+                    continue;
+                }
+                sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            }
+        }
+        let st = world.ai_units_states_mut().get_mut(state).expect("live UnitsState");
+        st.sorted = sorted;
+        st.used = true;
+        (tested, st.sorted.len())
+    }
+}
+
+struct ResourceRecord<'a, 't>(&'a Game<'t>, u64);
+
+impl Change for ResourceRecord<'_, '_> {
+    type Output = (i32, bool);
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self(g, resource) = self;
+        let counts = super::next_game::Assignments::collect(world, g.me);
+        (counts.count(resource), counts.has_room(world, g.me_ptr, g.mining_limit(), resource))
+    }
+}
+
 /// `ai.resources(filter)`
 fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
-    let f = read_filter(l, s, 1);
+    let filter = read_filter(l, s, 1);
+    let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
-    sorted.clear();
-    let mut tested: i64 = 0;
-    if let Some(gaia) = g.world.player(0) {
-        let mut scan = crate::ai::next_scan::Scan::new(g.t, &gaia);
-        while let Some((u, key)) = scan.next_matching(s.owner, |world, u| {
-            tested += 1;
-            if !g.is_resource(&u, u.player_in(world))
-                || u.tile_xy().0 == NO_TILE
-                || !g.tile_explored(&u.tile_in(world)?)
-            {
-                return None;
-            }
-            if f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind {
-                return None;
-            }
-            let key = passes(&u, &f, u.class_in(world), || true)?;
-            Some((u, key))
-        }) {
-            if room && !crate::ai::next_game::has_room(&g, &u) {
-                continue;
-            }
-            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
-        }
-    }
-    let len = sorted.len();
-    s.with_mut(|st| {
-        st.sorted = sorted;
-        st.used = true;
-    });
-    push_sorted(l, s, scan_cost(tested, len), f.limit);
+    let (tested, len) = s.change(ResourceList { state: s.key, game: &g, filter, room });
+    push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
 
@@ -1080,8 +1113,9 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        set_int(l, c"workers", crate::ai::next_game::assigned(g, u.handle()));
-        set_bool(l, c"has_room", crate::ai::next_game::has_room(g, u));
+        let (workers, room) = s.change(ResourceRecord(g, u.handle()));
+        set_int(l, c"workers", workers);
+        set_bool(l, c"has_room", room);
         return;
     }
     set_int(l, c"hp", u.hit_points() as i32);
@@ -1551,11 +1585,13 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
     if !ok(x1, y1) || !ok(x2, y2) {
         return None;
     }
-    if s.with(|st| st.danger_w <= 0) {
-        let size = host_ops::map_size(g.world_owner(), g.world.map().is_some());
-        let now = g.world.game_time() as i32;
-        s.scan(|world, st| danger_build(world, &g.world, &g.me, st, size, now));
-    }
+    let now = g.world.game_time() as i32;
+    s.scan(|world, st| {
+        if st.danger_w <= 0 {
+            let size = host_ops::map_size(world, true);
+            danger_build(world, &g.world, &g.me, st, size, now);
+        }
+    });
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }
 
@@ -2211,10 +2247,11 @@ fn lua_research(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::Any, "stance");
-    if !is_int(l, 2)
-        || l.to_integer(2) < 0
-        || !host_ops::behavior_valid(g.world_owner(), l.to_integer(2) as u32 as usize)
-    {
+    if !is_int(l, 2) || l.to_integer(2) < 0 {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let index = l.to_integer(2) as u32 as usize;
+    if !s.read(|w, _| index < w.data.behavior_count() && w.data.behavior_handle(index) != 0) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let n = int_at(l, 2);

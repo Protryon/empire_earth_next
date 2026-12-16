@@ -113,6 +113,9 @@ mod live {
     }
 
     impl go::GroupRecords for crate::World {
+        fn player_id(&self, player: u64) -> u32 {
+            self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
+        }
         fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
             crate::units::ffi::Selection::Fill { player: Some(player), slot }.read(self, ids)
         }
@@ -354,9 +357,6 @@ mod live {
                 ui.saved_group(i64::from(index));
             }
         }
-        fn player_id(&mut self, player: u64) -> u32 {
-            self.inspect(|world, _| world.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
-        }
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
             with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
         }
@@ -380,12 +380,10 @@ mod live {
         fn delete_goal(&mut self, goal: u64) {
             crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
         }
-        fn goal_moves_together(&mut self, goal: u64) -> bool {
-            self.inspect(|world, _| {
-                world.goals().get_raw(goal).is_some_and(|g| {
-                    g.kind == GOAL_LOCATION
-                        && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
-                })
+        fn goal_moves_together(world: &crate::World, goal: u64) -> bool {
+            world.goals().get_raw(goal).is_some_and(|g| {
+                g.kind == GOAL_LOCATION
+                    && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
         }
         fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {

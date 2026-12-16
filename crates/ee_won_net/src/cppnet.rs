@@ -60,16 +60,6 @@ pub fn new_op() -> *mut c_void {
     cppcore::ref_add(o);
     o
 }
-/// A `RoutingOp`'s numeric member, its first recipient (-1 for none) and whether its data type is `inType`.
-pub fn route_num(o: *mut c_void, field: i32) -> i64 {
-    cppcore::route_op_of(o).map_or(0, |r| r.num(field))
-}
-pub fn route_first_recipient(o: *mut c_void) -> isize {
-    cppcore::route_op_of(o).and_then(|r| r.ids.first().copied()).map_or(-1, |id| id as isize)
-}
-pub fn route_data_type_is(o: *mut c_void, ty: &[u8]) -> bool {
-    cppcore::route_op_of(o).is_some_and(|r| r.data_type == ty)
-}
 /// `op->RunAsTimer(timeout)`.
 pub fn op_run_as_timer(o: *mut c_void, timeout: u32) {
     if let Some(op) = cppcore::op(o) {
@@ -165,55 +155,11 @@ pub fn socket_listen(socket: *mut c_void, backlog: i32) -> i32 {
 pub fn socket_connected(socket: *mut c_void) -> bool {
     cppcore::socket(socket).is_some_and(|s| s.is_connected())
 }
-/// `((RoutingOp*)o)->SetNum(field, value)`.
-pub fn route_set_num(o: *mut c_void, field: i32, value: i64) {
-    let r = cppcore::object_of(o, EeWonCoreObject::RouteOp) as *mut crate::routeop::EeWonRouteOp;
-    if !r.is_null() {
-        // SAFETY: the op's live Rust op
-        unsafe { crate::routeop::ee_won_routeop_set_num(r, field, value) };
-    }
-}
-/// `((RoutingOp*)o)->mConnection.get()`: the connection the op was made on (its Rust op keeps it).
-pub fn route_connection(o: *mut c_void) -> *mut c_void {
-    let r = cppcore::object_of(o, EeWonCoreObject::RouteOp) as *const crate::routeop::EeWonRouteOp;
-    // SAFETY: the op's live Rust op
-    unsafe { r.as_ref() }.map_or(null_mut(), |r| r.1 as *mut c_void)
-}
-/// `((ServerConnection*)conn)->SetAuth(context, type)`.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the pointers reach only the C++ table, as the host's case passed them
-pub fn servconn_set_auth(conn: *mut c_void, context: *mut c_void, auth_type: i32) {
-    let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
-    if !c.is_null() {
-        // SAFETY: the connection's live Rust object
-        unsafe { (*c).set_auth(context, auth_type) };
-    }
-}
-/// `((ServerConnection*)conn)->ConnectAsync(*address, timeout)` (`address` the C++ `IPAddr*`).
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the address reaches only the peer authentication op's maker
-pub fn servconn_connect_async(conn: *mut c_void, address: *const c_void, timeout: i32) {
-    let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
-    if !c.is_null() {
-        // SAFETY: the connection's live Rust object
-        unsafe { (*c).connect_async(address, timeout) };
-    }
-}
-/// A `SmartRoutingConnection*`'s model and its lock (`mModel`, `GetDataLock()`; none for another object).
-pub fn smart_route(conn: *mut c_void) -> Option<(*mut crate::smartroute::EeWonSmartRoute, *mut c_void)> {
-    let m = cppcore::object_of(conn, EeWonCoreObject::Smart) as *mut crate::smartroute::EeWonSmartRoute;
-    let s = cppcore::socket(conn)?;
-    (!m.is_null()).then(|| (m, s.mutex().cast()))
-}
 /// `((UDPManagerSendRecvOp*)o)->GetDestAddr()` (none for another op).
 pub fn udp_request_address(o: *mut c_void) -> Option<EeWonIpAddr> {
     let r = cppcore::object_of(o, EeWonCoreObject::UdpSendRecv) as *const crate::udpops::EeWonUdpSendRecvOp;
     // SAFETY: the op's live Rust object
     unsafe { r.as_ref() }.map(|r| r.address())
-}
-/// `new RoutingOp(conn, type)` (no reference yet; null without the table).
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the pointers reach only the C++ table, as the host's case passed them
-pub fn new_route_op(conn: *mut c_void, ty: i32) -> *mut c_void {
-    // SAFETY: the table's contract
-    cppcore::core().and_then(|c| c.new_route_op).map_or(null_mut(), |h| unsafe { h(conn, ty) })
 }
 /// `((ServerContext*)context)->NotifyFailed(((RustServerOp*)op)->GetCurAddr())`: the request's current server to
 /// the end of the list.
@@ -278,45 +224,6 @@ pub fn new_dns_test(host: &[u8]) -> *mut c_void {
     // SAFETY: the bytes
     held_host_op(unsafe { crate::dnstest::ee_won_dnstest_new(host.as_ptr(), host.len()) })
 }
-/// `RustServerOp::NewHttpDocument(product, type)` (httpdoc.rs: the library's default file directory), held.
-pub fn new_http_document(doc_type: i32, product: &[u8]) -> *mut c_void {
-    // SAFETY: the bytes; no directory
-    held_host_op(unsafe {
-        crate::httpdoc::ee_won_httpdoc_new(doc_type, product.as_ptr(), product.len(), null_mut(), 0)
-    })
-}
-/// `RustServerOp::NewHttpGet(url)` (httpget.rs: the web proxy file read), held.
-pub fn new_http_get_url(url: &[u8]) -> *mut c_void {
-    // SAFETY: the bytes
-    held_host_op(unsafe { crate::httpget::ee_won_httpget_open_url(url.as_ptr(), url.len()) })
-}
-/// `RustServerOp::NewFirewall(context)` (fwhost.rs), held.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the context reaches only the op's members, as the case passed it
-pub fn new_firewall(context: *mut c_void) -> *mut c_void {
-    let op = crate::fwhost::ee_won_hostop_firewall();
-    let cpp = held_host_op(op);
-    if !cpp.is_null() {
-        // SAFETY: the new C++ op owns `op`; the caller's live context
-        unsafe { crate::hostbase::host_init(op, crate::hostbase::EeWonHostInit::Firewall, context, null_mut(), 0) };
-    }
-    cpp
-}
-/// `RustServerOp::NewRequest(op, (ServerContext*)context)` (reqhost.rs; it takes `op`), held.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the request op is taken and the context held, as the case passed them
-pub fn new_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void) -> *mut c_void {
-    // SAFETY: the caller's new request op (taken) and live context
-    let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), -1, null_mut()) };
-    cppcore::ref_add(cpp);
-    cpp
-}
-/// `new RustServerOp(request, context, auth)`: an authenticated request (`AUTH_TYPE_SESSION`) on the context, held.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
-pub fn new_auth_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void, auth: *mut c_void) -> *mut c_void {
-    // SAFETY: the caller's new request op (taken), live context and auth context
-    let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), 1, auth) };
-    cppcore::ref_add(cpp);
-    cpp
-}
 /// `GetCertOp(auth)` (certhost.rs): a server op with the auth context's server context and the context, held.
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
 pub fn new_get_cert(auth: *mut c_void) -> *mut c_void {
@@ -363,23 +270,6 @@ pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
     // SAFETY: the op's live Rust op; the new address is taken back
     unsafe { *Box::from_raw(crate::hostop::ee_won_hostop_addr(h, which)) }
 }
-/// `HttpSessionAddOp(session, op)`: an HTTP get op on its session.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the op reaches only the session's list, as the case passed it
-pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
-    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession).cast::<crate::httpget::HttpSession>();
-    // SAFETY: the session's live Rust object; the caller's op
-    if let Some(s) = unsafe { s.as_ref() } {
-        s.add_op(op);
-    }
-}
-/// `HttpSessionKillAll(session)`: every tracked HTTP request killed.
-pub fn http_session_kill_all(session: *mut c_void) {
-    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession).cast::<crate::httpget::HttpSession>();
-    // SAFETY: the session's live Rust object
-    if let Some(s) = unsafe { s.as_ref() } {
-        s.kill_all();
-    }
-}
 /// `((ServerContext*)context)->Clear()`: the list emptied, its one-time shuffle re-enabled.
 pub fn context_clear(context: *mut c_void) {
     let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
@@ -405,30 +295,9 @@ pub fn context_add_host_port(context: *mut c_void, host_and_port: &[u8]) -> bool
     // SAFETY: the context's live list; the address, live over the call
     unsafe { crate::ipobj::ee_won_ctx_ip(list, 0, &a) }
 }
-/// `((ServerContext*)context)->AddAddressesFromDir(((RustServerOp*)op)->GetEntities(which, index), NULL)`.
-pub fn context_add_from_op_dir(context: *mut c_void, op: *mut c_void, which: i32, index: i64) -> bool {
-    let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
-    // SAFETY: the context's live list
-    let Some(list) = (unsafe { list.as_ref() }) else { return false };
-    let entities = cppcore::host_op_of(op).map_or(Vec::new(), |h| h.entities(which, index));
-    crate::dirlist::add_from_dir(list, &crate::dirlist::EeWonDirList { entities }, &[], 1)
-}
 /// A new C++ completion running `call` with the finished op (no reference yet; null before the table is bound).
 pub fn new_completion(call: impl Fn(*mut c_void) + Send + Sync + 'static) -> *mut c_void {
     cppcore::completion(call)
-}
-/// `((ServerConnection*)conn)->SetConnectCompletion(completion)`.
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // the completion reaches only the connection's member, as the case passed it
-pub fn servconn_set_connect_completion(conn: *mut c_void, completion: *mut c_void) {
-    let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
-    if !c.is_null() {
-        // SAFETY: the connection's live Rust object
-        unsafe { (*c).set_connect_completion(completion) };
-    }
-}
-/// A `RoutingOp*`'s Rust object (its `mRust`; null for none or another op).
-pub fn route_op_rust(o: *mut c_void) -> *mut c_void {
-    cppcore::object_of(o, EeWonCoreObject::RouteOp)
 }
 /// `socket->Close()`.
 pub fn socket_close(socket: *mut c_void) {
@@ -443,14 +312,6 @@ pub fn socket_dest_addr(socket: *mut c_void) -> EeWonIpAddr {
 /// `socket->Fn2B0D90(port, false)`: bound to the local host; the status.
 pub fn socket_bind_local(socket: *mut c_void, port: u16) -> i32 {
     cppcore::bind_local(socket, port)
-}
-/// `((RoutingConnection*)conn)->SetOpCompletion(type, completion)`.
-pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_void) {
-    let r = cppcore::object_of(conn, EeWonCoreObject::RouteConn) as *const crate::routeconn::EeWonRouteConn;
-    // SAFETY: the connection's live Rust object
-    if let Some(r) = unsafe { r.as_ref() } {
-        r.set_completion(ty, completion)
-    }
 }
 /// `new QueueSocket(kind)` (no reference yet).
 pub fn new_queue_socket(kind: i32) -> *mut c_void {

@@ -114,8 +114,8 @@ impl SearchSession for Fake {
     }
 }
 impl PathHost for Fake {
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
+    fn request_endpoints(&self, map: u64, tiles: [(i32, i32); 2], graph_unit: Option<u64>) -> (Endpoints, i64) {
+        (Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }, i64::from(graph_unit.is_some()))
     }
     fn clock(&self) -> PathClock {
         PathClock { time: self.time as u32, ..Default::default() }
@@ -624,7 +624,7 @@ fn bounded_searches_use_the_manager_session_recording() {
 #[test]
 fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let endpoints = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], |map, point| {
+    let (endpoints, player) = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], None, |map, point| {
         assert_eq!(map, 0x7000);
         let second = owner.inspect(|world| world.reported_missing_path_unit);
         assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
@@ -635,6 +635,7 @@ fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
             (-7, 9)
         }
     });
+    assert_eq!(player, 0);
     assert_eq!(endpoints, Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
     assert!(owner.inspect(|world| world.reported_missing_path_unit));
 }
@@ -786,10 +787,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
             count: self.waypoints.len(),
             first: self.waypoints.first().map(|p| (p.x, p.y)),
         }
-    }
-    fn unit_player(&mut self, _: u64) -> i64 {
-        self.calls += 1;
-        1
     }
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
         self.calls += 1;

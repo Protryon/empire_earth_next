@@ -22,8 +22,9 @@ pub enum EeWonRunOp {
     MusicResume,
     /// `LobbyNetResume()`.
     NetResume,
-    /// `gLobbyData->mInitLogic->Init()`.
-    InitLogicInit,
+    /// The lobby's start (what LAN play needs of `InitLogic::Init`): the saved settings and network adapter, the
+    /// UDP port, the lobby music.
+    Open,
 }
 
 /// The calls in.
@@ -99,7 +100,7 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op) -> isize) -> isize {
                 return 0;
             }
             set(F::Suspended, 0);
-            on(Op::InitLogicInit);
+            on(Op::Open);
             0
         }
     }
@@ -345,7 +346,7 @@ mod tests {
         let (_, log) = run(EeWonRunCall::Resume, 0, &|o| matches!(o, Op::HasData | Op::MusicOn) as isize);
         assert_eq!(log[1..], ["MusicOn", "MusicResume", "NetResume"]);
         let (_, log) = run(EeWonRunCall::Start, 0, &|o| (o == Op::HasData) as isize);
-        assert_eq!(log[1..], ["InitLogicInit"]);
+        assert_eq!(log[1..], ["Open"]);
         assert_eq!(run(EeWonRunCall::Start, 0, &|_| 0).1, ["HasData"]);
     }
 }

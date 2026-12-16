@@ -302,16 +302,13 @@ fn other_objects_without_their_rust_objects() {
     assert_eq!(b.call(EE_WON_HOST_HOSTOP_NUM, [70, 0], [1, 0]).num, 0);
     assert!(b.call(EE_WON_HOST_HOSTOP_BYTES, [70, 0], [1, 0]).bytes.is_none());
     assert_eq!(b.call(EE_WON_HOST_PEER_AUTH_CERT, [70, 0], [0, 0]).num, 0);
-    assert_eq!(b.call(EE_WON_HOST_HTTP_MODIFIED, [70, 0], [0, 0]).num, 0);
     assert_eq!(b.call(EE_WON_HOST_CTX_ADDRS, [71, 0], [0, 0]).bytes, Some(Vec::new()));
     assert!(take().is_empty());
 }
 
 #[test]
-fn another_ops_members_and_a_server_list() {
+fn a_server_list() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (hs, ps) = (b"example.invalid", b"/x");
-    let other = unsafe { crate::httpget::ee_won_httpget_new(hs.as_ptr(), hs.len(), ps.as_ptr(), ps.len()) };
     let list = crate::servctx::ServerList::new();
     list.set_shuffle(false);
     for port in [15101u16, 15102, 15103] {
@@ -321,15 +318,14 @@ fn another_ops_members_and_a_server_list() {
         a.valid = true;
         assert!(list.add(&a));
     }
-    let (other_at, list_at) = (other as usize, &list as *const _ as usize);
-    thread_local! { static CORES: RefCell<(usize, usize)> = const { RefCell::new((0, 0)) }; }
-    CORES.with(|c| *c.borrow_mut() = (other_at, list_at));
+    let list_at = &list as *const _ as usize;
+    thread_local! { static CORES: RefCell<usize> = const { RefCell::new(0) }; }
+    CORES.with(|c| *c.borrow_mut() = list_at);
     unsafe extern "C" fn side2(_h: *mut c_void, c: *mut EeWonHostCall) {
         let c = unsafe { &mut *c };
-        let (o, l) = CORES.with(|x| *x.borrow());
+        let l = CORES.with(|x| *x.borrow());
         if c.code == EE_WON_HOST_SOCK_CORE {
             c.out_obj = match (c.num[0], c.obj[0] as usize) {
-                (EE_WON_HOST_CORE_HOSTOP, 80) => o as *mut c_void,
                 (EE_WON_HOST_CORE_CONTEXT, 81) => l as *mut c_void,
                 _ => std::ptr::null_mut(),
             };
@@ -337,27 +333,7 @@ fn another_ops_members_and_a_server_list() {
     }
     let b = bound();
     unsafe { crate::hostop::ee_won_hostop_bind(b.op, Some(side2), std::ptr::null_mut()) };
-    let host = b.call(EE_WON_HOST_HOSTOP_BYTES, [80, 0], [crate::httpget::EE_WON_HTTPGET_HOST as i64, 0]);
-    assert_eq!(host.bytes.as_deref(), Some(&b"example.invalid"[..]));
     let h = unsafe { &*b.op };
-    h.call(
-        EE_WON_HOST_HOSTOP_SET,
-        [Obj(80), Obj::none(), Obj::none()],
-        [crate::httpget::EE_WON_HTTPGET_LOCAL_PATH as i64, 0],
-        b"here.bin",
-        [0; 6],
-    );
-    let local = b.call(EE_WON_HOST_HOSTOP_BYTES, [80, 0], [crate::httpget::EE_WON_HTTPGET_LOCAL_PATH as i64, 0]);
-    assert_eq!(local.bytes.as_deref(), Some(&b"here.bin"[..]));
-    h.call(
-        EE_WON_HOST_HOSTOP_SET,
-        [Obj(80), Obj::none(), Obj::none()],
-        [crate::httpget::EE_WON_HTTPGET_LOCAL_PATH as i64, 0],
-        b"",
-        [0; 6],
-    );
-    // no local file: no modify time
-    assert_eq!(b.call(EE_WON_HOST_HTTP_MODIFIED, [80, 0], [0, 0]).num, 0);
     let six = |p: u16| [&p.to_be_bytes()[..], &[127, 0, 0, 1]].concat();
     let addrs = b.call(EE_WON_HOST_CTX_ADDRS, [81, 0], [0, 0]).bytes.unwrap_or_default();
     assert_eq!(addrs, [six(15101), six(15102), six(15103)].concat());
@@ -367,7 +343,6 @@ fn another_ops_members_and_a_server_list() {
     let addrs = b.call(EE_WON_HOST_CTX_ADDRS, [81, 0], [0, 0]).bytes.unwrap_or_default();
     assert_eq!(addrs, [six(15102), six(15103), six(15101)].concat(), "the failed server moved to the end");
     drop(b);
-    unsafe { crate::hostop::ee_won_hostop_free(other) };
 }
 
 #[test]

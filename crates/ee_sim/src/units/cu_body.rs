@@ -220,6 +220,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
     fn reset_rts(&mut self, unit: u64);
+    #[cfg(test)]
     fn generated_count(&mut self, unit: u64) -> usize;
     fn reset_unit(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
@@ -236,7 +237,6 @@ pub trait UnitServices {
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
-    fn affecting_count(&mut self, unit: u64) -> usize;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
     fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
@@ -263,9 +263,7 @@ pub trait UnitActions {
     fn clear_model(&mut self, unit: u64);
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
-    fn affecting_removed_from(&mut self, unit: u64, index: usize);
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32;
+    fn detach_affecting_effects(&mut self, unit: u64);
     fn unit_stats_reset(&mut self, other: u64, series: i64);
     fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
@@ -274,14 +272,12 @@ pub trait UnitActions {
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry);
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
-    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]);
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
@@ -302,7 +298,7 @@ pub trait UnitActions {
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
-    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
+    fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
     /// Set the expiry and return the hit point cost from the same world entry.
     fn start_fanaticism(&mut self, unit: u64) -> f32;
     fn initialize_collision(&mut self, unit: u64, class: u64);
@@ -316,8 +312,6 @@ pub trait UnitActions {
     fn model(&mut self, unit: u64) -> AnimationModel;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn camouflage_timing2(&mut self, unit: u64) -> u32;
-    fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i32);
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
@@ -331,7 +325,7 @@ pub trait UnitActions {
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
-    fn continent_non_space(&mut self, unit: u64) -> u16;
+    fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
     #[cfg(test)]
@@ -340,7 +334,6 @@ pub trait UnitActions {
     fn add_event(&mut self, unit: u64, event: i32);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
-    fn waypoint_count(&mut self, unit: u64) -> usize;
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
@@ -1145,83 +1138,103 @@ impl RecordQuery for CitizenChoice {
     }
 }
 
+/// A random draw may run a trace observer. Resolve both the replacement
+/// citizen and its technology in a fresh borrow after that draw.
+#[derive(Clone, Copy)]
+struct FemaleCitizen;
+
+impl RecordQuery for FemaleCitizen {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        use super::player::PlayerQuery;
+        let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
+        let technology = class.fields.mTechnology;
+        let node = crate::tech::nodes::PlayerTechnology(technology as i32)
+            .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
+        world.tech().is_available(node).then_some(i64::from(technology))
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::Trace;
+        let other = Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32).recorded(peer, &mut read) as u64;
+        if other == 0 {
+            return None;
+        }
+        let field = Query::SelectedClass(other, ClassField::Technology);
+        let technology = field.recorded(peer, &mut read);
+        if read(Trace::ResearchNode, 0, technology) == 0 {
+            return None;
+        }
+        let technology = field.recorded(peer, &mut read);
+        let available = read(Trace::ResearchNode, 0, technology) as u64;
+        (read(Trace::NodeAvailable, available, 0) != 0).then(|| field.recorded(peer, read))
+    }
+}
+
+/// Change the queue and test whether to post a notice under one borrow.
+/// The notification itself may re-enter and must precede any refund.
+fn edit_production(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, edit: Field) {
+    #[cfg(not(test))]
+    let notice = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        step.change(Change::Field(edit));
+        (super::tech_cases::node_class(step.world, node) <= 0).then(|| ProductionNotice::for_world(step.world))
+    });
+    #[cfg(test)]
+    let notice = {
+        let notice = h.production_edit(unit, edit);
+        (h.node_unit_class(unit, node) as i32 <= 0).then_some(notice)
+    };
+    if let Some(notice) = notice {
+        h.post_jit(notice);
+    }
+}
+
 /// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
 /// JIT notice); unavailable entries are dropped and refunded.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut time_scale: f32 = 1.0;
+    use super::tech_cases::{ProductStats, ProductionFront, ProductionTime};
     loop {
-        if h.read_record(unit, Query::Built) == 0 {
-            return;
-        }
-        let mut technology = h.read_record(unit, Query::Technology(0));
-        let flags = h.read_record(unit, Query::FrontFlag);
-        let mut node = h.research_node(unit, technology);
-        if h.node_available(unit, node) {
-            let mut allowed = h.can_produce(unit, technology);
-            if !allowed {
+        let Some(front) = h.read_record(unit, ProductionFront::Start) else { return };
+        let mut technology = front.tech;
+        let mut node = front.node;
+        if front.available {
+            if !h.can_produce(unit, technology) {
                 return;
             }
-            if h.node_makes_unit(unit, node) {
-                let kind = h.node_unit_class(unit, node);
-                let class = h.read_record(unit, Query::LookupClass(kind as i32)) as u64;
-                time_scale = h.build_time_scale(unit, kind);
+            let mut scale = 1.0;
+            if let Some((kind, class, time_scale)) = h.read_record(unit, ProductStats(node)) {
+                scale = time_scale;
                 if h.class_is_aircraft(unit, std::num::NonZeroU64::new(class)) {
                     let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
-                    allowed = weight <= h.read_record(unit, Query::AtcCargoRoom(class)) as i32;
+                    if weight > h.read_record(unit, Query::AtcCargoRoom(class)) as i32 {
+                        return;
+                    }
                 }
-            }
-            if !allowed {
-                return;
-            }
-            if h.node_makes_unit(unit, node) {
-                let kind = h.node_unit_class(unit, node);
-                if h.read_record(unit, CitizenChoice(kind as i32)).is_some_and(|draw| draw.generate() >= 0.5) {
-                    let other = h.read_record(unit, Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32)) as u64;
-                    if other != 0 {
-                        let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                        if h.research_node(unit, female) != 0 {
-                            let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                            let available = h.research_node(unit, female);
-                            if h.node_available(unit, available) {
-                                technology = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
-                            }
-                        }
+                if h.read_record(unit, CitizenChoice(kind)).is_some_and(|draw| draw.generate() >= 0.5) {
+                    if let Some(female) = h.read_record(unit, FemaleCitizen) {
+                        technology = female;
                     }
                 }
             }
             h.play_effect(unit, technology);
-            let time = if h.read_record(unit, Query::InstantBuild) == 0 {
-                if flags & 1 == 0 || !h.node_makes_unit(unit, node) {
-                    let build = h.node_build_time(unit, node);
-                    ee_base::math::um::lrintf(build as f32 * time_scale)
-                } else {
-                    2
-                }
-            } else {
-                1
-            };
-            let notice = h.production_edit(unit, Field::ProductionTime(time));
-            if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit(notice);
-            }
+            let time = h.read_record(unit, ProductionTime { node, flags: front.flags, scale });
+            edit_production(h, unit, node, Field::ProductionTime(time));
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
-        while !h.node_available(unit, node) {
+        loop {
             // every dropped entry is refunded, the last one too
-            let notice = h.production_edit(unit, Field::RemoveProduction(0));
-            if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit(notice);
-            }
+            edit_production(h, unit, node, Field::RemoveProduction(0));
             h.refund_technology(unit, node, 1.0);
-            if h.read_record(unit, Query::QueueEmpty) != 0 {
+            let Some(next) = h.read_record(unit, ProductionFront::AfterRefund) else { return };
+            if next.available {
                 break;
             }
-            let front = h.read_record(unit, Query::Technology(0));
-            node = h.research_node(unit, front);
-        }
-        if h.read_record(unit, Query::QueueEmpty) != 0 {
-            return;
+            node = next.node;
         }
     }
 }

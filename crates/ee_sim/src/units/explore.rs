@@ -1,11 +1,6 @@
-//! The explore goal whole in Rust (RUST_PLAN R5b.4, the seventeenth round): `EEUGExplore`'s state (the bad tiles,
-//! the tile being explored, the search radius, the two no-areas flags) and every body (`Step` with the next tile's
-//! search, the triggers, the checksum, the texts, `Save`, `Load`) by the goal's object. The C++ class is gone: an
-//! explore goal is an `EEUGRust` of kind `kGoalExplore` (ee/EEUGRust.h) over the Rust goals' host (rust_goal.rs).
-//!
-//! The bad tiles are the same point set as the original's `U2DSparseArrayPointContainer` (ee_astar's
-//! `SparseArray`: the save lists them in its order). The map's tiles, the path requests, the continents, the AI's
-//! shuffle and the physics draws stay C++ host operations, made in the original's order.
+//! Exploration tracks rejected destinations in sparse save order. Movement,
+//! visibility and path-area tests read the unit's own world. Shuffling,
+//! random draws and path requests can reenter and run outside those reads.
 //!
 //! Determinism (RUST_PLAN 2.1): the search radius is the original's `unsigned long` (wrapping), the path area's
 //! diagonal `(float)sqrt((double)...)` of 32-bit products, `UMFloatToLong` is `lrintf`.
@@ -79,6 +74,74 @@ pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, Tile
     }
 }
 
+/// Immutable inputs for one sweep. The ring shuffler may reenter the world.
+pub struct RingSearch {
+    center: (i32, i32),
+    maximum: u32,
+    sight: f32,
+    random: Arc<ee_base::random::RandomStream>,
+}
+
+/// Re-read the map and the unit after the last search callback.
+pub struct Fallback {
+    on_map: bool,
+    limits: [i32; 2],
+    random: Arc<ee_base::random::RandomStream>,
+}
+
+fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
+    u.active_group_id().and_then(|id| world.groups().get(id)).is_none_or(|g| (g.units.len() as i64) < GROUP_LARGE)
+}
+
+pub(super) fn area_bounds(world: &crate::World, unit: u64) -> Option<[i32; 4]> {
+    let manager = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+    let area = manager.unit_area_at_in(world, crate::astar::cm_queries::CmArea::PathArea, unit);
+    if area == 0 {
+        return None;
+    }
+    let b = crate::astar::objects::area_ref_in(world.areas(), world.towns(), area)?.area.hull_bounds;
+    Some([b.top, b.bottom, b.left, b.right])
+}
+
+impl Explore {
+    fn needs_rings(&mut self, human: bool, sees_all: impl FnOnce() -> bool) -> bool {
+        self.no_unexplored |= !human;
+        self.no_nonvisible = self.no_nonvisible || sees_all();
+        !self.no_nonvisible && !self.no_unexplored
+    }
+
+    pub(super) fn rings_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Option<RingSearch> {
+        if !self.needs_rings(super::rust_goal::player_human_in(world, u), || {
+            u.player_in(world).expect("a unit's player").sees_all()
+        }) {
+            return None;
+        }
+        let (x, y) = u.tile_xy();
+        let mut center = (x as i32, y as i32);
+        if center.0 == TILE_NONE || center.1 == TILE_NONE {
+            if let Some(container) = u.container_id().and_then(|id| crate::world::UnitView::from_world_id(world, id)) {
+                let (x, y) = container.tile_xy();
+                center = (x as i32, y as i32);
+            }
+        }
+        let bounds = if small_group(world, u) { area_bounds(world, u.handle()) } else { None };
+        Some(RingSearch {
+            center,
+            maximum: widest(bounds),
+            sight: super::unit_geom::line_of_sight(u),
+            random: world.shared.random.clone(),
+        })
+    }
+
+    pub(super) fn fallback_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Fallback {
+        self.no_unexplored |= small_group(world, u);
+        let (x, y) = u.tile_xy();
+        let map = crate::astar::world_view::search_map_in(world);
+        let (width, height) = map.dimensions.unwrap_or_default();
+        Fallback { on_map: (x as u32) < width && (y as u32) < height, limits: map.limits, random: map.random }
+    }
+}
+
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
     /// Read the current search state before probing rings or continents.
@@ -92,33 +155,18 @@ pub trait ExploreHost: GoalHost {
         self.reset_path_attempts(goal);
     }
 
-    /// the unit's player's `IsHuman()`, `mSeesAll`
-    fn player_human(&mut self, unit: u64) -> bool;
-    fn player_sees_all(&mut self, unit: u64) -> bool;
-    /// the unit's `mContainer` (0: none)
-    fn container(&mut self, unit: u64) -> u64;
-    /// the unit's active group's `GetNumUnits()` (-1: no group)
-    fn group_units(&mut self, unit: u64) -> i64;
-    /// the unit's path area's hull bounds (top, bottom, left, right; none: no area)
-    fn path_area_bounds(&mut self, unit: u64) -> Option<[i32; 4]>;
-    /// the unit's `GetLineOfSight()`
-    fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
+    fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch>;
+    fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback;
     /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
     fn ring_tiles(&mut self, center: (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)>;
-    /// whether the ring search passes the tile over: no tile or an edge tile, visible to the unit's player, or an
-    /// air unit (that cannot move on space terrain 12 on a space map)
-    fn tile_screen(&mut self, unit: u64, tile: (i32, i32)) -> bool;
-    /// the unit's active group has taken the tile's centre (`IsCellTaken`; false without a group)
-    fn cell_taken(&mut self, unit: u64, tile: (i32, i32)) -> bool;
+    /// Screen hidden tiles against both rejected destinations and current group claims.
+    fn tile_screen(&mut self, unit: u64, tile: (i32, i32), rejected: bool) -> bool;
     /// `EECanStandOn(tile, unit)`
     fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// the path request from `from` to `to` with the unit's terrain flags ends in the tile's path sub sector (or one
     /// whose links to it are blocked)
     fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
-    /// the path area's id at a tile (0: none)
-    fn path_area_id(&mut self, x: i32, y: i32) -> u16;
-    /// `gMapWidth`, `gMapHeight` and the map's two diamond sizes (`mL195614`, `mL195610`)
-    fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>);
+    fn same_area(&mut self, from: (i32, i32), to: (i32, i32)) -> bool;
     /// a random point of the unit's continent (a random continent for an air unit or a space fighter); none
     /// without one
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)>;
@@ -153,43 +201,22 @@ fn point(x: i32, y: i32) -> TilePoint {
 }
 
 /// The path area's diagonal or 30: the ring search's widest radius.
-fn widest(unit: u64, host: &mut dyn ExploreHost) -> u32 {
-    if host.group_units(unit) < GROUP_LARGE {
-        if let Some([top, bottom, left, right]) = host.path_area_bounds(unit) {
-            let a = bottom.wrapping_sub(top);
-            let b = right.wrapping_sub(left);
-            let distance = (f64::from(b.wrapping_mul(b)) + f64::from(a.wrapping_mul(a))).sqrt() as f32;
-            return lrintf(distance) as u32;
-        }
-    }
-    30
+fn widest(bounds: Option<[i32; 4]>) -> u32 {
+    let Some([top, bottom, left, right]) = bounds else { return 30 };
+    let a = bottom.wrapping_sub(top);
+    let b = right.wrapping_sub(left);
+    let distance = (f64::from(b.wrapping_mul(b)) + f64::from(a.wrapping_mul(a))).sqrt() as f32;
+    lrintf(distance) as u32
 }
 
 /// `FindNextTile`: an unseen, reachable tile on rings round the unit that widen by 5 per call up to the path area's
 /// size (false while rings remain), else a random continent point; a nearby foreigner noticed, the group told.
 fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> bool {
-    if !host.player_human(unit) {
-        e.no_unexplored = true;
-    }
-    if !e.no_nonvisible {
-        e.no_nonvisible = host.player_sees_all(unit);
-    }
     let mut found = false;
-    if !e.no_nonvisible && !e.no_unexplored {
-        let (x, y) = host.unit_tile(unit);
-        let (mut cx, mut cy) = (x as i32, y as i32);
-        if cx == TILE_NONE || cy == TILE_NONE {
-            let container = host.container(unit);
-            if container != 0 {
-                let (x, y) = host.unit_tile(container);
-                (cx, cy) = (x as i32, y as i32);
-            }
-        }
+    if let Some(RingSearch { center: (cx, cy), maximum, sight, random }) = host.rings(unit, e) {
         if (cx, cy) != (e.x, e.y) {
             Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
-        let maximum = widest(unit, host);
-        let (sight, random) = host.line_of_sight(unit);
         let sight = lrintf(sight) as u32;
         e.radius = e.radius.wrapping_add(5);
         if e.radius.wrapping_add(sight) > maximum {
@@ -200,19 +227,14 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             let tiles = host.ring_tiles((cx, cy), ring as i32, &random);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
-                if host.tile_screen(unit, (tx, ty)) {
-                    continue;
-                }
-                if e.bad.contains(point(tx, ty)) || host.cell_taken(unit, (tx, ty)) {
+                if host.tile_screen(unit, (tx, ty), e.bad.contains(point(tx, ty))) {
                     continue;
                 }
                 if !host.can_stand(unit, (tx, ty)) {
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
-                if !host.path_reachable(unit, (cx, cy), (tx, ty))
-                    && host.path_area_id(tx, ty) != host.path_area_id(cx, cy)
-                {
+                if !host.path_reachable(unit, (cx, cy), (tx, ty)) && !host.same_area((tx, ty), (cx, cy)) {
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
@@ -226,12 +248,8 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
         }
     }
     if !found {
-        if host.group_units(unit) < GROUP_LARGE {
-            e.no_unexplored = true;
-        }
-        let (ux, uy) = host.unit_tile(unit);
-        let ([width, height, across, down], random) = host.map_dimensions();
-        if (ux as u32) < width as u32 && (uy as u32) < height as u32 {
+        let Fallback { on_map, limits: [across, down], random } = host.fallback(unit, e);
+        if on_map {
             if let Some((x, y)) = host.continent_point(unit) {
                 (e.x, e.y) = (x, y);
             }
@@ -613,34 +631,31 @@ mod tests {
     }
 
     impl ExploreHost for World {
-        fn player_human(&mut self, _u: u64) -> bool {
-            self.human
+        fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch> {
+            if !search.needs_rings(self.human, || self.sees_all) {
+                return None;
+            }
+            let (x, y) = self.unit_tile(unit);
+            let center = if x as i32 == TILE_NONE || y as i32 == TILE_NONE { (7, 7) } else { (x as i32, y as i32) };
+            Some(RingSearch {
+                center,
+                maximum: widest(if self.group < GROUP_LARGE { self.bounds } else { None }),
+                sight: self.sight,
+                random: Default::default(),
+            })
         }
-        fn player_sees_all(&mut self, _u: u64) -> bool {
-            self.sees_all
-        }
-        fn container(&mut self, _u: u64) -> u64 {
-            0xc0
-        }
-        fn group_units(&mut self, _u: u64) -> i64 {
-            self.group
-        }
-        fn path_area_bounds(&mut self, _u: u64) -> Option<[i32; 4]> {
-            self.bounds
-        }
-        fn line_of_sight(&mut self, _u: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
-            (self.sight, Default::default())
+        fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback {
+            search.no_unexplored |= self.group < GROUP_LARGE;
+            let (x, y) = self.unit_tile(unit);
+            Fallback { on_map: (x as u32) < 100 && (y as u32) < 100, limits: [140, 140], random: Default::default() }
         }
         fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, _: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
             self.log.push(format!("ring {ring}"));
             // the ring's tiles (no shuffle): the top row, from the left
             (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
         }
-        fn tile_screen(&mut self, _u: u64, tile: (i32, i32)) -> bool {
-            self.screened.contains(&tile)
-        }
-        fn cell_taken(&mut self, _u: u64, _tile: (i32, i32)) -> bool {
-            false
+        fn tile_screen(&mut self, _unit: u64, tile: (i32, i32), rejected: bool) -> bool {
+            self.screened.contains(&tile) || rejected
         }
         fn can_stand(&mut self, _u: u64, tile: (i32, i32)) -> bool {
             !self.no_stand.contains(&tile)
@@ -648,11 +663,8 @@ mod tests {
         fn path_reachable(&mut self, _u: u64, _f: (i32, i32), t: (i32, i32)) -> bool {
             !self.unreachable.contains(&t)
         }
-        fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-            u16::from(self.other_area.contains(&(x, y)))
-        }
-        fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
-            ([100, 100, 140, 140], Default::default())
+        fn same_area(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
+            self.other_area.contains(&from) == self.other_area.contains(&to)
         }
         fn continent_point(&mut self, _u: u64) -> Option<(i32, i32)> {
             self.log.push("continent".into());
@@ -684,6 +696,36 @@ mod tests {
             open: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn ring_inputs_resolve_the_carrier_and_later_visibility_in_the_same_world() {
+        let mut world = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        player.rts.mSeesAll = false;
+        world.set_player(id, player);
+        let mut carrier = Box::new(crate::world::Unit::new(true));
+        carrier.rts.mTileX = 7;
+        carrier.rts.mTileY = 9;
+        let (container, _) = world.units_mut().insert(carrier, false);
+        let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.mPlayer = Some(id);
+        actor.rts.mTileX = TILE_NONE;
+        actor.complex.mSight = 3.;
+        actor.complex.mContainer = Some(container);
+        let (key, _) = world.units_mut().insert(actor, true);
+        let mut search = Explore::default();
+        let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
+        let scan = search.rings_in(&world, &u).unwrap();
+        assert_eq!((scan.center, scan.maximum, scan.sight), ((7, 9), 30, 3.));
+        assert!(Arc::ptr_eq(&scan.random, &world.shared.random));
+        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
+        assert!(search.rings_in(&world, &u).is_none());
+        assert!(search.no_nonvisible);
     }
 
     #[test]

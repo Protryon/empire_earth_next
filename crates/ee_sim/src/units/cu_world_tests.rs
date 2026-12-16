@@ -313,6 +313,25 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
 }
 
 #[test]
+fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
+    let moved = |tile, points, domains, ty| {
+        let mut h = Mock::default()
+            .sequence(Trace::UnitTile, 0, 0, &[1, tile])
+            .answer(Trace::WaypointCount, 0, 0, points)
+            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, domains)
+            .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0, ty);
+        move_to_location(&mut h, U, 3.5, 0.0, true);
+        assert_eq!(h.count(Trace::NextWaypointPoint), h.count(Trace::SetHeightAtPoint));
+        h.count(Trace::SetHeightAtPoint)
+    };
+    assert_eq!(moved(1, 1, MOVEMENT_AIR, 0), 0);
+    assert_eq!(moved(2, 0, MOVEMENT_AIR, 0), 0);
+    assert_eq!(moved(2, 1, 0, 0), 0);
+    assert_eq!(moved(2, 1, MOVEMENT_AIR, 0), 1);
+    assert_eq!(moved(2, 1, 0, UNIT_TYPE_SP15_SPACE_FIGHTER), 1);
+}
+
+#[test]
 fn a_move_refreshes_the_contacts_and_the_swim_animation() {
     let mut h = Mock::default()
         .answer(Trace::FloorCoordinate, 0, bits(3.5), 3)

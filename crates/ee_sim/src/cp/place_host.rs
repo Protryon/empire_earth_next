@@ -85,6 +85,15 @@ pub struct EeCpUnitInfo {
     pub player: u64,
 }
 
+/// Only construction falls back to the target land mass when the
+/// starting tile has no continent. Other callers still query connectivity.
+#[derive(Clone, Copy)]
+pub enum CitizenTarget {
+    Site { tile: Tile, land_mass: u16 },
+    Tile(Tile),
+    Unit(u64),
+}
+
 /// Without a town continent, retry on the next placement search.
 /// A disconnected shore completes the search without changing stored sites.
 #[derive(Debug, PartialEq, Eq)]
@@ -247,8 +256,6 @@ pub trait PlaceHost {
     /// the placement's `mTownCenterTile`
     fn town(&mut self) -> Tile;
     fn set_town(&mut self, tile: Tile);
-    /// `GetCitizenPassability()`
-    fn passability(&mut self) -> i32;
     /// `mUnitClassUpgrades[class]->mRange`
     fn range(&mut self, class: i32) -> f32;
     /// Own wonders, in player-list order.
@@ -354,9 +361,9 @@ pub trait PlaceHost {
 
     // ---- the continent manager
     fn site_shore(&mut self, center: Tile, kind: i32) -> SiteShore;
-    fn continent_at(&mut self, t: Tile) -> u64;
+    fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
-    fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
+    fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
     /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
     fn unit_continent(&mut self, unit: u64) -> u16;

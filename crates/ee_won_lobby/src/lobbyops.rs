@@ -107,11 +107,6 @@ pub(crate) fn begin_yes_no(rows: isize, then: Box<dyn FnOnce(bool) + Send>) {
     logic.begin_question(dialog, then);
 }
 
-/// A message box of the resource rows `title` and `details` (logicshell's `MessageBoxRes`), shown, not waited for.
-pub(crate) fn begin_message_box_res(title: usize, details: usize) {
-    begin_message_box((title | details << 16) as isize, Box::new(|| {}));
-}
-
 /// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
 /// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
 pub(crate) fn begin_lan_connect(
@@ -216,7 +211,8 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         // Request a ping, forcing a new one when observers need an update.
         Op::LanPingGame => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 0).map(|_| 0),
         Op::LanPingGameNotify => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 1).map(|_| 0),
-        Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
+        // the firewall test was InitLogic's (gone with the WON Internet stack)
+        Op::KillFirewallTest => return Some(0),
         // the staging logic's: a client's leave, a kick from our game, the connection lost
         Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
         Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),

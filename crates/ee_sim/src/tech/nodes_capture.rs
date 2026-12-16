@@ -18,22 +18,21 @@ use crate::tech::nodes::{
     epoch_add_sol, epoch_research, epoch_update_availability, node_research, node_set_prerequisite, tree_research,
     EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, TechHost, Tree,
 };
-use crate::tech::tree;
 
 /// `EETechCaptureNode`: the node's state with its tree's.
-fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: TechNodeId) {
-    let count = h.epoch_count();
+fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: TechNodeId) -> EeTechNodeFields {
     h.read_store(|store, _| {
+        let count = store.epoch_count();
         let nf = store.fields(n);
         let df = store.node_data(n).map(|data| &data.fields);
         r.0.extend_from_slice(&node_bytes(nf, df, Some(store.tree_fields(t.0)), count).0);
-    });
+        *nf
+    })
 }
 
 /// `EETechCaptureEpoch`: the node's state, then the epoch's counters.
 fn epoch_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, e: TechNodeId) {
-    node_state(h, r, t, e);
-    let f = h.node_fields(e);
+    let f = node_state(h, r, t, e);
     r.i32(f.mRequiredSOL as i64).i32(f.mCurrentSOL as i64).u32(f.mIsCountingSOL as u32);
 }
 
@@ -44,8 +43,10 @@ fn tree_state<H: TechHost + ?Sized>(h: &H, r: &mut Bytes, player: i32) {
 }
 
 fn epoch_id<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) -> Option<i32> {
-    let id = h.node_data(n).mID as i32;
-    tree::is_epoch_id(id, h.epoch_count()).then_some(id)
+    h.read_store(|s, _| {
+        let id = s.node_data(n).expect("loaded technology").fields.mID;
+        s.is_epoch_id(id).then_some(id)
+    })
 }
 
 /// The virtual `ResearchNode`: a node's (TNRS 0) or an epoch's, which researches its own id (TNRS 1).
@@ -143,27 +144,25 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<
         tree_research(h, t, id, unit);
         return;
     };
-    // the next epoch as it was before the research (the C++ computed it once)
-    let (next, unit_id) =
-        h.read_store(|store, world| (store.tree_fields(t.0).mCurrentEpoch as i32 + 1, research_unit(world, unit)));
-    let next_sol = |h: &mut H| {
-        if next < h.epochs() {
-            let epoch = h.epoch(next);
-            h.node_fields(epoch).mCurrentSOL as i32
-        } else {
-            -1
-        }
-    };
-    let player = h.player_index();
+    // The player index and next epoch are fixed before research. Capture
+    // their counters from the same borrow as each corresponding tree state.
     let mut r = Bytes::default();
-    r.i32(id as i64).i32(unit_id as i64);
-    tree_state(h, &mut r, player);
-    let before = next_sol(h);
-    r.i32(before as i64);
+    let append = |r: &mut Bytes, store: &crate::tech::store::TechStore, player: i32, next: i32| {
+        let fields = store.tree_fields(t.0);
+        r.0.extend_from_slice(&tree_bytes(fields, player).0);
+        let sol = fields.epoch(next.into()).map_or(-1, |epoch| store.fields(epoch).mCurrentSOL);
+        r.i32(sol.into());
+    };
+    let (player, next) = h.read_store(|store, world| {
+        let fields = store.tree_fields(t.0);
+        let player = fields.mPlayerIndex;
+        let next = fields.mCurrentEpoch + 1;
+        r.i32(id.into()).i32(research_unit(world, unit).into());
+        append(&mut r, store, player, next);
+        (player, next)
+    });
     tree_research(h, t, id, unit);
-    tree_state(h, &mut r, player);
-    let after = next_sol(h);
-    r.i32(after as i64);
+    h.read_store(|store, _| append(&mut r, store, player, next));
     owner.commit(tag(b"TTRS"), &r.0);
 }
 
@@ -252,10 +251,10 @@ pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps
         return;
     };
     let Walk { kind, a, b, result, with_tree, node } = record;
-    let player = h.player_index();
-    let count = h.epoch_count();
     h.read_store(|s, _| {
         let tf = s.tree_fields(t.0);
+        let player = tf.mPlayerIndex;
+        let count = s.epoch_count();
         let tree = with_tree.then_some(tf);
         let node = node.map(|id| (s.fields(id), s.node_data(id).map(|d| &d.fields), Some(tf)));
         walk_record(&owner, kind, player, count, tree, node, a, b, result, steps);
@@ -281,6 +280,7 @@ mod tests {
     use super::*;
     use crate::tech::nodes::tests::World;
     use crate::tech::nodes::TreeRecords;
+    use crate::tech::tree;
     #[test]
     fn research_keeps_absent_live_and_stale_units_distinct() {
         let mut world = crate::World::new();

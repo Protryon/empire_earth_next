@@ -10,11 +10,30 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 
-pub(super) fn shore_tiles_in(world: &crate::World, continent: u64) -> Vec<Tile> {
-    objects::inspect_continent_in(world, continent, |c| {
-        c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
-    })
-    .unwrap_or_default()
+/// Keep both continent queries and the connectivity record in their
+/// original order. Missing site origins skip the second continent query.
+pub(super) fn citizen_connected(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    player: u64,
+    from: Tile,
+    target: super::place_host::CitizenTarget,
+) -> bool {
+    use super::place_host::CitizenTarget;
+    let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
+    let end = match target {
+        CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
+            return cm.region_id_in(world, TilePoint { x, y }, 2) == land_mass
+        }
+        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
+        CitizenTarget::Unit(unit) => {
+            let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+            TilePoint { x, y }
+        }
+    };
+    let to = cm.continent_at_in(world, end);
+    let flags = crate::units::player_body::citizen_passability_in(world, player);
+    cm_queries::are_connected(world, start, to, flags)
 }
 
 /// Read the largest water or space body, its adjacency flags and the
@@ -31,7 +50,7 @@ pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: 
         return SiteShore::Disconnected;
     }
     let mut tiles = Vec::new();
-    append_shore(&mut tiles, shore_tiles_in(world, coast), id, |[x, y], neighbor| {
+    append_shore(&mut tiles, Terrain::from_world(world).shore_tiles(coast), id, |[x, y], neighbor| {
         cm_queries::is_next_to_area(world, cm, x, y, neighbor)
     });
     SiteShore::Adjacent(tiles)
@@ -294,6 +313,13 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
+    pub(super) fn shore_tiles(self, continent: u64) -> Vec<Tile> {
+        objects::inspect_continent_in(self.world, continent, |c| {
+            c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
+        })
+        .unwrap_or_default()
+    }
+
     /// Published slots may differ from the installed arena during a load.
     /// Use the same roster and map for the entire adjacency request.
     pub(super) fn adjacent_footprints(self, ids: &[i64]) -> Vec<(Tile, i32)> {
@@ -405,6 +431,23 @@ mod tests {
         let grid = Terrain::from_world(&world);
         assert_eq!(grid.path_region(&[[0, 1], [3, 2]]), 0);
         assert!(grid.adjacent_footprints(&[2, 3, 2]).is_empty());
+    }
+
+    #[test]
+    fn only_sites_fall_back_to_land_mass_for_an_absent_start_continent() {
+        use crate::cp::place_host::CitizenTarget;
+        let w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 1;
+        cm.height = 1;
+        cm.continent_ids = Some(Box::new([1]));
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11];
+        let tile = [0, 0];
+        let missing = [-1, 0];
+        assert!(citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 0 }));
+        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 1 }));
+        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Tile(tile)));
+        assert!(citizen_connected(&w, &cm, 0, tile, CitizenTarget::Tile(tile)));
     }
 
     #[test]

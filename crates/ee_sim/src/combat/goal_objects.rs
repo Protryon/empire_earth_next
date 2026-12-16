@@ -442,7 +442,7 @@ pub(crate) fn goal_kind_in(w: &crate::World, goal: u64) -> Option<&GoalKind> {
 #[derive(Clone, Copy)]
 pub(super) struct GoalRecord<'a> {
     pub(super) kind: Option<&'a GoalKind>,
-    attempts: i32,
+    pub(super) attempts: i32,
 }
 
 impl<'a> GoalRecord<'a> {

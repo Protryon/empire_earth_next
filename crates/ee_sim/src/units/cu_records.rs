@@ -80,6 +80,7 @@ pub enum ClassField {
     Pitches,
     Rolls,
     Weight,
+    #[cfg(test)]
     Technology,
     #[cfg(test)]
     AiKind,
@@ -110,6 +111,7 @@ impl ClassField {
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
             Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
             Self::Weight => i64::from(cls.fields.mWeight),
+            #[cfg(test)]
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
@@ -303,17 +305,54 @@ impl RecordQuery for crate::tech::area_effect::UnitEffectList {
     }
 }
 
-#[cfg(not(test))]
+/// The first two checksum sections only use plain unit and class records.
 #[derive(Clone, Copy)]
-pub(super) struct AreaChecksum(pub crate::tech::area_effect::UnitEffectList, pub usize);
+pub(super) struct RecordChecksums(pub u32);
 
-#[cfg(not(test))]
+impl RecordQuery for RecordChecksums {
+    type Value = [u32; 2];
+
+    fn resolve(self, world: &World, unit: u64) -> Self::Value {
+        super::cu_life::record_checksums(self.0, |q| q.get(world, unit))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
+        super::cu_life::record_checksums(self.0, |q| q.recorded(peer, &mut read))
+    }
+}
+
+/// Goals may call back into the simulation. Read the two effect lists only
+/// afterwards, resolving each effect and its owning unit against this World.
+#[derive(Clone, Copy)]
+pub(super) struct AreaChecksum;
+
 impl RecordQuery for AreaChecksum {
     type Value = i32;
+
     fn resolve(self, world: &World, unit: u64) -> i32 {
-        let u = rec::unit_in(world, unit).expect("live effect owner");
-        let handle = self.0.get(&u.complex).items()[self.1];
-        crate::tech::area_records::AreaRecords::checksum_in(world, handle)
+        let Some(u) = rec::unit_in(world, unit) else { return 0 };
+        u.complex
+            .mAffectingAreaEffects
+            .items()
+            .iter()
+            .chain(u.complex.mAreaEffects.items())
+            .fold(0i32, |sum, &handle| {
+                sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle))
+            })
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> i32 {
+        let mut sum = 0i32;
+        for (count, checksum) in
+            [(Trace::AffectingCount, Trace::AffectingChecksum), (Trace::GeneratedCount, Trace::AreaEffectChecksum)]
+        {
+            for index in 0..read(count, 0, 0) {
+                sum = sum.wrapping_add(read(checksum, 0, index) as i32);
+            }
+        }
+        sum
     }
 }
 

@@ -485,7 +485,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
         );
         // the resource units the player's resource centres hold, by resource
         let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let (ready_drops, centers) = resources(&g);
+        let (ready_drops, centers) = g.world_owner().inspect(|world| resources_in(world, g.me, g.me_ptr));
         let centres = centers.len();
         for center in centers {
             for u in center.units.into_iter().filter_map(|h| g.unit(h)) {

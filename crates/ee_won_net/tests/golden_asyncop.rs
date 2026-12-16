@@ -400,9 +400,6 @@ fn tables() -> &'static Tables {
             transform: None,
             socket_duplicate: None,
             socket_hook: None,
-            new_route_op: None,
-            route_virtual: None,
-            new_http_conn: None,
         };
         Tables(ops, core)
     })

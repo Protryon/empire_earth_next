@@ -1,0 +1,69 @@
+# A sample deployment: PostgreSQL 17 and the lobby server; with `--profile caddy`, Caddy in front for TLS.
+#
+#   cp deploy/lobby/lobby.env.example deploy/lobby/lobby.env   # then edit it
+#   docker compose -f deploy/lobby/docker-compose.yml up -d --build
+#   docker compose -f deploy/lobby/docker-compose.yml --profile caddy up -d --build
+#
+# Behind Cloudflare without Caddy, publish the server on the host's 8080 only to Cloudflare's addresses (a
+# firewall), or run cloudflared; see README.md.
+
+name: ee-lobby
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ee_lobby
+      POSTGRES_DB: ee_lobby
+      POSTGRES_PASSWORD: ${EE_LOBBY_DB_PASSWORD:?set EE_LOBBY_DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ee_lobby -d ee_lobby"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  lobby:
+    build:
+      context: ../..
+      dockerfile: deploy/lobby/Dockerfile
+    image: ee-lobby-server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: lobby.env
+        required: false
+    environment:
+      EE_LOBBY_DATABASE_URL: postgres://ee_lobby:${EE_LOBBY_DB_PASSWORD}@db:5432/ee_lobby
+      EE_LOBBY_LISTEN: 0.0.0.0:8080
+      # Metrics on a port of their own, published to the host's loopback only.
+      EE_LOBBY_METRICS: 0.0.0.0:9090
+    volumes:
+      - files:/var/lib/ee-lobby/files
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+
+  caddy:
+    image: caddy:2
+    profiles: ["caddy"]
+    restart: unless-stopped
+    depends_on:
+      - lobby
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      EE_LOBBY_DOMAIN: ${EE_LOBBY_DOMAIN:-lobby.example.org}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  db:
+  files:
+  caddy:

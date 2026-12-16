@@ -15,8 +15,6 @@
 
 #![allow(non_snake_case)]
 
-#[cfg(not(test))]
-use crate::units::player_native::PlayerMutation;
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -552,7 +550,7 @@ pub(super) fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) ->
 
 #[cfg(not(test))]
 pub fn set_off_map_reason(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
-    owner.update(|w| super::player_native::PlayerEdit::OffMapReason { unit, reason }.apply_in(w));
+    owner.update(|w| set_reason_in(w, unit, reason));
 }
 
 /// One exclusive borrow covers the saved ID walk, arena retains and list
@@ -593,10 +591,6 @@ pub(crate) fn with_lists_mut_in<R>(
 /// Runs an off-map operation on player `p`'s lists in `owner`, deferring reference/dereference calls outside the `World` borrow.
 #[cfg(not(test))]
 pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, op: OffMapOp) {
-    if matches!(op, OffMapOp::Repair) {
-        let _ = owner.update(|w| super::player_native::PlayerEdit::RepairOffMap { player: p }.apply_in(w));
-        return;
-    }
     let mut host = Vec::new();
     owner.update(|w| {
         super::player::with_player_mut_in(w, p, |pl| {
@@ -605,7 +599,6 @@ pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
                 OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
                 OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
                 OffMapOp::Clear => l.off_map_clear(&mut host),
-                OffMapOp::Repair => unreachable!(),
             }
         });
     });
@@ -671,7 +664,17 @@ pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
 
 /// Player `p`'s list `list`, copied (the game's readers outside the player).
 pub fn player_list(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, list: PlayerList) -> Vec<u64> {
-    owner.inspect(|w| with_player_lists_in(w, p, |l| l[list].clone())).unwrap_or_default()
+    list_snapshot(owner, p, list).unwrap_or_default()
+}
+
+/// Freeze the order before invoking any callbacks. Player lifecycle operations
+/// require an installed list while external observers can accept an empty one.
+pub(super) fn list_snapshot(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: u64,
+    list: PlayerList,
+) -> Option<Vec<u64>> {
+    owner.inspect(|w| with_player_lists_in(w, p, |l| l[list].clone()))
 }
 
 /// The test hosts' lists and ordered reference changes for all players.
@@ -702,8 +705,6 @@ pub enum OffMapOp {
     Remove { unit: u64 },
     /// the records deleted
     Clear,
-    /// `RepairPointers`' walk
-    Repair,
 }
 
 #[cfg(test)]

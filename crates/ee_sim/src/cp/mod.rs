@@ -89,6 +89,16 @@ pub(crate) trait Selection: Sized {
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>>;
 
+    /// Resolve the entire selection before leaving the owner's read phase.
+    /// In particular a (player, unit) pair must belong to the same world.
+    fn read_for<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| self.read_in(world, read))
+    }
+
     fn read_in<'w, R>(
         self,
         world: &'w crate::World,
@@ -179,6 +189,16 @@ impl UnitKey {
     }
 }
 
+/// Unlike a retained key, a view requires a matching live generation.
+struct LiveUnit(UnitKey);
+
+impl Selection for LiveUnit {
+    type Matched<'w> = crate::world::UnitView<'w>;
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        crate::world::UnitView::from_world_id(world, self.0.select_in(world)?)
+    }
+}
+
 /// Read a unit and its links in `world` together. Only owned facts may cross
 /// the surrounding world borrow; run script, placement and goal callbacks after it ends.
 #[cfg_attr(test, allow(dead_code))]
@@ -187,7 +207,7 @@ fn read_unit_in<R>(
     key: impl Into<UnitKey>,
     read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
 ) -> Option<R> {
-    key.into().read_in(world, |w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
+    LiveUnit(key.into()).read_in(world, read)
 }
 
 #[cfg(test)]
@@ -220,6 +240,8 @@ mod access_tests {
         world.units_mut().remove(holder);
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_ne!(replacement, holder);
+        assert!(LiveUnit(UnitKey::Id(holder)).select_in(&world).is_none());
+        assert_eq!(LiveUnit(UnitKey::Id(replacement)).select_in(&world).unwrap().unit_id(), Some(replacement));
         assert_eq!(UnitKey::Id(holder).edit_in(&mut world, |_| unreachable!()), 0);
         world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(holder);
         assert_eq!(UnitKey::Id(id).edit_in(&mut world, |u| u.complex.mLastAttacker.take()), 0);
@@ -330,9 +352,8 @@ mod access_tests {
         assert_eq!(unit_id_a, unit_id_b, "independent worlds share identical initial UnitId values");
 
         let facts_in = |world: &crate::World, uid: crate::ids::UnitId| {
-            (Owner::Slot(1), UnitKey::Id(uid)).read_in(world, |w, (player, matched_uid)| {
+            (Owner::Slot(1), LiveUnit(UnitKey::Id(uid))).read_in(world, |_, (player, view)| {
                 let cap = player.computer().unwrap().fields.mPopulationCap;
-                let view = crate::world::UnitView::from_world_id(w, matched_uid).unwrap();
                 (
                     player.as_handle(),
                     cap,
