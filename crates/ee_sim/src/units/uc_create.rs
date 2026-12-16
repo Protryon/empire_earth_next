@@ -693,7 +693,7 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
 }
 
 /// Both launch paths install the effect before setting the launcher and attack goal.
-fn arm_shot<H: UcHost + ?Sized>(
+fn arm_shot<H: UcCreateRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,

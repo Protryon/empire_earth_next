@@ -182,8 +182,8 @@ mod tests {
         competitor.rts.mSlot = BORROWED_SLOT;
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
-        published.rts.mPlayers[1] = competitor.as_handle() as *mut _;
-        published.rts.mPlayers[2] = player as *mut _;
+        published.rts.mPlayers[1] = std::ptr::from_mut(competitor.as_mut()).cast();
+        published.rts.mPlayers[2] = std::ptr::from_ref(world.player(id).unwrap()).cast_mut().cast();
         let order = message(
             EEMessageID::kMessageExchangeResources,
             Execution::BorrowedChecked,
