@@ -1210,15 +1210,7 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
 fn active_clear(owner: &crate::sim_world::WorldCell) {
-    let lists = Lists::Session(owner);
-    lists.clear(
-        &mut |id, delta| lists.adjust_holders(id, delta, |unit| super::unit_dereference(owner, unit)),
-        &mut || {
-            for cx in lists.take_unborn() {
-                super::unit_dereference(owner, cx as P);
-            }
-        },
-    );
+    ee_sim::app::active::clear_active_units(owner);
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only

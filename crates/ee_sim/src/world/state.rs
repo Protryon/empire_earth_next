@@ -721,8 +721,7 @@ impl World {
             Option<crate::app::active::Roster<'_>>,
         ) -> R,
     ) -> R {
-        let roster =
-            crate::app::active::Roster { ids: &self.unit_ids, units: &mut self.units, classes: &self.unit_classes };
+        let roster = crate::app::active::Roster { units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
     }
 

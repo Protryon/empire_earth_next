@@ -44,9 +44,13 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
     }
 
     pub fn release_effect_unit(&self, unit: u64, generation: Option<crate::ids::UnitId>) {
-        if generation.is_some() {
-            release_checked(self, unit, generation, |_, _| ());
+        if let Some(key) = generation {
+            self.release_generation(unit, key);
         }
+    }
+
+    pub(crate) fn release_generation(&self, unit: u64, key: crate::ids::UnitId) {
+        release_checked(self, unit, Some(key), |_, _| ());
     }
 
     pub fn effect_unit_by_id(&self, id: u32) -> u64 {
