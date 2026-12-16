@@ -84,6 +84,20 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::sm_capture::Archive::new(self.world, files, version, record)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn player_result(
+        self,
+        slot: usize,
+        state: i32,
+        posted: Option<crate::units::player_rest::ResultChange>,
+    ) -> Option<crate::units::player_rest::GameResult> {
+        let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
+            player: self.view.and_then(|view| view.player(slot)).map_or(0, |pl| pl.handle()),
+            state,
+        });
+        change.advance(self.world)
+    }
+
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
         super::event::EventMutation::new(self.world)
     }

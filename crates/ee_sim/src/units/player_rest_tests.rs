@@ -483,12 +483,13 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.saved.mGameResult = 0;
     let remote = pl.as_handle();
     other.set_player(PlayerId::new(1).unwrap(), pl);
-    let change = GameResult::prepare(&mut other, remote, 2).unwrap();
+    let change = ResultChange::Request { player: remote, state: 2 }.advance(&mut other).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&change.shared, &other.shared));
     let pl = other.player_by_handle_mut(remote).unwrap();
     assert_eq!(pl.saved.mGameResult, 0, "chat precedes the saved result");
     pl.names.mName.assign_str("new name");
     assert_eq!(change.announcement, b"Ann");
-    change.store(&mut other);
+    assert!(ResultChange::Announced(change).advance(&mut other).is_none());
     assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 2);
     assert!(GameResult::prepare(&mut other, remote, 2).is_none());
     assert!(GameResult::prepare(&mut other, remote, 0).is_none());

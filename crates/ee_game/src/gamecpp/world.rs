@@ -320,11 +320,15 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(player: P, state: i32) {
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
-        player as u64,
-        state,
-    );
+    set_result_in(crate::sim_world::cell(), player as u64, state);
+}
+
+pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
+    use ee_sim::units::player_rest::ResultChange;
+    let mut change = ResultChange::Request { player, state };
+    while let Some(message) = owner.update(|world| change.advance(world)) {
+        change = message.post();
+    }
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
