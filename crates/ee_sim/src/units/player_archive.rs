@@ -57,20 +57,6 @@ impl PlayerMutation for UpgradeRecord {
 }
 
 impl PlayerFile<'_> {
-    fn list_count(&self, list: PlayerList) -> u32 {
-        self.owner.inspect(|w| {
-            let lists =
-                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-            lists[list].len() as u32
-        })
-    }
-    fn listed_unit_id(&self, list: PlayerList, index: u32) -> u32 {
-        self.owner.inspect(|w| {
-            let lists =
-                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-            lists[list].get(index as usize).and_then(|&h| w.units().get_by_handle(h)).map_or(0, |u| u.rts.mUnitID)
-        })
-    }
     fn queue(&mut self) -> &mut EeUnitsQueued {
         self.queued.as_deref_mut().expect("player save queue")
     }
@@ -99,25 +85,6 @@ impl PlayerFile<'_> {
             })
         };
         herd_game::transfer(self.owner, snapshot, self.file.major, self.file.minor, SaveCtx(self.file.file), save)
-    }
-    fn load_off_map(&self, index: u32) -> i32 {
-        self.owner.update(|w| {
-            let lists = w
-                .player_by_handle_mut(self.player)
-                .and_then(|p| p.lists.as_deref_mut())
-                .expect("live player for mLists");
-            lists.off_map.get_mut(index as usize).map_or(OK, |r| off_map_load(r, &mut SaveCtx(self.file.file)))
-        })
-    }
-    fn save_off_map(&self, index: u32) -> i32 {
-        let record = self
-            .owner
-            .inspect(|w| w.player_by_handle(self.player)?.lists.as_ref()?.off_map.get(index as usize).copied());
-        record.map_or(OK, |r| off_map_save_one(self.owner, &r, &mut SaveCtx(self.file.file)))
-    }
-    fn unit_file(&self, unit: u64, reading: bool) -> i32 {
-        let kind = self.owner.inspect(|w| w.units().get_by_handle(unit).expect("unit file").rts.mObjectKind.mValue);
-        crate::units::unit_file::transfer_unit(self.owner, reading, unit, kind, self.file)
     }
 }
 impl PlayerArchive for PlayerFile<'_> {
@@ -175,11 +142,11 @@ impl PlayerArchive for PlayerFile<'_> {
     fn save_herd(&mut self, index: u32) -> i32 {
         self.herd(index, true)
     }
-    fn load_offmap(&mut self, index: u32) -> i32 {
-        self.load_off_map(index)
+    fn load_offmap(&mut self, _index: u32, record: &mut EeUnitsOffMapInfo) -> i32 {
+        off_map_load(record, &mut SaveCtx(self.file.file))
     }
-    fn save_offmap(&mut self, index: u32) -> i32 {
-        self.save_off_map(index)
+    fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32 {
+        off_map_save_id(&record, id, &mut SaveCtx(self.file.file))
     }
     fn begin_upgrades(&mut self, line: u32) {
         self.dummy = self.owner.update(|w| StandInUpgrade.apply_in(w));
@@ -199,15 +166,8 @@ impl PlayerArchive for PlayerFile<'_> {
                 .apply_in(w)
         })
     }
-    fn upgrade_slots(&mut self) -> usize {
-        self.owner.inspect(|w| w.player_by_handle(self.player).map_or(0, |pl| pl.objects.upgrades.len()))
-    }
-    fn has_upgrade(&mut self, index: u32) -> bool {
-        self.owner.inspect(|w| {
-            w.player_by_handle(self.player)
-                .and_then(|pl| pl.objects.upgrades.get(index as usize))
-                .is_some_and(|&slot| slot != 0)
-        })
+    fn upgrade_indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.upgrades)
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
         self.owner.update(|w| {
@@ -268,66 +228,55 @@ impl PlayerArchive for PlayerFile<'_> {
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
         patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
     }
-    fn construction_count(&mut self) -> u32 {
-        self.list_count(PlayerList::Sites)
+    fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
+        self.owner.inspect(|w| {
+            let lists =
+                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            let sites = lists[PlayerList::Sites].iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+            (sites, lists[PlayerList::Herds].len() as u32)
+        })
     }
-    fn wonder_count(&mut self) -> u32 {
-        self.list_count(PlayerList::Wonders)
-    }
-    fn herd_count(&mut self) -> u32 {
-        self.list_count(PlayerList::Herds)
-    }
-    fn construction_id(&mut self, index: u32) -> u32 {
-        self.listed_unit_id(PlayerList::Sites, index)
-    }
-    fn push_construction(&mut self, value: i32) {
+    fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
         self.owner.update(|w| {
             let lists = w
                 .player_by_handle_mut(self.player)
                 .and_then(|p| p.lists.as_deref_mut())
                 .expect("live player for mLists");
-            lists[PlayerList::SiteIds].push(value as u64);
+            lists[PlayerList::SiteIds].extend(sites.into_iter().map(|id| id as u64));
+            if let Some(count) = herds {
+                lists[PlayerList::Herds].resize(count as usize, 0);
+            }
         });
     }
-    fn wonder_id(&mut self, index: u32) -> u32 {
-        self.listed_unit_id(PlayerList::Wonders, index)
+    fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>) {
+        self.owner.inspect(|w| {
+            let lists =
+                w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            let records = lists
+                .off_map
+                .iter()
+                .map(|&r| {
+                    let id = if r.mUnit.is_null() { u32::MAX } else { unit_id_in(w, r.mUnit.raw() as u64) as u32 };
+                    (r, id)
+                })
+                .collect();
+            let wonders = lists[PlayerList::Wonders].iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+            (records, wonders)
+        })
     }
-    fn push_wonder(&mut self, value: i32) {
+    fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {
         self.owner.update(|w| {
             let lists = w
                 .player_by_handle_mut(self.player)
                 .and_then(|p| p.lists.as_deref_mut())
                 .expect("live player for mLists");
-            lists[PlayerList::WonderIds].push(value as u64);
+            lists.off_map = records;
+            lists[PlayerList::WonderIds].extend(wonders.into_iter().map(|id| id as u64));
         });
     }
     fn clear_wonders(&mut self) {
         player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(true));
         player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(false));
-    }
-    fn resize_herds(&mut self, value: u32) {
-        self.owner.update(|w| {
-            let lists = w
-                .player_by_handle_mut(self.player)
-                .and_then(|p| p.lists.as_deref_mut())
-                .expect("live player for mLists");
-            lists[PlayerList::Herds].resize(value as usize, 0);
-        });
-    }
-    fn resize_off_map(&mut self, value: u32) {
-        self.owner.update(|w| {
-            let l = w
-                .player_by_handle_mut(self.player)
-                .and_then(|p| p.lists.as_deref_mut())
-                .expect("live player for mLists");
-            l.off_map.clear();
-            l.off_map.resize_with(value as usize, Default::default);
-        });
-    }
-    fn offmap_count(&mut self) -> u32 {
-        self.owner.inspect(|w| {
-            w.player_by_handle(self.player).and_then(|p| p.lists.as_ref()).map_or(0, |l| l.off_map.len() as u32)
-        })
     }
     fn load_queue(&mut self, id: u32) -> i32 {
         let file = SaveCtx(self.file.file);
@@ -358,9 +307,10 @@ impl UnitArchive for PlayerFile<'_> {
     fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
         use crate::units::{u12a_small, unit_calls};
         let slot = self.owner.inspect(|w| upgrades::SlotAt(ty as usize).read(w, 0));
-        if class_fits(slot.details, complex) {
+        let compatible = class_fits(slot.details, complex);
+        let unit = if compatible {
             let off = (-10000i32 as u32) as f32 + 0.5;
-            let unit = crate::units::uc_create::create_at_point(
+            crate::units::uc_create::create_at_point(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 slot.handle,
                 self.player,
@@ -369,29 +319,34 @@ impl UnitArchive for PlayerFile<'_> {
                 -10000,
                 0,
                 std::f32::consts::PI,
-            );
-            let result = self.unit_file(unit, true);
-            if self.owner.inspect(|w| w.units().get_by_handle(unit).is_some_and(|u| u.rts.mIsQueuedForDelete)) {
-                self.owner.update(|w| crate::units::player_units::queue_kill_in(w, self.player, unit, true));
-            }
-            return result;
-        }
-        // Missing class or incompatible record. Consume the original bytes, remember
-        // its id and release the temporary object even if the read failed.
-        let unit = if complex {
+            )
+        } else if complex {
             u12a_small::game::create_unit(self.owner)
         } else {
             crate::units::eu_more::game::new_unit(self.owner)
         };
-        let result = self.unit_file(unit, true);
+        let result = crate::units::unit_file::transfer_unit(self.owner, true, unit, self.file);
         self.owner.update(|w| {
-            let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
-            let lists = w
-                .player_by_handle_mut(self.player)
-                .and_then(|p| p.lists.as_deref_mut())
-                .expect("live player for mLists");
-            lists[PlayerList::LoadedIds].push(u64::from(id));
+            // The file transfer can replace the unit. Resolve the current
+            // object once, even after an incomplete read.
+            let loaded = w.units().get_by_handle(unit);
+            if compatible {
+                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                    crate::units::player_units::queue_kill_in(w, self.player, unit, true);
+                }
+            } else {
+                let id = loaded.map_or(0, |u| u.rts.mUnitID);
+                let lists = w
+                    .player_by_handle_mut(self.player)
+                    .and_then(|p| p.lists.as_deref_mut())
+                    .expect("live player for mLists");
+                lists[PlayerList::LoadedIds].push(u64::from(id));
+            }
         });
+        if compatible {
+            return result;
+        }
+        // Repair and release a stand-in even when the file ended early.
         unit_calls::game::repair_pointers(self.owner, unit, self.file.major, self.file.minor);
         unit_calls::game::clear(self.owner, unit);
         crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
@@ -405,6 +360,6 @@ impl UnitArchive for PlayerFile<'_> {
         })
     }
     fn write_unit(&mut self) -> i32 {
-        self.unit_file(self.unit, false)
+        crate::units::unit_file::transfer_unit(self.owner, false, self.unit, self.file)
     }
 }

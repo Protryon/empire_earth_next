@@ -174,7 +174,13 @@ impl TrHost for ClsGame<'_> {
     }
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool {
         // EEGetBlockingUnits' answer (ee_units_uu_tile_units_standing's, its note included)
-        crate::units::uu_ffi::tile_units_standing_in(self.owner, (player, tile), (unit_type as i32, 2), false).0
+        crate::units::uu_ffi::tile_units_standing_in(
+            self.owner,
+            (player, crate::units::rec::TileSource::Handle(tile)),
+            (unit_type as i32, 2),
+            false,
+        )
+        .0
     }
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
         self.queries.line_blocked(x1, y1, x2, y2)

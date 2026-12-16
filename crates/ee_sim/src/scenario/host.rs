@@ -28,10 +28,6 @@ pub enum ScenarioRead {
     Difficulty,
     ChatContains,
     Condition(i32),
-    Continent(i32, i32),
-    TownCount(i32),
-    TownContains(i32, i32, i32, i32),
-    UnitHasComplex,
     ClassCount,
     ClassExists(i32),
     ClassSelectable(i32),
@@ -71,7 +67,6 @@ pub enum ScenarioRead {
     UnitCanReachTile(i32, i32, i32),
     UnitInReach(i32, i32),
     MapTileExists(i32, i32),
-    ContextUnit,
     World,
 }
 
@@ -130,18 +125,6 @@ pub trait Host {
     }
     fn time_of_day(&mut self) -> f32 {
         panic!("unexpected time_of_day query")
-    }
-    fn continent_center(&mut self, _continent: i32) -> (i32, i32) {
-        panic!("unexpected continent_center query")
-    }
-    fn town_center(&mut self, _player: i32, _town: i32) -> (i32, i32) {
-        panic!("unexpected town_center query")
-    }
-    fn context_tile(&mut self) -> (i32, i32) {
-        panic!("unexpected context_tile query")
-    }
-    fn previous_tile(&mut self) -> (i32, i32) {
-        panic!("unexpected previous_tile query")
     }
     fn rebuild_player_units(&mut self, _players: &[i32], _filter: &super::object::EeScenarioObjectFilter) {
         panic!("unexpected player unit evaluation")
@@ -296,40 +279,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.saved_unit(id, crate::scenario::world_views::object_unit)
     }
 
-    fn continent_center(&mut self, continent: i32) -> (i32, i32) {
-        let center = self.scene.owner().inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("live continent manager")
-                .continent_center_in(w, continent as u16)
-        });
-        (center.x, center.y)
-    }
-
-    fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
-        self.scene
-            .owner()
-            .inspect(|w| {
-                let t = crate::units::player_lists::town_area_in(
-                    w,
-                    self.scene.player(player as usize)?,
-                    town as u32 as usize,
-                )?;
-                Some((t.hull_center.x, t.hull_center.y))
-            })
-            .unwrap_or_default()
-    }
-
-    fn context_tile(&mut self) -> (i32, i32) {
-        self.scene.owner().inspect(|world| crate::scenario::world_views::unit_tile(world, self.ctx.host().unit as u64))
-    }
-
-    fn previous_tile(&mut self) -> (i32, i32) {
-        self.scene
-            .complex(self.ctx.host().unit as u64, |_, _, u| (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32))
-            .unwrap_or_default()
-    }
-
     fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
         // Object-parent recursion and RNG both run outside this borrow.
         self.scene
@@ -352,9 +301,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        self.scene.saved_unit(id, |world, handle| {
-            world.units().get_by_handle(handle).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
-        })
+        self.scene.saved_unit(id, crate::scenario::world_views::unit_tile)
     }
 
     fn line_of_sight(&mut self, id: i32) -> f32 {
@@ -395,7 +342,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
             return 0;
         }
-        if let Some(value) = unit_views::read(self.scene, &mut |op| self.call_read(op), op) {
+        if let Some(value) = unit_views::read(self.scene, op) {
             return value;
         }
         if let Some(value) = world_views::read_from(self.scene, op, &|index| entry::host_object(self.scene, index)) {
@@ -417,7 +364,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
-        crate::scenario::entry::object_write::<G>(self.scene, self.ctx.host_mut().object, edit);
+        crate::scenario::entry::object_write(self.scene, self.ctx.host_mut().object, edit);
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         use crate::units::player_stats::{series, Tribute};

@@ -1,21 +1,10 @@
-//! The effect manager's algorithms (`EEEffectManager`, `src/Empire Earth/Graphics Thread/EEEffectManager.cpp`) over its
-//! containers (`effect_store.rs`): which effect an entry point creates for a graphic effect's kind (the detail
-//! test, the units a kind needs, the result codes, the multi-effect that is never saved), the registration after a
-//! creation (`SetUp`, then `AddEffect` under a new handle), `AddEffect`/`RemoveEffect`, `DestroyQueued`,
-//! `ClearEffects`, `RepairPointers`' walk, `Load` and `Save` (the handle counter, the effects by kind, the goal
-//! markers, the destruction queue) and `Update`'s step loop.
-//!
-//! The effects are still C++ objects (opaque pointers here): their constructors, `SetUp`, `Step`, `Load`, `Save`,
-//! `RepairPointers` and references are the host's, as are the goal markers. The host also reads and writes an
-//! effect's kind, handle and saved flag (the record's). No borrow of the store is held across a host call: each
-//! store operation is a short `with`, since a step, a set-up or a load creates and destroys effects in between.
-//!
-//! This is simulation state (RUST_PLAN 2.1): the list order is the order the tick steps the effects in, and the
-//! handles and the queue are saved. Every call is the original's, in its order: an effect removed by the update or
-//! the destruction queue is released twice (once for `AddEffect`'s reference, once in `RemoveEffect`).
+//! Effect registration, persistence and record operations. The simulation
+//! drives each update, including goal markers and queued destruction.
+//! Only borrow the store for one operation at a time. A release or step
+//! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_state::EffectFile;
-use ee_sim::world::effect_store::{EffectKey as EffectPtr, EffectStore};
+use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
@@ -38,7 +27,7 @@ pub trait ManagerHost {
     /// `EEEffect::Release` (may delete the effect)
     fn release(&mut self, e: EffectPtr);
     fn set_up(&mut self, e: EffectPtr) -> i32;
-    fn step(&mut self, e: EffectPtr) -> i32;
+    fn step(&mut self, e: EffectPtr, tick: EffectTick) -> i32;
     fn repair(&mut self, e: EffectPtr) -> i32;
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
@@ -86,25 +75,6 @@ pub fn create<S: StoreAccess, H: ManagerHost>(
     }
     add_effect(s, h, e, reserved.is_none());
     (result, Some(h.handle(e)))
-}
-
-/// `DestroyQueued`: every queued handle leaves the queue; an effect still indexed under it is released, removed
-/// and unindexed. Returns 3 or 9 for the last handle looked at (9: no handle), 0 for an empty queue.
-pub fn destroy_queued<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) -> i32 {
-    let mut result = 0;
-    while let Some(handle) = s.with(|s| s.take_destroyed()) {
-        result = 9;
-        if handle != NO_HANDLE {
-            result = 3;
-            let e = s.with(|s| s.find(handle));
-            if e != 0 {
-                h.release(e);
-                remove_effect(s, h, e);
-                s.with(|s| s.erase(handle));
-            }
-        }
-    }
-    result
 }
 
 /// `ClearEffects`: every indexed effect, in handle order, released, removed and unindexed.
@@ -246,21 +216,19 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     result
 }
 
-/// `Update`: the goal markers, the destruction queue, then every effect in list order (the next one taken before
-/// the step); one whose step returns 7 is unindexed, removed and released.
-pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
-    h.goals_update();
-    destroy_queued(s, h);
-    let mut e = s.with(|s| s.head());
-    while e != 0 {
-        let next = s.with(|s| s.next(e));
-        if h.step(e) == REMOVE {
-            let handle = h.handle(e);
-            s.with(|s| s.erase(handle));
-            remove_effect(s, h, e);
-            h.release(e);
+/// Drive the simulation's plan without holding store references across
+/// callbacks. The current record is live until both releases complete.
+pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, tick: EffectTick) {
+    let mut update = EffectUpdate::new(tick);
+    while let Some(action) = s.with(|store| update.advance(store)) {
+        match action {
+            EffectAction::UpdateGoals => h.goals_update(),
+            EffectAction::Release(effect) => h.release(effect),
+            EffectAction::Step(effect, time) => {
+                let finished = (h.step(effect, time) == REMOVE).then(|| h.handle(effect));
+                update.finish_step(finished);
+            }
         }
-        e = next;
     }
 }
 
@@ -268,6 +236,14 @@ pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    fn destroy_queued(s: &mut Plain, h: &mut Host) -> i32 {
+        let mut queue = ee_sim::world::effect_store::DestroyQueue::default();
+        while let Some(effect) = queue.next_release(&mut s.0) {
+            h.release(effect);
+        }
+        queue.result()
+    }
 
     struct Plain(EffectStore);
 
@@ -344,7 +320,7 @@ mod tests {
             self.log.push(format!("setup {e}"));
             self.fx[&e].kind
         }
-        fn step(&mut self, e: EffectPtr) -> i32 {
+        fn step(&mut self, e: EffectPtr, _: EffectTick) -> i32 {
             self.log.push(format!("step {e}"));
             let f = self.fx.get_mut(&e).unwrap();
             let spawn = f.spawns.take();
@@ -529,7 +505,7 @@ mod tests {
         s.0.queue_destroy(40);
         s.0.queue_destroy(0);
         h.log.clear();
-        update(&mut s, &mut h);
+        update(&mut s, &mut h, EffectTick::default());
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
             create(&mut s, &mut h, e, true, None);

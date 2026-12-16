@@ -16,6 +16,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::world::game_hooks::{Access, GameWorld, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
 
@@ -96,7 +97,21 @@ enum ReadSession<'w> {
     Uninstalled,
     /// Raw records and publication metadata alone cannot resolve live links.
     RecordsOnly,
-    Live(&'w dyn crate::world::game_hooks::GameWorld),
+    /// Pin only the arena identity. Every projection still borrows the live store.
+    Live(&'w WorldStore),
+    #[cfg(any(test, feature = "test-world"))]
+    Fixture(&'w dyn GameWorld),
+}
+
+impl<'w> ReadSession<'w> {
+    #[track_caller]
+    fn bind(owner: &'w dyn GameWorld) -> Self {
+        match owner.access(std::panic::Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => Self::Fixture(owner),
+        }
+    }
 }
 
 impl<'w> RecordRead<'w> {
@@ -115,8 +130,9 @@ impl<'w> RecordRead<'w> {
     }
 
     /// Live unit and group links always resolve against this session.
-    pub(crate) fn scope_for<R>(owner: &'w dyn crate::world::game_hooks::GameWorld, read: impl FnOnce(&Self) -> R) -> R {
-        read(&Self::new(ReadSession::Live(owner)))
+    #[track_caller]
+    pub(crate) fn scope_for<R>(owner: &'w dyn GameWorld, read: impl FnOnce(&Self) -> R) -> R {
+        read(&Self::new(ReadSession::bind(owner)))
     }
 }
 
@@ -130,13 +146,14 @@ impl WorldPublication {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
     }
 
-    /// The caller must already own simulation access, as for WorldRead::from_publication.
+    /// The caller must already own simulation access, as for WorldRead::from_store.
     pub(crate) fn read(self) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }
 
-    pub(crate) fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> WorldRead<'_> {
-        WorldRead { publication: self, handles: RecordRead::new(ReadSession::Live(owner)) }
+    #[track_caller]
+    pub(crate) fn read_for(self, owner: &dyn GameWorld) -> WorldRead<'_> {
+        WorldRead { publication: self, handles: RecordRead::new(ReadSession::bind(owner)) }
     }
 }
 
@@ -218,9 +235,12 @@ impl RecordRead<'_> {
     }
 
     /// Token-backed unit views must validate each link in the live arena.
+    #[track_caller]
     pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         match self.session {
-            ReadSession::Live(owner) => owner.inspect(read),
+            ReadSession::Live(store) => store.inspect(read),
+            #[cfg(any(test, feature = "test-world"))]
+            ReadSession::Fixture(owner) => owner.inspect(read),
             _ => panic!("unit and group views require a world owner"),
         }
     }
@@ -247,12 +267,25 @@ impl<'w> WorldRead<'w> {
     /// inside a call from C++ (which holds the world), or holds the world's lock. A call back into C++ while views
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
-    pub fn from_publication(owner: &'w dyn crate::world::game_hooks::GameWorld, records: &PublishedWorld) -> Self {
-        WorldPublication { records: Some(records.clone()), _thread: PhantomData }.read_for(owner)
+    pub fn from_store(store: &'w WorldStore, records: &PublishedWorld) -> Self {
+        Self {
+            publication: WorldPublication { records: Some(records.clone()), _thread: PhantomData },
+            handles: RecordRead::new(ReadSession::Live(store)),
+        }
+    }
+
+    /// Read published settings before the physics worker enters the frame gate.
+    /// With no arena attached, this token cannot resolve live unit or group links.
+    pub fn records_only(records: &PublishedWorld) -> Self {
+        Self {
+            publication: WorldPublication { records: Some(records.clone()), _thread: PhantomData },
+            handles: RecordRead::new(ReadSession::RecordsOnly),
+        }
     }
 
     /// A live session may have arena objects before an RTS world is published.
-    pub fn unpublished_for(owner: &'w dyn crate::world::game_hooks::GameWorld) -> Self {
+    #[track_caller]
+    pub fn unpublished_for(owner: &'w dyn GameWorld) -> Self {
         WorldPublication { records: None, _thread: PhantomData }.read_for(owner)
     }
 

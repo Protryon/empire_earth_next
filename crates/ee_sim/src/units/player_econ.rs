@@ -372,7 +372,7 @@ pub mod game {
         }
         pub fn hero_count(&self, owner: &dyn crate::world::game_hooks::GameWorld, living: bool, requests: bool) -> i32 {
             let p = self.player as u64;
-            if super::super::player_kind::computer_in(owner, p) {
+            if super::super::player_kind::is_computer(owner, p) {
                 return crate::cp::player_game::hero_count_in(owner, p, living, requests);
             }
             self.economy(|e| e.heroes(living, requests))
@@ -380,7 +380,7 @@ pub mod game {
         /// The computer player's cap may override the base limit.
         pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
             let p = self.player as u64;
-            if super::super::player_kind::computer_in(owner, p) {
+            if super::super::player_kind::is_computer(owner, p) {
                 return crate::cp::player_game::population_limit_in(owner, p);
             }
             self.base_population_limit(owner)
@@ -401,7 +401,7 @@ pub mod game {
             count: i32,
         ) -> bool {
             let p = self.player as u64;
-            if super::super::player_kind::computer_in(owner, p) {
+            if super::super::player_kind::is_computer(owner, p) {
                 return crate::cp::player_game::can_afford_in(
                     owner,
                     p,

@@ -175,7 +175,6 @@ pub enum GoalOp {
     ContactRange,
     PathAreaBounds,
     TileScreen,
-    CellTaken,
     ContinentPoint,
     NoticeForeign,
     CanUnloadAt,
@@ -735,23 +734,6 @@ pub struct EeUnitsBuildUnit {
     pub animation: i32,
 }
 
-/// Runs `f` on a live `PlayerView` (returns default when `player == 0`).
-fn read_player_for<R: Default>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    f: impl FnOnce(crate::world::PlayerView<'_>) -> R,
-) -> R {
-    owner.inspect(|w| crate::world::PlayerView::from_world_handle(w, player).map(f)).unwrap_or_default()
-}
-
-fn read_class_for<R: Default>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    f: impl FnOnce(crate::world::view::ClassView<'_>) -> R,
-) -> R {
-    owner.inspect(|w| crate::world::view::ClassView::from_world_handle(w, class).map(f)).unwrap_or_default()
-}
-
 /// Resolve linked fields under the same borrow as the unit. No host calls or
 /// independent arena lookups may run inside the read.
 fn read_unit_for<R>(
@@ -765,32 +747,27 @@ fn read_unit_for<R>(
     })
 }
 
-fn same_player_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) -> bool {
-    read_unit_for(owner, unit, |world, u| {
-        let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
-        u.player_in(world).map(|p| p.handle()) == other.player_in(world).map(|p| p.handle())
-    })
+fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: u64) -> bool {
+    let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
+    u.player_in(world).map(|p| p.handle()) == other.player_in(world).map(|p| p.handle())
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
-fn transport_kind_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
+fn transport_kind_in(world: &crate::World, u: &crate::world::UnitView) -> i64 {
     use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
-    let category = read_unit_for(owner, unit, |world, u| u.class_in(world).map_or(u64::MAX, |c| c.category()));
+    let category = u.class_in(world).map_or(u64::MAX, |c| c.category());
     let kinds = u32::try_from(category).map_or(0, class_kinds_of);
     i64::from(kinds & EE_CLASS_KIND_TRANSPORT != 0) | i64::from(kinds & EE_CLASS_KIND_AIRPLANE != 0) << 1
 }
 
 /// `inUnit->mPlayer->IsHuman()` (a virtual: the unit utilities' host)
-fn player_human_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    read_unit_for(owner, unit, |world, u| {
-        u.player_in(world)
-            .is_some_and(|p| world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human))
-    })
+fn player_human_in(world: &crate::World, u: &crate::world::UnitView) -> bool {
+    u.player_in(world).is_some_and(|p| world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human))
 }
 
 /// The squared 2D distance of the complex unit's location to a point, x first (`DistanceSquared2D`)
-fn distance_squared_2d(u: &crate::world::UnitView, x: f32, y: f32) -> f32 {
-    let l = u.location();
+fn distance_squared_2d(world: &crate::World, u: &crate::world::UnitView, x: f32, y: f32) -> f32 {
+    let l = u.location_in(world);
     (l[0] - x) * (l[0] - x) + (l[1] - y) * (l[1] - y)
 }
 
@@ -819,13 +796,6 @@ pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
             && t != UNIT_TYPE_NAVY_YARD
             && resource > 0
             && resource < 7
-}
-
-/// The build/repair and gather goals' reads of a unit (`GoalOp::BuildUnit`, once a C++ record fill) over
-/// the views; `basic`: RepairPointers' (the unit's other pointers are still saved ids: the class, player and tile
-/// only).
-fn build_unit_fields_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, basic: bool) -> EeUnitsBuildUnit {
-    read_unit_for(owner, unit, |world, u| build_unit_in(world, u, basic))
 }
 
 fn first_part<'a>(
@@ -1250,7 +1220,7 @@ impl ExploreHost for OpHost<'_> {
         GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
     }
     fn player_human(&mut self, unit: u64) -> bool {
-        player_human_for(self.owner, unit)
+        read_unit_for(self.owner, unit, player_human_in)
     }
     fn player_sees_all(&mut self, unit: u64) -> bool {
         read_unit_for(self.owner, unit, |world, u| u.player_in(world).expect("a unit's player").sees_all())
@@ -1261,225 +1231,6 @@ impl ExploreHost for OpHost<'_> {
     fn group_units(&mut self, unit: u64) -> i64 {
         // the active group's GetNumUnits() (-1: none)
         read_unit_for(self.owner, unit, |world, u| {
-            let Some(id) = u.complex_fields().mActiveGroup else { return -1 };
-            world.groups().get(id).map_or(0, |group| group.units.len() as i64)
-        })
-    }
-    fn path_area_bounds(&mut self, unit: u64) -> Option<[i32; 4]> {
-        let mut io = EeUnitsGoalIo::default();
-        if self.call(GoalOp::PathAreaBounds, unit, 0, &mut io) == 0 {
-            return None;
-        }
-        Some([io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32])
-    }
-    fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
-        read_unit_for(self.owner, unit, |world, u| (unit_line_of_sight(u), world.shared.random.clone()))
-    }
-    fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
-        // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
-        let mut tiles: Vec<(i32, i32)> = crate::units::uu_direct::square_ring_tiles(self.owner, x, y, ring)
-            .into_iter()
-            .map(|t| (t[0], t[1]))
-            .collect();
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
-        tiles
-    }
-    fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
-        self.op_ints(GoalOp::TileScreen, unit, 0, &[i64::from(x), i64::from(y)]) != 0
-    }
-    fn cell_taken(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
-        // mActiveGroup != NULL && mActiveGroup->IsCellTaken(the tile's centre) (ag_host.rs)
-        #[cfg(not(test))]
-        {
-            let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-            read_unit_for(self.owner, unit, |world, u| {
-                u.active_group_id()
-                    .and_then(|id| world.groups().get(id))
-                    .is_some_and(|group| crate::units::ag::is_cell_taken(world, group, cell))
-            })
-        }
-        #[cfg(test)]
-        {
-            self.op_ints(GoalOp::CellTaken, unit, 0, &[i64::from(x), i64::from(y)]) != 0
-        }
-    }
-    fn can_stand(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
-        crate::units::uu_direct::can_stand_on(self.owner, x, y, unit)
-    }
-    fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
-        #[cfg(not(test))]
-        {
-            // SAFETY: the goal's live unit
-            crate::astar::request::path_reachable(self.owner, unit, from, to)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, from, to);
-            false
-        }
-    }
-    fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        crate::units::uu_direct::with_game(self.owner, |g| g.path_area_id(x, y))
-    }
-    fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
-        let map = self.owner.inspect(crate::astar::world_view::search_map_in);
-        let (width, height) = map.dimensions.unwrap_or_default();
-        let [span, edge] = map.limits;
-        ([width as i32, height as i32, span, edge], map.random)
-    }
-    fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
-        let mut io = EeUnitsGoalIo::default();
-        if self.call(GoalOp::ContinentPoint, unit, 0, &mut io) == 0 {
-            return None;
-        }
-        Some((io.i[0] as i32, io.i[1] as i32))
-    }
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
-        random.generate_int(low, high)
-    }
-    fn notice_foreign(&mut self, unit: u64) {
-        self.op(GoalOp::NoticeForeign, unit, 0);
-    }
-    fn unit_family(&mut self, unit: u64) -> i64 {
-        read_unit_for(self.owner, unit, |world, u| u.class_in(world).expect("a unit's class").family() as i64)
-    }
-    fn owns_lighthouse(&mut self, unit: u64) -> bool {
-        let owner = read_unit_for(self.owner, unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
-        !crate::units::uu_direct::player_units_of_type(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, owner as i32).is_empty()
-    }
-}
-
-pub(super) struct ScopedExploreHost<'a> {
-    pub host: OpHost<'a>,
-    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-}
-
-impl ScopedExploreHost<'_> {
-    fn inspect_unit<R>(&self, unit: u64, f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R) -> R {
-        self.owner.inspect(|world| {
-            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-            f(world, &view)
-        })
-    }
-}
-
-impl GoalHost for ScopedExploreHost<'_> {
-    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.owner
-    }
-    fn reference(&mut self, object: u64, group: bool) {
-        self.host.reference(object, group);
-    }
-    fn dereference(&mut self, object: u64, group: bool) {
-        self.host.dereference(object, group);
-    }
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        self.inspect_unit(unit, |_, u| u.id())
-    }
-    fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
-        self.inspect_unit(unit, |_, u| u.tile_xy())
-    }
-    fn unit_valid(&mut self, unit: u64) -> bool {
-        self.inspect_unit(unit, |_, u| u.valid())
-    }
-    fn unit_command(&mut self, unit: u64) -> i64 {
-        self.inspect_unit(unit, |_, u| i64::from(u.command_type()))
-    }
-    fn reset_path_attempts(&mut self, goal: u64) {
-        self.owner.update(|w| {
-            GoalUpdate::Attempts { value: 0, explicit_host: true }.apply_in(w.goals_mut(), goal);
-        });
-    }
-    fn start_action(&mut self, unit: u64, action: i64) {
-        self.host.start_action(unit, action);
-    }
-    fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-        self.owner.inspect(|w| {
-            let lookup =
-                if complex { crate::units::ffi::UnitLookup::Live } else { crate::units::ffi::UnitLookup::Held };
-            w.unit_ids.resolve(id, lookup) as u64
-        })
-    }
-    fn unit_position(&mut self, unit: u64) -> [f32; 3] {
-        self.inspect_unit(unit, |_, u| u.location())
-    }
-    fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3] {
-        self.owner.inspect(|w| w.map().and_then(|map| map.tile_location(x as i32, y as i32)).unwrap_or([0.0; 3]))
-    }
-    fn tell_group(&mut self, unit: u64, point: [f32; 3]) {
-        if self.inspect_unit(unit, |_, u| u.active_group_handle()) != 0 {
-            self.host.tell_group(unit, point);
-        }
-    }
-    fn set_physics_action(&mut self, unit: u64, action: i64) {
-        self.host.set_physics_action(unit, action);
-    }
-    fn set_animation(&mut self, unit: u64, animation: i64) {
-        self.host.set_animation(unit, animation);
-    }
-    fn drop_path(&mut self, unit: u64) {
-        self.host.drop_path(unit);
-    }
-    fn new_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        self.owner
-            .update(|w| goal_obj::GoalSeed::Bare(kind).insert_in(w, arg))
-            .expect("a resolved goal needs no targets")
-    }
-    fn file_open(&mut self) -> bool {
-        self.host.file_open()
-    }
-    fn write_u32(&mut self, value: u32) -> i32 {
-        self.host.write_u32(value)
-    }
-    fn write_i32(&mut self, value: i32) -> i32 {
-        self.host.write_i32(value)
-    }
-    fn write_bool(&mut self, value: bool) -> i32 {
-        self.host.write_bool(value)
-    }
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
-        self.host.read_u32(value)
-    }
-    fn read_i32(&mut self, value: &mut i32) -> i32 {
-        self.host.read_i32(value)
-    }
-    fn read_bool(&mut self, value: &mut bool) -> i32 {
-        self.host.read_bool(value)
-    }
-    fn append(&mut self, text: &str) {
-        self.host.append(text);
-    }
-    fn append_class_name(&mut self, unit: u64) {
-        self.host.append_class_name(unit);
-    }
-}
-
-impl ExploreHost for ScopedExploreHost<'_> {
-    fn search_state(&mut self, goal: u64) -> crate::units::explore::Explore {
-        self.owner.inspect(|w| match goal_obj::GoalOrder::read_in(w.goals(), goal).body {
-            BodySnapshot::Explore(search) => search,
-            _ => Default::default(),
-        })
-    }
-    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
-        self.owner.update(|w| {
-            GoalUpdate::Explore { state, reset_attempts: true }.apply_in(w.goals_mut(), goal);
-        });
-    }
-    fn player_human(&mut self, unit: u64) -> bool {
-        self.inspect_unit(unit, |world, u| {
-            u.player_in(world)
-                .is_some_and(|p| world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human))
-        })
-    }
-    fn player_sees_all(&mut self, unit: u64) -> bool {
-        self.inspect_unit(unit, |world, u| u.player_in(world).expect("a unit's player").sees_all())
-    }
-    fn container(&mut self, unit: u64) -> u64 {
-        self.inspect_unit(unit, |world, u| world.units().handle_of_opt(u.container_id()))
-    }
-    fn group_units(&mut self, unit: u64) -> i64 {
-        self.inspect_unit(unit, |world, u| {
             let Some(id) = u.complex_fields().mActiveGroup else { return -1 };
             world.groups().get(id).map_or(0, |group| group.units.len() as i64)
         })
@@ -1501,10 +1252,16 @@ impl ExploreHost for ScopedExploreHost<'_> {
         })
     }
     fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
-        self.inspect_unit(unit, |world, u| (unit_line_of_sight(u), world.shared.random.clone()))
+        read_unit_for(self.owner, unit, |world, u| (unit_line_of_sight(u), world.shared.random.clone()))
     }
-    fn ring_tiles(&mut self, center: (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
-        self.host.ring_tiles(center, ring, random)
+    fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
+        // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
+        let mut tiles: Vec<(i32, i32)> = crate::units::uu_direct::square_ring_tiles(self.owner, x, y, ring)
+            .into_iter()
+            .map(|t| (t[0], t[1]))
+            .collect();
+        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
+        tiles
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
         self.owner.inspect(|world| {
@@ -1539,20 +1296,29 @@ impl ExploreHost for ScopedExploreHost<'_> {
     }
     fn cell_taken(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
         let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-        self.inspect_unit(unit, |world, u| {
+        read_unit_for(self.owner, unit, |world, u| {
             u.active_group_id()
                 .and_then(|id| world.groups().get(id))
                 .is_some_and(|group| crate::units::ag::is_cell_taken(world, group, cell))
         })
     }
-    fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool {
-        self.host.can_stand(unit, tile)
+    fn can_stand(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
+        crate::units::uu_direct::can_stand_on(self.owner, x, y, unit)
     }
     fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
-        self.host.path_reachable(unit, from, to)
+        #[cfg(not(test))]
+        {
+            // SAFETY: the goal's live unit
+            crate::astar::request::path_reachable(self.owner, unit, from, to)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, from, to);
+            false
+        }
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        self.host.path_area_id(x, y)
+        crate::units::uu_direct::with_game(self.owner, |g| g.path_area_id(x, y))
     }
     fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
         let map = self.owner.inspect(crate::astar::world_view::search_map_in);
@@ -1568,23 +1334,23 @@ impl ExploreHost for ScopedExploreHost<'_> {
     }
     fn notice_foreign(&mut self, unit: u64) {
         if self.owner.inspect(|w| w.units().len()) > 1 {
-            self.host.notice_foreign(unit);
+            self.op(GoalOp::NoticeForeign, unit, 0);
         }
     }
     fn unit_family(&mut self, unit: u64) -> i64 {
-        self.inspect_unit(unit, |world, u| u.class_in(world).expect("a unit's class").family() as i64)
+        read_unit_for(self.owner, unit, |world, u| u.class_in(world).expect("a unit's class").family() as i64)
     }
     fn owns_lighthouse(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            let pid = self.inspect_unit(unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
+            let pid = read_unit_for(self.owner, unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
             let mut units = Vec::new();
             crate::units::uu_ffi::player_units_of_type_in(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, pid as i32, &mut units)
                 > 0
         }
         #[cfg(test)]
         {
-            self.inspect_unit(unit, |world, u| {
+            read_unit_for(self.owner, unit, |world, u| {
                 u.player_in(world).is_some_and(|p| {
                     p.units_in(world).any(|member| {
                         member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
@@ -1606,22 +1372,10 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         crate::units::uu_direct::units_on(self.owner, &crate::units::uu_direct::footprint_tiles(self.owner, unit))
     }
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(
-            self.owner,
-            player,
-            unit_type,
-            crate::units::uu_direct::map_tile(self.owner, x, y),
-            2,
-        )
+        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 2)
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(
-            self.owner,
-            player,
-            unit_type,
-            crate::units::uu_direct::map_tile(self.owner, x, y),
-            1,
-        )
+        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 1)
     }
     fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
         crate::units::uu_direct::tile_unit_standing(self.owner, unit, player, unit_type, false)
@@ -1738,7 +1492,7 @@ impl UnloadHost for OpHost<'_> {
         })
     }
     fn transport_kind(&mut self, unit: u64) -> i64 {
-        transport_kind_for(self.owner, unit)
+        read_unit_for(self.owner, unit, transport_kind_in)
     }
     fn can_unload_at(&mut self, unit: u64, tile: (i32, i32)) -> bool {
         self.op_ints(GoalOp::CanUnloadAt, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]) != 0
@@ -1757,10 +1511,10 @@ impl UnloadHost for OpHost<'_> {
         near
     }
     fn human(&mut self, unit: u64) -> bool {
-        player_human_for(self.owner, unit)
+        read_unit_for(self.owner, unit, player_human_in)
     }
     fn same_player(&mut self, unit: u64, other: u64) -> bool {
-        same_player_for(self.owner, unit, other)
+        read_unit_for(self.owner, unit, |w, u| same_player_in(w, u, other))
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
         read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32)
@@ -1784,25 +1538,11 @@ impl UnloadHost for OpHost<'_> {
 
 impl LoadHost for OpHost<'_> {
     fn load_class(&mut self, unit: u64) -> LoadClass {
-        // (zeros for no unit)
-        let class = (unit != 0)
-            .then(|| read_unit_for(self.owner, unit, |world, u| u.class_in(world).map(|c| c.handle())))
-            .flatten()
-            .unwrap_or(0);
-        if class == 0 {
-            return LoadClass {
-                garrison_capacity: 0,
-                transport_capacity: 0,
-                weight: 0,
-                garrison_technology: 0,
-                unit_type: 0,
-                can_garrison: false,
-                tile_size: 0,
-                load_range: 0.0,
-                inner_sphere: 0.0,
-            };
+        if unit == 0 {
+            return LoadClass::default();
         }
-        read_class_for(self.owner, class, |c| {
+        read_unit_for(self.owner, unit, |world, u| {
+            let Some(c) = u.class_in(world) else { return LoadClass::default() };
             let f = &c.unit_class().fields;
             LoadClass {
                 garrison_capacity: f.mGarrisonCapacity as i32,
@@ -1840,13 +1580,13 @@ impl LoadHost for OpHost<'_> {
         })
     }
     fn unit_location(&mut self, unit: u64) -> [f32; 3] {
-        read_unit_for(self.owner, unit, |_, u| u.location())
+        read_unit_for(self.owner, unit, |world, u| u.location_in(world))
     }
     fn line_blocked(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
         crate::units::uu_direct::line_blocked(self.owner, from.0, from.1, to.0, to.1)
     }
     fn transport_kind(&mut self, unit: u64) -> i64 {
-        transport_kind_for(self.owner, unit)
+        read_unit_for(self.owner, unit, transport_kind_in)
     }
     fn can_load(&mut self, container: u64, unit: u64) -> bool {
         self.op(GoalOp::CanLoad, container, unit) != 0
@@ -1934,7 +1674,7 @@ impl LoadHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
     }
     fn same_player(&mut self, unit: u64, other: u64) -> bool {
-        same_player_for(self.owner, unit, other)
+        read_unit_for(self.owner, unit, |w, u| same_player_in(w, u, other))
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
         read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32)
@@ -1955,13 +1695,13 @@ impl BuildHost for OpHost<'_> {
         if unit == 0 {
             return EeUnitsBuildUnit::default();
         }
-        build_unit_fields_for(self.owner, unit, false)
+        read_unit_for(self.owner, unit, |w, u| build_unit_in(w, u, false))
     }
     fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit {
         if unit == 0 {
             return EeUnitsBuildUnit::default();
         }
-        build_unit_fields_for(self.owner, unit, true)
+        read_unit_for(self.owner, unit, |w, u| build_unit_in(w, u, true))
     }
     fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64) {
         if unit == 0 {
@@ -1992,10 +1732,11 @@ impl BuildHost for OpHost<'_> {
         (io.i[0] as i32, io.i[1] as i32, io.i[2] as i32)
     }
     fn player_id(&mut self, player: u64) -> i32 {
-        read_player_for(self.owner, player, |p| p.id() as i32)
+        self.owner.inspect(|w| crate::world::PlayerView::from_world_handle(w, player).map_or(0, |p| p.id() as i32))
     }
     fn class_type(&mut self, class: u64) -> i32 {
-        read_class_for(self.owner, class, |c| c.unit_type() as i32)
+        self.owner
+            .inspect(|w| crate::world::view::ClassView::from_world_handle(w, class).map_or(0, |c| c.unit_type() as i32))
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
         self.edit_unit(unit, UnitEdit::BuilderDelta(delta));
@@ -2116,12 +1857,12 @@ impl BuildHost for OpHost<'_> {
     }
     fn friendly(&mut self, player: u64, unit: u64) -> bool {
         // the unit is the player's, or the player is not at war with its owner
-        let (handle, id) = read_unit_for(self.owner, unit, |world, u| {
+        read_unit_for(self.owner, unit, |world, u| {
             let owner = u.player_in(world).expect("a unit's player");
-            (owner.handle(), owner.id())
-        });
-        // The player may be staged during load and absent from the owned player slots.
-        read_player_for(self.owner, player, |p| handle == p.handle() || p.enemy(id as usize) == 0)
+            // A staged player can be absent from the installed player slots.
+            crate::world::PlayerView::from_world_handle(world, player)
+                .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
+        })
     }
     fn work_site(&mut self, target: u64) -> WorkSite {
         if target == 0 {
@@ -2166,7 +1907,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |world, u| u.class_in(world).map_or(0, |c| c.category() as i64))
     }
     fn unit_transformation(&mut self, unit: u64) -> ee_base::math::types::GeTransformation {
-        ee_base::math::types::GeTransformation { m: read_unit_for(self.owner, unit, |_, u| u.transform()) }
+        ee_base::math::types::GeTransformation { m: read_unit_for(self.owner, unit, |world, u| u.transform_in(world)) }
     }
     fn set_transformation(&mut self, unit: u64, t: &ee_base::math::types::GeTransformation) {
         crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(unit, t));
@@ -2282,7 +2023,7 @@ impl GatherHost for OpHost<'_> {
         read_unit_for(self.owner, storage, |world, s| {
             let c = s.complex_unit_in(world).expect("a storage's complex unit");
             let range = inner_sphere(world, s) * std::f32::consts::SQRT_2;
-            distance_squared_2d(&c, point[0], point[1]) <= range * range
+            distance_squared_2d(world, &c, point[0], point[1]) <= range * range
         })
     }
     fn set_active(&mut self, goal: u64, active: bool) {
@@ -2316,8 +2057,8 @@ impl GatherHost for OpHost<'_> {
         read_unit_for(self.owner, storage, |world, s| {
             let c = s.complex_unit_in(world).expect("a storage's complex unit");
             let (a, b) = (
-                c.location(),
-                crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").location(),
+                c.location_in(world),
+                crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").location_in(world),
             );
             let dy = a[1] - b[1];
             let dx = a[0] - b[0];
@@ -2494,26 +2235,26 @@ pub(super) fn run_goal_in(
     io: &mut EeUnitsGoalIo,
     host: &EeUnitsGoalHost,
 ) -> i64 {
+    let h = OpHost::with_owner(host, owner);
     let (op, kind) = dispatch;
     if matches!(op, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
-        let base = OpHost::with_owner(host, owner).base_fields(goal);
-        return run_record_in(owner, dispatch, goal, targets, io, host, base);
+        let base = h.base_fields(goal);
+        return run_record_in(h, dispatch, goal, targets, io, base);
     }
-    run_kind_in(owner, dispatch, goal, targets, io, host)
+    run_kind_in(h, dispatch, goal, targets, io)
 }
 
 /// Only the base is captured before the stream callbacks. The kind-specific
 /// body resolves its own live state after the final base field has transferred.
 pub(super) fn run_record_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut h: OpHost<'_>,
     dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
-    host: &EeUnitsGoalHost,
     base: GoalBase,
 ) -> i64 {
-    let mut h = OpHost::with_owner(host, owner);
+    let owner = h.owner;
     let version = (targets.0 as u32, targets.1 as u32);
     if dispatch.0 == GoalAction::Save {
         let result = base_save(&mut h, version.0, version.1, &base);
@@ -2530,11 +2271,7 @@ pub(super) fn run_record_in(
         }
         match (dispatch.1, start) {
             (GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
-                return i64::from(crate::units::explore::load_state(
-                    search,
-                    goal,
-                    &mut ScopedExploreHost { host: h, owner },
-                ));
+                return i64::from(crate::units::explore::load_state(search, goal, &mut h));
             }
             (GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u)) => {
                 return u.run_in(owner, GoalAction::Load, goal, targets, io, &mut h)
@@ -2554,20 +2291,19 @@ pub(super) fn run_record_in(
             _ => {}
         }
     }
-    run_kind_in(owner, dispatch, goal, targets, io, host)
+    run_kind_in(h, dispatch, goal, targets, io)
 }
 
 fn run_kind_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut h: OpHost<'_>,
     dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
-    table: &EeUnitsGoalHost,
 ) -> i64 {
     let (op, kind) = dispatch;
     let (a, b) = targets;
-    let mut h = OpHost::with_owner(table, owner);
+    let owner = h.owner;
     if op == GoalAction::UnfinishedFarm {
         return crate::units::world::unfinished_farm(&mut h, a) as i64;
     }
@@ -2583,7 +2319,7 @@ fn run_kind_in(
             | GOAL_BUILD_REPAIR
             | GOAL_GATHER
     ) {
-        return crate::combat::goal_dispatch::run_combat_goal(owner, (op, kind), goal, (a, b), io, table);
+        return crate::combat::goal_dispatch::run_combat_goal(owner, (op, kind), goal, (a, b), io, h.host);
     }
     // the base goal's answers for the classes that keep them
     if kind != GOAL_UNLOAD_TRANSPORT
@@ -2602,7 +2338,7 @@ fn run_kind_in(
         GOAL_LOCATION => crate::units::location::body(op, goal, a, b, io, &mut h),
         GOAL_PATROL => crate::units::patrol::body(op, goal, a, b, io, &mut h),
         GOAL_CAST_CALAMITY => crate::units::calamity::body(op, goal, a, b, io, &mut h),
-        GOAL_EXPLORE => crate::units::explore::body(op, goal, a, b, io, &mut ScopedExploreHost { host: h, owner }),
+        GOAL_EXPLORE => crate::units::explore::body(op, goal, a, b, io, &mut h),
         GOAL_UNLOAD_TRANSPORT => crate::units::unload::body_in(owner, op, goal, (a, b), io, &mut h),
         GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON => crate::units::load::body(op, kind, goal, a, b, io, &mut h),
         GOAL_BUILD_REPAIR => crate::units::build::body(op, goal, a, b, io, &mut h),
@@ -2690,6 +2426,28 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
 #[cfg(test)]
 mod work_site_tests {
     use super::*;
+
+    #[test]
+    fn load_class_follows_the_units_current_class() {
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(0);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mTransportCapacity = 15;
+        class.fields.mLoadRange = 3.5;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(id);
+        let (key, handle) = world.units_mut().insert(unit, true);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        assert_eq!(host.load_class(0), LoadClass::default());
+        let initial = host.load_class(handle);
+        assert_eq!((initial.transport_capacity, initial.load_range), (15, 3.5));
+        host.owner.update(|world| world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None);
+        assert_eq!(host.load_class(handle), LoadClass::default());
+    }
 
     #[test]
     fn site_uses_the_first_part_and_only_owned_players_report_human() {

@@ -28,7 +28,9 @@ pub(crate) fn check_capture(
     result: Result<(), ee_sim::app::capture::Divergence>,
 ) {
     if result.is_err() {
-        recording.flush();
+        if let Err(err) = recording.flush() {
+            eprintln!("Could not write simulation capture: {err}");
+        }
         std::process::exit(3);
     }
 }
@@ -151,8 +153,6 @@ pub struct WorldCell {
     shared: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
-    #[cfg(not(test))]
-    has_teams: AtomicBool,
 }
 
 impl std::fmt::Debug for WorldCell {
@@ -185,7 +185,12 @@ impl WorldCell {
 
     #[cfg(not(test))]
     pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
-        self.session.get_or_init(|| ee_sim::world::game_hooks::GameSession::publish(self, self.publication())).clone()
+        self.session
+            .get_or_init(|| {
+                let records = self.publication();
+                self.update(Location::caller(), |world| ee_sim::world::game_hooks::GameSession::publish(world, records))
+            })
+            .clone()
     }
 
     fn new() -> Self {
@@ -214,8 +219,6 @@ impl WorldCell {
             world: None,
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
-            #[cfg(not(test))]
-            has_teams: AtomicBool::new(false),
         }
     }
 
@@ -344,7 +347,7 @@ pub fn try_read_lock() -> bool {
 /// [`WorldCell`] while holding `send_ct_lock`.
 #[cfg(not(test))]
 pub fn has_teams() -> bool {
-    cell().has_teams.load(Ordering::Acquire)
+    cell().world.has_teams()
 }
 
 /// Test-build [`has_teams`] reading the thread-local fallback [`World`].
@@ -458,7 +461,16 @@ impl WorldScope {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
         let (token, owner) = if let Some(owner) = installed_cell() {
-            (WorldRead::from_publication(owner, &owner.publication()), Some(owner))
+            let records = owner.publication();
+            let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
+                // StopAndReset may need game speed before entering the writer.
+                // Only the publication is available until the gate is held.
+                WorldRead::records_only(&records)
+            } else {
+                owner.check_access(Location::caller());
+                WorldRead::from_store(&owner.world, &records)
+            };
+            (token, Some(owner))
         } else {
             (WorldRead::unpublished(), None)
         };
@@ -530,18 +542,20 @@ impl WorldCell {
         }
     }
 
-    #[cfg(not(test))]
     pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-        (self as &dyn ee_sim::world::game_hooks::GameWorld).update_at(caller, f)
-    }
-
-    #[cfg(test)]
-    fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
-        match &self.world {
-            Some(world) => world.write_at(caller, f),
-            None => ee_sim::world::game_hooks::with_world_mut_at(caller, f),
+        #[cfg(not(test))]
+        let store = &self.world;
+        #[cfg(test)]
+        let Some(store) = &self.world
+        else {
+            return self.update_fixture(caller, f);
+        };
+        let (result, batch) = store.commit_at(caller, f);
+        if let Some(batch) = batch {
+            ee_sim::world::game_hooks::OutputSink::deliver(self, batch);
         }
+        result
     }
 }
 
@@ -551,13 +565,33 @@ struct PendingOutputs {
 }
 
 impl WorldCell {
+    /// Group owned notifications across a bounded set of physics edits.
+    /// Outputs tied to live records or active network routes flush the
+    /// pending prefix during the producing edit, before those links expire.
+    #[track_caller]
+    pub(crate) fn defer_outputs<R>(&self, run: impl FnOnce() -> R) -> R {
+        self.check_access(Location::caller());
+        #[cfg(not(test))]
+        let store = &self.world;
+        #[cfg(test)]
+        let Some(store) = &self.world
+        else {
+            return run();
+        };
+        let Some(phase) = store.defer_outputs() else { return run() };
+        let result = run();
+        while let Some(outputs) = phase.take_pending() {
+            // Replant is always a barrier and goes through transport_for.
+            self.dispatch_outputs(PendingOutputs { outputs, transport: None });
+        }
+        result
+    }
+
+    /// Only the thread-local fixture needs a separate dispatch path.
     #[cfg(test)]
-    /// Capture the target of each replant while the producing update is
-    /// current. Dispatch after unlock so callbacks can enter the same world,
-    /// before advancing to the next operation (e.g. another building part).
-    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    fn update_fixture<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         let mut pending = None;
-        let result = self.update_locked(caller, |world| {
+        let result = ee_sim::world::game_hooks::with_world_mut_at(caller, |world| {
             let result = f(world);
             if let Some(outputs) = world.take_outputs() {
                 pending = Some(PendingOutputs { transport: self.transport_for(&outputs), outputs });
@@ -595,7 +629,8 @@ impl WorldCell {
                     use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
                     // A renderer setup may re-enter the game. Use this cell even
                     // when another session has a matching unit ID.
-                    let world = ee_sim::world::WorldRead::from_publication(self, &self.publication());
+                    self.check_access(Location::caller());
+                    let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
                     RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request, reserved);
                 }
                 Output::Contagion(event) => {
@@ -673,7 +708,6 @@ impl WorldCell {
     }
 }
 
-#[cfg(not(test))]
 impl ee_sim::world::game_hooks::OutputSink for WorldCell {
     fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
         let transport = self.transport_for(batch.records());
@@ -685,12 +719,17 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        ee_sim::world::game_hooks::Access::Connected { store: &self.world, has_teams: &self.has_teams, sink: self }
+        ee_sim::world::game_hooks::Access::Connected { store: &self.world, sink: self }
     }
 }
 
 #[cfg(test)]
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
+    fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+        self.check_access(caller);
+        let Some(store) = &self.world else { return ee_sim::world::game_hooks::Access::Fixture };
+        ee_sim::world::game_hooks::Access::Connected { store, sink: self }
+    }
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);
     }
@@ -748,6 +787,23 @@ mod tests {
             let prev = self.0;
             TEST_ENFORCE_OVERRIDE.with(|c| c.set(prev));
         }
+    }
+
+    #[test]
+    fn nested_notifications_drain_after_the_outer_operation() {
+        let cell = WorldCell::isolated();
+        let store = cell.world.as_ref().unwrap();
+        let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
+        let result = cell.defer_outputs(|| {
+            assert!(store.defer_outputs().is_none());
+            cell.defer_outputs(|| owner.update(World::note_tick));
+            // A network record binds inside the producing edit.
+            owner.update(|world| world.request_replant(8));
+            owner.inspect(World::tick_count)
+        });
+        assert_eq!(result, 1);
+        assert!(store.defer_outputs().is_some());
+        assert!(owner.update(World::take_outputs).is_none());
     }
 
     #[test]

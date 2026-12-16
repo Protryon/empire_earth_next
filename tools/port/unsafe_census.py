@@ -7,6 +7,7 @@ measure, not an audit).
                                                           # (a JSON from --json, or a git revision)
     python -I tools/port/unsafe_census.py --world-sites [CRATE]   # list the global World access sites
     python -I tools/port/unsafe_census.py --shared-sites [CRATE]  # list direct session-owner lookups separately
+    python -I tools/port/unsafe_census.py --owner-sites [CRATE]   # explicit dyn GameWorld mentions, separate from globals
     python -I tools/port/unsafe_census.py --selftest      # the tool's own checks (no repository read)
 
 Forms: `unsafe {` blocks, `unsafe fn`, `unsafe impl`, `extern "C" fn` definitions, `#[no_mangle]`, `extern "C" {`
@@ -325,6 +326,18 @@ def shared_sites(files, only=None):
                 yield crate, path, number, "shared", original.strip()
 
 
+def owner_sites(files, only=None):
+    """Explicit trait-object type mentions, including casts and fields. Exclude these from global access totals."""
+    owner = re.compile(r"\bdyn\s+(?:\w+::)*GameWorld\b")
+    for crate, path, text in files:
+        if (only and crate != only) or is_test(pathlib.PurePath(path)) or "GameWorld" not in text:
+            continue
+        source = re.sub(r"//[^\n]*", "", strip_cfg_test(text))
+        for match in owner.finditer(source):
+            line = source.count("\n", 0, match.start()) + 1
+            yield crate, path, line, "owner", " ".join(match.group().split())
+
+
 def world_sites(files, only=None):
     """(crate, path, line, kind, text) of every global World access site."""
     by_crate = collections.defaultdict(list)
@@ -433,6 +446,10 @@ def selftest() -> int:
     checks.append((counts["world_registered"] == 2 and counts["world_bridge"] == 2
                    and counts["world_total"] == 4 and locations == [(4, "registered")] * 2 + [(6, "bridge")] * 2,
                    f"registered owners and bridges {locations}"))
+    owners = ("fn read(a: &dyn GameWorld, b: &dyn crate::world::game_hooks::GameWorld) {} // dyn GameWorld\n"
+              "#[cfg(test)]\nfn probe(a: &dyn GameWorld) {}\n")
+    mentions = list(owner_sites([("ee_sim", "src/a.rs", owners), ("ee_sim", "src/tests.rs", owners)]))
+    checks.append(([r[2] for r in mentions] == [1, 1], f"explicit owners {mentions}"))
     bad = [msg for ok, msg in checks if not ok]
     for msg in bad:
         print("SELFTEST FAIL:", msg)
@@ -447,15 +464,18 @@ def main():
     listing = ap.add_mutually_exclusive_group()
     listing.add_argument("--shared-sites", nargs="?", const="", metavar="CRATE",
                          help="list direct session owner lookups separately from arena and token sites")
+    listing.add_argument("--owner-sites", nargs="?", const="", metavar="CRATE",
+                         help="list explicit dyn GameWorld type mentions separately from global access")
     listing.add_argument("--world-sites", nargs="?", const="", metavar="CRATE",
                     help="list the global World access sites (of one crate, or all) and exit")
     ap.add_argument("--selftest", action="store_true", help="run the tool's own checks and exit")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    if a.world_sites is not None or a.shared_sites is not None:
-        sites = shared_sites if a.shared_sites is not None else world_sites
-        for crate, path, line, kind, text in sites(worktree_files(), a.shared_sites or a.world_sites or None):
+    for only, sites in ((a.world_sites, world_sites), (a.shared_sites, shared_sites), (a.owner_sites, owner_sites)):
+        if only is None:
+            continue
+        for crate, path, line, kind, text in sites(worktree_files(), only):
             print(f"crates/{pathlib.PurePath(path).as_posix()}:{line}: {kind} {text}")
         return 0
     now = census_of(worktree_files())

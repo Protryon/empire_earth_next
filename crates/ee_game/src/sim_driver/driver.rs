@@ -2,6 +2,7 @@
 //! physics thread's after-tick, the samples, the end of the run, the report, and `--games`' batch of games in one
 //! process. The game is reached only through [`Game`] (host.rs); the world's reads are its views.
 
+use ee_sim::app::capture::TraceWriter;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
@@ -75,14 +76,25 @@ enum OutState {
     Between,
 }
 
+/// Preserve an existing game failure while rejecting a partial trace on success.
+fn trace_status(exit_status: i32, stream: &str, result: std::io::Result<()>) -> i32 {
+    if let Err(err) = result {
+        eprintln!("Could not write {stream}: {err}");
+        if exit_status == 0 {
+            return 2;
+        }
+    }
+    exit_status
+}
+
 /// A file in the C library's text mode (`fopen(.., "w")`, the C++ driver's): each new line written as CR LF on
 /// Windows.
-pub struct TextFile(BufWriter<File>);
+pub struct TextFile(TraceWriter<BufWriter<File>>);
 
 impl TextFile {
     /// The file made (emptied) for writing.
     pub fn create(path: &str) -> std::io::Result<TextFile> {
-        File::create(path).map(|f| TextFile(BufWriter::new(f)))
+        File::create(path).map(|f| TextFile(TraceWriter::new(BufWriter::new(f))))
     }
     /// The bytes, each new line as CR LF on Windows.
     pub fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
@@ -354,19 +366,30 @@ impl Driver {
 
     /// Flush the driver files before the recording and host streams. The
     /// recording has its own stream lock, so release the output lock first.
-    pub fn quit(&self, code: i32) -> ! {
+    fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         let recording = {
             let mut guard = lock(&self.out);
             let out = &mut *guard;
             for f in [out.trace.as_mut(), out.log.as_mut(), out.checksum.as_mut()].into_iter().flatten() {
-                let _ = f.flush();
+                exit_status = trace_status(exit_status, "simulation trace", f.flush());
             }
             out.recording.upgrade()
         };
         if let Some(recording) = recording {
-            recording.flush();
+            exit_status = trace_status(exit_status, "simulation capture", recording.flush());
         }
-        self.game.quit(code)
+        exit_status
+    }
+
+    pub fn quit(&self, code: i32) -> ! {
+        self.game.quit(self.flush_outputs(code))
+    }
+
+    /// Finalize the trace before publishing the run status to JSON.
+    fn report_outcome(&self, exit_status: i32) -> i32 {
+        let status = self.flush_outputs(exit_status);
+        self.write_report(status, if status != exit_status { "simulation trace or capture write failed" } else { "" });
+        status
     }
 
     fn phase(&self, name: &str) {
@@ -1146,8 +1169,7 @@ impl Driver {
         }
         self.note("EDITOR script done");
         lock(&self.run).outcome = "editor-script".into();
-        self.write_report(0, "");
-        self.quit(0)
+        self.quit(self.report_outcome(0))
     }
 
     // ------------------------------------------------------------------------------------------------ the driver
@@ -1213,16 +1235,16 @@ impl Driver {
     }
 
     /// --games: the game's files closed and the process's stderr back, then the end marker.
-    fn end_game_output(&self, code: i32) {
+    fn end_game_output(&self, mut code: i32) -> i32 {
         if !self.batch {
-            return;
+            return code;
         }
         {
             let mut out = lock(&self.out);
             out.state = OutState::Between;
             self.game.write(1, b"", true);
             for mut f in [out.trace.take(), out.log.take()].into_iter().flatten() {
-                let _ = f.flush();
+                code = trace_status(code, "batch trace", f.flush());
             }
             if !self.opt().err.is_empty() {
                 if let Some(saved) = &out.process_stderr {
@@ -1240,6 +1262,7 @@ impl Driver {
             outcome
         };
         self.marker(&format!("EE-SIM GAME {index} END {code} {what}"));
+        code
     }
 
     // (c_long and c_ulong are 64-bit off Windows)
@@ -1415,8 +1438,7 @@ impl Driver {
             }
         }
         self.phase("game");
-        self.write_report(code, "");
-        code
+        self.report_outcome(code)
     }
 
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
@@ -1507,7 +1529,7 @@ impl Driver {
                     played = true;
                     self.start_game_output();
                     let code = self.play_game();
-                    self.end_game_output(code);
+                    let code = self.end_game_output(code);
                     if code != 0 {
                         self.quit(code); // a wall timeout leaves a game running: the rest in a new process
                     }

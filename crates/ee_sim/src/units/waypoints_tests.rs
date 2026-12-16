@@ -127,16 +127,22 @@ fn taking_waypoints_resets_collisions_even_without_a_list() {
 }
 
 #[test]
-fn tile_scan_stops_before_off_map_points_and_resumes_in_order() {
-    let points = [[1.0, 2.0, 0.0], [-0.5, 2.0, 0.0], [3.7, 2.0, 0.0], [3.0, 2.0, 0.0]];
-    let mut index = 0;
-    assert!(!scan_tiles(&points, &mut index, (3, 2), |x, _| x >= 0));
-    assert_eq!(index, 1);
-    index += 1;
-    assert!(scan_tiles(&points, &mut index, (3, 2), |x, _| x >= 0));
-    assert_eq!(index, 2);
-    assert!(!scan_tiles(&points, &mut index, (4, 2), |_, _| true));
-    assert_eq!(index, points.len());
+fn escape_skips_the_current_point_and_inclusive_edges_but_keeps_the_first_outside_point() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.waypoints = Some(Box::default());
+    let area = [1., 2., 4., 6.];
+    unit.complex.mCollisionResolutionCount = 3.;
+    assert_eq!(advance_outside(&mut unit, area), None);
+    assert_eq!(unit.complex.mCollisionResolutionCount, 3.);
+    let path = unit.waypoints.as_deref_mut().unwrap();
+    for [x, y] in [[0., 0.], [1., 2.], [4., 6.], [4.5, 6.], [2., 3.]] {
+        path.push_back(w(x, y, 3., 1., 0.));
+    }
+    assert_eq!(advance_outside(&mut unit, area), Some([4.5, 6., 3.]));
+    assert_eq!(unit.complex.mCollisionResolutionCount, 0.);
+    assert_eq!(unit.waypoints.as_deref().unwrap().locations(), [[4.5, 6., 3.], [2., 3., 3.]]);
+    assert_eq!(advance_outside(&mut unit, area), None);
+    assert!(unit.waypoints.as_deref().unwrap().is_empty());
 }
 
 #[test]

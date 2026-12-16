@@ -299,7 +299,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn waypoint(&mut self, unit: u64) -> Option<[f32; 3]> {
-        crate::units::waypoints::with_list_in(self.records.owner, unit, |l| l.path_start()).flatten().map(|(p, _)| p)
+        self.records.owner.inspect(|w| crate::units::waypoints::list_in(w, unit)?.path_start()).map(|(p, _)| p)
     }
     fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
         ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, point[0], point[1], point[2])

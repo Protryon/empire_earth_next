@@ -433,7 +433,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         (self.glow_rows)(self.context)
     }
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
-        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, at)
+        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, at, self.call.tick)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
         (self.particle_ground)(self.context)

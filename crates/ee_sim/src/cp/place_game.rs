@@ -929,24 +929,6 @@ pub(super) fn center_save_at_in(
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).
-pub fn center_info(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
-    let mut h = game_in(owner, ctx);
-    let (main, active, n) = ctx.read_fields_in(owner, |r| {
-        let c = &r.lists().centers[i];
-        (c.main, c.active, c.units.len())
-    });
-    let main = h.resolve(main);
-    [main as i64, i64::from(active), n as i64]
-}
-
-/// Centre `i`'s unit `j` (`EEUnit*`, 0 freed).
-pub fn center_unit(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
-    let mut h = game_in(owner, ctx);
-    let id = ctx.read_fields_in(owner, |r| r.lists().centers[i].units[j]);
-    h.resolve(id)
-}
-
 /// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
 pub fn center_get_center_at(
     owner: &dyn crate::world::game_hooks::GameWorld,

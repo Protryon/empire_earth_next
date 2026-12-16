@@ -367,16 +367,14 @@ mod tests {
     fn playback_can_reenter_and_retire_the_catalog_before_returning() {
         use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
         use crate::world::outputs::Output;
-        use std::sync::atomic::AtomicBool;
 
         #[derive(Default)]
         struct Host {
             world: WorldStore,
-            teams: AtomicBool,
         }
         impl GameWorld for Host {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.world, has_teams: &self.teams, sink: self }
+                Access::Connected { store: &self.world, sink: self }
             }
         }
         impl OutputSink for Host {

@@ -122,6 +122,16 @@ impl SearchInput for Search<'_> {
     }
 }
 
+impl Mock {
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        self.log.push((Step::GoalKind, goal, 0, 0));
+        self.answers.get(&(Step::GoalKind, goal)).copied().unwrap_or(0) as u8
+    }
+    fn goal_b1c(&mut self, goal: u64) -> bool {
+        self.log.push((Step::GoalB1C, goal, 0, 0));
+        self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
+    }
+}
 impl UaiHost for Mock {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         assert_eq!(unit, 7);
@@ -134,17 +144,9 @@ impl UaiHost for Mock {
         self.conversion
     }
 
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        self.log.push((Step::GoalKind, goal, 0, 0));
-        self.answers.get(&(Step::GoalKind, goal)).copied().unwrap_or(0) as u8
-    }
     fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch> {
         assert_eq!(unit, 7);
         Search { host: self, goal }.plan()
-    }
-    fn goal_b1c(&mut self, goal: u64) -> bool {
-        self.log.push((Step::GoalB1C, goal, 0, 0));
-        self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         assert_eq!(unit, 7);
@@ -157,10 +159,15 @@ impl UaiHost for Mock {
         self.log.push((Step::FindNearbyTarget, 0, 0, 0));
         self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
     }
-    fn goal_state(&mut self, unit: u64) -> u64 {
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         assert_eq!(unit, 7);
         self.log.push((Step::GoalState, 0, 0, 0));
-        self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64
+        let goal = self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64;
+        if goal == 0 {
+            return None;
+        }
+        let kind = self.goal_kind(goal);
+        Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(goal)))
     }
     fn obstacle_state(&mut self, unit: u64) -> ObstacleState {
         assert_eq!(unit, 7);
@@ -244,14 +251,15 @@ impl UaiHost for Mock {
         self.log.push((Step::Stray, 0, 0, 0));
         self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
     }
-    fn motion(&mut self, unit: u64) -> Motion {
+    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::Motion, 0, 0, 0));
-        self.motion
-    }
-    fn clear_collision_count(&mut self, unit: u64) {
-        assert_eq!(unit, 7);
+        let kind = if goal == 0 { 0 } else { self.goal_kind(goal) };
+        if !self.motion.wait_expired(kind, random) {
+            return false;
+        }
         self.log.push((Step::ClearCollisionCount, 0, 0, 0));
+        true
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         self.log.push((Step::GroundPoint, 0, 0, 0));
@@ -322,15 +330,14 @@ impl UaiHost for Mock {
         self.log.push((Step::Clearance, cargo, 0, 0));
         self.answers.get(&(Step::Clearance, cargo)).copied().unwrap_or(0) != 0
     }
-    fn clear_exiting(&mut self, unit: u64) {
+    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::SetExiting, 0, -1, 0));
-    }
-    fn world_unit(&mut self, id: u32) -> u64 {
         self.log.push((Step::WorldUnit, 0, i64::from(id), 0));
-        self.answers.get(&(Step::WorldUnit, 0)).copied().unwrap_or(0) as u64
-    }
-    fn complex_of(&mut self, target: u64) -> u64 {
+        let target = self.answers.get(&(Step::WorldUnit, 0)).copied().unwrap_or(0) as u64;
+        if target == 0 {
+            return 0;
+        }
         self.log.push((Step::ComplexOf, target, 0, 0));
         self.answers.get(&(Step::ComplexOf, target)).copied().unwrap_or(0) as u64
     }
@@ -594,4 +601,14 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
     Change::RestartSearch.apply(&mut world, unit);
     assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 0);
+}
+
+#[test]
+fn moving_builders_wait_through_the_long_threshold() {
+    let mut motion =
+        Motion { category: CATEGORY_LAND_CITIZEN, velocity: 1.0, collisions: 6000.0, ..Default::default() };
+    assert!(!motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
+    assert!(motion.wait_expired(GOAL_ATTACK_UNIT, 1.0));
+    motion.collisions += 0.5;
+    assert!(motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
 }

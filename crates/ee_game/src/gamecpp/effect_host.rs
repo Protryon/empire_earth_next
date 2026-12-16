@@ -176,7 +176,7 @@ pub fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
 pub fn ee_gamecpp_fx_storm_step_toward(owner: &dyn GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
     let recording = owner.inspect(|world| world.shared.recording.clone());
     let direction = tile_direction(&recording, (from[0], from[1]), (to[0], to[1]));
-    tile_in_direction(owner, from[0], from[1], direction, 1)
+    tile_in_direction(&recording, from[0], from[1], direction, 1)
 }
 
 fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
@@ -236,8 +236,9 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return false;
     }
-    let a = ee_sim::units::ucn_noted::ee_units_ucn_gate_part(ask.owner, class as u64, cx as u64, 0) as P;
-    let b = ee_sim::units::ucn_noted::ee_units_ucn_gate_part(ask.owner, class as u64, cx as u64, 4) as P;
+    let [a, b] = ask.owner.inspect(|world| {
+        [0, 4].map(|index| ee_sim::units::ucn_noted::ee_units_ucn_gate_part(world, class as u64, cx as u64, index) as P)
+    });
     let from = unit_position(a);
     let to = unit_position(b);
     *super::records::at_head_mut(first as P, 0) = from;

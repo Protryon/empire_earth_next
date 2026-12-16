@@ -154,15 +154,14 @@ pub trait PlayerHost {
     }
     fn take(&mut self, resource: i32, amount: i32) {
         let p = self.live().player as u64;
-        if self.live().owner.update(|w| {
-            with_player_mut_in(w, p, |pl| super::player_objects::take_resource(pl, i64::from(resource), amount))
-        }) == Some(true)
-        {
-            #[cfg(not(test))]
-            crate::cp::player_game::ee_cp_pl_take_resource(self.live().owner, p, resource, amount);
-            #[cfg(test)]
-            panic!("test requested the computer player's resource accounting");
-        }
+        self.live().owner.update(|world| {
+            let computer = with_player_mut_in(world, p, |pl| {
+                super::player_objects::take_resource(pl, i64::from(resource), amount)
+            });
+            if computer == Some(true) && amount > 0 {
+                super::player_kind::debit_stock(world, p, resource, amount);
+            }
+        });
     }
     fn add(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
         #[cfg(not(test))]

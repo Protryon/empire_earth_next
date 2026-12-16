@@ -105,10 +105,11 @@ pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
 /// registration of a later unit, so only the current step may use this address.
-fn step_target(world: &World, index: usize) -> (u32, usize) {
+fn step_target(world: &World, index: usize) -> (u32, usize, bool) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
     let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    (id, address)
+    let run_ai = world.units().get_by_handle(address as u64).is_some_and(|u| !u.complex.mIsDisabled);
+    (id, address, run_ai)
 }
 
 /// Run the player and unit callbacks without retaining a borrow across either.
@@ -116,7 +117,7 @@ pub(super) fn run_ordered_units<T>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     players: impl IntoIterator<Item = T>,
     mut update_player: impl FnMut(T),
-    step: &mut dyn FnMut(u32, usize),
+    mut step: impl FnMut(u32, usize, bool),
 ) {
     for player in players {
         update_player(player);
@@ -129,8 +130,8 @@ pub(super) fn run_ordered_units<T>(
             let count = remaining.unwrap_or_else(|| world.update_order.len());
             count.checked_sub(1).map(|index| (index, step_target(world, index)))
         });
-        let Some((index, (id, address))) = target else { break };
-        step(id, address);
+        let Some((index, (id, address, run_ai))) = target else { break };
+        step(id, address, run_ai);
         if index == 0 {
             break;
         }
@@ -175,7 +176,7 @@ mod tests {
                 next_player.set(11);
                 owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
             },
-            &mut |id, address| {
+            |id, address, _| {
                 seen.push((id, address));
                 if id == second {
                     owner.0.try_lock().unwrap().unit_ids.register(first, replacement);
