@@ -471,6 +471,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::OptionsPlayerAt => gobj::opt_slot(p(a), b as u32) as isize,
         Op::OptionsCopyLobby => {
             crate::gamecpp::options::ee_gamecpp_options_assign(
+                crate::gamecpp::records::user_interface().owner,
                 lobby_options_ptr() as *mut c_void,
                 defaults() as *const c_void,
             );

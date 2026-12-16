@@ -478,14 +478,14 @@ pub fn opt_player_name(player: usize) -> usize {
 }
 
 /// Copy the live lobby settings for the preloader. The copy owns all strings and its lock.
-pub(crate) fn copy_lobby_options() -> usize {
+pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> usize {
     let other = super::records::lobby_options_ptr();
     let mut opts = Box::<GameOptionsM>::default();
     for slot in &mut opts.mPlayers {
         slot.base = crate::app::game_options::player_default();
     }
     let ptr = (&mut *opts as *mut GameOptionsM).cast::<c_void>();
-    crate::gamecpp::options::ee_gamecpp_options_copy(ptr, other as *const c_void);
+    crate::gamecpp::options::ee_gamecpp_options_copy(owner, ptr, other as *const c_void);
     Box::into_raw(opts) as usize
 }
 
@@ -513,7 +513,7 @@ pub(crate) fn delete_game_options(ptr: usize) {
 
 /// Initializes an `EEGameOptions` in place (was `EEGameOptions::EEGameOptions`).
 #[cfg(not(test))]
-fn init_game_options(o: &mut GameOptionsM) {
+fn init_game_options(epochs: i32, o: &mut GameOptionsM) {
     for slot in &mut o.mPlayers {
         slot.base = crate::app::game_options::player_default();
         slot.mName = UWideStringM::new();
@@ -523,7 +523,7 @@ fn init_game_options(o: &mut GameOptionsM) {
     o.mMapType = UWideStringM::new();
     o.mMapName = UWideStringM::new();
     o.mLock = core::ptr::null_mut();
-    crate::gamecpp::options::ee_gamecpp_options_init((o as *mut GameOptionsM).cast());
+    crate::gamecpp::options::ee_gamecpp_options_init(epochs, (o as *mut GameOptionsM).cast());
 }
 
 /// The initial rasterizer name shared by startup and Reset to Defaults.
@@ -532,8 +532,8 @@ pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
 
 /// Initializes an `EEGameSettings` in place (was `EEGameSettings::EEGameSettings`).
 #[cfg(not(test))]
-fn init_game_settings(s: &mut GameSettingsM) {
-    init_game_options(&mut s.mGameOptions);
+fn init_game_settings(epochs: i32, s: &mut GameSettingsM) {
+    init_game_options(epochs, &mut s.mGameOptions);
     s.mHostGameName = UWideStringM::new();
     s.mLoadGameName = UWideStringM::new();
     s.mLastQuickSave = UWideStringM::new();
@@ -574,7 +574,8 @@ pub(crate) unsafe fn init_globals(
         assert!(align_of::<EeUStringObj>() <= 16 && align_of::<EeUWideStringObj>() <= 16);
     }
     gGameVersion.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(b"2002.8.17.v1.00"));
-    init_game_settings(&mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
+    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    init_game_settings(epochs, &mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
     gU530BC8.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::new());
     for (slot, text) in [
         (&gSavedGameExtension, ".ees"),
@@ -584,12 +585,12 @@ pub(crate) unsafe fn init_globals(
     ] {
         slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
     }
-    init_game_settings(&mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
+    init_game_settings(epochs, &mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
     let w = gWorld.as_mut_ptr().cast::<WorldM>();
     (*w).reserved_chain_head = 0;
-    init_game_options(&mut (*w).mGameOptions);
-    init_game_options(&mut (*w).mLobbyOptions);
+    init_game_options(epochs, &mut (*w).mGameOptions);
+    init_game_options(epochs, &mut (*w).mLobbyOptions);
     crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(owner, w.cast());
@@ -605,7 +606,7 @@ pub(crate) unsafe fn init_globals(
     });
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
-    init_game_options(&mut (*st).mGameOptions);
+    init_game_options(epochs, &mut (*st).mGameOptions);
     (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 

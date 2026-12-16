@@ -152,6 +152,7 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
         });
     }
     super::options::ee_gamecpp_options_assign(
+        super::records::user_interface().owner,
         super::persist_parts::hdr_options(header) as *mut c_void,
         super::records::world_options_ptr(super::records::g_world()) as *const c_void,
     );
@@ -778,6 +779,7 @@ fn load_game(
         tail(st).mMajorVersion = hmaj as i32;
         tail(st).mMinorVersion = hmin;
         super::options::ee_gamecpp_options_assign(
+            owner,
             super::records::state_options_ptr(st) as *mut c_void,
             super::persist_parts::hdr_options(header.0) as *const c_void,
         );

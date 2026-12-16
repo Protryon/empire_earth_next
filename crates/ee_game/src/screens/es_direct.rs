@@ -65,7 +65,10 @@ pub fn lobby_options_read_unlock() {
 
 /// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
 pub fn options_set_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(records::lobby_options_ptr() as *mut c_void)
+    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
+        records::user_interface().owner,
+        records::lobby_options_ptr() as *mut c_void,
+    )
 }
 
 pub fn lobby_options_set_defaults() {

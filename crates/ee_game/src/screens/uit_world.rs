@@ -50,7 +50,10 @@ pub(crate) fn mf_lag_status() -> i64 {
 }
 /// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
 pub(crate) fn ug_options_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(records::lobby_options_ptr() as *mut c_void)
+    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
+        records::user_interface().owner,
+        records::lobby_options_ptr() as *mut c_void,
+    )
 }
 /// `ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions)`.
 pub(crate) fn ug_can_buy_civ() -> bool {
