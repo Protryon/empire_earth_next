@@ -250,20 +250,25 @@ impl PlayerArchive for Mock {
     fn load_patrol(&mut self) -> i32 {
         self.obj("patrol", -1)
     }
-    fn patrol_kind(&mut self, index: u32) -> Option<Patrol> {
-        match self.patrols[index as usize] {
-            0 => None,
-            1 => Some(Patrol::Town),
-            _ => Some(Patrol::Regular),
-        }
+    fn patrols(&mut self) -> Vec<PatrolSave> {
+        self.patrols
+            .iter()
+            .enumerate()
+            .filter(|&(_, &kind)| kind != 0)
+            .map(|(index, &kind)| PatrolSave {
+                fields: crate::units::patrol_group::GroupFields {
+                    id: index as u32,
+                    is_town_patrol: kind == 1,
+                    is_loop: false,
+                },
+                ..Default::default()
+            })
+            .collect()
     }
-    fn save_patrol(&mut self, index: u32) -> i32 {
-        self.log.push((Trace::PatrolSave, index, 0));
+    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
+        self.log.push((Trace::PatrolSave, patrol.fields.id, 0));
         self.out.push(Tok::Obj("patrol", -1));
         OK
-    }
-    fn patrol_slots(&mut self) -> u32 {
-        self.patrols.len() as u32
     }
     fn construction_count(&mut self) -> u32 {
         self.constructions.len() as u32
@@ -717,4 +722,46 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
     assert_eq!(SavedTree.read(&world, 0), (0x8fff_ffff, None));
     assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
     assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
+}
+
+#[test]
+fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
+    use crate::units::patrol_group::new_group_in;
+    use crate::units::player::PlayerQuery;
+    use crate::units::player_lists::PlayerList;
+
+    let mut world = crate::World::new();
+    let first = new_group_in(world.patrol_groups_mut());
+    let second = new_group_in(world.patrol_groups_mut());
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second, 0, first, second]);
+    let player = world.register_unplaced_player(owner);
+    let records = SavedPatrols.read(&world, player);
+    world.patrol_groups_mut().clear();
+    assert_eq!(records.iter().map(|route| route.fields.id).collect::<Vec<_>>(), [1, 0, 1]);
+    assert!(records.iter().all(|route| route.next_id == 2 && route.ids.is_empty()));
+}
+
+#[test]
+fn staged_player_record_uses_the_supplied_archive_owner() {
+    struct Owner(std::sync::Mutex<crate::World>);
+    impl crate::world::game_hooks::GameWorld for Owner {
+        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            f(&self.0.try_lock().unwrap());
+        }
+        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            f(&mut self.0.try_lock().unwrap());
+        }
+    }
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let owner = Owner(std::sync::Mutex::new(world));
+    let mut rec = Rec::Player(&owner, player);
+    let mut row = rec.get();
+    row.mPopulationCount = 23;
+    rec.put(&row);
+    assert_eq!(owner.0.try_lock().unwrap().player_by_handle(player).unwrap().saved.mPopulationCount, 23);
+    owner.0.try_lock().unwrap().player_by_handle_mut(player).unwrap().saved.mPopulationCount = 51;
+    assert_eq!(rec.get().mPopulationCount, 51);
 }

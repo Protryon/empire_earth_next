@@ -21,6 +21,7 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default, Debug, PartialEq)]
 pub struct MoveOrigin {
+    pub off_map_time: u32,
     pub coords: (i64, i64),
     pub regions: u64,
     pub on_tile: bool,
@@ -32,6 +33,7 @@ impl MoveOrigin {
     pub(super) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
         let map = world.map();
         Self {
+            off_map_time: 0,
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
             regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
@@ -74,7 +76,10 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
         write_position(world, unit, to);
         return None;
     }
-    let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    let mut origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    if to.0 == OFF_MAP {
+        origin.off_map_time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+    }
     // Off-map list changes can release a reference. Only ordinary moves can
     // finish the collision pass before those callbacks.
     if origin.complex && origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
@@ -87,9 +92,11 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
 pub(super) trait Relocation {
     fn prepare(&mut self, origin: &MoveOrigin, to: (i64, i64));
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
-    fn relocate(&mut self, to: (i64, i64)) -> Option<bool>;
-    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool);
-    fn resort(&mut self);
+    /// A leaf edit only. No movement callbacks while the world is borrowed.
+    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+        write_position(world, unit, to)
+    }
+    fn enter(&mut self, to: (i64, i64), same_region: bool);
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -97,17 +104,52 @@ pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 
-fn update_move(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64)) {
-    let same_region = {
-        h.prepare(&origin, to);
-        h.leave(&origin, to)
-    };
-    let Some(on_tile) = h.relocate(to) else { return };
-    if on_tile {
-        h.enter(&origin, to, same_region)
+fn activate_on_entry(world: &mut crate::World, unit: u64) {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return };
+    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+    let Some(cx) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return };
+    if cx.complex.mPreviousPart.is_none() && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0) {
+        let handle = cx.as_handle();
+        crate::app::active_ffi::queue_unit_in(world, handle, true);
     }
-    if (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0 {
-        h.resort()
+}
+
+fn update_move(
+    owner: &mut impl super::eu_more::UnitRecords,
+    h: &mut impl Relocation,
+    unit: u64,
+    origin: MoveOrigin,
+    to: (i64, i64),
+) {
+    use super::placement::Change::Resort;
+    h.prepare(&origin, to);
+    let same_region = h.leave(&origin, to);
+    let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
+    let entered = owner.records(|world| {
+        let tile = h.relocate(world, unit, to);
+        // A move outside the map runs no entry callbacks. A missing
+        // map or a removed unit instead cancels the rest of the move.
+        if tile == Some(false) && resort {
+            Resort.apply_in(world, unit);
+        }
+        tile == Some(true)
+    });
+    if !entered {
+        return;
+    }
+    h.enter(to, same_region);
+    let activate = !origin.on_tile && origin.complex;
+    if activate || resort {
+        // Membership and influence callbacks may have moved or removed
+        // the unit. Re-resolve the live complex part for both operations.
+        owner.records(|world| {
+            if activate {
+                activate_on_entry(world, unit);
+            }
+            if resort {
+                Resort.apply_in(world, unit);
+            }
+        });
     }
 }
 
@@ -213,13 +255,19 @@ fn can_gather(
 /// tile is also the fallback when the footprint lies outside the map.
 fn find_area_tile(
     origin: (i64, i64),
+    complex_origin: Option<(i64, i64)>,
     size: i64,
     range: i64,
     bounds: (u32, u32),
     mut matches: impl FnMut(i32, i32) -> bool,
 ) -> (i64, i64) {
-    let (tx, ty) = origin;
-    if size > 1 && !matches(tx as i32, ty as i32) {
+    // Complex units look up the initial continent even at size one.
+    // On a sparse map that lookup can emit hull capture records.
+    let (tx, ty) = complex_origin.unwrap_or(origin);
+    if complex_origin.is_none() && size <= 1 {
+        return origin;
+    }
+    if !matches(origin.0 as i32, origin.1 as i32) && size > 1 {
         for x in tx - range..tx + size + range {
             if x as u32 >= bounds.0 {
                 continue;
@@ -232,6 +280,43 @@ fn find_area_tile(
         }
     }
     origin
+}
+
+/// The complex-unit overload uses the carrier's tile and footprint for
+/// the initial check, but searches around the passenger's original tile.
+pub(super) fn area_tile_in(
+    world: &crate::World,
+    cm: &crate::astar::cm::EeAStarCmRecord,
+    unit: u64,
+    land: bool,
+    range: i64,
+    complex: bool,
+) -> (i64, i64) {
+    let unit = world.units().get_by_handle(unit);
+    let carrier = if complex { unit.and_then(|u| world.units().get(u.complex.mContainer?)) } else { None };
+    let source = carrier.or(unit);
+    let coords =
+        |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+    let size = source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| i64::from(c.fields.mTileSize));
+    find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
+        cm.category_at(world, x, y) == Some(u8::from(land))
+    })
+}
+
+#[cfg(not(test))]
+pub(super) fn area_tile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    land: bool,
+    range: i64,
+    complex: bool,
+) -> (i64, i64) {
+    owner.inspect(|world| {
+        let cm = crate::astar::world_view::RegisteredManager::in_world(world)
+            .record()
+            .expect("the continent manager's record is registered");
+        area_tile_in(world, cm, unit, land, range, complex)
+    })
 }
 
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
@@ -287,89 +372,56 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::cu_fwd_view::LiveUnit;
-    use std::os::raw::c_void;
+    use crate::units::cu_fwd_view::OwnedLiveUnit;
+    use crate::units::eu_more::UnitRecords;
+    use crate::world::game_hooks::GameWorld;
 
-    pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
-        use crate::units::eu_more::{Game, UnitRecords};
-        let mut live = LiveUnit(unit);
-        if let Some(origin) = Game.records(|world| begin_move(world, unit, to, update)) {
-            update_move(&mut live, origin, to);
+    struct OwnedRecords<'a>(&'a dyn GameWorld);
+    impl UnitRecords for OwnedRecords<'_> {
+        fn records<R>(&mut self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.0.update(edit)
         }
     }
-    pub fn set_hit_points(unit: u64, points: i64) {
-        super::set_hit_points(&mut LiveUnit(unit), points)
-    }
-    pub(crate) fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        super::kill(&mut LiveUnit(unit), killed, keep_research, other)
-    }
-    pub(crate) fn deplete_resource(unit: u64, amount: i64) {
-        super::deplete_resource(&mut LiveUnit(unit), amount)
-    }
 
-    /// Safe internal entry for `EEUnit::CanGather`.
-    pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        crate::units::rec::with_unit_and_class(units.0, |world, unit, class| {
-            let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
-            target.is_some_and(|target| {
-                can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+    pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
+        let mut live = OwnedLiveUnit { owner, unit };
+        let mut records = OwnedRecords(owner);
+        if let Some(origin) = records.records(|world| begin_move(world, unit, to, update)) {
+            update_move(&mut records, &mut live, unit, origin, to);
+        }
+    }
+    pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
+        super::set_hit_points(&mut OwnedLiveUnit { owner, unit }, points)
+    }
+    pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
+        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
+    }
+    pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
+        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
+    }
+    pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
+        owner
+            .inspect(|world| {
+                let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
+                let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
+                Some(target.is_some_and(|target| {
+                    can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+                }))
             })
-        })
-        .unwrap_or(false)
+            .unwrap_or(false)
     }
 
-    /// `EEUnit::CanGather(other, x, y, visible, ignore_amount)` on `unit`.
-    ///
-    /// # Safety
-    /// `unit` and `other` are live `EEUnit`s, on the simulation thread.
-    pub fn ee_units_eu_can_gather(
-        unit: *mut c_void,
-        other: *mut c_void,
-        x: i64,
-        y: i64,
-        visible: u8,
-        ignore: u8,
-    ) -> u8 {
-        u8::from(run_can_gather((unit as usize as u64, other as usize as u64), (x, y), (visible != 0, ignore != 0)))
+    pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
+        super::area_tile(owner, unit, land, range, false)
     }
 
-    pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {
-        let (origin, size) = crate::units::rec::with_unit_and_class(unit, |_, u, class| {
-            ((i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)), class.map_or(0, |c| c.fields.mTileSize as i64))
-        })
-        .unwrap_or_default();
-        let cm = crate::units::host_fwd::cm();
-        find_area_tile(origin, size, range, (cm.width as u32, cm.height as u32), |x, y| {
-            let continent = cm.continent_at(x, y);
-            continent != 0
-                && i64::from(crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0))
-                    == i64::from(land)
-        })
-    }
-
-    fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
+    pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
         let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-        let source = crate::units::rec::with_unit(unit, coords).unwrap_or_default();
-        let (target, size) =
-            crate::units::rec::with_unit_and_class(if other == 0 { unit } else { other }, |_, u, class| {
-                (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32))
-            })
+        let source = crate::units::rec::unit_in(world, unit).map(coords).unwrap_or_default();
+        let (target, size) = crate::units::rec::unit_and_class_in(world, if other == 0 { unit } else { other })
+            .map(|(u, class)| (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32)))
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)
-    }
-
-    /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.
-    pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
-        let (_, x, y) = nearest_tile(unit, other);
-        (x as i32, y as i32)
-    }
-
-    /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.
-    pub fn ee_units_eu_nearest_footprint_tile(unit: u64, other: u64, out_x: &mut i32, out_y: &mut i32) -> f32 {
-        let (d, x, y) = nearest_tile(unit, other);
-        *out_x = x as i32;
-        *out_y = y as i32;
-        d
     }
 }
 

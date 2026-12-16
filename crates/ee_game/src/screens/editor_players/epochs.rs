@@ -1,9 +1,8 @@
 //! The start and end dropdowns share an absolute epoch range. Only the end dropdown uses relative indices.
 
-use ee_sim::tech::tech_ids;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EpochRange {
+    count: u32,
     pub start: u32,
     pub end: u32,
     // When a list is rebuilt with its first line current, that line has no list highlight yet.
@@ -11,13 +10,13 @@ pub(crate) struct EpochRange {
     pub shown: bool,
 }
 
-fn count() -> u32 {
-    tech_ids::epoch_count().max(0) as u32
-}
-
 impl EpochRange {
+    pub(super) fn new(count: u32) -> Self {
+        Self { count, ..Default::default() }
+    }
+
     pub(super) fn load(&mut self, start: u32, end: u32) {
-        let last = count().saturating_sub(1);
+        let last = self.count.saturating_sub(1);
         self.start = start.min(last);
         self.end = end.clamp(self.start, last);
         self.end_highlight = self.end != self.start;
@@ -33,7 +32,7 @@ impl EpochRange {
     }
 
     pub(crate) fn set_start(&mut self, index: u32) {
-        if index < count() {
+        if index < self.count {
             self.load(index, self.end);
         }
     }
@@ -46,7 +45,7 @@ impl EpochRange {
     }
 
     pub(crate) fn end_count(self) -> u32 {
-        count().saturating_sub(self.start)
+        self.count.saturating_sub(self.start)
     }
 
     pub(crate) fn end_index(self) -> u32 {
@@ -83,9 +82,9 @@ impl EpochField {
         (if self.start { 440 } else { 620 }, if self.row == 0 { 74 } else { 130 + 26 * (self.row - 1) })
     }
 
-    pub(crate) fn lines(self, row: EpochRange, mut text: impl FnMut(u32) -> String) -> Vec<String> {
+    pub(crate) fn lines(self, row: EpochRange, titles: &[u32], text: impl FnMut(u32) -> String) -> Vec<String> {
         let first = if self.start { 0 } else { row.start };
-        (first..count()).map(|epoch| text(tech_ids::ee_tech_epoch_title_id(epoch as i32) as u32)).collect()
+        titles.iter().copied().skip(first as usize).map(text).collect()
     }
 
     pub(crate) fn index(self, row: EpochRange) -> u32 {
@@ -124,32 +123,34 @@ mod tests {
 
     #[test]
     fn start_refills_end_preserving_the_absolute_epoch_and_the_first_line_label() {
-        let mut rows = [EpochRange::default(); 17];
+        let titles: Vec<_> = (100..115).collect();
+        let mut rows = [EpochRange::new(titles.len() as u32); 17];
         let start = EpochField::by_id(425).unwrap();
         let end = EpochField::by_id(424).unwrap();
         end.select(&mut rows, 8);
         start.select(&mut rows, 5);
         assert_eq!(end.highlight(rows[1]), Some(3));
-        assert_eq!(end.lines(rows[1], |n| n.to_string()).len(), count() as usize - 5);
+        assert_eq!(end.lines(rows[1], &titles, |n| n.to_string()).len(), titles.len() - 5);
         start.select(&mut rows, 9);
         assert_eq!(end.index(rows[1]), 0);
         assert_eq!(end.highlight(rows[1]), None);
         end.select(&mut rows, 1);
         end.select(&mut rows, 0);
         assert_eq!(end.highlight(rows[1]), Some(0));
-        start.select(&mut rows, count());
+        start.select(&mut rows, titles.len() as u32);
         assert_eq!(rows[1].start, 9);
     }
 
     #[test]
     fn new_start_refills_only_the_end_list_and_invalid_picks_do_nothing() {
-        let mut rows = [EpochRange::default(); 17];
+        let titles: Vec<_> = (100..115).collect();
+        let mut rows = [EpochRange::new(titles.len() as u32); 17];
         let start = EpochField::by_id(406).unwrap();
         let end = EpochField::by_id(405).unwrap();
         end.select(&mut rows, 14);
         start.select(&mut rows, 5);
         assert_eq!(rows[0].end_index(), 9);
-        let lines = |field: EpochField| field.lines(rows[0], |id| id.to_string());
+        let lines = |field: EpochField| field.lines(rows[0], &titles, |id| id.to_string());
         assert_eq!(lines(end), lines(start)[5..]);
         let old = rows[0];
         end.select(&mut rows, u32::MAX);
@@ -158,10 +159,21 @@ mod tests {
     }
 
     #[test]
+    fn each_editor_uses_its_own_epoch_catalog() {
+        let end = EpochField::by_id(424).unwrap();
+        let mut range = EpochRange::new(3);
+        range.load(1, 14);
+        assert_eq!((range.start, range.end), (1, 2));
+        assert_eq!(end.lines(range, &[700, 710, 720], |id| id.to_string()), ["710", "720"]);
+        range.set_start(3);
+        assert_eq!(range.start, 1);
+    }
+
+    #[test]
     fn set_all_honours_the_old_end_lists_bounds() {
-        let mut range = EpochRange { shown: true, ..Default::default() };
+        let mut range = EpochRange { shown: true, ..EpochRange::new(15) };
         range.load(10, 13);
-        let mut source = EpochRange::default();
+        let mut source = EpochRange::new(15);
         source.load(1, 5);
         range.copy_shown(source);
         assert_eq!((range.start, range.end), (1, 13));

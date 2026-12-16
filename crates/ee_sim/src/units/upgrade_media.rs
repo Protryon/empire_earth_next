@@ -2,42 +2,59 @@
 //! lane, round 1): the media and button load counts, the loads and unloads of its sounds, model, button and
 //! area-effect templates and of its class's media and buttons, the media setters, and the two sounds' round robins.
 //! The game resolves the owning upgrade again after host callbacks. No
-//! world borrow crosses a database lock, sleep, or call into another host.
+//! world borrow crosses a database lock, loader wait, or call into another host.
 
-use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
-
-/// Mixed media lists contain graphics, sound samples and graphic effects.
-/// Resolve each resource synchronously and release the library lock before I/O.
 #[cfg(not(test))]
-pub(crate) fn object_media(handle: usize, load: bool) -> i32 {
+use crate::world::game_hooks::{GameWorld, SharedWorld};
+use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+#[cfg(not(test))]
+impl SharedWorld {
+    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> i32 {
+        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
+    }
+}
+
+/// Resolve graphics, sound samples and graphic effects in the owning
+/// catalogs. Release each library lock before I/O.
+#[cfg(not(test))]
+pub(crate) fn load_object(
+    owner: &dyn GameWorld,
+    graphics: &crate::geom::graphic_store::GraphicLibrary,
+    effects: &crate::world::graphic_effects::GraphicEffects,
+    sounds: &crate::units::audio::Sounds,
+    handle: usize,
+    load: bool,
+) -> i32 {
     if handle == 0 {
         return 0;
     }
-    if let Some(graphic) = crate::world::game_hooks::shared().graphics.lookup(handle) {
-        return graphic.load_media(load);
+    if let Some(graphic) = graphics.lookup(handle) {
+        return graphic.load_media(owner, load);
     }
-    if let Some(result) = crate::units::audio::try_load(handle, load) {
+    if let Some(result) = sounds.try_load(owner, handle, load) {
         return result;
     }
-    crate::world::effects::load_media(handle, load);
+    effects.load(owner, graphics, handle, load, false);
     0
 }
 
 impl ButtonHandle {
     /// Missing button numbers in object records and commands are negative.
-    pub fn from_index(index: i32) -> Self {
-        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(ee_data::db_tables::buttons().at(i)))
+    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Self {
+        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(data.button_handle(i)))
     }
 
-    /// Retain the row across texture I/O without holding the table lock.
-    pub fn load_media(self, load: bool) -> i32 {
-        ee_data::db_tables::buttons().lookup(self.raw()).map_or(0, |button| button.load_media(load))
+    /// Keep the button alive across texture I/O.
+    pub fn load_media(self, data: &ee_data::tables::SimulationData, load: bool) -> i32 {
+        data.button(self.raw()).map_or(0, |button| button.load_media(load))
     }
 }
 
 impl GraphicObjectHandle {
-    pub fn from_media_index(index: u32) -> Self {
-        Self::from_ptr(ee_data::db_tables::media().at(index as usize).cast())
+    pub fn from_media_index(data: &ee_data::tables::SimulationData, index: u32) -> Self {
+        Self::from_raw(data.media_handle(index as usize))
     }
 }
 
@@ -86,8 +103,8 @@ pub enum Lock {
 /// releasing the world borrow. Outstanding guards own their section.
 #[derive(Default)]
 pub(crate) struct UpgradeLocks {
-    database: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
-    buttons: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    database: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    buttons: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
 }
 impl std::fmt::Debug for UpgradeLocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -112,6 +129,56 @@ impl UpgradeLocks {
 pub enum LoadKind {
     Media,
     Buttons,
+}
+
+/// One load of one upgrade. Allocate a signal only when another caller
+/// joins the load. Finishing or removing the upgrade drops this token.
+#[derive(Debug, Default)]
+pub(crate) struct PendingLoad {
+    signal: OnceLock<Arc<Completion>>,
+}
+
+#[derive(Debug, Default)]
+struct Completion {
+    done: Mutex<bool>,
+    ready: Condvar,
+}
+
+impl Drop for PendingLoad {
+    fn drop(&mut self) {
+        if let Some(signal) = self.signal.get() {
+            *signal.done.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            signal.ready.notify_all();
+        }
+    }
+}
+
+impl Completion {
+    fn wait(&self) {
+        let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        while !*done {
+            done = self.ready.wait(done).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+impl LoadKind {
+    fn completion(self, world: &crate::World, upgrade: crate::ids::StatsHandle) -> Option<Arc<Completion>> {
+        let u = world.upgrade(upgrade.raw_u64())?;
+        let pending = match self {
+            Self::Media => u.pending_media.as_ref(),
+            Self::Buttons => u.pending_buttons.as_ref(),
+        }?;
+        Some(pending.signal.get_or_init(Default::default).clone())
+    }
+
+    fn wait(self, owner: &dyn crate::world::game_hooks::GameWorld, upgrade: crate::ids::StatsHandle) {
+        // The signal outlives the borrow. Recheck in case the next load
+        // began before this waiter was scheduled again.
+        while let Some(signal) = owner.inspect(|world| self.completion(world, upgrade)) {
+            signal.wait();
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -161,10 +228,10 @@ impl super::player::PlayerMutation for ChangeRef {
             return self.change == LoadChange::Begin;
         };
         let (count, loading) = match self.kind {
-            LoadKind::Media => (&mut u.fields.mMediaCount, &u.is_loading_media),
-            LoadKind::Buttons => (&mut u.fields.mButtonLoadCount, &u.is_loading_buttons),
+            LoadKind::Media => (&mut u.fields.mMediaCount, &mut u.pending_media),
+            LoadKind::Buttons => (&mut u.fields.mButtonLoadCount, &mut u.pending_buttons),
         };
-        self.change.update(self.kind, count, |value| loading.store(value, std::sync::atomic::Ordering::Release))
+        self.change.update(self.kind, count, |value| *loading = value.then(PendingLoad::default))
     }
 }
 
@@ -177,11 +244,9 @@ pub trait MediaHost {
     /// Store the slot and report whether the new media should be loaded. An
     /// intervening unload callback can change the count or destroy the upgrade.
     fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool;
-    /// Change one reference count and its loading flag together. A true
+    /// Change one reference count and its pending load together. A true
     /// result means this caller must load the first or unload the last reference.
     fn change_ref(&mut self, kind: LoadKind, change: LoadChange) -> bool;
-    fn loading_media(&mut self) -> bool;
-    fn loading_buttons(&mut self) -> bool;
     /// the object's load (the sound's result: nonzero failed) and unload
     fn load(&mut self, kind: Media, object: u64) -> i32;
     fn unload(&mut self, kind: Media, object: u64);
@@ -191,8 +256,8 @@ pub trait MediaHost {
     fn class_media(&mut self, load: bool, buttons: bool);
     fn enter(&mut self, lock: Lock);
     fn leave(&mut self, lock: Lock);
-    /// `PlatSleep(1)`
-    fn sleep(&mut self);
+    /// Wait for the requested load with both loader locks released.
+    fn wait_for_loader(&mut self, kind: LoadKind);
 }
 
 /// `kMedia*` (ee/EEUnitClassIDs.h)
@@ -249,22 +314,11 @@ fn kind_of(slot: MediaSlot) -> Media {
     }
 }
 
-fn wait_for_media(h: &mut (impl MediaHost + ?Sized)) {
-    while h.loading_media() {
-        h.sleep();
-    }
-}
-fn wait_for_buttons(h: &mut (impl MediaHost + ?Sized)) {
-    while h.loading_buttons() {
-        h.sleep();
-    }
-}
-
 /// The setters (`SetButton`, `SetModel`, `SetCreationSound`, `SetDeathSound`, `SetAcknowledgeSound(s, i)`,
 /// `SetSelectionSound(s, i)`: `slot` is the member): after the media load, under the database lock, while media is
 /// loaded the old one unloaded and the new one loaded.
 pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: MediaSlot, value: u64) {
-    wait_for_media(h);
+    h.wait_for_loader(LoadKind::Media);
     h.enter(Lock::Database);
     let kind = kind_of(slot);
     if let Some(old) = h.loaded_slot(slot) {
@@ -296,7 +350,7 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
         h.change_ref(LoadKind::Media, LoadChange::Finish);
     } else {
         h.leave(Lock::Database);
-        wait_for_media(h);
+        h.wait_for_loader(LoadKind::Media);
         h.enter(Lock::Database);
     }
     h.leave(Lock::Database);
@@ -314,7 +368,7 @@ fn unload_members<H: MediaHost + ?Sized>(h: &mut H, button: bool) {
 /// `UnloadMedia(player)`: the last request unloads the sounds, the model, the button, the templates and the class's
 /// media; the others are counted down.
 pub fn unload_media<H: MediaHost + ?Sized>(h: &mut H) {
-    wait_for_media(h);
+    h.wait_for_loader(LoadKind::Media);
     h.enter(Lock::Database);
     if h.change_ref(LoadKind::Media, LoadChange::Release) {
         unload_members(h, true);
@@ -372,7 +426,7 @@ pub fn load_buttons<H: MediaHost + ?Sized>(h: &mut H) {
         h.change_ref(LoadKind::Buttons, LoadChange::Finish);
     } else {
         h.leave(Lock::Upgrade);
-        wait_for_buttons(h);
+        h.wait_for_loader(LoadKind::Buttons);
         h.enter(Lock::Upgrade);
     }
     h.leave(Lock::Upgrade);
@@ -380,7 +434,7 @@ pub fn load_buttons<H: MediaHost + ?Sized>(h: &mut H) {
 
 /// `UnloadButtons(player)`: the last request unloads the class's buttons.
 pub fn unload_buttons<H: MediaHost + ?Sized>(h: &mut H) {
-    wait_for_buttons(h);
+    h.wait_for_loader(LoadKind::Buttons);
     h.enter(Lock::Upgrade);
     if h.change_ref(LoadKind::Buttons, LoadChange::Release) {
         h.class_media(false, true);
@@ -425,9 +479,9 @@ impl crate::World {
     }
 }
 
-/// The source controls when a turn is consumed, and who handles playback.
+/// The source determines when a turn is consumed, including a silent or remote command.
 pub enum GroupCue {
-    Command { player: u64, unit: u64, cue: super::selection::Sound },
+    Command { unit: u64, cue: super::selection::Sound },
     SavedSelection(u64),
     ScenarioOrder(u64),
 }
@@ -438,19 +492,17 @@ impl GroupCue {
     fn resolve(self, world: &mut crate::World) -> Option<u64> {
         use super::selection::Sound;
         let (unit, selection) = match self {
-            Self::Command { player, unit, cue } => {
+            Self::Command { unit, cue } => {
                 let selection = cue == Sound::Selection;
-                let view = crate::world::WorldView::from_world(world);
-                if selection && (view.is_none() || !world.executing_local_selection) {
+                if selection && !world.executing_local_selection {
                     return None;
                 }
-                let local = view.map(|v| v.current_player().map_or(0, |p| p.handle()));
                 // A command consumes its turn even for remote players or missing media.
                 let slot = world.sound_turns.next(selection);
                 let unit = world.units().get_by_handle(unit)?;
                 let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
                 let sound = world.upgrade(stats)?.links.media_slot(slot);
-                return (Some(player) == local && sound != 0).then_some(sound);
+                return Some(sound);
             }
             Self::SavedSelection(unit) => {
                 if !world.executing_local_selection {
@@ -460,10 +512,49 @@ impl GroupCue {
             }
             Self::ScenarioOrder(group) => (*world.groups().get_raw(group)?.units.first()?, false),
         };
-        // Saved groups and scenario orders hand a null sound back to their
-        // own playback path without advancing the turn for missing upgrades.
+        // Missing upgrades in saved groups and scenario orders do not consume a turn.
         let stats = world.units().get_by_handle(unit)?.unit.mStats;
         Some(world.upgrade_sound(crate::ids::StatsHandle::opt_u64(stats), selection, -1))
+    }
+}
+
+struct LocalCue {
+    source: GroupCue,
+    player: super::player_units::Roster,
+}
+
+type SelectedCue = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize);
+
+impl LocalCue {
+    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<SelectedCue> {
+        // Selection commands require a published local roster even to take
+        // a turn. Other commands advance before checking who hears them.
+        if local.is_none() && matches!(self.source, GroupCue::Command { cue: super::selection::Sound::Selection, .. }) {
+            return None;
+        }
+        let sound = self.source.resolve(world)?;
+        let local = local?;
+        (sound != 0 && self.player.resolve(world) == local).then(|| (world.shared.clone(), sound as usize))
+    }
+}
+
+impl super::player::PlayerMutation for LocalCue {
+    type Output = Option<SelectedCue>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let local =
+            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
+        self.select(world, local)
+    }
+}
+
+impl GroupCue {
+    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
+        use super::player::PlayerMutation;
+        let request = LocalCue { source: self, player: player.into() };
+        if let Some((shared, sound)) = owner.update(|w| request.apply_in(w)) {
+            shared.sounds.play(owner, sound, super::audio::Playback::DefaultVolume);
+        }
     }
 }
 
@@ -516,14 +607,13 @@ impl MediaSource {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     impl Media {
-        fn apply(self, object: u64, load: bool) -> i32 {
+        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, object: u64, load: bool) -> i32 {
             match self {
-                Self::Model => object_media(object as usize, load),
-                Self::Sound => crate::units::audio::load_media(object as usize, load),
-                Self::Button => ButtonHandle::from_raw(object as usize).load_media(load),
+                Self::Model => assets.object_media(owner, object as usize, load),
+                Self::Sound => assets.sounds.load_media(owner, object as usize, load),
+                Self::Button => ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load),
             }
         }
     }
@@ -537,8 +627,6 @@ pub mod game {
         links: crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks,
         loaded: bool,
         templates: [i32; 4],
-        loading_media: bool,
-        loading_buttons: bool,
     }
 
     struct SetSlot {
@@ -557,7 +645,9 @@ pub mod game {
         }
     }
 
-    pub(super) struct Game {
+    struct Game<'a> {
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        assets: std::sync::Arc<SharedWorld>,
         upgrade: StatsHandle,
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
@@ -572,8 +662,6 @@ pub mod game {
         fn read(self, world: &crate::World, _player: u64) -> Self::Output {
             let u = world.upgrade(self.0.raw_u64())?;
             Some(MediaSnapshot {
-                loading_media: u.is_loading_media.load(Ordering::Acquire),
-                loading_buttons: u.is_loading_buttons.load(Ordering::Acquire),
                 links: u.links,
                 loaded: u.fields.mMediaCount > 0,
                 templates: u.fields.mAreaEffectTemplates,
@@ -581,24 +669,33 @@ pub mod game {
         }
     }
 
-    impl PlayerQuery for MediaSource {
-        type Output = Option<Game>;
-        fn read(self, world: &crate::World, player: u64) -> Self::Output {
-            let (player, upgrade) = self.resolve(world, player)?;
-            let opening = RefreshMedia(upgrade).read(world, player)?;
-            Some(Game { upgrade, player, locks: world.upgrade_locks.clone(), guard: None, opening: Some(opening) })
+    impl MediaSource {
+        fn open(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Game<'_>> {
+            owner.inspect(|world| {
+                let (player, upgrade) = self.resolve(world, player)?;
+                let opening = RefreshMedia(upgrade).read(world, player)?;
+                Some(Game {
+                    owner,
+                    assets: world.shared.clone(),
+                    upgrade,
+                    player,
+                    locks: world.upgrade_locks.clone(),
+                    guard: None,
+                    opening: Some(opening),
+                })
+            })
         }
     }
 
-    impl Game {
-        // The first wait or destruction check can use the state observed when
+    impl Game<'_> {
+        // The first destruction check can use the state observed when
         // resolving the handle. A lock acquisition always discards it.
         fn snapshot(&mut self) -> Option<MediaSnapshot> {
-            self.opening.take().or_else(|| RefreshMedia(self.upgrade).query(self.player))
+            self.opening.take().or_else(|| self.owner.inspect(|w| RefreshMedia(self.upgrade).read(w, self.player)))
         }
     }
 
-    impl MediaHost for Game {
+    impl MediaHost for Game<'_> {
         fn next_member(&mut self, members: &mut Members) -> Option<(MediaSlot, u64)> {
             let frame = self.snapshot();
             members.advance(|slot| frame.as_ref().map_or(0, |s| s.links.media_slot(slot)))
@@ -608,20 +705,14 @@ pub mod game {
         }
         fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool {
             self.opening = None;
-            SetSlot { upgrade: self.upgrade, slot, value }.apply()
+            self.owner.update(|w| SetSlot { upgrade: self.upgrade, slot, value }.apply_in(w))
         }
         fn change_ref(&mut self, kind: LoadKind, change: LoadChange) -> bool {
             self.opening = None;
-            ChangeRef { upgrade: self.upgrade, kind, change }.apply()
-        }
-        fn loading_media(&mut self) -> bool {
-            self.snapshot().is_some_and(|s| s.loading_media)
-        }
-        fn loading_buttons(&mut self) -> bool {
-            self.snapshot().is_some_and(|s| s.loading_buttons)
+            self.owner.update(|w| ChangeRef { upgrade: self.upgrade, kind, change }.apply_in(w))
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
-            let result = kind.apply(object, true);
+            let result = kind.apply(self.owner, &self.assets, object, true);
             if kind == Media::Sound {
                 result
             } else {
@@ -629,21 +720,22 @@ pub mod game {
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
-            kind.apply(object, false);
+            kind.apply(self.owner, &self.assets, object, false);
         }
         fn templates(&mut self, load: bool) {
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                crate::world::game_hooks::area_records().template_media(t as u32, load);
+                self.assets.areas.template_media(self.owner, t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            let assets =
-                crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.query(self.player);
+            let assets = self.owner.inspect(|w| {
+                crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.read(w, self.player)
+            });
             if let Some(assets) = assets {
-                assets.apply(self.player, load);
+                assets.apply(self.owner, &self.assets, self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {
@@ -655,13 +747,11 @@ pub mod game {
             let (held, _guard) = self.guard.take().expect("upgrade lock held");
             debug_assert_eq!(held, lock);
         }
-        fn sleep(&mut self) {
-            ee_base::plat_core::time::PlatSleep(1);
+        fn wait_for_loader(&mut self, kind: LoadKind) {
+            debug_assert!(self.guard.is_none());
+            self.opening = None;
+            kind.wait(self.owner, self.upgrade);
         }
-    }
-
-    pub fn sound(cue: GroupCue) -> Option<u64> {
-        crate::world::game_hooks::with_world_mut(|world| cue.resolve(world))
     }
 
     impl crate::units::player_native::PlayerMutation for ReleaseUpgrade {
@@ -671,51 +761,56 @@ pub mod game {
         }
     }
 
-    fn release_upgrade(request: ReleaseUpgrade) {
-        match request.apply() {
+    fn release_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, request: ReleaseUpgrade) {
+        match owner.update(|w| request.apply_in(w)) {
             ReleaseStep::Removed(owner) => drop(owner),
             ReleaseStep::Unload(handle) => {
-                if let Some(mut h) = MediaSource::Handle(handle).query(0) {
+                if let Some(mut h) = MediaSource::Handle(handle).open(owner, 0) {
                     unload_members(&mut h, false);
                 }
                 // Drop the owner only after the registry borrow has ended.
-                drop(ReleaseUpgrade::AfterUnload(handle).apply());
+                drop(owner.update(|w| ReleaseUpgrade::AfterUnload(handle).apply_in(w)));
             }
         }
     }
 
-    pub(crate) fn destroy_player_upgrade(player: u64, index: usize) {
-        release_upgrade(ReleaseUpgrade::PlayerSlot { player, index });
+    pub(crate) fn destroy_player_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: usize) {
+        release_upgrade(owner, ReleaseUpgrade::PlayerSlot { player, index });
     }
 
-    pub fn destroy_upgrade(upgrade: u64) {
+    pub fn destroy_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            release_upgrade(ReleaseUpgrade::Handle(handle));
+            release_upgrade(owner, ReleaseUpgrade::Handle(handle));
         }
     }
 
-    pub(crate) fn set_slot(upgrade: StatsHandle, slot: MediaSlot, value: u64) {
-        if let Some(mut h) = MediaSource::Handle(upgrade).query(0) {
+    pub(crate) fn set_slot(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        upgrade: StatsHandle,
+        slot: MediaSlot,
+        value: u64,
+    ) {
+        if let Some(mut h) = MediaSource::Handle(upgrade).open(owner, 0) {
             set(&mut h, slot, value);
         }
     }
 
-    pub fn player_media(upgrade: u64, player: u64, request: Request) {
+    pub fn player_media(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64, player: u64, request: Request) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            run(MediaSource::Handle(handle), player, request);
+            run(owner, MediaSource::Handle(handle), player, request);
         }
     }
 
-    pub fn player_slot(player: u64, index: usize, request: Request) {
-        run(MediaSource::Slot(index), player, request);
+    pub fn player_slot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: usize, request: Request) {
+        run(owner, MediaSource::Slot(index), player, request);
     }
 
-    pub(crate) fn unit_class_media(unit: u64, request: Request) {
-        run(MediaSource::Unit(unit), 0, request);
+    pub(crate) fn unit_class_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, request: Request) {
+        run(owner, MediaSource::Unit(unit), 0, request);
     }
 
-    fn run(source: MediaSource, player: u64, request: Request) {
-        let Some(mut h) = source.query(player) else { return };
+    fn run(owner: &dyn crate::world::game_hooks::GameWorld, source: MediaSource, player: u64, request: Request) {
+        let Some(mut h) = source.open(owner, player) else { return };
         match request {
             Request::Load(flags) => load_media(&mut h, flags),
             Request::Unload => unload_media(&mut h),
@@ -770,9 +865,124 @@ mod tests {
     }
 
     #[test]
+    fn finishing_media_releases_all_joiners_without_holding_the_world() {
+        use crate::units::player::PlayerMutation;
+        use crate::world::game_hooks::GameWorld;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // Each read signals after releasing the borrow so the test can
+        // finish the load as soon as both threads have observed it.
+        struct Owner(Mutex<crate::World>, mpsc::Sender<()>);
+        impl GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.lock().unwrap());
+                self.1.send(()).unwrap();
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.lock().unwrap());
+            }
+        }
+
+        let mut world = crate::World::new();
+        let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
+        let change = |kind, change| ChangeRef { upgrade, kind, change };
+        assert!(change(LoadKind::Media, LoadChange::Begin).apply_in(&mut world));
+        assert!(change(LoadKind::Buttons, LoadChange::Begin).apply_in(&mut world));
+        let (read, observed) = mpsc::channel();
+        let (done, completed) = mpsc::channel();
+        let owner = Arc::new(Owner(Mutex::new(world), read));
+        let joiners = [0, 1].map(|_| {
+            let owner = owner.clone();
+            let done = done.clone();
+            std::thread::spawn(move || {
+                LoadKind::Media.wait(&*owner, upgrade);
+                done.send(()).unwrap();
+            })
+        });
+        let timeout = Duration::from_secs(5);
+        for _ in &joiners {
+            observed.recv_timeout(timeout).unwrap();
+        }
+        let session: &dyn GameWorld = &*owner;
+        session.update(|w| {
+            change(LoadKind::Buttons, LoadChange::Finish).apply_in(w);
+            let pending = LoadKind::Media.completion(w, upgrade).unwrap();
+            assert!(!*pending.done.lock().unwrap());
+            change(LoadKind::Media, LoadChange::Finish).apply_in(w);
+        });
+        for _ in &joiners {
+            completed.recv_timeout(timeout).unwrap();
+        }
+        for joiner in joiners {
+            joiner.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn removal_signals_pending_buttons_even_before_the_wait_starts() {
+        use crate::units::player::PlayerMutation;
+        let mut world = crate::World::new();
+        let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
+        let begin = ChangeRef { upgrade, kind: LoadKind::Buttons, change: LoadChange::Begin };
+        assert!(begin.apply_in(&mut world));
+        let signal = LoadKind::Buttons.completion(&world, upgrade).unwrap();
+        assert!(!*signal.done.lock().unwrap());
+        let removed = world.remove_upgrade(handle).unwrap();
+        assert!(*signal.done.lock().unwrap());
+        signal.wait();
+        assert!(removed.pending_buttons.is_none());
+    }
+
+    #[test]
+    fn media_handles_and_loads_follow_the_owning_snapshot() {
+        use ee_data::db_tables::Button;
+        use ee_data::tables::SimulationData;
+
+        struct TestButton;
+        impl Button for TestButton {
+            fn fields(&self) -> ee_data::tables::EeDataButtonFields {
+                Default::default()
+            }
+            fn name(&self) -> &std::ffi::CStr {
+                c"button"
+            }
+            fn count(&self) -> u32 {
+                0
+            }
+            fn load_media(&self, load: bool) -> i32 {
+                if load {
+                    42
+                } else {
+                    -42
+                }
+            }
+        }
+        let button: Arc<dyn Button> = Arc::new(TestButton);
+        let first = SimulationData {
+            media: vec![17],
+            buttons: vec![Some((34, Arc::downgrade(&button)))],
+            ..Default::default()
+        };
+        let second = SimulationData { media: vec![19], ..Default::default() };
+        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0).raw(), 17);
+        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0).raw(), 19);
+        let handle = ButtonHandle::from_index(&first, 0);
+        assert_eq!(handle.raw(), 34);
+        assert_eq!(handle.load_media(&first, true), 42);
+        assert_eq!(handle.load_media(&second, true), 0);
+        assert_eq!(handle.load_media(&first, false), -42);
+        drop(button);
+        assert_eq!(handle.load_media(&first, true), 0);
+    }
+
+    #[test]
     fn absent_database_records_are_null_handles() {
-        assert_eq!(ButtonHandle::from_index(-1), ButtonHandle::NONE);
-        assert_eq!(GraphicObjectHandle::from_media_index(u32::MAX), GraphicObjectHandle::NONE);
+        let world = crate::World::new();
+        assert_eq!(ButtonHandle::from_index(&world.data, -1), ButtonHandle::NONE);
+        assert_eq!(GraphicObjectHandle::from_media_index(&world.data, u32::MAX), GraphicObjectHandle::NONE);
     }
 
     #[derive(Default)]
@@ -781,7 +991,7 @@ mod tests {
         counts: (i32, i32),
         loading_media: bool,
         loading_buttons: bool,
-        sleeps: u32,
+        waits: u32,
         log: Vec<String>,
         failing: u64,
         drop_last_on_unload: bool,
@@ -809,12 +1019,6 @@ mod tests {
             assert_eq!(self.held, Some(lock));
             change.update(kind, count, |value| *loading = value)
         }
-        fn loading_media(&mut self) -> bool {
-            self.loading_media
-        }
-        fn loading_buttons(&mut self) -> bool {
-            self.loading_buttons
-        }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
             self.log.push(format!("load {kind:?} {object}"));
             i32::from(object == self.failing)
@@ -837,17 +1041,19 @@ mod tests {
         fn leave(&mut self, lock: Lock) {
             assert_eq!(self.held.take(), Some(lock));
         }
-        fn sleep(&mut self) {
-            self.sleeps += 1;
-            self.loading_buttons = false;
-            self.loading_media = false;
+        fn wait_for_loader(&mut self, kind: LoadKind) {
+            assert_eq!(self.held, None);
+            let pending = match kind {
+                LoadKind::Media => &mut self.loading_media,
+                LoadKind::Buttons => &mut self.loading_buttons,
+            };
+            self.waits += u32::from(std::mem::take(pending));
         }
     }
 
     #[test]
     fn reference_changes_preserve_the_other_loaders_pending_work() {
         use crate::units::player::PlayerMutation;
-        use std::sync::atomic::Ordering;
         use LoadChange::*;
         use LoadKind::*;
         let mut world = crate::World::new();
@@ -859,8 +1065,8 @@ mod tests {
         assert!(!update(Media, Begin).apply_in(&mut world));
         update(Buttons, Finish).apply_in(&mut world);
         let u = world.upgrade(handle).unwrap();
-        assert!(u.is_loading_media.load(Ordering::Acquire));
-        assert!(!u.is_loading_buttons.load(Ordering::Acquire));
+        assert!(u.pending_media.is_some());
+        assert!(u.pending_buttons.is_none());
         assert_eq!((u.fields.mMediaCount, u.fields.mButtonLoadCount), (2, 1));
         update(Media, Finish).apply_in(&mut world);
         assert!(!update(Media, Release).apply_in(&mut world));
@@ -907,15 +1113,26 @@ mod tests {
     #[test]
     fn media_and_button_loads_wait_independently() {
         let mut f = Fake { loading_buttons: true, ..Default::default() };
-        wait_for_media(&mut f);
-        assert_eq!(f.sleeps, 0);
-        wait_for_buttons(&mut f);
-        assert_eq!(f.sleeps, 1);
+        f.wait_for_loader(LoadKind::Media);
+        assert_eq!(f.waits, 0);
+        f.wait_for_loader(LoadKind::Buttons);
+        assert_eq!(f.waits, 1);
         f.loading_media = true;
-        wait_for_buttons(&mut f);
-        assert_eq!(f.sleeps, 1);
-        wait_for_media(&mut f);
-        assert_eq!(f.sleeps, 2);
+        f.wait_for_loader(LoadKind::Buttons);
+        assert_eq!(f.waits, 1);
+        f.wait_for_loader(LoadKind::Media);
+        assert_eq!(f.waits, 2);
+    }
+
+    #[test]
+    fn joining_an_in_progress_load_waits_outside_the_lock_and_does_not_load_again() {
+        let mut f = Fake { counts: (1, 1), loading_media: true, ..Default::default() };
+        load_media(&mut f, !0);
+        assert_eq!((f.counts, f.waits, f.held), ((2, 1), 1, None));
+        f.loading_buttons = true;
+        load_buttons(&mut f);
+        assert_eq!((f.counts, f.waits, f.held), ((2, 2), 2, None));
+        assert!(f.log.is_empty());
     }
 
     #[test]
@@ -981,13 +1198,30 @@ mod tests {
         links.set_media_slot(MediaSlot::SelectionFirst, 103);
         world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
-        let remote = GroupCue::Command { unit, player: 77, cue: crate::units::selection::Sound::Acknowledgement };
-        assert_eq!(remote.resolve(&mut world), None);
+        let remote = LocalCue {
+            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Acknowledgement },
+            player: 77_u64.into(),
+        };
+        assert!(remote.select(&mut world, Some(11)).is_none());
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
         world.executing_local_selection = false;
         assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), None);
         world.executing_local_selection = true;
         assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), Some(103));
+        let order = || LocalCue { source: GroupCue::ScenarioOrder(group.to_raw()), player: 11u64.into() };
+        assert!(order().select(&mut world, Some(77)).is_none());
+        let (owner, sound) = order().select(&mut world, Some(11)).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&owner, &world.shared));
+        assert_eq!(sound, 101);
+        let selection = || LocalCue {
+            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Selection },
+            player: 11u64.into(),
+        };
+        // No published world means no selection turn. The second slot
+        // is silent, but still advances the next local command to the first.
+        assert!(selection().select(&mut world, None).is_none());
+        assert!(selection().select(&mut world, Some(11)).is_none());
+        assert_eq!(selection().select(&mut world, Some(11)).unwrap().1, 103);
         world.groups_mut().remove(group);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), None);
     }

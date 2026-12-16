@@ -30,7 +30,7 @@ const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 /// Read before the random draw. A blocked unit neither consumes a draw nor clears the collision count.
 pub enum ObstacleState {
     Blocked,
-    Waiting { goal: u64 },
+    Waiting { goal: u64, random: f32 },
 }
 
 /// Current motion sampled after the wait draw, before any collision count reset.
@@ -105,6 +105,7 @@ trait SearchInput {
 }
 
 struct LiveSearch<'a> {
+    world: &'a crate::World,
     unit: Option<&'a crate::world::Unit>,
     goal: Option<&'a crate::world::goal::Goal>,
 }
@@ -123,7 +124,7 @@ impl SearchInput for LiveSearch<'_> {
         self.unit.map_or(0., |u| u.complex.mInitialContactHeading)
     }
     fn returns_to_contact(&mut self) -> bool {
-        crate::world::unit_fields::behavior_fields(self.unit.and_then(|u| u.complex.mBehavior))
+        crate::world::unit_fields::behavior_fields(self.world, self.unit.and_then(|u| u.complex.mBehavior))
             .is_some_and(|b| b.mReturnsToInitialContactLocation)
     }
     fn suppress_contact(&mut self) -> bool {
@@ -137,7 +138,7 @@ impl SearchInput for LiveSearch<'_> {
 
 impl NearbySearch {
     pub(super) fn read(world: &crate::World, unit: u64, goal: u64) -> Option<Self> {
-        LiveSearch { unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
+        LiveSearch { world, unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
     }
 }
 
@@ -169,7 +170,6 @@ pub trait UaiHost {
     fn in_space(&mut self, unit: u64) -> bool;
     fn stray(&mut self, unit: u64) -> bool;
 
-    fn random(&mut self, low: f32, high: f32) -> f32;
     fn motion(&mut self, unit: u64) -> Motion;
     fn clear_collision_count(&mut self, unit: u64);
     fn ground_point(&mut self, point: [f32; 3]) -> f32;
@@ -238,8 +238,7 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
 /// Blocked, or the collision count past a random wait (shorter for a melee attacker,
 /// longer for a citizen going to build); the count cleared when it is.
 pub(super) fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let ObstacleState::Waiting { goal } = h.obstacle_state(unit) else { return true };
-    let random = h.random(0.75, 1.25);
+    let ObstacleState::Waiting { goal, random } = h.obstacle_state(unit) else { return true };
     let motion = h.motion(unit);
     let scale = UNIT_AI_WAIT_SCALE;
     let mut wait = lrintf(random * scale as f32) as u32;

@@ -305,7 +305,7 @@ fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
     let class = ClassSnapshot { handle: 12, kind: kind::VOLCANO, ..Default::default() };
     let order = CastOrder { class: 9, caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
     let cast = order.resolve(&world, class).unwrap();
-    assert_eq!((cast.caster, cast.player), (0, 5));
+    assert_eq!((cast.caster, cast.player), (None, 5));
     let Destination::Location(p) = cast.target else { panic!("expected tile destination") };
     assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
     assert!(CastOrder { caster: 123, ..order }.resolve(&world, class).is_none());
@@ -318,41 +318,10 @@ fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
 }
 
 #[test]
-fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_row_order() {
+fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
     use crate::tech::calamity_update::kind;
-    use std::{
-        sync::{Mutex, Weak},
-        thread,
-    };
-    #[derive(Debug)]
-    struct Resource {
-        handle: u64,
-        db: Weak<Calamities>,
-        log: Arc<Mutex<Vec<(u64, thread::ThreadId)>>>,
-    }
-    impl CalamityClass for Resource {
-        fn snapshot(&self) -> ClassSnapshot {
-            ClassSnapshot { handle: self.handle, kind: kind::VOLCANO, ..Default::default() }
-        }
-        fn start(&self, request: ResolvedCast) {
-            assert_eq!(request.player, 5);
-            assert!(matches!(request.target, Destination::Location(_)));
-            let db = self.db.upgrade().unwrap();
-            // Start may re-enter the manager. No index lock should remain.
-            assert!(db.classes.try_write().is_ok());
-            assert_eq!(db.class(ClassKey::Index(2)).unwrap().handle, self.handle);
-            db.add_active(77, kind::VOLCANO);
-            self.log.lock().unwrap().push((self.handle, thread::current().id()));
-        }
-    }
-    impl Drop for Resource {
-        fn drop(&mut self) {
-            let db = self.db.upgrade().unwrap();
-            assert!(db.classes.try_write().is_ok());
-            assert_eq!(db.active_count(), 0);
-            self.log.lock().unwrap().push((self.handle, thread::current().id()));
-        }
-    }
+    use crate::world::outputs::Output;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = 1;
@@ -360,20 +329,47 @@ fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_
     map.reset_grid(1);
     map.set_grid_slot(0, 0, Some(0));
     world.install_map(map);
-    let db = &world.shared.environment.calamities;
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let row = |handle| Some(LoadedClass::new(Resource { handle, db: Arc::downgrade(db), log: log.clone() }));
-    db.replace_classes(vec![row(31), None, row(11)]);
+    let db = world.shared.environment.calamities.clone();
+    let other = Calamities::default();
     let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
-    let (class, cast) = db.prepare(&world, order).unwrap();
-    let worker = thread::spawn(move || class.start(cast));
-    let worker_id = worker.thread().id();
-    worker.join().unwrap();
-    assert_eq!(*log.lock().unwrap(), [(11, worker_id)]);
-    assert!(db.is_active(kind::VOLCANO));
-    db.clear_active();
-    let shutdown_thread = thread::current().id();
+    assert!(!order.issue(&mut world));
+    assert!(world.take_outputs().is_none());
+    for index in [&*db, &other] {
+        let row = |handle| Some(ClassSnapshot { handle, kind: kind::VOLCANO, ..Default::default() });
+        index.replace_classes(vec![row(31), None, row(11)]);
+    }
+
+    let started = u32::from_le_bytes(*b"CALT");
+    let status = u32::from_le_bytes(*b"CALS");
+    let bytes = recorded_on("cast", db.recording.clone(), |recording| {
+        assert!(!CastOrder { class: 1, ..order }.issue(&mut world));
+        assert!(order.issue(&mut world));
+        let mut events = world.take_outputs().unwrap().into_iter();
+        let Some(Output::StartCalamity(denied)) = events.next() else { panic!("missing rejected order") };
+        assert!(denied.request(&db).is_none());
+        denied.finish(&db);
+        let Some(Output::StartCalamity(start)) = events.next() else { panic!("missing start") };
+        assert!(events.next().is_none());
+        assert!(start.request(&other).is_none());
+        assert_eq!(other.unload(), 3);
+        let (row, handle, cast) = start.request(&db).unwrap();
+        assert_eq!((row, handle, cast.player), (2, 11, 5));
+        assert!(matches!(cast.target, Destination::Location(_)));
+        assert!(db.classes.try_write().is_ok());
+        assert_eq!(Arc::strong_count(&start.classes), 2);
+        recording.commit(started, b"start");
+        recording.commit(status, b"failed");
+        start.finish(&db);
+    });
+    let calc = |class, created| {
+        let fields = [1, class, u32::MAX, 0, 0, 0, 5, created];
+        let payload = fields.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        record_bytes(u32::from_le_bytes(*b"CALC"), &payload)
+    };
+    assert_eq!(
+        bytes,
+        [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, b"failed"), calc(2, 1)].concat()
+    );
     assert_eq!(db.unload(), 3);
     assert_eq!(db.unload(), 0);
-    assert_eq!(*log.lock().unwrap(), [(11, worker_id), (31, shutdown_thread), (11, shutdown_thread)]);
 }

@@ -145,12 +145,13 @@ fn hud_reads_over_the_views() {
     }
     let selection: Vec<usize> = vec![citizen_h as usize, airport_h as usize];
     let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
-    let group = ee_sim::units::group_obj::detached(&units);
-    ee_sim::world::game_hooks::with_world_mut(|w| {
+    let group = ee_sim::world::game_hooks::with_world_mut(|w| {
+        let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle];
         me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
+        group
     });
     {
         use crate::screens::uit_direct::{portrait_build_scale, portrait_unit_alive};
@@ -158,20 +159,26 @@ fn hud_reads_over_the_views() {
         let unit = citizen_h as usize;
         assert!(portrait_unit_alive(unit));
         assert!(!portrait_unit_alive(airport_h as usize));
-        let id = tt::node_new();
+        let id = ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().new_node(false));
         let node = tt::handle_of(Some(id));
         assert_eq!(portrait_build_scale(unit, node), None);
-        tt::data_new(id);
-        tt::update_data(id, |d| {
+        ee_sim::world::game_hooks::with_world_mut(|w| {
+            let s = w.tech_mut();
+            let data = s.new_data();
+            s.fields_mut(id).mData = Some(data);
+            let d = s.node_data_mut(id).unwrap();
             d.fields.mUnitClass = 0;
             d.fields.mMakesUnit = false;
         });
         assert_eq!(portrait_build_scale(unit, node), None);
-        tt::update_data(id, |d| d.fields.mMakesUnit = true);
+        ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().node_data_mut(id).unwrap().fields.mMakesUnit = true);
         assert_eq!(portrait_build_scale(unit, node), Some(0.0));
         assert_eq!(portrait_build_scale(airport_h as usize, node), None);
-        tt::data_delete(id);
-        ee_sim::tech::tree_objects::node_free(id);
+        ee_sim::world::game_hooks::with_world_mut(|w| {
+            let s = w.tech_mut();
+            s.delete_data(id);
+            s.remove_node(id);
+        });
         assert_eq!(portrait_build_scale(unit, node), None);
     }
     let c = citizen_h as i64;
@@ -232,6 +239,15 @@ fn hud_reads_over_the_views() {
     assert_eq!(upgrade(EE_SCREENS_UP_OP_GROUP_COUNT), Some(2));
     assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT_TYPE, 1), Some(TYPE_AIRPORT as i64));
     assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT, 2), Some(0));
+    let mut cpp = crate::screens::game_cpp::Fake::default();
+    let mut class_op = |op, slot| crate::screens::status_button_calls::call(&mut cpp, &mut form, op, slot, 0, 0);
+    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64), 0);
+    form.owner = Some(crate::sim_world::cell());
+    let mut class_op = |op, slot| crate::screens::status_button_calls::call(&mut cpp, &mut form, op, slot, 0, 0);
+    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64), 1);
+    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_GATE, airport_cid.index() as i64), 1);
+    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_NAME_ID, citizen_cid.index() as i64), 4321);
+    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64 + 65536), 0);
 
     // the main form
     assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(1));
@@ -318,10 +334,10 @@ fn hud_reads_over_the_views() {
         assert!(screen.in_cinematic());
         let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()));
         assert_eq!(owner, Some(1));
-        assert!(world.current_player().is_some_and(airport_selected));
-        assert!(world.player(1).is_some_and(airport_selected));
-        assert!(!world.player(2).is_some_and(airport_selected));
-        assert!(!world.player(17).is_some_and(airport_selected));
+        assert!(world.current_player().is_some_and(|p| airport_selected(screen.owner, p)));
+        assert!(world.player(1).is_some_and(|p| airport_selected(screen.owner, p)));
+        assert!(!world.player(2).is_some_and(|p| airport_selected(screen.owner, p)));
+        assert!(!world.player(17).is_some_and(|p| airport_selected(screen.owner, p)));
         use super::super::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
         for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
             let mut snapshot = EeScreensGameView::default();
@@ -398,7 +414,7 @@ fn hud_reads_over_the_views() {
     });
     let mut keep = Vec::new();
     let units = hot_key_units(true, [1.0, 2.0], &mut keep);
-    assert_eq!(keep, vec![c as u64, 0]);
+    assert_eq!(keep, vec![Some(citizen_id), None]);
     assert_eq!(units.len(), 2);
     let u = units[0];
     let want = EE_SCREENS_HK_F_COMPLEX
@@ -415,10 +431,10 @@ fn hud_reads_over_the_views() {
     assert_eq!(hot_key_units(false, [0.0; 2], &mut keep)[0].distance, 0);
 
     // A stale next link ends the walk. The removed record must
-    // not leave an extra handle in the companion list.
+    // not leave an extra ID in the companion list.
     assert!(ee_sim::world::game_hooks::with_world_mut(|w| w.units_mut().remove(dead_id).is_some()));
     assert_eq!(hot_key_units(true, [1.0, 2.0], &mut keep), vec![u]);
-    assert_eq!(keep, vec![citizen_h]);
+    assert_eq!(keep, vec![Some(citizen_id)]);
 
     // the sends' reads: the current player's index, a unit's id
     assert_eq!((current_player_index(), unit_id(c), unit_id(0)), (1, 77, 0));
@@ -431,8 +447,8 @@ fn hud_reads_over_the_views() {
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());
     // SAFETY: the test's group
-    ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        ee_sim::units::group_obj::free_detached(w, group);
         w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);

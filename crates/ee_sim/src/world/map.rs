@@ -115,15 +115,6 @@ impl Tile {
         self.units.insert(0, unit);
     }
 
-    /// Prepends `unit` to the front of this tile's unit list, referencing `unit` when non-zero.
-    pub fn add_unit(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        if unit != 0 {
-            crate::units::unit_calls::shims::reference(unit as usize);
-        }
-        self.add_unit_raw(unit);
-    }
-
     /// Removes the first occurrence of `unit` from this tile's unit list (without touching refcounts).
     pub fn remove_unit_raw(&mut self, unit: u64) -> bool {
         if let Some(pos) = self.units.iter().position(|&u| u == unit) {
@@ -134,27 +125,9 @@ impl Tile {
         }
     }
 
-    /// Removes the first occurrence of `unit` from this tile's unit list, dereferencing it when non-zero.
-    pub fn remove_unit(&mut self, unit: u64) -> bool {
-        let removed = self.remove_unit_raw(unit);
-        #[cfg(not(test))]
-        if removed && unit != 0 {
-            crate::units::unit_calls::shims::dereference(unit as usize);
-        }
-        removed
-    }
-
-    /// Clears all units from this tile, dereferencing each non-zero unit in list order.
-    pub fn remove_all_units(&mut self) {
-        let removed = std::mem::take(&mut self.units);
-        #[cfg(not(test))]
-        for u in removed {
-            if u != 0 {
-                crate::units::unit_calls::shims::dereference(u as usize);
-            }
-        }
-        #[cfg(test)]
-        let _ = removed;
+    /// The caller releases these holders in list order after the tile borrow ends.
+    pub fn take_units(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.units)
     }
 
     /// Replaces the unit handle at `index` in place (save/load pointer fixup; does not change refcounts).
@@ -238,42 +211,12 @@ impl Tile {
     }
 }
 
-/// The state a renderer keeps per map (the simulation never reads it): one value of the renderer's own type, set
-/// when the map is made and dropped with it.
-#[derive(Default)]
-pub struct MapRenderSlot(Option<Box<dyn std::any::Any + Send + Sync>>);
-
-impl MapRenderSlot {
-    /// The slot's value, replacing any.
-    pub fn set<T: std::any::Any + Send + Sync>(&mut self, value: T) {
-        self.0 = Some(Box::new(value));
-    }
-
-    /// The value, if one of type `T` is set.
-    pub fn get<T: std::any::Any>(&self) -> Option<&T> {
-        self.0.as_ref().and_then(|v| v.downcast_ref())
-    }
-
-    /// The value to change, if one of type `T` is set.
-    pub fn get_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.0.as_mut().and_then(|v| v.downcast_mut())
-    }
-
-    /// The value dropped.
-    pub fn clear(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl std::fmt::Debug for MapRenderSlot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.0.is_some() { "MapRenderSlot(set)" } else { "MapRenderSlot(empty)" })
-    }
-}
-
 /// Owned game map (`EEMap` + `RTSMap`) stored inside [`World`](crate::world::World).
 #[derive(Debug)]
 pub struct Map {
+    /// Sight notifications for this map go to its owning session, even
+    /// while another map is being staged.
+    pub(crate) sight_display: Option<crate::app::minimap::SightDisplay>,
     /// Engine map scalars (dimensions, tile size, `mSize`, player count, tiles-created flag).
     pub rts: EeUnitsRtsMapFields,
     /// Game map scalars (characteristics, base/cliff terrain, checksum cursor, tile counters).
@@ -288,11 +231,8 @@ pub struct Map {
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
     /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
     effect_regions: usize,
-    /// The map's terrain (`mTerrainMesh`'s height field, tiles and colours; its drawing half is the renderer's,
-    /// `render`).
+    /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
-    /// The renderer's per-map state (its terrain's: textures, colours, the visible frame), opaque to the simulation.
-    pub render: MapRenderSlot,
     /// Shared by terrain updates and the graphics snapshot.
     pub colored_rectangles: std::sync::Mutex<Vec<EeMapColoredRectangle>>,
     /// Continent outline tile runs (`mTileRuns`).
@@ -308,10 +248,16 @@ impl Default for Map {
 }
 
 impl Map {
+    /// The installing session records terrain edits even on a staged map.
+    pub fn recording(&self) -> Option<&crate::app::capture::Recording> {
+        self.sight_display.as_ref().map(|display| display.recording.as_ref())
+    }
+
     /// Creates an empty map with the given tile scale (`mF1955F4`).
     pub fn new(scale: f32) -> Self {
         let rts = EeUnitsRtsMapFields { mF1955F4: scale, ..Default::default() };
         Self {
+            sight_display: None,
             rts,
             fields: EeUnitsMapFields::default(),
             tiles: Vec::new(),
@@ -320,7 +266,6 @@ impl Map {
             unit_regions: None,
             effect_regions: 0,
             terrain: crate::terrain::TerrainField::default(),
-            render: MapRenderSlot::default(),
             colored_rectangles: std::sync::Mutex::default(),
             tile_runs: Vec::new(),
             l1955ec: 0,
@@ -428,9 +373,7 @@ impl Map {
 
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
-        for tile in &mut self.tiles {
-            tile.remove_all_units();
-        }
+        debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
         self.tiles.clear();
         self.grid.clear();
         self.fields.mNextTile = 0;
@@ -579,7 +522,7 @@ mod tests {
         t.set_unit_at(1, 100);
         assert_eq!(t.units(), &[30, 100]);
 
-        t.remove_all_units();
+        assert_eq!(t.take_units(), [30, 100]);
         assert!(t.is_units_empty());
     }
 
@@ -594,7 +537,7 @@ mod tests {
         for _ in 0..4097 {
             assert_eq!(tile.unit_snapshot(), [8, 4]);
         }
-        tile.remove_all_units();
+        assert_eq!(tile.take_units(), [8, 4]);
         assert!(tile.unit_snapshot().is_empty());
         assert_eq!(outer, [7, 4]);
     }

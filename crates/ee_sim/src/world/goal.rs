@@ -79,6 +79,10 @@ impl Default for Goal {
 /// Arena of live simulation goals and the monotonic `sGoalCounter` (H7).
 #[derive(Debug)]
 pub struct Goals {
+    // Synthetic fixtures can install bare handles without live units,
+    // classes or references. Only complete fixtures run goal bodies.
+    #[cfg(test)]
+    execute_fixture_orders: bool,
     arena: Arena<GoalId, Goal>,
     counter: u32,
     /// Unit-test fallback for synthetic non-arena `u64` goal handles passed directly to kind-table helpers.
@@ -93,9 +97,21 @@ impl Default for Goals {
 }
 
 impl Goals {
+    #[cfg(test)]
+    pub(crate) fn enable_fixture_orders(&mut self) {
+        self.execute_fixture_orders = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn executes_orders(&self) -> bool {
+        self.execute_fixture_orders
+    }
+
     /// Creates an empty goal arena with `sGoalCounter = 0`.
     pub fn new() -> Self {
         Self {
+            #[cfg(test)]
+            execute_fixture_orders: false,
             arena: Arena::new(),
             counter: 0,
             #[cfg(test)]

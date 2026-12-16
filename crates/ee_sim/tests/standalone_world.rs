@@ -1,5 +1,7 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
-use ee_sim::world::game_hooks::{self, WorldAccess};
+#[cfg(feature = "test-world")]
+use ee_sim::world::game_hooks;
+use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
 #[test]
@@ -12,7 +14,51 @@ fn standalone_owners_keep_separate_state_on_the_same_thread() {
     });
     assert_eq!(first.inspect(World::tick_count), 1);
     assert_eq!(second.inspect(World::tick_count), 0);
-    assert!(!game_hooks::is_installed());
+}
+
+#[test]
+fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
+    use ee_sim::app::active::flush_world;
+    use ee_sim::ids::PlayerId;
+    use ee_sim::units::group_obj::EeUnitsPlayerGroups;
+    use ee_sim::world::{Group, GroupKind, Player, Unit};
+
+    let slot = PlayerId::new(3).unwrap();
+    let setup = |world: &mut World| {
+        let mut player = Box::new(Player::new());
+        player.lists = Some(Box::default());
+        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let group = world
+            .groups_mut()
+            .alloc(Group {
+                player: player.as_handle(),
+                kind: GroupKind::Active,
+                references: 1,
+                units: vec![unit],
+                ..Default::default()
+            })
+            .to_raw();
+        player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
+        world.set_player(slot, player);
+        group
+    };
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let group = first.update(setup);
+    assert_eq!(group, second.update(setup));
+    flush_world(&first);
+    flush_world(&first);
+    first.inspect(|world| {
+        let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
+        assert_eq!(groups.running, [group]);
+        assert!(groups.pending.is_empty());
+    });
+    second.inspect(|world| {
+        let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
+        assert_eq!(groups.pending, [group]);
+        assert!(groups.running.is_empty());
+    });
+    assert!(first.update(World::take_outputs).is_none());
 }
 
 #[test]
@@ -29,20 +75,18 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
 #[cfg(not(feature = "test-world"))]
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
-    assert_eq!(game_hooks::try_with_world(|_| unreachable!()), None::<()>);
-    assert!(!ee_sim::app::capture::ee_app_capture_active());
-    let read = ee_sim::world::WorldRead::begin();
+    let read = ee_sim::world::WorldRead::unpublished();
     assert!(ee_sim::world::UnitView::of(&read, 1).is_none());
     assert!(ee_sim::world::UnitView::of(&read, ee_sim::ids::SavedUnitId::new(7)).is_none());
-    assert_eq!(game_hooks::world_address(), 0);
-    assert!(!game_hooks::is_installed());
+    assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
+    assert!(read.view().is_none());
 }
 
 #[cfg(feature = "test-world")]
 #[test]
 fn dependent_test_fixture_is_shared_only_on_its_thread() {
     game_hooks::with_world_mut(World::note_tick);
-    assert_eq!(game_hooks::try_with_world(World::tick_count), Some(1));
+    assert_eq!(game_hooks::with_world(World::tick_count), 1);
     let other = std::thread::spawn(|| game_hooks::with_world(World::tick_count));
     assert_eq!(other.join().unwrap(), 0);
     assert_eq!(game_hooks::with_world(World::tick_count), 1);
@@ -50,11 +94,10 @@ fn dependent_test_fixture_is_shared_only_on_its_thread() {
 
 #[cfg(feature = "test-world")]
 #[test]
-fn optional_probe_propagates_nested_access_errors() {
-    let result =
-        std::panic::catch_unwind(|| game_hooks::with_world_mut(|_| game_hooks::try_with_world(World::tick_count)));
+fn fixture_propagates_nested_access_errors() {
+    let result = std::panic::catch_unwind(|| game_hooks::with_world_mut(|_| game_hooks::with_world(World::tick_count)));
     assert!(result.is_err());
-    assert_eq!(game_hooks::try_with_world(World::tick_count), Some(0));
+    assert_eq!(game_hooks::with_world(World::tick_count), 0);
 }
 
 #[test]
@@ -69,4 +112,569 @@ fn recording_access_is_independent_of_a_state_borrow() {
         world.clear();
     });
     assert!(Arc::ptr_eq(&recording, &owner.recording()));
+}
+
+/// Interleaving two sessions must not perturb either restored sequence.
+#[test]
+fn interleaving_a_second_session_preserves_the_entire_input_trace() {
+    fn start(seed: u32) -> WorldStore {
+        let owner = WorldStore::default();
+        owner.shared().clock.publish();
+        owner.shared().fixups.restore_tick(7, seed);
+        owner
+    }
+
+    fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
+        owner.shared().fixups.run_for(owner, |_| panic!("unexpected host record"));
+        owner.update(|world| {
+            world.note_tick();
+            world.shared.clock.update(|clock| {
+                clock.mCurrentTick += 1;
+                clock.mGameTime += elapsed;
+            });
+            let clock = world.shared.clock.snapshot().unwrap();
+            let draw = world.shared.random.generate_int(0, 1000);
+            (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.shared.random.seed())
+        })
+    }
+
+    let input = [62, 63, 62, 63, 125, 250];
+    let baseline = start(123);
+    let expected = input.map(|elapsed| step(&baseline, elapsed));
+    assert_eq!((expected[0].0, expected[0].1, expected[0].2), (1, 8, 62));
+    let replay = start(123);
+    let other = start(456);
+    for (elapsed, expected_tick) in input.into_iter().zip(expected) {
+        other.update(|world| {
+            world.shared.random.generate();
+            assert_eq!(step(&replay, elapsed), expected_tick);
+        });
+        step(&other, elapsed * 2);
+    }
+    assert_eq!(other.shared().clock.saved().mGameTime, 1250);
+}
+
+#[test]
+fn shutdown_only_reaches_the_owners_session() {
+    let first = World::new();
+    let second = World::new();
+    first.shared.clock.set_presentation_ms(u32::MAX);
+    assert_eq!(second.shared.clock.presentation_ms(), 0);
+    assert_eq!(first.shared.clock.presentation_ms(), u32::MAX);
+    let observer = first.shared.clone();
+    assert!(!observer.shutting_down());
+    first.shared.begin_shutdown();
+    assert!(observer.shutting_down());
+    assert!(!second.shared.shutting_down());
+}
+
+#[test]
+fn map_attempts_resolve_includes_from_their_own_inputs() {
+    let mut map = ee_sim::rmap::object::RandomMap::default();
+    map.sc.map_size = 2;
+    map.sc.player_count = 4;
+    for moons in [1, 3, 1] {
+        map.set_random_map_values(b"main", |name| match name {
+            b"main" => Some(b"#include \"settings\"\n".to_vec()),
+            b"settings" => Some(format!("NumMoons {moons}\n").into_bytes()),
+            _ => None,
+        });
+        assert_eq!(map.sc.num_moons, moons);
+    }
+}
+
+#[test]
+fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks() {
+    use ee_sim::tech::pricing::PreparedCost;
+    use ee_sim::units::ffi::{resolve_unit_in, set_clearing_in, UnitLookup};
+
+    let first = WorldAccess::new(World::new());
+    let second = WorldAccess::new(World::new());
+
+    let setup = |owner: &WorldAccess, food_cost: i32| {
+        owner.update(|world| {
+            let tree = world.tech_mut().new_tree();
+            let node = world.tech_mut().new_node(false);
+            let data = world.tech_mut().new_data();
+            world.tech_mut().fields_mut(node).mTree = Some(tree);
+            world.tech_mut().fields_mut(node).mData = Some(data);
+            world.tech_mut().node_data_mut(node).unwrap().fields.mCosts[2] = food_cost;
+            node
+        })
+    };
+
+    let node_a = setup(&first, 120);
+    let node_b = setup(&second, 350);
+    assert_eq!(node_a, node_b);
+
+    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(2, 1.0));
+    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(2, 1.0));
+    assert_eq!(cost_a, 120);
+    assert_eq!(cost_b, 350);
+
+    first.update(|w| {
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert!(resolve_unit_in(w, 7).is_none());
+        let _ = set_clearing_in(w, true);
+        let _ = set_clearing_in(w, false);
+    });
+}
+
+#[test]
+fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_without_hooks() {
+    use ee_sim::cp::herd_game::{delete_herd_in, new_herd_in};
+    use ee_sim::cp::town_game::{delete_town_in, new_town_in};
+    use ee_sim::ids::{ClassId, PlayerId};
+    use ee_sim::units::dm_body::{self, DmHost};
+    use ee_sim::units::group_host::GameGroups;
+    use ee_sim::units::group_obj::{self, GroupHost};
+    use ee_sim::units::rec::ClassRef;
+    use ee_sim::world::group::GroupKind;
+    use ee_sim::world::{Player, UnitClass};
+
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+
+    let setup = |owner: &WorldStore, unit_type: u32| {
+        owner.update(|w| {
+            let mut cls = UnitClass::new();
+            cls.fields.mUnitType = unit_type;
+            let cls_handle = w.unit_classes_mut().insert(ClassId::new(1), cls);
+            let pid = PlayerId::new(1).unwrap();
+            let tree = w.tech_mut().new_tree();
+            w.tech_mut().tree_fields_mut(tree).mCurrentEpoch = unit_type as i32;
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.objects.mTechnologies = Some(tree);
+            let pl_handle = pl.as_handle();
+            w.set_player(pid, pl);
+            let mut u = Box::new(ee_sim::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mPlayer = Some(pid);
+            u.unit.mHitPoints = 100;
+            u.unit.mUnitClass = Some(ClassId::new(1));
+            u.complex.mIsCommandable = true;
+            u.physical_model.location.m[0][3] = unit_type as f32;
+            let (uid, unit_handle) = w.units_mut().insert(u, true);
+            w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+            ee_sim::astar::world_view::install_manager(w, |mut rec| {
+                rec.width = 4;
+                rec.height = 4;
+                Box::into_raw(Box::new(rec))
+            });
+            (cls_handle, pl_handle, unit_handle)
+        })
+    };
+
+    let (cls_a, player_a, unit_a) = setup(&first, 111);
+    let (cls_b, player_b, unit_b) = setup(&second, 222);
+
+    // Flares snapshot the ally list before callbacks. A foreign handle cannot
+    // discover the sender through a process-wide world.
+    use ee_sim::units::player_kind::{flare_allies, flare_received};
+    use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    first.update(|w| {
+        let mut lists = Box::<EeUnitsPlayerLists>::default();
+        lists[PlayerList::Allies].push(player_a);
+        w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
+    });
+    let allies = flare_allies(&first, player_a);
+    assert!(flare_allies(&second, player_a).is_empty());
+    first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
+    assert_eq!(allies, [player_a]);
+    assert!(flare_allies(&first, player_a).is_empty());
+    flare_received(&first, player_a, player_a, (1, 1));
+
+    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
+    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    assert!(first.inspect(|w| ClassRef::Handle(cls_b).resolve(w).is_none()));
+    assert!(second.inspect(|w| ClassRef::Handle(cls_a).resolve(w).is_none()));
+
+    let mut groups_a = GameGroups::for_owner(&first);
+    let mut groups_b = GameGroups::for_owner(&second);
+    let group_a = group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0) as u64;
+    let group_b = group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0) as u64;
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    group_obj::add(&mut groups_a, group_a as _, unit_a);
+    group_obj::add(&mut groups_b, group_b as _, unit_b);
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 1);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 1);
+    group_obj::clear(&mut groups_a, group_a as _);
+    group_obj::clear(&mut groups_b, group_b as _);
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    assert_eq!(ee_sim::units::unit_geom::position_of_for(&first, unit_a), [111.0, 0.0, 0.0]);
+    assert_eq!(ee_sim::units::unit_geom::position_of_for(&second, unit_b), [222.0, 0.0, 0.0]);
+    assert!(ee_sim::units::rec::with_unit_in(&first, unit_a, |u| u.as_handle() == unit_a).unwrap_or(false));
+    assert!(ee_sim::units::rec::with_unit_in(&first, unit_b, |_| ()).is_none());
+    assert_eq!(groups_a.path_area_at(0, 0), 0);
+    assert_eq!(groups_b.path_area_at(0, 0), 0);
+    assert_eq!(groups_a.continent_at(0, 0), 0);
+    assert_eq!(groups_b.continent_at(0, 0), 0);
+    assert_eq!(groups_a.subsector_at(0, 0), (0, 0));
+    assert_eq!(groups_b.subsector_at(0, 0), (0, 0));
+    assert_eq!(
+        first.inspect(|w| {
+            ee_sim::world::PlayerView::from_world_handle(w, player_a)
+                .and_then(|p| p.tech_tree_in(w))
+                .map_or(0, |t| t.current_epoch())
+        }),
+        111
+    );
+    assert_eq!(
+        second.inspect(|w| {
+            ee_sim::world::PlayerView::from_world_handle(w, player_b)
+                .and_then(|p| p.tech_tree_in(w))
+                .map_or(0, |t| t.current_epoch())
+        }),
+        222
+    );
+    groups_a.clear_area_outlines_if_shown();
+    groups_b.clear_area_outlines_if_shown();
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a);
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b);
+    assert_eq!(
+        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
+        unit_a as usize
+    );
+    assert_eq!(
+        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
+        unit_b as usize
+    );
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0);
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0);
+
+    let town_a = new_town_in(&first, player_a, 1);
+    let town_b = new_town_in(&second, player_b, 1);
+    let herd_a = new_herd_in(&first, player_a, (3, 1));
+    let herd_b = new_herd_in(&second, player_b, (4, 1));
+    assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
+    assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
+    delete_town_in(&first, town_a);
+    delete_town_in(&second, town_b);
+    delete_herd_in(&first, herd_a);
+    delete_herd_in(&second, herd_b);
+
+    let tree_a = ee_sim::tech::store::with_mut_in(&first, |s| {
+        let t = s.new_tree();
+        s.tree_fields_mut(t).mCurrentEpoch = 7;
+        t
+    });
+    let tree_b = ee_sim::tech::store::with_mut_in(&second, |s| {
+        let t = s.new_tree();
+        s.tree_fields_mut(t).mCurrentEpoch = 11;
+        t
+    });
+    assert_eq!(ee_sim::tech::store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 7);
+    assert_eq!(ee_sim::tech::store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 11);
+
+    let dm_a = dm_body::game::Game::for_owner(&first);
+    let dm_b = dm_body::game::Game::for_owner(&second);
+    assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
+    assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+}
+
+mod goals {
+    use super::*;
+    use ee_sim::units::goal_calls::*;
+    use ee_sim::units::goal_obj::{capture_location_in, clone_goal_in, goal_base_in, goal_delete_in, invoke_in};
+    use ee_sim::units::location::{EeUnitsLocationGoal, ACTION_PREPARE_TO_MOVE, GOAL_LOCATION};
+    use ee_sim::units::rust_goal::GoalAction;
+
+    #[test]
+    fn equal_location_handles_execute_clone_and_retire_in_their_own_worlds() {
+        let first = WorldStore::default();
+        let second = WorldStore::default();
+        let start =
+            EeUnitsLocationGoal { location: [12.5, 17.25, 1.0], yaw: 0.75, forced_move: true, ..Default::default() };
+        let other = EeUnitsLocationGoal { location: [50.5, 8.0, 7.0], ..Default::default() };
+        let a = goal_new_location_in(&first, true, start);
+        let b = goal_new_location_in(&second, false, other);
+        assert_eq!(a, b);
+        assert_eq!(capture_location_in(&first, a), (GOAL_LOCATION, 1, start.location));
+        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
+        assert_eq!(invoke_in(&first, a, GoalAction::StartAction, (0, 0)), ACTION_PREPARE_TO_MOVE);
+
+        // Clone while another session is borrowed. The copy has its own identity and movement state.
+        let copy = second.inspect(|_| clone_goal_in(&first, a));
+        assert_ne!(copy, a);
+        location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0]);
+        assert_eq!(capture_location_in(&first, a).2, [21.0, 22.0, 23.0]);
+        assert_eq!(capture_location_in(&first, copy), (GOAL_LOCATION, 2, start.location));
+        assert_eq!(location_goal_of_for(&first, copy), start);
+        assert!(first.inspect(|w| goal_base_in(w, copy).unwrap().b1c));
+        assert!(!second.inspect(|w| goal_base_in(w, b).unwrap().b1c));
+
+        goal_delete_in(&first, a);
+        let replacement = goal_new_location_in(&first, false, other);
+        assert_ne!(replacement, a);
+        assert_eq!(clone_goal_in(&first, a), 0);
+        assert_eq!(capture_location_in(&first, replacement), (GOAL_LOCATION, 3, other.location));
+        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
+        goal_delete_in(&first, replacement);
+        goal_delete_in(&first, copy);
+        goal_delete_in(&second, b);
+        assert!(first.inspect(|w| w.goals().is_empty()));
+        assert!(second.inspect(|w| w.goals().is_empty()));
+    }
+
+    fn add_unit(owner: &WorldStore, id: u32, x: f32) -> u64 {
+        owner.update(|w| {
+            let mut unit = Box::new(ee_sim::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = id;
+            unit.physical_model.location.m[0][3] = x;
+            let (key, handle) = w.units_mut().insert(unit, true);
+            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            handle
+        })
+    }
+
+    fn holders(owner: &WorldStore, unit: u64) -> u32 {
+        owner.inspect(|w| w.units().get_by_handle(unit).unwrap().reference_count)
+    }
+
+    #[test]
+    fn patrol_clones_keep_the_route_and_previous_point_alive() {
+        use ee_sim::units::{patrol, patrol_group};
+        let first = WorldStore::default();
+        let second = WorldStore::default();
+        let seed = empty_patrol_in(&first, true);
+        let other = empty_patrol_in(&second, true);
+        let route = patrol::group(&first, seed);
+        assert_ne!(route, 0);
+        assert_eq!(route, patrol::group(&second, other));
+        let previous = add_unit(&first, 101, 3.5);
+        let current = add_unit(&first, 102, 7.5);
+        patrol_group::set_group_points(&first, route, &[previous, current]);
+        let order = patrol_in(&first, true, route, current);
+        let copy = clone_goal_in(&first, order);
+        assert_eq!(patrol::group(&first, copy), route);
+        assert_eq!(capture_location_in(&first, order).2, [7.5, 0., 0.]);
+        assert_eq!(capture_location_in(&first, copy).2, [3.5, 0., 0.]);
+        assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));
+
+        // Clear the route's point list. Each goal still owns its individual target.
+        patrol_group::set_group_points(&first, route, &[]);
+        goal_delete_in(&first, seed);
+        goal_delete_in(&first, order);
+        assert_eq!((holders(&first, previous), holders(&first, current)), (2, 1));
+        assert!(first.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        goal_delete_in(&first, copy);
+        assert_eq!(holders(&first, previous), 1);
+        assert!(first.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
+        assert!(second.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        goal_delete_in(&second, other);
+        assert!(second.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
+    }
+
+    #[test]
+    fn clearing_a_mixed_unit_queue_releases_targets_and_combat_goals() {
+        use ee_sim::combat::goal_dispatch::GOAL_ATTACK_GROUND;
+        use ee_sim::units::goals::{clear_queue_in, grow_unit_goal_queues, queue_len, unit_queue_goal_in, QueueEntry};
+        let owner = WorldStore::default();
+        let worker = add_unit(&owner, 1, 2.0);
+        owner.update(|w| grow_unit_goal_queues(w.units_mut().get_by_handle_mut(worker).unwrap(), 1));
+        let resource = add_unit(&owner, 2, 9.0);
+        let storage = add_unit(&owner, 3, 5.0);
+        let gather = gather_in(&owner, true, resource, storage);
+        let target = [3.5, 4.25, -1.0];
+        let attack = attack_ground_in(&owner, false, target);
+        for goal in [gather, attack] {
+            unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal });
+        }
+        assert_eq!(queue_len(&owner, worker, 0), Some(2));
+        assert_eq!(capture_location_in(&owner, attack), (GOAL_ATTACK_GROUND, 2, target));
+        assert_eq!((holders(&owner, resource), holders(&owner, storage)), (2, 2));
+        clear_queue_in(&owner, worker, 0);
+        assert_eq!(queue_len(&owner, worker, 0), Some(0));
+        assert_eq!((holders(&owner, resource), holders(&owner, storage)), (1, 1));
+        assert!(owner.inspect(|w| w.goals().is_empty()));
+    }
+}
+
+#[test]
+fn standalone_effects_need_no_renderer_and_remain_local() {
+    use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest, EFFECT_NOT_MADE};
+    use ee_sim::world::outputs::Output;
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let owner: &dyn GameWorld = &first;
+    let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
+    let answer = owner.create_effect(request);
+    assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
+    owner.destroy_effect(EffectHandle(1));
+    assert!(second.update(World::take_outputs).is_none());
+    let outputs = first.update(World::take_outputs).unwrap();
+    assert!(matches!(&outputs[0], Output::Effect { request: sent, reply: Some(_) } if *sent == request));
+    assert_eq!(outputs[1], Output::DestroyEffect(EffectHandle(1)));
+    assert!(first.update(World::take_outputs).is_none());
+}
+
+#[test]
+fn effects_and_volcanoes_advance_only_their_own_session() {
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let a = first.shared();
+    let b = second.shared();
+    let physics = a.random.seed();
+    let mut reference = ee_base::random::URandom::new(1);
+    let initial = reference.generate();
+    assert_eq!(a.effect_random.random(), initial);
+    assert_eq!(a.effect_random.jitter().generate(), initial);
+    assert_eq!(b.effect_random.random_seed(), 1);
+    assert_eq!(b.effect_random.jitter().seed, 1);
+    first.update(World::clear);
+    assert_eq!(first.shared().effect_random.random(), reference.generate());
+    assert_eq!(b.effect_random.random(), initial);
+    assert_eq!(a.random.seed(), physics);
+}
+
+#[test]
+fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
+    use ee_sim::world::effect_store::{plan, EffectEntry, EffectStore};
+    use ee_sim::world::graphic_effects::GraphicKind;
+    use ee_sim::world::Unit;
+
+    fn run(store: &WorldStore) -> (u32, u32, u32) {
+        let owner: &dyn GameWorld = store;
+        let mut effects = EffectStore::new();
+        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
+        let first = effects.add(1, true, 0);
+        let held = owner.retain_effect_unit(unit);
+        assert_eq!(held, Some(id));
+        assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(2));
+
+        let (next, reused) = owner.update(|w| {
+            let old = w.units_mut().remove(id).unwrap();
+            w.units_mut().insert(old.unit, false)
+        });
+        assert_eq!(unit, reused);
+        assert_ne!(next, id);
+        let second = effects.add(2, true, 0);
+        let current = owner.retain_effect_unit(reused);
+        assert_eq!(current, Some(next));
+        effects.queue_destroy(first);
+        assert_eq!(effects.take_destroyed(), Some(first));
+        owner.release_effect_unit(unit, held);
+        effects.unlink(effects.find(first));
+        assert!(effects.erase(first));
+        assert_eq!(effects.head(), effects.find(second));
+        assert_eq!(owner.inspect(|w| w.units().holders(next)), Some(2));
+        owner.release_effect_unit(reused, current);
+        (first, second, owner.inspect(|w| w.units().holders(next).unwrap()))
+    }
+
+    assert_eq!(run(&WorldStore::default()), (1, 2, 1));
+    assert_eq!(run(&WorldStore::default()), (1, 2, 1));
+}
+
+#[test]
+fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_lock() {
+    use ee_sim::world::effects::EffectHandle;
+    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::outputs::Output;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Session {
+        store: WorldStore,
+        teams: AtomicBool,
+        seen: Mutex<Vec<(u32, u64)>>,
+    }
+
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.records().len(), 1);
+            let records = batch.into_records();
+            let [Output::DestroyEffect(EffectHandle(id))] = records.as_slice() else { panic!("unexpected batch") };
+            let owner: &dyn GameWorld = self;
+            let tick = owner.inspect(World::tick_count);
+            self.seen.lock().unwrap().push((*id, tick));
+            if *id == 1 {
+                owner.update(World::note_tick);
+                owner.destroy_effect(EffectHandle(2));
+            }
+        }
+    }
+
+    let first = Session::default();
+    let second = Session::default();
+    let owner: &dyn GameWorld = &first;
+    owner.update(World::note_tick);
+    assert!(first.seen.lock().unwrap().is_empty());
+    owner.destroy_effect(EffectHandle(1));
+    assert_eq!(*first.seen.lock().unwrap(), [(1, 1), (2, 2)]);
+    assert!(first.store.update(World::take_outputs).is_none());
+    assert!(second.seen.lock().unwrap().is_empty());
+    assert_eq!(second.store.inspect(World::tick_count), 0);
+}
+
+#[test]
+fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
+    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::outputs::Output;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Connected {
+        store: WorldStore,
+        teams: AtomicBool,
+        events: Mutex<Vec<Output>>,
+    }
+
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            self.events.lock().unwrap().extend(batch.into_records());
+        }
+    }
+
+    fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
+        let shared = owner.inspect(|w| w.shared.clone());
+        shared.fixups.run_for(owner, |_| panic!("unexpected host record"));
+        owner.update(|w| {
+            shared.clock.update(|clock| clock.mCurrentTick += 1);
+            w.request_replant(unit);
+            let draw = shared.random.generate_int(0, 1000);
+            w.improvement_rejected(draw.to_le_bytes().to_vec());
+        });
+        owner.update(|w| w.request_replant(unit + 1));
+        (shared.clock.saved().mCurrentTick, shared.random.seed())
+    }
+
+    let live = Connected::default();
+    live.store.shared().clock.publish();
+    live.store.shared().fixups.restore_tick(7, 123);
+    let mut replay = WorldStore::default();
+    replay.shared().clock.publish();
+    replay.shared().fixups.restore_tick(7, 123);
+    for unit in 10..18 {
+        let (tick, seed) = advance(&live, unit);
+        assert_eq!(advance(&replay, unit), (tick, seed));
+        let expected = std::mem::take(&mut *live.events.lock().unwrap());
+        assert_eq!(expected.len(), 3);
+        assert_eq!(replay.update(World::take_outputs).unwrap(), expected);
+        assert!(live.store.update(World::take_outputs).is_none());
+        if unit == 13 {
+            replay = WorldStore::default();
+            replay.shared().clock.publish();
+            replay.shared().fixups.restore_tick(tick, seed);
+        }
+    }
 }
