@@ -95,11 +95,10 @@ impl Collection {
                             if step.key != Some(key) {
                                 return None;
                             }
-                            let graphic = scope.apply(records, step.world.units_mut(), effect, self.source, target)?;
-                            Some((step.world.shared.effects, graphic))
+                            scope.apply(records, step.world.units_mut(), effect, self.source, target)
                         });
-                        if let Some((provider, g)) = graphic {
-                            crate::units::host_fwd::create_unit_effect(provider, target, g.raw() as u64, false);
+                        if let Some(g) = graphic {
+                            crate::units::host_fwd::emit_unit_effect(owner, target, g.raw() as u64, false);
                         }
                     }
                 }

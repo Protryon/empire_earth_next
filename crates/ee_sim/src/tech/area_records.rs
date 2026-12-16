@@ -44,15 +44,14 @@ pub(crate) struct ModifierPass {
 }
 
 pub(crate) struct ModifierGraphic {
-    effects: crate::world::effects::Provider,
     graphic: AreaGraphicHandle,
     unit: u64,
 }
 
 impl ModifierGraphic {
-    pub(crate) fn show(self) {
+    pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use crate::world::effects::{EffectPlace, EffectRequest};
-        self.effects.create(&EffectRequest {
+        owner.emit_effect(EffectRequest {
             graphic_effect: self.graphic.raw() as u64,
             place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         });
@@ -80,7 +79,7 @@ impl ModifierPass {
             if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
                 self.value = modified;
                 if let Some(graphic) = graphic {
-                    return Some(ModifierGraphic { effects: world.shared.effects, graphic, unit: unit.as_handle() });
+                    return Some(ModifierGraphic { graphic, unit: unit.as_handle() });
                 }
             }
         }
@@ -1201,16 +1200,26 @@ mod tests {
         assert!(cloak.advance(&world, &unit).is_none());
         assert_eq!(cloak.value, 0);
 
-        // Pause before the graphic callback, then see the updated list.
-        // The replacement modifies the original 100, not the first result.
+        // Pause to emit the graphic, then see the updated list.
+        // The replacement modifies the original 100.
         let template = records.fields(first.raw()).mTemplate.unwrap();
         records.templates.update(template.raw(), |t| t.links.mGraphicEffect = AreaGraphicHandle::from_raw(7));
         let mut pass = ModifierPass::damage(100);
         let graphic = pass.advance(&world, &unit).unwrap();
         assert_eq!(pass.value, 70);
-        graphic.show();
-        unit.complex.mAffectingAreaEffects.items[2] = make(ae::EE_AREA_EFFECT_MORALE, 2);
-        assert!(pass.advance(&world, &unit).is_none());
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use crate::world::outputs::Output;
+        let replacement = make(ae::EE_AREA_EFFECT_MORALE, 2);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        graphic.show(owner);
+        let request = EffectRequest {
+            graphic_effect: 7,
+            place: EffectPlace::Unit { unit: unit.as_handle(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reply: None }]);
+        unit.complex.mAffectingAreaEffects.items[2] = replacement;
+        assert!(owner.inspect(|world| pass.advance(world, &unit)).is_none());
         assert_eq!(pass.value, 80);
     }
 

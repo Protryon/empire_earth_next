@@ -64,7 +64,7 @@ impl StatusHost for ClsGame<'_> {
         loop {
             let (progress, graphic) = pass.live_in(self.owner, unit)?;
             let Some(graphic) = graphic else { return Some(progress.value.into()) };
-            graphic.show();
+            graphic.show(self.owner);
             pass = progress;
         }
     }

@@ -474,7 +474,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                     .map_or(0, |p| p.handle());
                 (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
             })??;
-        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        target.emit(self.world_owner(), crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
         Some(owner)
     }
 
@@ -485,7 +485,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                 .then(|| super::uu_cases::Attachment::capture(world, cargo))
         });
         if let Some(Some(target)) = arrival {
-            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false);
+            target.emit(
+                self.world_owner(),
+                crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
+                false,
+            );
         }
     }
     fn reference_unit(&mut self, unit: u64) {
@@ -706,12 +710,12 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn death_effects(&mut self) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        if let Some((provider, effect)) = self.owner.inspect(|w| {
+        if let Some(effect) = self.owner.inspect(|w| {
             let (_, c) = rec::unit_and_class_in(w, unit)?;
             let effect = c?.links.mDeathEffect;
-            (!effect.is_null()).then_some((w.shared.effects, effect))
+            (!effect.is_null()).then_some(effect)
         }) {
-            crate::units::host_fwd::create_unit_effect(provider, unit, effect.raw() as u64, false);
+            crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
         }
         let link = self.owner.inspect(|w| audio::UnitCue::Death.resolve(w, unit)).handle;
         if link != 0 {

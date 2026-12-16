@@ -622,21 +622,10 @@ fn matching_graphic(
 
 #[cfg(not(test))]
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    immunity_effect(owner, unit).map(|(_, graphic)| graphic)
-}
-
-#[cfg(not(test))]
-pub(crate) fn immunity_effect(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-) -> Option<(crate::world::effects::Provider, usize)> {
     use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
-    let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read_for(owner, |world, handle| {
-        let links = AreaLinks::capture(world, handle, UnitEffectList::Affecting)?;
-        Some((world.shared.effects, links))
-    })??;
-    let graphic = matching_graphic(&mut crate::units::cu_body::game::Game::for_owner(owner), &links, 3)?;
-    Some((provider, graphic))
+    let links = crate::units::player_units::UnitQuery::Unit(unit)
+        .read_for(owner, |world, handle| AreaLinks::capture(world, handle, UnitEffectList::Affecting))??;
+    matching_graphic(&mut crate::units::cu_body::game::Game::for_owner(owner), &links, 3)
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
@@ -930,8 +919,8 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
-/// Each graphic uses its own sentinel. Read the handle and renderer
-/// together, destroy outside the arena, then clear the field as before.
+/// Each graphic uses its own sentinel. Emit the destruction request
+/// outside the arena before clearing the field.
 #[derive(Clone, Copy)]
 pub(super) enum AttachedEffect {
     Heal,
@@ -953,8 +942,8 @@ impl AttachedEffect {
     pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         #[cfg(not(test))]
         {
-            let Some((provider, handle)) = h.read_record(unit, self) else { return };
-            provider.destroy(handle);
+            let Some(handle) = h.read_record(unit, self) else { return };
+            h.world_owner().destroy_effect(handle);
         }
         #[cfg(test)]
         {
@@ -985,10 +974,9 @@ impl AttachedEffect {
 
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for AttachedEffect {
-    type Value = Option<(crate::world::effects::Provider, crate::world::effects::EffectHandle)>;
+    type Value = Option<crate::world::effects::EffectHandle>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let handle = self.handle(crate::units::rec::unit_in(world, unit)?)?;
-        Some((world.shared.effects, handle))
+        self.handle(crate::units::rec::unit_in(world, unit)?)
     }
 }
 

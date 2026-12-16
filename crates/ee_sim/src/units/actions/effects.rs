@@ -219,10 +219,10 @@ impl ActionReads<'_> {
                         heading: [t.m[0][0], t.m[1][0]],
                     },
                 };
-                (request.graphic_effect != 0).then_some((world.shared.effects, request))
+                (request.graphic_effect != 0).then_some(request)
             });
-            if let Some((effects, request)) = decal {
-                effects.create(&request);
+            if let Some(request) = decal {
+                self.owner.emit_effect(request);
             }
         }
     }
