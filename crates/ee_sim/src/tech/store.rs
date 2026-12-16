@@ -262,10 +262,29 @@ pub fn with_in<R>(
     owner.inspect(|w| f(w.tech(), w))
 }
 
-/// Runs `f` on `owner`'s tech store, mutably (no host call or other world access inside `f`).
+/// A single technology phase. Callers can edit records or prepare the
+/// next tree or media operation, without retaining an owner in the phase.
+pub(super) struct TechEdit<'a>(&'a mut crate::World);
+
+impl<'a> TechEdit<'a> {
+    pub(super) fn tree(self, id: TechTreeId) -> super::nodes::TreeMutation<'a> {
+        super::nodes::TreeMutation::new(self.0, id)
+    }
+
+    pub(super) fn publish_media(self, media: &mut super::node_media::NodeMedia, player: usize, load: bool) -> bool {
+        media.publish_next(self.0, player, load)
+    }
+}
+
+#[track_caller]
+pub(super) fn edit_in<R>(owner: &dyn crate::world::game_hooks::GameWorld, edit: impl FnOnce(TechEdit<'_>) -> R) -> R {
+    owner.update(|world| edit(TechEdit(world)))
+}
+
+/// A store-only edit has no access to player, unit or media tables.
 #[track_caller]
 pub fn with_mut_in<R>(owner: &dyn crate::world::game_hooks::GameWorld, f: impl FnOnce(&mut TechStore) -> R) -> R {
-    owner.update(|w| f(w.tech_mut()))
+    edit_in(owner, |edit| f(edit.0.tech_mut()))
 }
 
 /// Read the technology tables and their owning world together. Use the borrowed
