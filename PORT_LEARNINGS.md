@@ -47828,3 +47828,27 @@ can both pass. Check the named host and joiner at 100/100 plus the main bar and 
 - **Backslashes through the shell.** A quoted heredoc written through this environment's Bash tool turned a doubled
   backslash in Rust byte literals into a single one (`b'\'`). Write Rust sources with the file tools or check `git diff` for single
   backslashes before building.
+
+## GX's typed ids and its owner (r4-gx, 2026-12-16)
+
+GX's tables handed out 1-based slot indices cast to `*mut c_void`, so a display, a device, a vertex buffer and a
+surface were the same type and a stale or wrong-kind handle panicked deep inside a table. Typed ids
+(`DirectDrawId`, `DeviceId`, `VertexBufferId`, all `NonZeroUsize`) and `SurfaceId` now address them. The DX7
+layer's `dx7::api::H` is still one untyped pointer for every object, so `dx7/gx.rs` keeps the only conversion
+(`h_of`, `surface`, `device`, ...): change that boundary, not the tables, when `H` goes. Keep GX's surface ids
+1-based at that boundary, as the old handles were, because the DX7 code tests them against null.
+
+`renderer::system` now owns the one lock, the `Renderer` and GX's display, the reverse of GX owning the renderer.
+`log_line` goes straight to the debug output without the lock: a pass that logged while `draw_into_frame` held the
+display mutably would otherwise panic on the `RefCell`.
+
+A typed method per host operation (`Objects` in `dx7/surfobj.rs`) with a `#[cfg(test)]` and a
+`#[cfg(not(test))]` body, each in its own `unsafe {}`, doubled the census' unsafe blocks and failed the ratchet.
+With edition 2021 the body of an `unsafe fn` needs no block; choose the branch with `cfg!(test)` where both
+branches compile, and keep `#[cfg]` only for a callee that exists in one configuration.
+
+On Windows, Python's `Path.write_text` writes CRLF. A whole-file rewrite then shows every line as changed. Write
+bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources from a script.
+
+Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
+in the lane's worktree picks up the lane's edits as cargo reaches each crate.
