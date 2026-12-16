@@ -30,8 +30,16 @@ pub fn ee_screens_ae_radius(records: &AreaRecords, effect: usize) -> f32 {
 }
 
 /// `Recount(arg)` (`ael_recount`; the argument unread).
-pub fn ee_screens_ae_recount(records: &AreaRecords, effect: usize, _value: f32) {
-    records.recount(AreaEffectHandle::from_raw(effect).expect("live effect"))
+pub fn ee_screens_ae_recount(
+    owner: Option<&crate::sim_world::WorldCell>,
+    records: &AreaRecords,
+    effect: usize,
+    _value: f32,
+) {
+    records.recount_in(
+        owner.expect("area effect recount requires world owner"),
+        AreaEffectHandle::from_raw(effect).expect("live effect"),
+    )
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).

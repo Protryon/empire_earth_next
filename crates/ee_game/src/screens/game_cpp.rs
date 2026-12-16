@@ -103,10 +103,8 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 }
 
 use super::area_effect_lists::EffectList;
-use ee_sim::tech::area_effect::EeAreaEffectList;
 impl ShimArg for EffectList {}
 impl ShimArg for ee_sim::formations::units::Formation {}
-impl ShimArg for EeAreaEffectList {}
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
@@ -2116,7 +2114,7 @@ shims! {
     fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;
     fn ael_remove(list: EffectList, effect: usize) = [owner, records] ae_direct::ael_remove;
     fn ael_set_location(effect: usize, x: f32, y: f32) = [records] civ_direct::ael_set_location;
-    fn ael_recount(effect: usize, value: f32) = [records] crate::screens::area_effect_ffi::ee_screens_ae_recount;
+    fn ael_recount(effect: usize, value: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_tick;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
@@ -2134,7 +2132,7 @@ shims! {
     fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = [records] ae_direct::aem_templates_clear;
-    fn ael_replace(list: EffectList, kept: EeAreaEffectList) = [owner, records] ae_direct::ael_replace;
+    fn ael_keep_strongest(unit: usize) = [owner, records] ae_direct::ael_keep_strongest;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;

@@ -120,8 +120,7 @@ pub(crate) fn pass<C: AreaCpp + ?Sized>(c: &mut C, which: u32, arg: usize, elaps
             }
         }
         EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT => {
-            let list = area_effect_lists::EffectList(unit, ae::UnitEffectList::Affecting);
-            c.ael_replace(list, c.records().strongest(unit as u64));
+            c.ael_keep_strongest(unit);
         }
         EE_SCREENS_AEM_PASS_UPDATE_GENERATED => c.aem_update_area_effects(unit, elapsed),
         EE_SCREENS_AEM_PASS_UPDATE_AFFECTED => {

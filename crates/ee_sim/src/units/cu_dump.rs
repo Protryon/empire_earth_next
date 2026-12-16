@@ -220,7 +220,7 @@ impl UnitDump {
                 "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
             );
             for item in self.affecting {
-                text.push_str(&self.areas.dump(item));
+                text.push_str(&self.areas.dump_in(owner, item));
             }
         }
         if !self.generated.is_empty() {
@@ -228,7 +228,7 @@ impl UnitDump {
                 "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
             );
             for item in self.generated {
-                text.push_str(&self.areas.dump(item));
+                text.push_str(&self.areas.dump_in(owner, item));
             }
         }
         text
