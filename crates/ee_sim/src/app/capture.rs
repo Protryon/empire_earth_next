@@ -252,7 +252,7 @@ pub(crate) mod tests {
         recorded_on(label, Default::default(), run)
     }
 
-    fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+    pub(crate) fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
         #[derive(Clone, Default)]
         struct Memory(Arc<Mutex<Vec<u8>>>);
         impl Write for Memory {
