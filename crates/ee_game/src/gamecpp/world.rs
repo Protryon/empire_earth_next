@@ -240,9 +240,9 @@ fn unload_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
 }
 
 /// The queued placements' units dereferenced and the queue emptied.
-fn drop_queued(lists: Lists<'_>) {
-    for (u, _) in lists.take_placements() {
-        super::app_direct::unit_dereference(u as P);
+fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
+    for (u, _) in Lists::Session(owner).take_placements() {
+        super::unit_dereference(owner, u as P);
     }
 }
 
@@ -504,7 +504,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         crate::tech_tree::host::Game,
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
-    drop_queued(Lists::Session(owner));
+    drop_queued(owner);
     for i in 0..num_players(w) {
         if old != player(w, i) {
             let mut j = 0;
@@ -562,7 +562,7 @@ fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
         super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         ee_sim::units::player_roster::kill_all(owner, pl as u64);
     }
-    drop_queued(Lists::Session(owner));
+    drop_queued(owner);
     owner.update(std::panic::Location::caller(), ee_sim::units::placement::reset_in);
     if was_clear {
         wf(w).mClearing = false;
@@ -1225,11 +1225,14 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
 fn active_clear(owner: &crate::sim_world::WorldCell) {
     let lists = Lists::Session(owner);
-    lists.clear(&mut |id, delta| lists.adjust_holders(id, delta, super::unit_dereference), &mut || {
-        for cx in lists.take_unborn() {
-            super::unit_dereference(cx as P);
-        }
-    });
+    lists.clear(
+        &mut |id, delta| lists.adjust_holders(id, delta, |unit| super::unit_dereference(owner, unit)),
+        &mut || {
+            for cx in lists.take_unborn() {
+                super::unit_dereference(owner, cx as P);
+            }
+        },
+    );
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only

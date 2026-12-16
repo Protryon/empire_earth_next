@@ -17,11 +17,6 @@ pub(crate) fn upgrade_hit_points(_: &dyn ee_sim::world::game_hooks::GameWorld, _
     unreachable!("upgrade_hit_points: no game in the tests")
 }
 
-/// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
-pub(crate) fn unit_dereference(unit: P) {
-    super::unit_dereference(unit);
-}
-
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
