@@ -200,7 +200,7 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
 #[test]
 fn dropping_an_open_memory_file_removes_its_temporary_copy() {
     use crate::fs::spec::{FsFileMut, MemoryFile};
-    use crate::plat_sys::file::safe::file_exists;
+    use crate::plat_sys::game_file::exists as file_exists;
     let mut owner = MemoryFile::new(crate::fs::EeFsMemFile::new(16, true, 1));
     assert_eq!(owner.state_mut().write(b"payload"), (0, 7));
     assert_eq!(FsFileMut::Mem(&mut owner).fopen(c"rb"), 0);

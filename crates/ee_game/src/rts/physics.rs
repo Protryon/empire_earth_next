@@ -120,6 +120,7 @@ ee_base::seam! {
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
+    use core::ffi::c_void;
     use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
