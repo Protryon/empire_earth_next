@@ -3,9 +3,9 @@
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use super::calamity_update::{CalamityHost, EeCalamityCall, EeCalamityOp as Op, EeCalamityReply, EeCalamityState};
-use crate::World;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
+use crate::World;
 use std::sync::atomic::Ordering;
 
 fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
@@ -208,7 +208,7 @@ impl CalamityHost for Cast<'_> {
             Op::InnerSphere => out.x = self.sphere,
             #[cfg(not(test))]
             Op::UnitsNear => {
-                use crate::units::uu_ffi::{RegionFilter, collect_matching};
+                use crate::units::uu_ffi::{collect_matching, RegionFilter};
                 let center = [c.x, c.y, c.z];
                 self.near.clear();
                 collect_matching(

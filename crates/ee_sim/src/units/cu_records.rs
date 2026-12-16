@@ -1,9 +1,9 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
-use crate::World;
 use crate::ids::{PatrolGroupId, SoundInstanceHandle};
 use crate::units::rec;
-use crate::world::Player;
 use crate::world::unit_fields::EeUnitsProductionEntry;
+use crate::world::Player;
+use crate::World;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
@@ -454,7 +454,11 @@ impl Query {
         // Explicit handles and table slots do not require a live source unit.
         let source = || rec::unit_in(world, handle);
         let selected = |other| {
-            if other != 0 { world.unit_classes().by_handle(other) } else { world.class(source()?.unit.mUnitClass?) }
+            if other != 0 {
+                world.unit_classes().by_handle(other)
+            } else {
+                world.class(source()?.unit.mUnitClass?)
+            }
         };
         let player =
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
@@ -1762,7 +1766,11 @@ mod tests {
         let mut reads = Vec::new();
         let kind = DeathSwap(Some(71)).recorded(None, |key, unit, arg| {
             reads.push((key, unit, arg));
-            if key == Trace::SwapKind { 5 } else { 0 }
+            if key == Trace::SwapKind {
+                5
+            } else {
+                0
+            }
         });
         assert_eq!(kind, Some(5));
         assert_eq!(reads, [Query::PreviousPart.trace(Some(71)), (Trace::ShuttingDown, 0, 0), (Trace::SwapKind, 0, 0),]);

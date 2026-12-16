@@ -17,11 +17,11 @@ use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 
-use super::P;
 use super::persist_save::{
     PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
     PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
 };
+use super::P;
 
 /// `kErrorOK`.
 pub(super) const PF_OK: i64 = 0;
@@ -349,7 +349,11 @@ fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
 
 /// A live (or NULL) saved-game persistent's tag.
 pub fn tag_of(p: P) -> i32 {
-    if p == 0 { 0 } else { *super::records::at_head_mut::<i32>(p, 0) }
+    if p == 0 {
+        0
+    } else {
+        *super::records::at_head_mut::<i32>(p, 0)
+    }
 }
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
@@ -384,7 +388,11 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
         chunk.value = u32::from_le_bytes(bytes);
         (r, read)
     };
-    if r == PF_OK && n != 4 { 0xe } else { r as i32 }
+    if r == PF_OK && n != 4 {
+        0xe
+    } else {
+        r as i32
+    }
 }
 
 /// A load keeps its original arena and its callback-safe resources together.
@@ -602,7 +610,11 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
     chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
         let status = file.lend(|file| persistent_io(item as *mut c_void, major, minor, file, None));
-        if status == 0 { Ok(tag_of(item)) } else { Err(status) }
+        if status == 0 {
+            Ok(tag_of(item))
+        } else {
+            Err(status)
+        }
     })
 }
 
