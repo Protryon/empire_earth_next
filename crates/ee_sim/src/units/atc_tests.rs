@@ -784,6 +784,11 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(plane, true);
+    world.unit_ids.register(42, unit as usize);
+    let mut order = ClearOrder { id: 42, queue: None };
+    assert!(matches!(order.advance(&mut world), Continue(false)));
+    assert!(world.unit_ids.unregister(42, unit as usize));
+    assert!(order.select(&world).is_none());
     let mut queue = Controller::Airport { unit, traffic: None };
     assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
     let mut request = Controller::Aircraft(unit);
@@ -792,6 +797,9 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
     assert_eq!(Some(Controller::Aircraft(unit).resolve(&world).unwrap().id()), controls[1]);
     assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
+    let selected = order.queue.as_mut().unwrap();
+    assert_eq!(Some(selected.source.resolve(&world).unwrap().id()), controls[0]);
+    assert!(matches!(selected.phase.mode,Cancel::Idle{airport,filter:DepartureFilter::All} if airport as u64 == unit));
     let mut remove = Controller::Airport { unit, traffic: Some(3) };
     assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
     let mut invalid = Controller::Airport { unit, traffic: Some(0) };
