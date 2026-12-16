@@ -1583,24 +1583,16 @@ impl PathManager {
             Err(e) => result = e,
         }
         if result != 0 {
-            for s in &searches {
-                if s.request_object != 0 {
-                    request::dereference(owner, s.request_object);
-                }
-            }
+            request::release_many(owner, searches.iter().map(|s| s.request_object));
             return result;
         }
         self.drop_pending(
             searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32).collect::<Vec<_>>().into_iter(),
         );
-        for s in &self.loaded_graphs {
-            // (a load that never reached its first tick)
-            if s.request_object != 0 {
-                request::dereference(owner, s.request_object);
-            }
-        }
-        self.loaded_graphs = searches;
-        self.during_callback(|| request::queue_resolve(owner, None));
+        // A previous load may never have reached its first tick. Retire
+        // those requests when scheduling the new generation's resolution.
+        let previous = std::mem::replace(&mut self.loaded_graphs, searches);
+        self.during_callback(|| request::queue_resolve(owner, previous.iter().map(|s| s.request_object), None));
         0
     }
 

@@ -464,7 +464,8 @@ pub trait PathUnits {
     fn snap_path(&mut self, unit: u64, taken: bool);
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
     fn pending_path(&mut self, unit: u64) -> (Tile, bool);
-    fn path_done(&mut self, unit: u64);
+    /// Complete the path and sample the waypoints for a possible detour.
+    fn path_done(&mut self, unit: u64) -> PathPosition;
 }
 impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
@@ -548,15 +549,14 @@ impl PathUnits for PathServices<'_> {
             .flatten()
             .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none()))
     }
-    fn path_done(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::astar::pm_apply::path_done(self.owner, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
+    fn path_done(&mut self, unit: u64) -> PathPosition {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else {
+                return PathPosition::default();
+            };
+            crate::astar::pm_apply::complete_path(unit);
+            PathPosition::read(unit, None)
+        })
     }
 }
 struct PathRoute {
