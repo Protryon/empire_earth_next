@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_base::math::um;
 use ee_data::tables::EeDataAnimalFields;
 
 use super::file::SaveFile;
@@ -283,12 +282,42 @@ pub trait AreaHost: AreaBounds {
     fn has_map(&mut self) -> bool;
     fn base_point(&mut self) -> EeHerdPoint;
 }
-#[derive(Default)]
-pub struct MapSize {
-    pub width: u32,
-    pub height: u32,
-    /// The map's side length for placing young animals adjacent to their parent.
-    pub side: i32,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitState {
+    Outside,
+    HeadingOut,
+    NeedsGoal,
+}
+
+/// An edge sample is expanded by ten tiles without clamping. Pick the
+/// first off-map corner in clockwise order from the top left.
+pub(super) fn exit_tile(point: EeHerdPoint, mut on_map: impl FnMut(i32, i32) -> bool) -> EeHerdPoint {
+    let (left, right) = (point.mX.wrapping_sub(10), point.mX.wrapping_add(10));
+    let (top, bottom) = (point.mY.wrapping_sub(10), point.mY.wrapping_add(10));
+    for (x, y) in [(left, top), (right, top), (right, bottom), (left, bottom)] {
+        if !on_map(x, y) {
+            return EeHerdPoint::new(x, y);
+        }
+    }
+    EeHerdPoint::new(OFF_MAP, OFF_MAP)
+}
+
+/// Only ask for the closest point when the hull does not already contain
+/// the animal. Both queries record their result for capture.
+pub(super) fn within_radius(
+    x: i32,
+    y: i32,
+    radius_squared: i32,
+    inside: bool,
+    closest: impl FnOnce() -> (i32, i32),
+) -> bool {
+    if inside {
+        return true;
+    }
+    let (cx, cy) = closest();
+    let dx = cx.wrapping_sub(x);
+    let dy = cy.wrapping_sub(y);
+    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= radius_squared
 }
 
 pub enum Formation {
@@ -338,7 +367,9 @@ pub struct Candidate {
 }
 
 /// The world the herd asks.
-pub trait HerdHost: AreaBounds {
+pub trait HerdHost {
+    fn hull_bounds(&mut self) -> EeHerdRect;
+    fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn cancel_request(&mut self, request: u64);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
@@ -364,7 +395,7 @@ pub trait HerdHost: AreaBounds {
     fn map_edge(&mut self) -> u64;
     fn area_create(&mut self, tiles: &[EeHerdPoint]);
     fn num_tiles(&mut self) -> i64;
-    fn closest_hull(&mut self, x: i32, y: i32) -> (i32, i32);
+    fn within_range(&mut self, x: i32, y: i32, continent: u16, radius_squared: i32) -> bool;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
@@ -380,17 +411,17 @@ pub trait HerdHost: AreaBounds {
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
     fn map_z(&mut self, x: i32, y: i32) -> f32;
-    fn map_size(&mut self) -> MapSize;
+    /// Return the map side for a destination inside the required continent.
+    fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
-    fn goals(&mut self, u: u64) -> usize;
-    fn goal_location(&mut self, u: u64, index: usize) -> Option<[f32; 2]>;
-    fn physical(&mut self, u: u64) -> [f32; 2];
+    fn exit_state(&mut self, u: u64) -> ExitState;
+    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool;
     fn player(&mut self, index: u32) -> u64;
     fn player_id(&mut self, player: u64) -> u32;
-    fn unit_by_id(&mut self, id: u32) -> u64;
+    fn restored_handle(&mut self, id: u32) -> u32;
     fn animal_on_map(&mut self, u: u64) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
 }
@@ -398,9 +429,10 @@ pub trait HerdHost: AreaBounds {
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
     fn area_point(&mut self, area: u64) -> EeHerdPoint;
-    fn set_grow_time(&mut self, u: u64, t: u32);
+    /// Commit the timer after growth and return a holder to release for an adult.
+    fn finish_growth(&mut self, u: u64, t: u32) -> u64;
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
-    fn release_holder(&mut self, u: u64);
+    fn release_holder(&mut self, u: u64, holder: u64);
     fn birth(&mut self, parent: u64, animal: u64);
 }
 
@@ -722,9 +754,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if z < 0.0 {
             center.z = z * 0.5;
         }
-        let dims = self.h.map_size();
-        let on_map = (x as u32) < dims.width && (y as u32) < dims.height;
-        let place = on_map && self.h.continent_at(x, y) == self.f().mContinent;
+        let continent = self.f().mContinent;
+        let place = self.h.destination_side(x, y, continent).is_some();
         let plan = Formation::MoveTo { center, radius: radius as f32, place };
         let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
         if place {
@@ -875,13 +906,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             found = self.stand(unit, tile.mX, tile.mY);
             j += 1;
         }
-        let dims = self.h.map_size();
-        if !((tile.mX as u32) < dims.width)
-            || !((tile.mY as u32) < dims.height)
-            || self.h.continent_at(tile.mX, tile.mY) != continent
-        {
-            return;
-        }
+        let Some(side) = self.h.destination_side(tile.mX, tile.mY, continent) else { return };
         let mut location = Ge3DPoint::default();
         location.x = tile.mX as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
         location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99);
@@ -899,7 +924,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let start = tile;
         let top = start.mY.wrapping_sub(1).max(0);
         let left = start.mX.wrapping_sub(1).max(0);
-        let limit = dims.side.wrapping_sub(1);
+        let limit = side.wrapping_sub(1);
         let right = start.mX.wrapping_add(1).min(limit);
         let bottom = start.mY.wrapping_add(1).min(limit);
         let held = self.h.unit(unit).held;
@@ -1017,13 +1042,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         self.h.set_growth(unit, growth);
         let t = (self.h.game_time() as u32).wrapping_add(a.mGrowInterval as u32);
-        self.h.set_grow_time(unit, t);
-        let u = self.h.unit(unit);
-        if !(u.growth >= 1.0) || u.holder == 0 {
+        let holder = self.h.finish_growth(unit, t);
+        if holder == 0 {
             return;
         }
         self.f().mNumYoung = self.f().mNumYoung.wrapping_sub(1);
-        self.h.release_holder(unit);
+        self.h.release_holder(unit, holder);
     }
 
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
@@ -1219,17 +1243,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         {
             result = self.h.num_tiles() == 0;
             if !result && check_range {
-                let id = self.h.continent_at(u.tile_x, u.tile_y);
                 let continent = self.f().mContinent;
-                if id == continent || continent == 0 {
-                    result = self.h.hull_contains(u.tile_x, u.tile_y);
-                    if !result {
-                        let (cx, cy) = self.h.closest_hull(u.tile_x, u.tile_y);
-                        let dx = cx.wrapping_sub(u.tile_x);
-                        let dy = cy.wrapping_sub(u.tile_y);
-                        result = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= self.f().mRadiusSquared;
-                    }
-                }
+                let radius = self.f().mRadiusSquared;
+                result = self.h.within_range(u.tile_x, u.tile_y, continent, radius);
             }
         }
         result
@@ -1456,47 +1472,20 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut off_map: usize = 0;
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i);
-            let mut leaving = false;
-            let [x, y] = self.h.physical(u);
-            if self.h.map_tile(um::floor(x) as i32, um::floor(y) as i32) {
-                for j in (0..self.h.goals(u)).rev() {
-                    if let Some([x, y]) = self.h.goal_location(u, j) {
-                        if !self.h.map_tile(um::floor(x) as i32, um::floor(y) as i32) {
-                            leaving = true;
-                            break;
-                        }
-                    }
-                }
-                if !leaving {
-                    let mut exit = EeHerdPoint::default();
+            match self.h.exit_state(u) {
+                ExitState::Outside => off_map += 1,
+                ExitState::HeadingOut => {}
+                ExitState::NeedsGoal => {
                     let area = self.h.map_edge();
-                    if area != 0 {
-                        let EeHerdPoint { mX: px, mY: py } = self.h.area_point(area);
-                        // EEAIAStarBounds of the point, grown by 10 (unclamped)
-                        let b = EeHerdRect {
-                            mLeft: px.wrapping_sub(10),
-                            mTop: py.wrapping_sub(10),
-                            mRight: px.wrapping_add(10),
-                            mBottom: py.wrapping_add(10),
-                        };
-                        let corners =
-                            [(b.mLeft, b.mTop), (b.mRight, b.mTop), (b.mRight, b.mBottom), (b.mLeft, b.mBottom)];
-                        exit = EeHerdPoint::new(OFF_MAP, OFF_MAP);
-                        for (x, y) in corners {
-                            if !self.h.map_tile(x, y) {
-                                exit = EeHerdPoint::new(x, y);
-                                break;
-                            }
-                        }
+                    let exit = if area != 0 {
+                        let point = self.h.area_point(area);
+                        self.h.exit_corner(point)
                     } else {
-                        exit.mX = OFF_MAP;
-                        exit.mY = OFF_MAP;
-                    }
+                        EeHerdPoint::new(OFF_MAP, OFF_MAP)
+                    };
                     let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
                     self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
                 }
-            } else {
-                off_map += 1;
             }
         }
         if off_map == self.unit_count() {
@@ -1765,8 +1754,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         for i in (0..self.unit_count()).rev() {
             let saved = self.unit_handle(i);
             if saved != NO_UNIT {
-                let p = self.h.unit_by_id(saved);
-                let handle = if p != 0 { self.h.unit(p).handle } else { NO_UNIT };
+                let handle = self.h.restored_handle(saved);
                 self.lists().units[i] = handle;
                 let p = self.h.resolve(handle);
                 if p != 0 {
@@ -1791,8 +1779,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let leader = self.f().mLeader;
         if leader != NO_UNIT {
-            let p = self.h.unit_by_id(leader);
-            self.f().mLeader = if p != 0 { self.h.unit(p).handle } else { NO_UNIT };
+            self.f().mLeader = self.h.restored_handle(leader);
             let l = self.f().mLeader;
             let p = self.h.resolve(l);
             if p != 0 {
@@ -1819,8 +1806,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let target = self.f().mTarget;
         if target != NO_UNIT {
-            let p = self.h.unit_by_id(target);
-            self.f().mTarget = if p != 0 { self.h.unit(p).handle } else { NO_UNIT };
+            self.f().mTarget = self.h.restored_handle(target);
             let p = self.target();
             if p != 0 {
                 self.h.reference(p);
