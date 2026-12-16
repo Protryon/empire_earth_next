@@ -215,8 +215,26 @@ fn a_shown_tile_frees_the_players_doppelgangers_only() {
     w.tiles.get_mut(&tile(1, 1)).unwrap().extend([600, 602, 601]);
     tile_shown(&mut w, tile(1, 1), 1, 1, PLAYER);
     assert_eq!(w.tiles[&tile(1, 1)], [602]);
+    assert_eq!(w.scopes.get(), 3, "one initial read and one after each removal");
     assert_eq!(w.log, [Event::Dispose(600, false), Event::Dispose(601, true)]);
     assert_eq!(w.removed.iter().map(|(d, _, wall)| (*d, *wall)).collect::<Vec<_>>(), [(600, false), (601, false)]);
+}
+
+#[test]
+fn hiding_rechecks_duplicate_units_after_registering_each_image() {
+    let mut w = World::with_tiles(3);
+    let t = tile(1, 1);
+    w.viewer.id = 3;
+    w.sources.insert(
+        40,
+        Source { tile: t, category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+    );
+    w.units.insert(t, vec![40, 0, 40]);
+    let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
+    assert_eq!(w.scopes.get(), 0);
+    hidden.apply(&mut w);
+    assert_eq!(w.tiles[&t].len(), 1);
+    assert!(HiddenTile::prepare(&w, t, PLAYER).is_none());
 }
 
 #[test]

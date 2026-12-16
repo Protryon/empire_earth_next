@@ -4,6 +4,7 @@
 
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
+use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
 use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
 use crate::world::game_hooks::GameWorld;
@@ -46,37 +47,22 @@ impl OwnedGame<'_> {
 
     /// Drain callback-free tiles in a single borrow. A display update follows
     /// the *last* image callback for a tile, before resolving the next tile.
-    fn apply(&self, mut edits: impl Iterator<Item = Visibility>, mut viewer: Option<SweepView>) {
-        let mut pending = edits.next();
-        while pending.is_some() {
-            let event = self.owner.update(|w| {
-                let view = self.token.view();
-                while let Some(edit) = &mut pending {
-                    let event = edit.advance(w, view, viewer.as_mut());
-                    if matches!(event, None | Some(Notification::Images { resume: false, .. })) {
-                        pending = edits.next();
-                    }
-                    if event.is_some() {
-                        return event;
-                    }
+    fn apply(&self, mut edits: impl Iterator<Item = Visibility>, viewer: Option<SweepView>) {
+        let mut batch = VisibilityBatch { pending: edits.next(), edits, viewer };
+        while batch.pending.is_some() {
+            match batch.commit_in(self.owner, self.token.view()) {
+                Some(Notification::Show { images, .. }) => {
+                    images.apply(&mut dm_body::game::Game::for_owner(self.owner))
                 }
-                None
-            });
-            match event {
-                Some(Notification::Images { tile, player, on, at: [x, y], .. }) => {
-                    let mut manager = dm_body::game::Game::for_owner(self.owner);
-                    if on {
-                        dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), player);
-                    } else {
-                        dm_body::tile_hidden(&mut manager, tile, player);
-                    }
+                Some(Notification::Hide { images, .. }) => {
+                    images.apply(&mut dm_body::game::Game::for_owner(self.owner))
                 }
                 Some(Notification::Display { at, on }) => {
                     // The minimap can change the published map. Resolve terrain
                     // after it returns, in the same phase as the next tile.
                     let source = self.scope_map();
                     self.notify_minimap(at[0], at[1], on);
-                    pending = Some(Visibility::Terrain { source, at, on });
+                    batch.pending = Some(Visibility::Terrain { source, at, on });
                 }
                 None => break,
             }
@@ -100,6 +86,31 @@ pub(super) fn terrain_sight(world: &mut crate::World, source: MapSource, at: [i3
         map.terrain.reference_tile(x, y);
     } else {
         map.terrain.dereference_tile(x, y);
+    }
+}
+
+struct VisibilityBatch<I> {
+    edits: I,
+    pending: Option<Visibility>,
+    viewer: Option<SweepView>,
+}
+
+impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::WorldView<'a>>> for &mut VisibilityBatch<I> {
+    type Output = Option<Notification>;
+    fn apply(self, world: &mut crate::World, view: Option<crate::world::WorldView<'a>>) -> Self::Output {
+        while let Some(edit) = &mut self.pending {
+            let event = edit.advance(world, view, self.viewer.as_mut());
+            if matches!(
+                event,
+                None | Some(Notification::Show { resume: false, .. } | Notification::Hide { resume: false, .. })
+            ) {
+                self.pending = self.edits.next();
+            }
+            if event.is_some() {
+                return event;
+            }
+        }
+        None
     }
 }
 
@@ -132,14 +143,14 @@ impl Visibility {
         let display = viewer.is_some_and(|v| v.visible(world, view));
         while !change.done() {
             let Some((tile, player)) = change.advance(world, view) else { break };
-            if !change.on || dm_body::Records::slot(world, tile, 0).is_some() {
-                return Some(Notification::Images {
-                    tile,
-                    player,
-                    on: change.on,
-                    at: change.at,
-                    resume: display || !change.done(),
-                });
+            let resume = display || !change.done();
+            if change.on {
+                let [x, y] = change.at;
+                if let Some(images) = dm_body::ShownTile::prepare(world, tile, player, (i64::from(x), i64::from(y))) {
+                    return Some(Notification::Show { images, resume });
+                }
+            } else if let Some(images) = dm_body::HiddenTile::prepare(world, tile, player) {
+                return Some(Notification::Hide { images, resume });
             }
         }
         (display && change.has_tile()).then_some(Notification::Display { at: change.at, on: change.on })
@@ -147,7 +158,8 @@ impl Visibility {
 }
 
 enum Notification {
-    Images { tile: u64, player: u64, on: bool, at: [i32; 2], resume: bool },
+    Show { images: dm_body::ShownTile, resume: bool },
+    Hide { images: dm_body::HiddenTile, resume: bool },
     Display { at: [i32; 2], on: bool },
 }
 
