@@ -661,14 +661,19 @@ mod tests {
             let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
             (parent, unit, id)
         });
-        let split = group_obj::join_split(owner, (parent as u64, 0), unit);
+        let join = |split| {
+            let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent as u64, split), unit));
+            group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending);
+            group
+        };
+        let split = join(0);
         owner.update(|world| {
             assert!(world.groups().get_raw(split).unwrap().units.is_empty());
             world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
             crate::units::step::UnitStep::for_tick(world, unit)
                 .change_membership(group_obj::Membership::Join(parent as u64));
         });
-        assert_eq!(group_obj::join_split(owner, (parent as u64, split), unit), split);
+        assert_eq!(join(split), split);
         owner.inspect(|world| {
             assert_eq!(group_obj::references(world, parent), 1);
             let group = world.groups().get_raw(split).unwrap();
