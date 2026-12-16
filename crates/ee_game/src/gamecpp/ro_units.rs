@@ -141,8 +141,6 @@ pub fn ee_gamecpp_ru_release_media() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn the_lists_view_reads_the_rust_pools() {
         // the pools are Rust's (ro_lists.rs): an unfilled frame has none used

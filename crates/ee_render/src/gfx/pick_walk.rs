@@ -572,16 +572,16 @@ mod tests {
             units: vec![soldier(1, true), soldier(2, false), soldier(3, false), soldier(4, true)],
             ..Default::default()
         };
-        pick_units(&mut h, &a, &entries, Some(&p), std::ptr::null(), 0);
+        pick_units(&mut h, &a, &entries, Some(&p), None, 0);
         // walked from the last; entry 2 is out of view
         assert_eq!(h.pushed, [2]);
         h.pushed.clear();
         h.units[1].as_mut().unwrap().alive = false;
-        pick_units(&mut h, &a, &entries, Some(&p), std::ptr::null(), 0);
+        pick_units(&mut h, &a, &entries, Some(&p), None, 0);
         assert_eq!(h.pushed, [4]);
         h.pushed.clear();
         // a citizen type: both passes (male, then female: none here), units then buildings
-        pick_units(&mut h, &a, &entries, Some(&p), std::ptr::null(), 0x20);
+        pick_units(&mut h, &a, &entries, Some(&p), None, 0x20);
         assert_eq!(h.pushed, [4, 1]);
         h.pushed.clear();
         // the lasso: no life test, either citizen type
@@ -674,7 +674,7 @@ mod tests {
             ..Default::default()
         };
         let _ = find_unit(&mut h, store.as_ref(), &mut entries, &view(), Ge2DPoint::default(), false);
-        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), std::ptr::null(), 0);
+        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, 0);
         assert_eq!(h.pushed, [42]);
         assert_eq!(h.inserted_models.len(), 2);
     }
