@@ -183,6 +183,27 @@ pub(super) fn finish_population(player: &mut crate::world::Player, time: u32) {
     player.computer_mut().expect("computer player").fields.mNextPopulationTime = time.wrapping_add(60000) as i32;
 }
 
+/// The defender samples its class before applying damage. Each stage
+/// rechecks the live player after the preceding reaction has returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DamageStep {
+    Naval,
+    Citizen,
+    Danger,
+}
+
+pub(super) type DamageSteps = std::iter::Flatten<std::array::IntoIter<Option<DamageStep>, 3>>;
+pub(super) fn damage_steps(category: u32, attacker: i32) -> DamageSteps {
+    let citizen = matches!(category, CATEGORY_NAVAL_CITIZEN | CATEGORY_LAND_CITIZEN);
+    [
+        (attacker > 0).then_some(DamageStep::Naval),
+        citizen.then_some(DamageStep::Citizen),
+        (attacker > 0 && category == CATEGORY_LAND_CITIZEN).then_some(DamageStep::Danger),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// Grant the lobby bonus exactly once before the first activity check.
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
     let bonus = if extra { player.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
@@ -731,6 +752,16 @@ mod tests {
         assert_eq!(player.saved.mResourceCaps[RESOURCE_GOLD], i32::MIN + 4);
         assert_eq!(player.saved.mResourceCaps[RESOURCE_IRON], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
+    }
+
+    #[test]
+    fn damage_rechecks_land_danger_only_after_naval_and_citizen_steps() {
+        use DamageStep::*;
+        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen, Danger]);
+        assert_eq!(damage_steps(CATEGORY_NAVAL_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen]);
+        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 0).collect::<Vec<_>>(), [Citizen]);
+        assert_eq!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 1).collect::<Vec<_>>(), [Naval]);
+        assert!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 0).next().is_none());
     }
 
     #[test]

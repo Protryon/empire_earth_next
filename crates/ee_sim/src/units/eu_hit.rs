@@ -361,32 +361,44 @@ pub mod game {
             }
         }
         fn attack_event(&mut self, hit: Hit, damage: i32) {
+            use crate::cp::player_game::{DamageResponse, DamageTaken};
             use crate::units::{
                 eu_more::Game,
                 player_events::{EventBatch, UnitAlert},
             };
-            // AI reactions may change the defender before damage credit and sight.
-            let recipient = crate::units::player_kind::damage_taken(self.owner, self.unit, (hit.player, damage));
+            enum Work {
+                React(DamageResponse),
+                Alert(crate::units::player_events::EventBoundary),
+            }
             if self.unit == 0 {
                 return;
             }
             let mut records = Game::for_owner(self.owner);
+            let mut defender = None;
             let mut events = None;
-            while let Some(boundary) = records.records(|world| {
-                let batch = events.get_or_insert_with(|| {
-                    if let Some(player) = recipient {
-                        crate::units::player_body::record_damage(world, player, hit.player as usize, damage);
+            while let Some(work) = records.records(|world| {
+                if events.is_none() {
+                    if defender.is_none() {
+                        defender = DamageTaken::begin_in(world, self.unit, (hit.player, damage));
+                    }
+                    if let Some(response) = defender.as_mut().and_then(|d| d.advance_in(world)) {
+                        return Some(Work::React(response));
                     }
                     if let Some(id) =
                         u8::try_from(hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
                     {
                         crate::ai::units_bind::on_dealt_in(world, id, damage, self.unit);
                     }
-                    EventBatch::unit(world, self.unit, UnitAlert::Attack(hit.attacker))
-                });
-                batch.advance(world)
+                    events = Some(EventBatch::unit(world, self.unit, UnitAlert::Attack(hit.attacker)));
+                }
+                events.as_mut()?.advance(world).map(Work::Alert)
             }) {
-                boundary.deliver(self.owner);
+                match work {
+                    Work::React(response) => {
+                        defender.as_ref().expect("computer defender").deliver(self.owner, response)
+                    }
+                    Work::Alert(boundary) => boundary.deliver(self.owner),
+                }
             }
         }
         fn damage_effect(&mut self, points: i32) {

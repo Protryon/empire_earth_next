@@ -256,12 +256,6 @@ fn notify_taken(owner: &dyn crate::world::game_hooks::GameWorld, target: Recipie
     }
 }
 
-/// `DamageTaken(attacker, amount, unit)`.
-#[cfg(not(test))]
-pub(super) fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, hit: (u32, i32)) -> Option<u64> {
-    cp::damage_taken_in(owner, (hit.0 as i32, hit.1), unit)
-}
-
 /// A stranded unit remains retained while its saved id is on the AI kill list.
 pub(crate) struct Stranded {
     pub player: u64,

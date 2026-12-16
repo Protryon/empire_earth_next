@@ -90,28 +90,6 @@ impl<'a> Cp<'a> {
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
     }
-    /// Resolve the published attacker and our current reflex settings together.
-    /// Naval orders can run callbacks, so a later citizen response reads afresh.
-    fn enemy_damage<R>(
-        &self,
-        attacker: i32,
-        read: impl FnOnce(&crate::World, bool) -> Option<R>,
-    ) -> Option<(crate::world::view::WorldPublication, R)> {
-        self.select(super::Owner::Player(self.me()), |world, owner| {
-            let view = WorldView::from_world(world)?;
-            if attacker <= 0 || attacker as u64 >= view.num_players() {
-                return None;
-            }
-            let other = view.player(attacker as usize)?;
-            if other.handle() == self.me() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
-                return None;
-            }
-            let result = read(world, other.player().is_human())?;
-            let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
-            Some((publication, result))
-        })
-        .flatten()
-    }
     fn scope(&self, method: u32) -> Scope<'a> {
         Scope::open_in(&self.ctx, self.owner, method, true)
     }
@@ -718,85 +696,140 @@ pub(crate) fn unit_stranded_in(cp: Cp<'_>, unit: u64) {
     cp.notify(pk::Stranded { player: cp.me(), unit });
 }
 
-struct DamageTaken(crate::ai::units_bind::DamageNotice);
-
-impl PlayerMutation for DamageTaken {
-    type Output = (bool, u64);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let notice = self.0;
-        crate::units::player_body::record_damage(world, notice.me.0, notice.attacker_player as usize, notice.amount);
-        notice.apply_in(world)
-    }
+/// One defender's CPEV stays open across naval orders and citizen
+/// reactions. Attacker credit and alerts follow the final reaction.
+pub(crate) struct DamageTaken {
+    ctx: EeCpPlaceCtx,
+    scope: Option<EeCpPlaceScope>,
+    unit: u64,
+    attacker: i32,
+    building: bool,
+    complex: u64,
+    steps: ops::DamageSteps,
 }
 
-pub(crate) fn damage_taken_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    hit: (i32, i32),
-    unit: u64,
-) -> Option<u64> {
-    let (attacker, amount) = hit;
-    let target = recipient(owner, pk::Recipient::Unit(unit), |world, _| {
-        LiveUnit(unit.into())
-            .read_in(world, |w, u| (u.unit_id(), u.class_in(w).map_or(0, |c| c.category() as u32)))
-            .unwrap_or_default()
-    })?;
-    let Some((cp, (uid, category))) = target.computer else { return Some(target.player) };
-    let s = cp.scope(cpev::DAMAGE_TAKEN);
-    s.i(attacker as i64).i(amount as i64).u(unit);
-    let (building, complex) = cp.notify(DamageTaken(crate::ai::units_bind::DamageNotice {
-        me: cp.cp_handle(),
-        attacker_player: attacker,
-        amount,
-        unit,
-        uid,
-    }));
-    if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
-        let last = cp.enemy_damage(attacker, |world, _| {
-            if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
-                return None;
-            }
-            Some(
-                UnitView::from_world_handle(world, complex)
-                    .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id())),
-            )
-        });
-        if let Some((publication, last)) = last {
-            crate::ai::next_game::reflex::ee_ai_next_naval_flee(
-                &cp,
-                owner,
-                &publication.read_for(owner),
-                cp.cp_handle(),
-                unit,
-                last,
-            );
+pub(crate) enum DamageResponse {
+    Naval(crate::world::view::WorldPublication, u64),
+    Trace,
+    Danger(crate::world::view::WorldPublication, bool),
+}
+
+impl DamageTaken {
+    pub(crate) fn begin_in(world: &mut crate::World, unit: u64, hit: (u32, i32)) -> Option<Self> {
+        let (attacker, amount) = (hit.0 as i32, hit.1);
+        let (player, computer) = pk::Recipient::Unit(unit).select_in(world)?;
+        let Some(computer) = computer else {
+            crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
+            return None;
+        };
+        let ctx = context_in(world, computer).expect("registered computer player");
+        let view = LiveUnit(unit.into()).select_in(world);
+        let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
+        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::DAMAGE_TAKEN);
+        if let Some(record) = &mut scope {
+            record.word(hit.0);
+            record.word(amount as u32);
+            record.word(view.map_or(0xffff_fffe, |u| u.id()));
         }
+        let notice = crate::ai::units_bind::DamageNotice {
+            me: crate::ai::CpHandle(player),
+            attacker_player: attacker,
+            amount,
+            unit,
+            uid: view.and_then(|u| u.unit_id()),
+        };
+        crate::units::player_body::record_damage(world, player, attacker as usize, amount);
+        let (building, complex) = notice.apply_in(world);
+        Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
-    if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
-        cp.edit_fields(|f| f.mCitizenDamaged = true);
-        if cp.trace_on() {
-            crate::ai::next_game::trace_hit_in(owner, cp.cp_handle(), attacker, unit);
+
+    fn enemy(
+        world: &crate::World,
+        me: crate::ai::CpHandle,
+        attacker: i32,
+    ) -> Option<(crate::world::view::WorldPublication, bool)> {
+        let owner = world.player_by_handle(me.0)?;
+        let view = WorldView::from_world(world)?;
+        if attacker <= 0 || attacker as u64 >= view.num_players() {
+            return None;
         }
-        if attacker > 0 && category == ops::CATEGORY_LAND_CITIZEN {
-            let response = cp.enemy_damage(attacker, |world, human| {
-                let id = UnitView::from_world_handle(world, complex).map(|u| u.id() as i32);
-                Some((human, cp.cp_handle().danger_response(world, id)?))
-            });
-            if let Some((publication, (human, militia))) = response {
-                if human || cp.experiment("flee") || cp.session().switches().militia_on(cp.id()) {
-                    crate::ai::next_game::reflex::ee_ai_next_note_danger(
-                        &cp,
-                        owner,
-                        &publication.read_for(owner),
-                        cp.cp_handle(),
-                        unit,
-                        attacker as u32,
-                        militia,
-                    );
+        let other = view.player(attacker as usize)?;
+        if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+            return None;
+        }
+        let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
+        Some((publication, other.player().is_human()))
+    }
+
+    pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
+        let me = crate::ai::CpHandle(self.ctx.player);
+        let id = self.ctx.player_id as u64;
+        for step in self.steps.by_ref() {
+            match step {
+                ops::DamageStep::Naval => {
+                    if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
+                        continue;
+                    }
+                    let Some((publication, _)) = Self::enemy(world, me, self.attacker) else { continue };
+                    if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
+                        continue;
+                    }
+                    let last = UnitView::from_world_handle(world, self.complex)
+                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id()));
+                    return Some(DamageResponse::Naval(publication, last));
+                }
+                ops::DamageStep::Citizen => {
+                    let p = world.player_by_handle_mut(me.0).expect("registered player");
+                    p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
+                    if crate::ai::personality::trace_on(&self.ctx.session) {
+                        return Some(DamageResponse::Trace);
+                    }
+                }
+                ops::DamageStep::Danger => {
+                    let Some((publication, human)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
+                    let Some(militia) = me.danger_response(world, unit_id) else { continue };
+                    if human
+                        || self.ctx.session.switches().experiment(id, "flee")
+                        || self.ctx.session.switches().militia_on(id)
+                    {
+                        return Some(DamageResponse::Danger(publication, militia));
+                    }
                 }
             }
         }
+        if let Some(scope) = self.scope.take() {
+            scope.finish_event(world);
+        }
+        None
     }
-    None
+
+    pub(crate) fn deliver(&self, owner: &dyn crate::world::game_hooks::GameWorld, response: DamageResponse) {
+        let mut ctx = self.ctx.clone();
+        ctx.capture = ctx.session.shared.recording.active();
+        let cp = Cp { owner, ctx };
+        let me = cp.cp_handle();
+        match response {
+            DamageResponse::Naval(publication, last) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
+                &cp,
+                owner,
+                &publication.read_for(owner),
+                me,
+                self.unit,
+                last,
+            ),
+            DamageResponse::Trace => crate::ai::next_game::trace_hit_in(owner, me, self.attacker, self.unit),
+            DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
+                &cp,
+                owner,
+                &publication.read_for(owner),
+                me,
+                self.unit,
+                self.attacker as u32,
+                militia,
+            ),
+        }
+    }
 }
 
 pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, active: bool) {
