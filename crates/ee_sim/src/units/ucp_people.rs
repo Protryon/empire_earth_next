@@ -682,7 +682,7 @@ pub mod game {
             });
         }
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::compute_sound(1., at)
+            crate::units::uu_ffi::compute_sound_in(self.records.owner, 1., at)
         }
         fn advance_work(&mut self, unit: u64) -> Option<i32> {
             use crate::units::eu_more::UnitRecords;
