@@ -136,13 +136,19 @@ fn replace_view(h: &mut impl SelectionHost, player: u64, old: u64, unit: u64) {
 }
 
 enum Selection {
-    Join(u64),
+    Join { complex: u64, viewed: u64 },
     View,
     Unchanged(bool),
 }
 
 impl Selection {
-    fn decide(world: &crate::World, records: &impl GroupRecords, player: u64, u: &go::GroupUnit, flag: bool) -> Self {
+    fn decide(
+        world: &crate::World,
+        records: &impl SelectionRecords,
+        player: u64,
+        u: &go::GroupUnit,
+        flag: bool,
+    ) -> Self {
         if flag && u.player != player {
             let g = records.selection_pair(player).active as G;
             if go::first_unit(world, g) != 0 {
@@ -150,7 +156,7 @@ impl Selection {
             }
             Self::View
         } else if u.has_tile_node {
-            Self::Join(u.complex)
+            Self::Join { complex: u.complex, viewed: records.viewed_unit(player) }
         } else if !flag && go::len(world, records.selection_pair(player).active as G) == 0 {
             Self::View
         } else {
@@ -160,8 +166,8 @@ impl Selection {
 
     fn apply(self, h: &mut impl SelectionHost, player: u64, unit: u64) -> bool {
         match self {
-            Self::Join(complex) => {
-                update_selection(h, player, 0, true);
+            Self::Join { complex, viewed } => {
+                replace_view(h, player, viewed, 0);
                 // Releasing a viewed unit can replace the active group.
                 h.edit_member(player, SelectionMember::Join(complex));
             }
@@ -174,8 +180,30 @@ impl Selection {
 
 /// `TrySelectUnit(unit, flag)`: own units join the selection, foreign units can be viewed.
 pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) -> bool {
-    h.inspect(|world, records| Selection::decide(world, records, player, &records.snapshot(unit), flag))
-        .apply(h, player, unit)
+    Attempt::Direct.select(h, player, unit, flag)
+}
+
+enum Attempt {
+    Direct,
+    Resource { selected_owner: Option<u64> },
+}
+
+impl Attempt {
+    fn select(self, h: &mut impl SelectionHost, player: u64, unit: u64, flag: bool) -> bool {
+        let choice = h.inspect(|world, records| {
+            // A previous selection may have changed ownership or fog of war.
+            match self {
+                Self::Resource { selected_owner }
+                    if selected_owner.is_some_and(|owner| records.player_id(owner) == 0)
+                        || records.has_doppelganger(player, unit) =>
+                {
+                    Selection::Unchanged(false)
+                }
+                _ => Selection::decide(world, records, player, &records.snapshot(unit), flag),
+            }
+        });
+        choice.apply(h, player, unit)
+    }
 }
 
 /// `SelectUnit(id, flag, new_group)`.
@@ -252,16 +280,8 @@ fn select_id(h: &mut impl SelectionHost, player: u64, id: u32, flag: bool, choic
     } else {
         None
     };
-    // A living resource can be tried again after selection effects changed visibility.
     if resource {
-        let fallback = h.inspect(|world, records| {
-            (selected_owner.is_none_or(|owner| records.player_id(owner) != 0)
-                && !records.has_doppelganger(player, unit))
-            .then(|| Selection::decide(world, records, player, &records.snapshot(unit), flag))
-        });
-        if let Some(choice) = fallback {
-            choice.apply(h, player, unit);
-        }
+        Attempt::Resource { selected_owner }.select(h, player, unit, flag);
     }
 }
 

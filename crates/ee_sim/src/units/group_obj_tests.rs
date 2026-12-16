@@ -1127,6 +1127,26 @@ fn a_missing_add_preserves_the_view_but_a_missing_replacement_clears_it() {
 }
 
 #[test]
+fn a_resource_can_still_be_viewed_after_its_hit_points_run_out() {
+    use crate::units::selection as sel;
+    let mut w = World::default();
+    let resource = w.unit(0x40, 4, 7, 0);
+    w.u(resource).player = OTHER_PLAYER;
+    w.u(resource).hit_points = 0;
+    w.u(resource).resource_amount = 5;
+    w.selections[0] = new(&mut w, GroupKind::Selected, PLAYER, 0) as u64;
+    w.hidden = Some(resource);
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!(w.viewed, 0);
+    w.hidden = None;
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!((w.viewed, w.refs(resource)), (resource, 1));
+    w.u(resource).unit_type = 0x2a;
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!((w.viewed, w.refs(resource)), (0, 0));
+}
+
+#[test]
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     use crate::units::selection as sel;
     let mut w = World::default();
