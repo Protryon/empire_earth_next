@@ -159,11 +159,6 @@ pub fn has_gather_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit
     citizen::has_gather_point(&mut Game(owner), unit, resource)
 }
 
-/// `EEUnitClass::HasGatherPoint(unit, resource)`.
-pub fn ee_units_cz_has_gather_point(unit: u64, resource: u64) -> u8 {
-    has_gather_point_in(&crate::astar::world_view::RegisteredWorld, unit, resource) as u8
-}
-
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
 /// complex unit's (`mComplexUnit`) and its class's.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)

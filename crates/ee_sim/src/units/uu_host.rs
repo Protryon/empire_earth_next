@@ -21,12 +21,13 @@ fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
 }
 
 /// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
-pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
-    crate::units::rec::MapSource::terrain(map).read(|_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
-}
-
-fn tile_read<R: Default>(tile: u64, f: impl FnOnce(TileView<'_>) -> R) -> R {
-    crate::units::rec::with_tile(tile, f).unwrap_or_default()
+pub(crate) fn ee_units_uu_host_mesh_z(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    map: u64,
+    x: i32,
+    y: i32,
+) -> f32 {
+    crate::units::rec::MapSource::terrain(map).read(owner, |_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
 }
 
 /// `f` on a live `PlayerView` (default when 0).
@@ -122,7 +123,8 @@ impl PlacementSource for Game {
         None
     }
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
-        crate::astar::world_view::with_manager(read)
+        // Legacy ring and map callers still use the placement records' registered read.
+        super::uu_cases::read_records(|view| read(view.0, RegisteredManager::in_world(view.0)))
     }
     fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         super::uu_cases::read_records(|view| read(view))
@@ -149,26 +151,29 @@ impl<T: PlacementSource> UuHost for T {
         .unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
-        tile_read(tile, |t| t.terrain_type() as i32)
+        self.manager(|w, _| {
+            rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        tile_read(tile, |t| t.height())
+        self.manager(|w, _| rec::TileSource::Handle(tile).in_world(w).map_or(0., |t| TileView::from_tile(t).height()))
     }
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = crate::units::rec::TileSource::Handle(tile).unit_handles().unwrap_or_default();
+        *out = self.manager(|w, _| rec::TileSource::Handle(tile).unit_handles_in(w)).unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::host_fwd::is_edge_tile(x, y)
+        self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+            .unwrap_or(false)
     }
     #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
         self.read_map(super::rec::MapSource::Installed(map), |_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
-        ee_units_uu_host_mesh_z(map, x, y)
+        self.read_map(rec::MapSource::terrain(map), |_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
     }
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
-        crate::terrain::ground::mesh_z(x, y)
+        self.read_map(rec::MapSource::terrain(0), |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
     }
 
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
@@ -250,11 +255,17 @@ impl<T: PlacementSource> UuHost for T {
     }
 
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        crate::terrain::ground::project(0, point)
+        let at = ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]);
+        let p = self
+            .read_map(rec::MapSource::terrain(0), |_, m| crate::terrain::ground::ground_point(&m.terrain, &at))
+            .expect("terrain map");
+        [p.x, p.y, p.z]
     }
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
-        use crate::terrain::ground::{terrain_tilt, SlopeAxis};
-        terrain_tilt(crate::units::rec::MapSource::Active(0), m, if roll { SlopeAxis::Roll } else { SlopeAxis::Pitch })
+        use crate::terrain::ground::{record_tilt, sample_tilt, SlopeAxis};
+        let axis = if roll { SlopeAxis::Roll } else { SlopeAxis::Pitch };
+        let (result, recording) = self.manager(|world, _| sample_tilt(world, rec::MapSource::Active(0), m, axis));
+        record_tilt(recording, result, m, axis)
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         player_read(player, |p| p.enemy(other_id as usize) != 0)
@@ -397,12 +408,8 @@ fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16)
 }
 
 /// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
-pub(crate) fn has_gather_point(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: u64,
-    resource: u64,
-) -> bool {
-    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for_owner(owner, |t| {
+pub(crate) fn has_gather_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
+    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| {
         let cls = t
             .unit()
             .and_then(|u| u.unit.mUnitClass)

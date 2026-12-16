@@ -7,7 +7,7 @@ use crate::units::cu_records::{FloatField, RecordQuery};
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
-use crate::units::uu_host::Game as WorldUnits;
+use crate::units::uu_host::Session as WorldUnits;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, uc_view, ucn_noted};
 
 pub(super) fn goal_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u8 {
@@ -173,7 +173,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::terrain::ground::closest_tile(at).0
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        WorldUnits.tile_height(tile)
+        WorldUnits(self.records.owner).tile_height(tile)
     }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);

@@ -697,7 +697,7 @@ pub mod game {
             .map_or(0., |(ma, mb)| crate::units::u12a_small::game::cu_distance_squared(&ma, &mb))
         }
         fn map_z(&mut self, x: i32, y: i32) -> f32 {
-            self.map_at(x, y).map_or(0., |m| crate::units::uu_host::ee_units_uu_host_mesh_z(m, x, y))
+            self.map_at(x, y).map_or(0., |m| crate::units::uu_host::ee_units_uu_host_mesh_z(self.tick.owner(), m, x, y))
         }
         fn map_size(&mut self) -> MapSize {
             self.tick.map_size()

@@ -282,13 +282,12 @@ mod game {
     }
 
     /// The goal host's `GATHER_SPOT`.
-    pub fn game_find_spot(owner: Option<&dyn GameWorld>, unit: u64, resource: u64) -> Option<[f32; 3]> {
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+    pub fn game_find_spot(owner: &dyn GameWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
         find_spot(&mut World { owner }, unit, resource)
     }
 
     /// The goal host's `ACCESSIBLE`.
-    pub fn game_accessible(owner: Option<&dyn GameWorld>, unit: u64, resource: u64) -> bool {
+    pub fn game_accessible(owner: &dyn GameWorld, unit: u64, resource: u64) -> bool {
         let reachable = |world: &crate::World| {
             let category = crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|u| u.class_in(world))
@@ -299,10 +298,7 @@ mod game {
                 && crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
         };
         // Finding a gather point issues further queries, so release the read first.
-        let connected = match owner {
-            Some(owner) => owner.inspect(reachable),
-            None => crate::astar::world_view::with_manager(|w, _| reachable(w)),
-        };
+        let connected = owner.inspect(reachable);
         connected && crate::units::uu_host::has_gather_point(owner, unit, resource)
     }
 }

@@ -1073,7 +1073,7 @@ impl GoalHost for OpHost<'_> {
         self.edit_unit(unit, UnitEdit::PhysicsAction(action as u32));
     }
     fn set_animation(&mut self, unit: u64, animation: i64) {
-        crate::units::uu_direct::with_game(|g| g.set_animation(unit, animation as i32));
+        crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(unit, animation as i32));
     }
     fn drop_path(&mut self, unit: u64) {
         self.op(GoalOp::DropPath, unit, 0);
@@ -1338,7 +1338,7 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        crate::units::uu_direct::with_game(|g| g.path_area_id(x, y))
+        crate::units::uu_direct::with_game(self.owner, |g| g.path_area_id(x, y))
     }
     fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
         let map = self.owner.inspect(crate::astar::world_view::search_map_in);
@@ -1889,7 +1889,7 @@ impl LoadHost for OpHost<'_> {
         tiles_out(&io, tiles);
     }
     fn center_offset(&mut self, container: u64, point: &mut [f32; 2]) {
-        let (x, y) = crate::units::uu_direct::with_game(|g| g.center_offset(container, point[0], point[1]));
+        let (x, y) = crate::units::uu_direct::with_game(self.owner, |g| g.center_offset(container, point[0], point[1]));
         *point = [x, y];
     }
     fn garrison_upgrade(&mut self, container: u64, technology: i32) -> (bool, i32, bool) {
@@ -2189,7 +2189,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         ee_base::math::types::GeTransformation { m: read_unit_for(self.owner, unit, |_, u| u.transform()) }
     }
     fn set_transformation(&mut self, unit: u64, t: &ee_base::math::types::GeTransformation) {
-        crate::units::uu_direct::with_game(|g| g.set_transformation(unit, t));
+        crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(unit, t));
     }
     fn set_target_search_timer(&mut self, unit: u64, value: i64) {
         self.edit_unit(unit, UnitEdit::SearchTimer(value as i32));
@@ -2263,7 +2263,7 @@ impl GatherHost for OpHost<'_> {
     fn gather_spot(&mut self, unit: u64, resource: u64) -> Option<[f32; 3]> {
         // EEGatherFindSpot (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_find_spot(Some(self.owner), unit, resource);
+        return crate::units::gather_spot::game_find_spot(self.owner, unit, resource);
         #[cfg(test)]
         {
             let mut out = [0.0f32; 3];
@@ -2351,7 +2351,7 @@ impl GatherHost for OpHost<'_> {
     fn accessible(&mut self, unit: u64, resource: u64) -> bool {
         // EEGatherAccessible (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_accessible(Some(self.owner), unit, resource);
+        return crate::units::gather_spot::game_accessible(self.owner, unit, resource);
         #[cfg(test)]
         {
             self.op(GoalOp::Accessible, unit, resource) != 0
@@ -2697,7 +2697,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles()
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
-        crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))
+        crate::units::uu_direct::with_game(self.owner, |g| g.passable_by(unit, by))
     }
 }
 
