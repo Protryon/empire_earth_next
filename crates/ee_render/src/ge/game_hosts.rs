@@ -1,58 +1,15 @@
-//! The game's constructors of the GE objects whose inline C++ constructors name their host (lle/GEBitmap.h,
-//! GELine.h, GERhombus.h): the same objects over the game's two hosts,
-//! `GEVertexHost` and `GEObjectHost` (GEBitmap.cpp, C linkage), which this module names, so no unit that constructs
-//! one names a symbol of GEBitmap.cpp (tools/cpp_deps.py: the UI's units drew 40 edges to it for the hosts alone).
-//! The hosted constructors stay for the tests' own hosts.
+//! The game's constructors of the GE objects that need its hosts: the texture manager over [`GameManagerHost`]
+//! (crate::ge::texobj), the DX7 rasterizer and the game window the DX7 screen makes.
+//!
+//! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
 use std::ffi::c_void;
 
-unsafe fn noop_man_host(
-    _: *mut c_void,
-    _: crate::ge::texobj::EeGeManOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
-}
-
-/// `GETextureManager(path)` over the game's Rust host.
-///
-/// # Safety
-/// `owner` and `path` are live.
-pub unsafe fn ee_ge_game_texman_new(
-    owner: *mut c_void,
-    path: *mut c_void,
-) -> *mut crate::ge::texobj::EeGeTextureManager {
-    crate::ge::texobj::ee_ge_texman_new(noop_man_host, owner, path)
-}
-
+/// `GETextureManager(path)` over the game's host.
 #[cfg(not(test))]
-unsafe fn noop_rast_host(
-    _: *mut c_void,
-    _: crate::ge::rastobj::EeGeRastOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
-}
-
-/// Create the game rasterizer.
-///
-/// # Safety
-/// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
-pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *mut crate::ge::rastobj::EeGeRasterizer {
-    #[cfg(not(test))]
-    {
-        crate::ge::rastobj::ee_ge_rast_new(noop_rast_host, owner, name)
-    }
-    #[cfg(test)]
-    {
-        let _ = (owner, name);
-        core::ptr::null_mut()
-    }
+pub fn ee_ge_game_texman_new(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::texobj::EeGeTextureManager {
+    use crate::ge::texobj::{EeGeTextureManager, GameManagerHost};
+    Box::into_raw(EeGeTextureManager::new(&GameManagerHost, owner as usize, path as usize))
 }
 
 #[cfg(not(test))]

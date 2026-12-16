@@ -331,8 +331,7 @@ mod imp {
                 }
                 AppCmd::PrefSetRasterizerName => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                    let rname = (**rast).name() as *const EeUStringObj;
                     let dst =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
                     (*dst).assign_bytes((*rname).bytes());
@@ -340,8 +339,7 @@ mod imp {
                 }
                 AppCmd::RasterizerIsPreferred => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                    let rname = (**rast).name() as *const EeUStringObj;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
                     let a_ptr = (*rname).string();
