@@ -446,6 +446,20 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
     }
 }
 
+/// Load callbacks may change the manifest or remove units from the initial roster.
+pub(super) fn next_idle_passenger(
+    world: &crate::World,
+    roster: &mut impl Iterator<Item = crate::ids::UnitId>,
+    passengers: &[u64],
+) -> Option<u64> {
+    roster.find_map(|id| {
+        let u = crate::world::UnitView::from_world_id(world, id)?;
+        let complex = u.complex_unit_handle_in(world);
+        let ty = u.class_in(world)?.unit_type();
+        (complex != 0 && matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+    })
+}
+
 /// Read the live goal, but only count cargo from the original transport
 /// generation. A callback may have replaced the unit at this handle.
 pub(super) fn empty_load_goal(world: &crate::World, unit: u64, original: Option<crate::ids::UnitId>) -> bool {
@@ -909,6 +923,33 @@ mod tests {
         assert_eq!(p.saved.mCombatState, 2);
         let f = &p.computer().unwrap().fields;
         assert!(!f.mRegroupPending && f.mCitizenDamaged);
+    }
+
+    #[test]
+    fn idle_passengers_use_the_live_manifest_and_original_roster_generations() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(3);
+        let mut passenger = crate::world::UnitClass::new();
+        passenger.fields.mUnitType = 0x20;
+        w.unit_classes_mut().insert(class, passenger);
+        let insert = |world: &mut crate::World| {
+            let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mComplexUnit = Some(id);
+            u.unit.mUnitClass = Some(class);
+            (id, handle)
+        };
+        let (first, a) = insert(&mut w);
+        let (removed, _) = insert(&mut w);
+        let (miss, b) = insert(&mut w);
+        let (last, c) = insert(&mut w);
+        let mut roster = [first, removed, miss, last].into_iter();
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b]), Some(a));
+        w.units_mut().remove(removed);
+        let (_, replacement) = insert(&mut w);
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c]), Some(c));
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[b]), None);
     }
 
     #[test]

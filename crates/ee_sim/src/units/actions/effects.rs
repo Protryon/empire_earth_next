@@ -168,8 +168,13 @@ impl ActionReads<'_> {
         self.note(ActionNote::UnitGoalDone, 0, 0);
         #[cfg(not(test))]
         {
-            let result = self.host.step(|step| step.finish_goal());
-            result.run(self.owner, self.host.unit);
+            let mut computer = None;
+            while let Some(callback) = self.host.step(|step| step.advance_goal(&mut computer)) {
+                callback.run(self.owner, self.host.unit, computer.as_mut());
+                if computer.is_none() {
+                    break;
+                }
+            }
         }
     }
     pub(super) fn deselect(&mut self) {
