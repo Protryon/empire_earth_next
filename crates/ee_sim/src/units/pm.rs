@@ -659,14 +659,6 @@ pub trait PmHost {
         input.goal_kind = self.motion_goal(obj).kind;
         input
     }
-    fn collision_at_rest(&mut self, obj: u64) -> bool {
-        let class = self.class(obj);
-        let mut stopped = false;
-        self.with_cx(obj, &mut |cx| stopped = linear_rest(cx, class.max_velocity));
-        stopped
-            && self.angular_velocity(obj).yaw == 0.
-            && !(class.is_melee != 0 && self.motion_goal(obj).kind == GOAL_ATTACK_UNIT)
-    }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         let mut shuffle = false;
         if self.command_type(obj) == ACTION_IDLE {
@@ -683,18 +675,10 @@ pub trait PmHost {
         speed: f32,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
-    /// Apply the stored roll decay, returning the actual value written for tracing.
-    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32;
+    /// A roll note may reenter before we inspect contact and rest state.
+    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> AfterMotion;
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
-    /// Snapshot the roll and the collision predicates before any collision callback.
-    fn after_step_inputs(&mut self, obj: u64) -> (f32, bool, bool) {
-        let mut state = (0., false, false);
-        self.with_cx(obj, &mut |cx| state = (cx.mRoll, cx.mIsCollidable != 0, cx.mCollisionResolutionCount != 0.));
-        state.2 |= state.1 && self.contact_count(obj) > 0;
-        state
-    }
-    fn contact_count(&mut self, obj: u64) -> i32;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
     fn contact_gate(&mut self, obj: u64) -> i32;
     /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
@@ -1670,34 +1654,92 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
     clear_push(c, u);
 }
 
-/// `EEPhysicsModel::AfterStep`: the roll levelled (motion.rs over the store), then the collisions resolved
-/// (`Collide`, `Move`) unless the unit rests with no push; a resting or non-collidable unit's collision time cleared.
-pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let (before, mut collidable, mut needs_resolution) = c.h.after_step_inputs(u.obj);
-    if before != 0.0 {
-        let step = c.t.tick_seconds;
-        let after = c.h.level_roll(u.obj, before, step);
-        if c.h.noting() {
-            c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
-        }
-        // A roll write or diagnostic callback may have changed contacts.
-        (_, collidable, needs_resolution) = c.h.after_step_inputs(u.obj);
-    }
-    if !needs_resolution {
-        return;
+#[derive(Debug, PartialEq)]
+pub enum AfterMotion {
+    Roll { before: f32, after: f32 },
+    Done,
+    StopShuffle,
+    Resolve,
+}
+
+/// The stationary melee attack exemption must use the current goal after
+/// the roll note. A non-collidable unit never stops the idle shuffle here.
+pub(super) fn collision_outcome(
+    cx: &EeUnitsComplexUnitFields,
+    contacts: bool,
+    speed: f32,
+    yaw: f32,
+    attacking: impl FnOnce() -> bool,
+    idle: impl FnOnce() -> bool,
+) -> (AfterMotion, bool) {
+    let collidable = cx.mIsCollidable != 0;
+    if cx.mCollisionResolutionCount == 0. && !(collidable && contacts) {
+        return (AfterMotion::Done, false);
     }
     if collidable {
-        if c.h.collision_at_rest(u.obj) {
-            wr!(c, u, mCollisionResolutionCount, 0.0);
-            if c.h.idle_shuffle(u.obj) {
-                c.h.set_animation(u.obj, 7, -1, true);
-            }
-        } else {
-            collide(c, k, u);
-            move_unit(c, k, u);
+        if !linear_rest(cx, speed) || yaw != 0. || attacking() {
+            return (AfterMotion::Resolve, false);
         }
-    } else {
-        wr!(c, u, mCollisionResolutionCount, 0.0);
+        if cx.mAnimation == 0xd && idle() {
+            return (AfterMotion::StopShuffle, true);
+        }
+    }
+    (AfterMotion::Done, true)
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn after_motion(self, roll_elapsed: Option<f32>) -> AfterMotion {
+        let Some((unit, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
+            return AfterMotion::Done;
+        };
+        let cx = &unit.complex;
+        let before = cx.mRoll;
+        if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
+            return AfterMotion::Roll { before, after: self.level_roll(before, elapsed) };
+        }
+        let (action, clear) = collision_outcome(
+            cx,
+            !unit.contacts().is_empty(),
+            class.map_or(0., |c| c.fields.mMaxVelocity),
+            cx.mAngularVelocity.yaw,
+            || {
+                class.is_some_and(|c| c.fields.mIsMelee)
+                    && cx.mGoalState.is_some_and(|id| {
+                        super::goal_obj::goal_kind_at_in(self.world, id.to_raw() as usize) == GOAL_ATTACK_UNIT
+                    })
+            },
+            || {
+                crate::world::UnitView::from_world_handle(self.world, self.handle)
+                    .is_some_and(|v| v.command_type() == ACTION_IDLE)
+            },
+        );
+        if clear {
+            if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                unit.complex.mCollisionResolutionCount = 0.;
+            }
+        }
+        action
+    }
+}
+
+/// Level the roll once, then refresh contacts after any diagnostic callback.
+pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+    let step = c.t.tick_seconds;
+    let mut elapsed = Some(step);
+    loop {
+        match c.h.after_motion(u.obj, elapsed.take()) {
+            AfterMotion::Roll { before, after } => {
+                if c.h.noting() {
+                    c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
+                }
+            }
+            AfterMotion::Done => return,
+            AfterMotion::StopShuffle => return c.h.set_animation(u.obj, 7, -1, true),
+            AfterMotion::Resolve => {
+                collide(c, k, u);
+                return move_unit(c, k, u);
+            }
+        }
     }
 }
 
