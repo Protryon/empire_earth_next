@@ -205,3 +205,54 @@ fn only_a_successful_primary_build_restores_current_research() {
         crate::units::build::technology_in(&world, goal)
     );
 }
+
+#[test]
+fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
+    use crate::units::player_body::{begin_repair, RepairCallback};
+    use crate::units::player_objects::UnitPtrHandle;
+
+    let mut world = crate::World::new();
+    let (head, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let mut complex = || {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.complex.mCurrentResearch = 12;
+        world.units_mut().insert(u, true)
+    };
+    let (saved, saved_handle) = complex();
+    let (old, _) = complex();
+    let (new, new_handle) = complex();
+    world.units_mut().get_mut(head).unwrap().rts.mNext = Some(saved);
+    world.units_mut().get_mut(saved).unwrap().rts.mNext = Some(old);
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+    let player = world.register_unplaced_player(player);
+    let mut repair = begin_repair(player, (1, 2));
+    let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("first complex unit") };
+    assert_eq!(next.unit, saved_handle);
+    assert_eq!((next.version.major, next.version.minor), (1, 2));
+    assert!(matches!(next.phase, RepairPhase::Classless));
+    assert_eq!(world.units().get(saved).unwrap().complex.mCurrentResearch, TECH_NONE);
+
+    world.units_mut().get_mut(saved).unwrap().rts.mNext = Some(new);
+    let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("replacement unit") };
+    assert_eq!(next.unit, new_handle);
+    assert_eq!(world.units().get(old).unwrap().complex.mCurrentResearch, 12);
+}
+
+#[test]
+fn idle_repair_checks_class_again_before_restoring_saved_links() {
+    use crate::units::dop_records::RecordUpdate;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(crate::ids::ClassId::new(1));
+    unit.complex.mCurrentResearch = 12;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let repair = BeginRepair((0, 123)).apply(&mut world, handle).unwrap();
+    assert!(matches!(repair.phase, RepairPhase::StartIdle));
+    assert_eq!(world.units().get(id).unwrap().complex.mCurrentResearch, 12);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    assert!(matches!(RestoreLinks.apply(&mut world, handle), RepairPhase::Classless));
+    assert_eq!(world.units().get(id).unwrap().complex.mCurrentResearch, TECH_NONE);
+}

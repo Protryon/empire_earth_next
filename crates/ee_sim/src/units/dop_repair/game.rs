@@ -58,9 +58,6 @@ impl Repair<'_> {
     fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
         rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
     }
-    fn has_class(&self) -> bool {
-        self.read(|u| u.unit.mUnitClass.is_some())
-    }
     fn edit(&self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
     }
@@ -245,31 +242,25 @@ impl Repair<'_> {
     }
 }
 
-/// Repair may call back into the world through goals, media and reference
-/// changes. Only the saved IDs needed for the next step are fetched at a time.
-pub(crate) fn repair_pointers(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    major: u32,
-    minor: u32,
-) -> i64 {
-    let version = Version { major, minor };
-    let mut repair = Repair { owner, unit, version };
-    if repair.read(|u| u.complex.mCommand.is_none() && u.unit.mUnitClass.is_some()) {
-        cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+impl PendingRepair {
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let Self { unit, version, mut phase } = self;
+        let mut repair = Repair { owner, unit, version };
+        if matches!(phase, RepairPhase::StartIdle) {
+            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+            phase = RestoreLinks.commit_in(owner, unit);
+        }
+        if matches!(phase, RepairPhase::Classless) {
+            repair_goals(&mut repair, version, false);
+            return;
+        }
+        let (result, auto) = repair_goals(&mut repair, version, true);
+        repair.patrol(result);
+        let missing_transport = links::Parts.commit_in(owner, unit);
+        repair.research();
+        let missing_owner = repair.gathered_and_owner();
+        repair.model_and_wonder();
+        repair.restore_links_and_behavior(missing_transport || missing_owner);
+        repair.effects_and_goals(auto);
     }
-    if !repair.has_class() {
-        repair.edit(UnitEdit::ClearClassless);
-        return repair_goals(&mut repair, version, false).0.into();
-    }
-    links::CitizensAndCargo.commit_in(owner, unit);
-    let (result, auto) = repair_goals(&mut repair, version, true);
-    let result = repair.patrol(result);
-    let missing_transport = links::Parts.commit_in(owner, unit);
-    repair.research();
-    let missing_owner = repair.gathered_and_owner();
-    repair.model_and_wonder();
-    repair.restore_links_and_behavior(missing_transport || missing_owner);
-    repair.effects_and_goals(auto);
-    result.into()
 }

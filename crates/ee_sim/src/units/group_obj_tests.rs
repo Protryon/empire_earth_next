@@ -1271,9 +1271,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
     }
-    fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
-        self.log.push(format!("body rts_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
-    }
     fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
         self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
     }
@@ -1423,6 +1420,10 @@ impl World {
     }
 }
 impl crate::units::player_body::RepairRecords for World {
+    fn next_repair(&mut self, _: u64, _: u64, _: (u32, u32)) -> Option<crate::units::dop_repair::PendingRepair> {
+        None
+    }
+
     fn restore_placements(&mut self, player: u64) {
         for (source, destination) in
             [(PlayerList::SiteIds, PlayerList::Sites), (PlayerList::WonderIds, PlayerList::Wonders)]
@@ -1636,7 +1637,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
     set_saved_group_in(&w, active as u64, 2);
     assert_eq!(repair.repair_groups(&mut w, None), 7);
@@ -1664,7 +1665,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("civ_points", [1].into());
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), crate::units::player_body::RepairCallback::Blink));
     let b = bodies(&w.log);
     assert_eq!(b.last().unwrap(), &"body civ_points 0x0 0 0".to_owned());
@@ -1982,7 +1983,7 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
     }
     w.body_answers.insert("next_unit", [0x10, 0x20, 0x30, 0].into());
     w.body_answers.insert("civ_points", [1].into());
-    let mut repair = crate::units::player_body::begin_repair(&mut w, PLAYER, (0, 254));
+    let mut repair = crate::units::player_body::begin_repair(PLAYER, (0, 254));
     assert!(matches!(w.repair_links(&mut repair), crate::units::player_body::RepairCallback::Blink));
     let trace: Vec<_> = w
         .log

@@ -72,7 +72,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn clear_events(&mut self, player: u64, owned: bool);
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
-    fn rts_repair(&mut self, player: u64, version: (u32, u32));
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
@@ -631,6 +630,12 @@ impl Routes {
 /// All methods operate on an already borrowed roster. Only the actions
 /// returned by advance_links are allowed to call back into the simulation.
 pub(super) trait RepairRecords: GroupRecords {
+    fn next_repair(
+        &mut self,
+        player: u64,
+        previous: u64,
+        version: (u32, u32),
+    ) -> Option<super::dop_repair::PendingRepair>;
     fn restore_placements(&mut self, player: u64);
     fn patrols(&mut self, player: u64, routes: &mut Routes) -> Option<(u64, u64)>;
     fn repair_traffic(&mut self, player: u64) -> TrafficRepair;
@@ -643,6 +648,22 @@ pub(super) trait RepairRecords: GroupRecords {
 }
 
 impl RepairRecords for crate::World {
+    fn next_repair(
+        &mut self,
+        player: u64,
+        mut previous: u64,
+        version: (u32, u32),
+    ) -> Option<super::dop_repair::PendingRepair> {
+        use super::dop_records::RecordUpdate;
+        while let Some(unit) = super::player_units::next_unit_in(self, player, previous).filter(|&u| u != 0) {
+            if let Some(repair) = super::dop_repair::BeginRepair(version).apply(self, unit) {
+                return Some(repair);
+            }
+            previous = unit;
+        }
+        None
+    }
+
     fn restore_placements(&mut self, player: u64) {
         restore_placements(self, player);
     }
@@ -674,6 +695,7 @@ impl RepairRecords for crate::World {
 }
 
 enum LinkPhase {
+    Units(u64),
     Routes(Routes),
     Buildings(u64),
     Blink,
@@ -684,6 +706,7 @@ enum LinkPhase {
 }
 
 pub enum RepairCallback {
+    Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
     Relink { unit: u64, group: u64 },
@@ -705,9 +728,8 @@ pub struct PlayerRepair {
 }
 
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
-pub fn begin_repair<H: PlayerBodyHost>(h: &mut H, p: u64, version: (u32, u32)) -> PlayerRepair {
-    h.rts_repair(p, version);
-    PlayerRepair { player: p, version, air_traffic: OK, blink: false, phase: LinkPhase::Routes(Routes::default()) }
+pub fn begin_repair(player: u64, version: (u32, u32)) -> PlayerRepair {
+    PlayerRepair { player, version, air_traffic: OK, blink: false, phase: LinkPhase::Units(0) }
 }
 
 impl PlayerRepair {
@@ -723,6 +745,14 @@ impl PlayerRepair {
         let live = crate::save_versions::EESaveHasLiveState(major, minor);
         loop {
             match &mut self.phase {
+                LinkPhase::Units(previous) => {
+                    // A repair callback may replace the next link.
+                    if let Some(repair) = records.next_repair(p, *previous, self.version) {
+                        *previous = repair.unit;
+                        return RepairCallback::Unit(repair);
+                    }
+                    self.phase = LinkPhase::Routes(Routes::default());
+                }
                 LinkPhase::Routes(routes) => {
                     if let Some((unit, group)) = records.patrols(p, routes) {
                         return RepairCallback::Relink { unit, group };
@@ -1788,9 +1818,6 @@ pub mod game {
                 }
                 fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64) {
                     assets.object_media(self.world_owner(), media as usize, false);
-                }
-                fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
-                    player_units::repair_pointers(self.world_owner(),player, version);
                 }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
