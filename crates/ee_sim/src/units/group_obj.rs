@@ -474,7 +474,15 @@ pub trait GroupHost {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
     fn publish_finished(&mut self, group: G);
     /// the goal's `GetGoalLocation`
-    fn goal_location(&mut self, goal: u64) -> [f32; 3];
+    fn goal_location(&mut self, target: PathTarget) -> [f32; 3];
+    /// Detach only the next ready path and compute all its deliveries before
+    /// allowing the first unit to change group membership or path requests.
+    fn prepare_path(&self, g: G, work: PathWork) -> Option<PathDelivery> {
+        self.update_world(|world| {
+            let (key, request) = work.take(world, g)?;
+            Some(PathDelivery::plan(world, world, g, key, request))
+        })
+    }
     /// `delete goal`
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
@@ -596,7 +604,7 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
         for r in requests.into_values() {
             if r.path != 0 {
                 h.path_cancel(r.path);
-                release_request(h, r);
+                release_request(h, r.path);
             }
         }
         apply_group_mutation(h, RetireGroup::Release { group, formation });
@@ -635,9 +643,9 @@ impl PlayerMutation for RetireGroup {
 }
 
 /// No callback can run while relinquishing a path's arena reference.
-fn release_request<H: GroupHost>(h: &H, r: PathRequest) {
-    if r.path != 0 {
-        h.update_world(|w| request::release_in(w, r.path));
+fn release_request<H: GroupHost>(h: &H, path: u64) {
+    if path != 0 {
+        h.update_world(|world| request::release_in(world, path));
     }
 }
 
@@ -1022,7 +1030,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             }
             if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
                 h.path_cancel(path);
-                h.update_world(|w| request::release_in(w, path));
+                release_request(h, path);
             }
             h.dereference_unit(unit);
         }
@@ -1367,10 +1375,15 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
 /// formation slot at each step of the found path (the step's centre when the slot lies in another path area); an
 /// empty path when none was found. Path centres are local and never change a shared formation.
-fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
-    // Compute the routes against one generation of the membership, hulls
-    // and terrain. Delivering goals can reenter and must not hold that read.
-    let (units, paths) = h.inspect(|world, records| {
+pub struct PathDelivery {
+    key: i64,
+    path: u64,
+    units: Vec<u64>,
+    paths: Vec<Vec<[f32; 3]>>,
+}
+
+impl PathDelivery {
+    pub(super) fn plan(world: &World, records: &impl GroupRecords, g: G, key: i64, r: PathRequest) -> Self {
         let group = group_in(world, g);
         let units = r
             .unit_ids
@@ -1410,63 +1423,92 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
                 }
             }
         }
-        (units, paths)
-    });
-    for (unit, path) in units.into_iter().zip(paths).rev() {
-        h.set_group_path(unit, &path);
+        Self { key, path: r.path, units, paths }
+    }
+
+    fn deliver(self, h: &mut impl GroupHost) {
+        for (unit, path) in self.units.into_iter().zip(self.paths).rev() {
+            h.set_group_path(unit, &path);
+        }
     }
 }
 
 use crate::units::load::um_floor;
 
-/// `MoveAlongFoundPaths()`: the units of every request whose path is found follow it, and the request goes.
-pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
-    use std::ops::Bound::{Excluded, Unbounded};
-    let mut from = Unbounded;
-    // Skip pending entries and detach only the first ready request.
-    // Goal delivery can remove later entries or install more of them.
-    while let Some((key, request)) = h.update_world(|world| {
-        let key = group_in(world, g).requests.range((from, Unbounded)).find_map(|(&key, r)| {
-            (r.path != 0 && request::get_in(world, r.path).expect("live path request").r.done).then_some(key)
-        })?;
-        Some((key, TakeRequest(g, key).apply_in(world)?))
-    }) {
-        from = Excluded(key);
-        move_along(h, g, &request);
-        release_request(h, request);
+/// A path manager reply transfers its reference either to the group's
+/// waiting list or to the immediate delivery. Queued paths resume by key,
+/// since callbacks may remove entries or install later ones.
+pub enum PathWork {
+    Reply(PathRequest),
+    Poll { previous: Option<(i64, u64)> },
+}
+
+impl PathWork {
+    pub(super) fn take(self, world: &mut World, g: G) -> Option<(i64, PathRequest)> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        match self {
+            Self::Reply(request) => {
+                let record = request::get_in(world, request.path).expect("live path request");
+                let key = i64::from(record.r.id);
+                if record.r.done {
+                    return Some((key, request));
+                }
+                InstallRequest { group: g, key, request, restoring: false }.apply_in(world);
+                None
+            }
+            Self::Poll { previous } => {
+                let from = if let Some((key, path)) = previous {
+                    request::release_in(world, path);
+                    Excluded(key)
+                } else {
+                    Unbounded
+                };
+                let key = group_in(world, g).requests.range((from, Unbounded)).find_map(|(&key, r)| {
+                    (r.path != 0 && request::get_in(world, r.path).expect("live path request").r.done).then_some(key)
+                })?;
+                Some((key, TakeRequest(g, key).apply_in(world)?))
+            }
+        }
     }
 }
 
-/// `RequestPath(from, to, cluster)`: one path for the cluster's units; followed at once when already found, else
-/// kept by its id.
-fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster) {
-    let Some((&first, tail)) = cluster.units.split_first() else {
-        return;
-    };
-    let (from, ids, player_id) = h.inspect(|world, records| {
+/// `MoveAlongFoundPaths()`: release the delivered reference before
+/// examining the next request in the live map.
+pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
+    let mut previous = None;
+    while let Some(delivery) = h.prepare_path(g, PathWork::Poll { previous }) {
+        previous = Some((delivery.key, delivery.path));
+        delivery.deliver(h);
+    }
+}
+
+/// Re-read the cluster's first unit and player after any preceding path
+/// callbacks. The cluster IDs are submitted in reverse member order.
+struct ClusterRequest {
+    player: u32,
+    from: (i64, i64),
+    ids: Vec<i32>,
+    flags: [u8; 17],
+}
+
+impl ClusterRequest {
+    fn prepare(world: &World, records: &impl GroupRecords, g: G, cluster: &Cluster) -> Self {
+        let (&first, tail) = cluster.units.split_first().expect("non-empty path cluster");
         let start = records.snapshot(first);
         let mut ids = Vec::with_capacity(cluster.units.len());
         ids.extend(tail.iter().rev().map(|&u| records.snapshot(u).id as i32));
         ids.push(start.id as i32);
-        let player = world.groups().get_raw(raw_of(g)).expect("live group handle").player;
-        ((start.tile_x, start.tile_y), ids, records.player_id(player))
-    });
-    let path = h.path_request(player_id, from, to, &cluster.flags);
-    // The caller's reference transfers directly to the group. A completed
-    // request stays local until its goals have been delivered.
-    let ready = h.update_world(|world| {
-        let path_record = request::get_in(world, path).expect("live path request");
-        let request = PathRequest { path, unit_ids: ids, ..Default::default() };
-        if path_record.r.done {
-            return Some(request);
+        let player = records.player_id(group_in(world, g).player);
+        Self { player, from: (start.tile_x, start.tile_y), ids, flags: cluster.flags }
+    }
+
+    fn submit(self, h: &mut impl GroupHost, g: G, to: (i64, i64)) {
+        let path = h.path_request(self.player, self.from, to, &self.flags);
+        let request = PathRequest { path, unit_ids: self.ids, ..Default::default() };
+        if let Some(delivery) = h.prepare_path(g, PathWork::Reply(request)) {
+            delivery.deliver(h);
+            release_request(h, path);
         }
-        let key = i64::from(path_record.r.id);
-        InstallRequest { group: g, key, request, restoring: false }.apply_in(world);
-        None
-    });
-    if let Some(r) = ready {
-        move_along(h, g, &r);
-        release_request(h, r);
     }
 }
 
@@ -1474,11 +1516,7 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster
 /// (kind 3), flyers by continent (kind 2), the others into the latest cluster with the same terrain flags whose
 /// bounds contain the tile or lie within the distance of it (kind 1, a new one else). The continents' and the
 /// flyers' clusters follow, in continent order.
-pub fn make_clusters<H: GroupHost>(h: &mut H, units: &[u64], distance: i64, square: bool) -> Vec<Cluster> {
-    h.inspect(|_, records| clusters_in(records, units, distance, square))
-}
-
-fn clusters_in(records: &impl GroupRecords, units: &[u64], distance: i64, square: bool) -> Vec<Cluster> {
+pub(super) fn clusters_in(records: &impl GroupRecords, units: &[u64], distance: i64, square: bool) -> Vec<Cluster> {
     let distance = if square { distance.wrapping_mul(distance) } else { distance };
     let mut continents: BTreeMap<u16, Vec<u64>> = BTreeMap::new();
     let mut flyers: BTreeMap<u16, Vec<u64>> = BTreeMap::new();
@@ -2298,26 +2336,48 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     });
 }
 
-/// `RequestPaths(units)`: a path to the goal's tile for each cluster of the units (from its first unit's tile, the
-/// last cluster first); whether there was a cluster.
-pub fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
-    let goal = h.inspect(|world, _| group_in(world, g).goal);
-    let location = h.goal_location(goal);
+/// Prepare the goal and, for RequestAllPaths, the original group order
+/// before invoking GetGoalLocation. The call may mutate the group.
+pub struct PathTarget(pub(super) super::goal_obj::GoalCall);
+
+fn start_paths(h: &mut impl GroupHost, g: G, subset: Option<&[u64]>) -> bool {
+    let (target, all) = h.inspect(|world, _| {
+        let group = group_in(world, g);
+        let goal = group.goal;
+        let (_, _, call) =
+            super::goal_obj::GoalRecord::in_world(world, goal).prepare(goal, super::rust_goal::GoalAction::Location);
+        (PathTarget(call), subset.is_none().then(|| group.units.clone()))
+    });
+    let location = h.goal_location(target);
     let to = (um_floor(location[0]) as i64, um_floor(location[1]) as i64);
-    if units.is_empty() {
+    let members = subset.or(all.as_deref()).expect("path request members");
+    if members.is_empty() {
         return false;
     }
-    let clusters = make_clusters(h, units, 10, true);
-    for c in clusters.iter().rev() {
-        request_path(h, g, to, c);
+    let (remaining, first) = h.inspect(|world, records| {
+        let mut clusters = clusters_in(records, members, 10, true);
+        let first = clusters.pop().map(|c| ClusterRequest::prepare(world, records, g, &c));
+        (clusters, first)
+    });
+    let Some(first) = first else {
+        return false;
+    };
+    first.submit(h, g, to);
+    for c in remaining.iter().rev() {
+        let next = h.inspect(|world, records| ClusterRequest::prepare(world, records, g, c));
+        next.submit(h, g, to);
     }
-    !clusters.is_empty()
+    true
+}
+
+/// `RequestPaths(units)`: request paths in reverse cluster order.
+pub fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
+    start_paths(h, g, Some(units))
 }
 
 /// `RequestAllPaths()`.
 pub fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
-    let units = h.inspect(|world, _| units(world, g));
-    request_paths(h, g, &units);
+    start_paths(h, g, None);
 }
 
 /// `KeepNonCitizens()` (0), `KeepGroundAttackers()` (1), `KeepCitizens()` (2): the units failing the store's test
