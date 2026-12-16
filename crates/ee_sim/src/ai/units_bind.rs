@@ -2276,7 +2276,10 @@ fn lua_research(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::Any, "stance");
-    if !is_int(l, 2) || l.to_integer(2) < 0 || !host_ops::behavior_valid(l.to_integer(2) as u32 as usize) {
+    if !is_int(l, 2)
+        || l.to_integer(2) < 0
+        || !host_ops::behavior_valid(g.world_owner(), l.to_integer(2) as u32 as usize)
+    {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let n = int_at(l, 2);

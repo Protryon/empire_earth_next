@@ -868,7 +868,7 @@ impl Change {
                 };
                 let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).and_then(|cls| cls.links.mBehavior);
                 let available = |id: &crate::ids::BehaviorId| {
-                    crate::world::unit_fields::behavior_id_from_index(id.index()).is_some()
+                    crate::world::unit_fields::behavior_id_from_index(world, id.index()).is_some()
                 };
                 let behavior = if let Self::ResetLinks { has_class } = self {
                     crate::units::cu_life::reset_behavior(has_class, class, available)

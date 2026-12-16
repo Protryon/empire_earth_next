@@ -225,8 +225,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         ucn_noted::ee_units_ucn_approach_runway(self.records.owner, class, unit, dir.0, dir.1);
     }
     fn targets_enemies(&mut self, unit: u64) -> bool {
-        let behavior = rec::with_unit_in(self.records.owner, unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_fields(behavior).is_some_and(|b| b.mCanTargetEnemies)
+        rec::with_world_unit_in(self.records.owner, unit, |w, _, u| {
+            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
+        })
+        .flatten()
+        .is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(

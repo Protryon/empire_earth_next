@@ -306,7 +306,7 @@ fn a_load_reads_back_what_the_save_wrote() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None), 0);
     assert_eq!(r2, EeUnitsRtsUnitFields { mIsEditorSelected: false, ..rts });
     assert_eq!((u2.mResourceType, u2.mResourceAmount), (2, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
@@ -342,7 +342,7 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut u2 = EeUnitsUnitFields::default();
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
-    complex_load_rest(&mut f, &mut c2, &NOW, base);
+    complex_load_rest(&mut f, &mut c2, &NOW, base, None);
     // On height failure, the flags tail starts with conversion time.
     assert_eq!(f.log[height_at], "u32");
     assert_eq!(c2.mVelocity, 0.0);
@@ -350,7 +350,7 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut f = File::default();
     let mut c3 = EeUnitsComplexUnitFields { mIsSpecialAttack: true, mSight: 2.0, ..Default::default() };
     let old = EeUnitsUnitSaveIn { major: 0, minor: 0xe0, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7), 7);
+    assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7, None), 7);
     assert!(f.log.is_empty());
     assert!(!c3.mIsSpecialAttack && c3.mSight == 0.0 && c3.mPlanetID == 0);
 }
@@ -364,7 +364,7 @@ fn old_saves_take_their_eras_reads() {
         f.data.push_back((1, 0, 1));
     }
     let mut c = EeUnitsComplexUnitFields { mOpacity: 0.5, mFormationRank: 9, ..Default::default() };
-    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0), 0);
+    assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0, None), 0);
     assert_eq!(c.mOpacity, 0.5);
     assert_eq!(c.mFormationRank, 9);
     assert!(!c.mIsCloaked && !c.mIsFoundation);
@@ -457,7 +457,7 @@ pub(crate) fn loaded_built_flag(true_byte: u8) -> bool {
     let mut complex = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut file, &mut rts, &mut unit);
     assert_eq!(base, 0);
-    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base), 0);
+    assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base, None), 0);
     complex.mIsBuilt
 }
 

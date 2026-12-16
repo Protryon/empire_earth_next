@@ -302,46 +302,27 @@ pub struct EeUnitsWheel {
     pub angle: f32,
 }
 
-/// Resolves an `Option<BehaviorId>` to its `EeDataUnitBehaviorFields` pointer (null if `None` or out of range).
-pub fn behavior_ptr(id: Option<BehaviorId>) -> *const ee_data::tables::EeDataUnitBehaviorFields {
-    match id {
-        Some(b) => ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b.index()).cast(),
-        None => std::ptr::null(),
-    }
+/// Resolve the behavior against the data installed in the unit's world.
+pub fn behavior_fields(
+    world: &crate::World,
+    id: Option<BehaviorId>,
+) -> Option<ee_data::tables::EeDataUnitBehaviorFields> {
+    world.data.behavior(id?.index())
 }
 
-/// Resolves an `Option<BehaviorId>` to its [`EeDataUnitBehaviorFields`] entry.
-pub fn behavior_fields(id: Option<BehaviorId>) -> Option<ee_data::tables::EeDataUnitBehaviorFields> {
-    ee_data::tables::unit_behavior(id?.index())
+/// The source table's identity for capture and legacy handle comparisons.
+pub fn behavior_handle(world: &crate::World, id: Option<BehaviorId>) -> u64 {
+    id.map_or(0, |id| world.data.behavior_handle(id.index()) as u64)
 }
 
-/// Resolves an `Option<BehaviorId>` to its legacy `u64` pointer handle (0 if `None` or out of range).
-pub fn behavior_handle(id: Option<BehaviorId>) -> u64 {
-    behavior_ptr(id) as usize as u64
+/// Match by source identity, including two missing rows comparing equal.
+pub fn behavior_matches(world: &crate::World, id: Option<BehaviorId>, index: usize) -> bool {
+    behavior_handle(world, id) == world.data.behavior_handle(index) as u64
 }
 
-/// Resolves a table index into `Option<BehaviorId>`, returning `None` if `UnitBehaviors` has no entry at `index`.
-pub fn behavior_id_from_index(index: usize) -> Option<BehaviorId> {
-    if !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index).is_null() {
-        BehaviorId::from_index(index)
-    } else {
-        None
-    }
-}
-
-/// Resolves a legacy `EEUnitBehavior*` pointer handle back to `Option<BehaviorId>`.
-pub fn behavior_id_from_handle(handle: u64) -> Option<BehaviorId> {
-    if handle == 0 {
-        return None;
-    }
-    let target = handle as usize;
-    let count = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors);
-    for i in 0..count {
-        if ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i) as usize == target {
-            return BehaviorId::from_index(i);
-        }
-    }
-    None
+/// Only a populated slot representable in the saved unit record has an id.
+pub fn behavior_id_from_index(world: &crate::World, index: usize) -> Option<BehaviorId> {
+    BehaviorId::from_index(index).filter(|_| world.data.behavior_handle(index) != 0)
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).

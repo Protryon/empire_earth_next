@@ -1501,9 +1501,11 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
 }
 
 pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
-    let cx = r::complex_of(unit);
-    let cur = ee_sim::world::unit_fields::behavior_ptr(r::cx(cx).mBehavior).cast::<c_void>();
-    cur == ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, behavior as usize).cast_const()
+    r::read_unit_in(r::user_interface().owner, r::UnitKey::Handle(unit), |world, unit| {
+        let cx = world.units().get(unit.unit.mComplexUnit?)?;
+        Some(ee_sim::world::unit_fields::behavior_matches(world, cx.complex.mBehavior, behavior as usize))
+    })
+    .unwrap_or(false)
 }
 
 pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText) {

@@ -412,6 +412,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     mut cx: C,
     inp: &EeUnitsUnitSaveIn,
     base: i32,
+    initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
     let mut rd =
         R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor, running: inp.running_state != 0 };
@@ -419,7 +420,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     let mut r = base;
     if r == 0 {
         // (a failed read goes on at LoadFlags, whose first read starts a new result)
-        load_to_flags(&mut rd, &mut cx);
+        load_to_flags(&mut rd, &mut cx, initial_behavior);
         // LoadFlags:
         r = chain!(
             rd_ulong!(rd, cx, mConversionStartTime),
@@ -574,9 +575,13 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
 
 /// From the build queue to the times updated: the part a failed read leaves for `LoadFlags` (whose first read
 /// starts a new result).
-fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
+fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
+    rd: &mut R<'_, H>,
+    cx: &mut C,
+    initial_behavior: Option<crate::ids::BehaviorId>,
+) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
-    rd.host.edit(UnitEdit::Behavior(crate::world::unit_fields::behavior_id_from_index(5)));
+    rd.host.edit(UnitEdit::Behavior(initial_behavior));
     // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     use crate::units::dop_load as dl;
@@ -771,7 +776,8 @@ pub(super) fn load_with<H: Loader>(
     if depth < 2 {
         return r;
     }
-    complex_load_rest(host, unit, inp, r)
+    let behavior = unit.records.records(|world| crate::world::unit_fields::behavior_id_from_index(world, 5));
+    complex_load_rest(host, unit, inp, r, behavior)
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and

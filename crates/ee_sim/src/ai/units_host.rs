@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::units::rust_goal::GoalAction;
-use std::ffi::c_void;
 
 use super::more::{EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
 use super::*;
@@ -44,16 +43,8 @@ pub(super) fn can_place(
     crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true)
 }
 
-fn behaviors() -> usize {
-    ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors)
-}
-
-fn behavior_at(index: usize) -> *mut c_void {
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index)
-}
-
-pub(super) fn behavior_valid(index: usize) -> bool {
-    index < behaviors() && !behavior_at(index).is_null()
+pub(super) fn behavior_valid(owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> bool {
+    owner.inspect(|w| index < w.data.behavior_count() && w.data.behavior_handle(index) != 0)
 }
 
 fn table(r: &EeAStarCmRecord, t: EeAStarCmTable) -> &[u64] {
@@ -194,13 +185,12 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
         f.crosses_cliff = crosses[k::TILE_CLIFF];
     }
     f.garrisoned = u.complex_fields().mGarrisonCount as i32;
-    let behavior = u.behavior_handle();
-    let n = behaviors();
-    for k in 0..n {
-        if behavior_at(k) as u64 == behavior {
-            f.stance = k as i32;
+    state.owner.inspect(|w| {
+        let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
+        if let Some(index) = w.data.behavior_index(behavior as usize) {
+            f.stance = index as i32;
         }
-    }
+    });
 }
 
 /// ai.tuning's values beyond the computer player's record.
