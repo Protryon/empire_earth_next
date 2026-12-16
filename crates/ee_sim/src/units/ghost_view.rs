@@ -194,7 +194,7 @@ mod live {
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
             (if airport {
-                ucn_noted::facing_quarter(Some(self.owner), x, y)
+                ucn_noted::facing_quarter(self.owner, x, y)
             } else {
                 ucn_noted::dock_facing(self.owner, x, y)
             }) as usize

@@ -537,7 +537,7 @@ mod live {
                 player: u64,
                 cursor: &mut crate::units::selection::UpgradeCursor,
             ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-                crate::units::uc_rest::refresh_upgrade(&mut crate::units::uc_body::game::Game::default(), player, cursor)
+                crate::units::uc_rest::refresh_upgrade(&mut crate::units::uc_body::game::Game::for_owner(self.world_owner()), player, cursor)
             }
             fn set_hit_points(&mut self, unit: u64, value: i32) {
                 crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));

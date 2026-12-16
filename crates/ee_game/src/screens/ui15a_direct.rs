@@ -1026,7 +1026,7 @@ pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
     let target_cx = r::complex_ptr(ctx.target as usize);
     let u = crate::gamecpp::message::group_unit(grp, index as i32) as *mut c_void;
     let mut shielded = super::obj_direct::cur_shielded();
-    let result = sys::ee_units_ucp_can_convert(Some(crate::sim_world::cell()), u, target_cx, &mut shielded);
+    let result = sys::ee_units_ucp_can_convert(crate::sim_world::cell(), u, target_cx, &mut shielded);
     super::obj_direct::cur_set_shielded(shielded);
     result
 }
@@ -1340,7 +1340,7 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
     let u = crate::gamecpp::message::group_unit(grp, unit as u32 as i32) as *mut c_void;
     let picked_cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked));
     let mut in_range = super::obj_direct::md_in_range();
-    let result = sys::ee_units_ucp_can_convert(Some(crate::sim_world::cell()), u, picked_cx, &mut in_range);
+    let result = sys::ee_units_ucp_can_convert(crate::sim_world::cell(), u, picked_cx, &mut in_range);
     super::obj_direct::md_in_range_set(in_range);
     result
 }

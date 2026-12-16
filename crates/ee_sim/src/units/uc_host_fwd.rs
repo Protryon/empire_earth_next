@@ -84,14 +84,12 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(super) fn conversion_cost_and_trace(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
 ) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
     let (power, trace) = (crate::units::unit_queries::UnitQueries { unit, class: 0 })
-        .inspect_target_for_owner(owner, |t| {
-            (t.stats().map_or(0, |s| s.mPower), FormulaTrace::for_session(&t.world.shared))
-        });
+        .inspect_target_for(owner, |t| (t.stats().map_or(0, |s| s.mPower), FormulaTrace::for_session(&t.world.shared)));
     let input = crate::combat::EeCombatConversionCostIn {
         cost: crate::units::host_fwd::world_long(W::kWorldConversionFaithCost as u32) as i32,
         power: power as i32,
@@ -107,7 +105,7 @@ pub(super) fn air_sound(
     outs: &mut crate::units::uc_rest::SoundOuts<'_>,
 ) {
     base_sound(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, sound, outs);
-    crate::units::uu_ffi::doppler_pitch(unit, *outs.volume, outs.pitch, false);
+    crate::units::uu_ffi::doppler_pitch_in(owner, unit, *outs.volume, outs.pitch, false);
 }
 
 pub(super) fn ballistic(

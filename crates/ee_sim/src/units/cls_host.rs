@@ -184,7 +184,8 @@ impl TrHost for ClsGame<'_> {
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::tiles_in_radius(None, at[0], at[1], 2, true, &mut tiles);
+        let recording = self.owner.inspect(|world| world.shared.recording.clone());
+        crate::units::uu_ffi::tiles_in_radius(&recording, at[0], at[1], 2, true, &mut tiles);
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
@@ -644,8 +645,8 @@ pub fn ee_units_cls_take_off_from_runway(
 }
 
 /// `EEGetFacingQuarter`.
-pub fn ee_units_cls_facing_quarter(owner: Option<&dyn crate::world::game_hooks::GameWorld>, x: i32, y: i32) -> i32 {
-    bld::facing_quarter(&mut ClsGame::new(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)), x, y)
+pub fn ee_units_cls_facing_quarter(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+    bld::facing_quarter(&mut ClsGame::new(owner), x, y)
 }
 
 /// A navy yard's facing at a tile (`GetNavyYardFacing`).
@@ -751,7 +752,7 @@ impl CondHost for ClsGame<'_> {
         crate::combat::cg_context::moves_freely_for(self.owner, unit).unwrap_or(false)
     }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
-        crate::units::uc_host_fwd::conversion_cost_and_trace(Some(self.owner), unit).0
+        crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit).0
     }
     fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
         UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |target| {
@@ -767,7 +768,7 @@ impl CondHost for ClsGame<'_> {
         crate::combat::cg_query::enemy_within_range_for(self.owner, unit)
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0
+        crate::units::ucp_people::game::conversion(self.owner, unit, target).0
     }
     fn frame_count(&mut self, unit: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(self.owner, unit);

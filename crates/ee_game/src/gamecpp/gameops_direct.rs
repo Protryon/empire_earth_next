@@ -472,7 +472,7 @@ mod imp {
     use ee_sim::units::group_host::ee_units_group_tell;
 
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
-    use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
+    use ee_sim::units::uu_ffi::compute_sound_in;
     use ee_sim::units::waypoints::advance_waypoint;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
 
@@ -1587,7 +1587,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn so_calamity_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let out = ee_units_uu_compute_sound(f[0], *at::<[f32; 3]>(a[0]));
+        let out = compute_sound_in(crate::sim_world::cell(), f[0], *at::<[f32; 3]>(a[0]));
         *at::<f32>(a[1]) = out[0];
         *at::<f32>(a[2]) = out[1];
         *at::<f32>(a[3]) = out[2];

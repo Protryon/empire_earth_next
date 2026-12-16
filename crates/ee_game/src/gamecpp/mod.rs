@@ -823,7 +823,7 @@ pub(crate) fn gfx_delete() {
 
 /// Computes sound attenuation/pan/pitch at `at` for `volume`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    ee_sim::units::uu_ffi::ee_units_uu_compute_sound(volume, at)
+    ee_sim::units::uu_ffi::compute_sound_in(crate::sim_world::cell(), volume, at)
 }
 
 /// Sets `gViewport`'s view rectangle.

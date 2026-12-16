@@ -1036,24 +1036,13 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
 }
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
-pub(crate) fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f32; 3] {
+pub fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f32; 3] {
     let (camera, assets) = super::uu_cases::read_records_in(owner, |view| {
         (super::uu_host::sound_camera(view.0, Some(at)), view.0.shared.clone())
     });
     let view = uu_world::sound_view(camera, || uu_world::project_sound(&assets.camera, at));
     let _n = Note::for_session(82, Some(Session::borrowed(&assets.recording)));
     uu_world::sound_parameters(&view, volume, at)
-}
-
-/// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
-pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    compute_sound_in(&crate::astar::world_view::RegisteredWorld, volume, at)
-}
-
-/// `EEComputeSoundParameters` whole: the camera's view of `location` (the reads, before the note), then the
-/// note (82) and the arithmetic; returns `[volume, pan, pitch]`.
-pub fn ee_units_uu_compute_sound(volume: f32, location: [f32; 3]) -> [f32; 3] {
-    compute_sound(volume, location)
 }
 
 /// A Doppler sample is captured from one arena, including the identity sent
@@ -1082,10 +1071,6 @@ pub(super) fn doppler_pitch_in(owner: &dyn GameWorld, unit: u64, volume: f32, pi
         *pitch = p;
     }
     n.f(*pitch);
-}
-
-pub(super) fn doppler_pitch(unit: u64, volume: f32, pitch: &mut f32, noted: bool) {
-    doppler_pitch_in(&crate::astar::world_view::RegisteredWorld, unit, volume, pitch, noted);
 }
 
 /// `EEEditorCanPlace` (72).
@@ -1223,11 +1208,6 @@ pub fn units_near_in(owner: &dyn GameWorld, center: [f32; 3], radius: f32) -> Ve
     let mut out = Vec::new();
     collect_matching_in(owner, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
     out
-}
-
-/// `EEGetUnitsNear` (the units within `radius` of `center`).
-pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
-    units_near_in(&crate::astar::world_view::RegisteredWorld, center, radius)
 }
 
 /// `EEGetUnitsInRadius`: the units around (x, y).
