@@ -167,7 +167,7 @@ pub fn ee_units_ucn_unload_tiles(
 }
 
 /// `GetHeightAt` (note 11).
-pub(crate) fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+pub fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
     let mut n = note(world, CaptureTag::GetHeightAt);
     if n.is_on() {
         n.c(world, class).u(world, unit).p(point);
