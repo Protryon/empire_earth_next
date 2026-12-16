@@ -14,8 +14,8 @@ use crate::combat::flight::EeCombatFlightIn;
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
-    CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit,
-    MotionGoal, PmHost, StepTile,
+    AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile,
+    EeUnitsPmUnit, MotionGoal, PmHost, StepTile, SurfaceHit,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec;
@@ -518,12 +518,6 @@ impl PmHost for Game<'_> {
             .read(self.owner, |_, map| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle))
             .unwrap_or_default()
     }
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        rec::TileSource::Handle(tile)
-            .sample(self.owner)
-            .map(|v| EeUnitsPmTile { terrain_type: v.terrain, height: v.height })
-            .unwrap_or_default()
-    }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)
             .read(self.owner, |_, map| {
@@ -573,20 +567,41 @@ impl PmHost for Game<'_> {
         let p = [io.x, io.y, io.z];
         io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
     }
-    fn splash(&mut self, obj: u64, p: Ge3DPoint) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
-            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
-        });
-    }
-    fn death_effect(&mut self, obj: u64) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
-            step.world.emit_effect(super::host_fwd::unit_request(obj, graphic_effect, false));
-        });
-    }
-    fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
-        impact_decal(self.owner, obj, p)
+    fn aircraft_contact(&mut self, obj: u64, mut contact: AircraftContact) {
+        // Each effect can reenter and change the tile or the unit class.
+        // Resume from a fresh step after splash, and resolve any decal last.
+        loop {
+            let hit = super::step::UnitStep::for_owner(self.owner, obj, |step| {
+                let tile = rec::TileSource::Handle(contact.tile)
+                    .in_world(step.world)
+                    .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
+                    .unwrap_or_default();
+                let hit = contact.resolve(tile);
+                match hit {
+                    SurfaceHit::Clear => {}
+                    SurfaceHit::Splash => {
+                        let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
+                        let at = Ge3DPoint { z: 0., ..contact.at };
+                        step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+                    }
+                    SurfaceHit::Stop { death, .. } => {
+                        if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                            super::pm::apply_velocity(&mut unit.complex, 0.);
+                        }
+                        if death {
+                            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
+                            step.world.emit_effect(super::host_fwd::unit_request(obj, graphic_effect, false));
+                        }
+                    }
+                }
+                hit
+            });
+            match hit {
+                SurfaceHit::Splash => contact.splash = false,
+                SurfaceHit::Stop { decal: true, .. } => return impact_decal(self.owner, obj, contact.at),
+                _ => return,
+            }
+        }
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         super::step::UnitStep::for_owner(self.owner, obj, |step| {

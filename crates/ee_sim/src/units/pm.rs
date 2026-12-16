@@ -186,6 +186,37 @@ pub struct EeUnitsPmTile {
     pub height: f32,
 }
 
+/// The landing model decides when the aircraft crosses sea level. The
+/// surface and velocity must then be resolved together on the live map.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AircraftContact {
+    pub tile: u64,
+    pub at: Ge3DPoint,
+    pub plane: bool,
+    pub splash: bool,
+    pub death: bool,
+    pub decal: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SurfaceHit {
+    Clear,
+    Splash,
+    Stop { death: bool, decal: bool },
+}
+
+impl AircraftContact {
+    pub(super) fn resolve(self, tile: EeUnitsPmTile) -> SurfaceHit {
+        if self.splash && tile.height < 0. {
+            return SurfaceHit::Splash;
+        }
+        if self.at.z < tile.height && (!self.plane || tile.terrain_type != TERRAIN_SPACE) {
+            return SurfaceHit::Stop { death: tile.height >= 0. && self.death, decal: tile.height >= 0. && self.decal };
+        }
+        SurfaceHit::Clear
+    }
+}
+
 /// A clipping attempt reads the position, terrain permissions and map
 /// edge together. Each retry uses the updated coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -648,7 +679,6 @@ pub trait PmHost {
     fn contact_gate(&mut self, obj: u64) -> i32;
     /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
     fn tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -663,10 +693,8 @@ pub trait PmHost {
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
-    /// the class's splash effect placed at p, its death effect on the unit, `EEPlaceImpactDecal`, land effects
-    fn splash(&mut self, obj: u64, p: Ge3DPoint);
-    fn death_effect(&mut self, obj: u64);
-    fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
+    /// Apply terrain contact and emit splash, death and decal effects in that order.
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
     fn air_route(&mut self, obj: u64) -> AirRoute;
@@ -762,11 +790,13 @@ fn nudge_stationary(c: &mut Ctx, u: EeUnitsPmUnit) {
 
 /// `SetVelocity` (written only when it differs: the same value either way)
 pub(crate) fn set_velocity(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) {
-    write_cx(c, u, |cx| {
-        if v != cx.mVelocity {
-            cx.mVelocity = v;
-        }
-    });
+    write_cx(c, u, |cx| apply_velocity(cx, v));
+}
+
+pub(super) fn apply_velocity(cx: &mut EeUnitsComplexUnitFields, v: f32) {
+    if v != cx.mVelocity {
+        cx.mVelocity = v;
+    }
 }
 
 // ---- the constants, as the C++ spells them

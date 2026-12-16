@@ -110,6 +110,10 @@ impl World {
         self.units.len() as u64
     }
 
+    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
+        let (x, y) = key_tile(tile);
+        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
+    }
     fn u(&mut self, obj: u64) -> &mut MockUnit {
         &mut self.units[obj as usize - 1]
     }
@@ -378,10 +382,6 @@ impl PmHost for World {
             0
         }
     }
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        let (x, y) = key_tile(tile);
-        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
-    }
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -416,9 +416,11 @@ impl PmHost for World {
         0.0
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
-    fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn death_effect(&mut self, _obj: u64) {}
-    fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
+        if let SurfaceHit::Stop { .. } = contact.resolve(self.tile_info(contact.tile)) {
+            apply_velocity(&mut self.u(obj).cx, 0.);
+        }
+    }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         let arrived = distance < self.u(obj).arrived_within;
         self.u(obj).cx.mHasArrived = arrived;
@@ -1209,4 +1211,28 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
+}
+
+#[test]
+fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
+    let mut contact = AircraftContact {
+        at: Ge3DPoint::new(1., 2., -3.),
+        plane: true,
+        splash: true,
+        death: true,
+        decal: true,
+        tile: 7,
+    };
+    let water = EeUnitsPmTile { height: -2., terrain_type: 0 };
+    assert_eq!(contact.resolve(water), SurfaceHit::Splash);
+    contact.splash = false;
+    assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
+    assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
+    let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
+    assert_eq!(contact.resolve(space), SurfaceHit::Clear);
+    contact.plane = false;
+    contact.decal = false;
+    assert_eq!(contact.resolve(space), SurfaceHit::Stop { death: true, decal: false });
+    contact.at.z = 0.;
+    assert_eq!(contact.resolve(space), SurfaceHit::Clear);
 }
