@@ -120,7 +120,7 @@ impl Default for EeGfxEffectArgs {
 /// The manager: its containers (the effects by handle, the list, the destruction queue, the last handle) and the
 /// current player's goal markers.
 pub struct EeGfxEffectManager {
-    units: &'static dyn obj::EffectUnits,
+    units: &'static obj::EffectOwner,
     session: Arc<SharedWorld>,
     store: EffectStore,
     goals: *mut EeGfxGoalMarkers,
@@ -236,7 +236,7 @@ impl ManagerHost for Objects<'_> {
 }
 
 /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; null for a kind without one).
-pub fn ee_gfx_effect_new_loaded(units: &'static dyn obj::EffectUnits, kind: u32) -> EffectPtr {
+pub fn ee_gfx_effect_new_loaded(units: &'static obj::EffectOwner, kind: u32) -> EffectPtr {
     if !crate::gfx::effect_kinds::loadable(kind as i32) {
         return std::ptr::null_mut();
     }
@@ -352,7 +352,7 @@ pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
 // ---- the C interface
 
 /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-pub fn ee_gfx_manager_new(units: &'static dyn obj::EffectUnits, session: Arc<SharedWorld>) -> *mut EeGfxEffectManager {
+pub fn ee_gfx_manager_new(units: &'static obj::EffectOwner, session: Arc<SharedWorld>) -> *mut EeGfxEffectManager {
     Box::into_raw(Box::new(EeGfxEffectManager {
         units,
         session,
@@ -458,7 +458,7 @@ fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EeGfxEffectManager) 
     f(m)
 }
 
-pub(super) fn manager_units(m: *const EeGfxEffectManager) -> &'static dyn obj::EffectUnits {
+pub(super) fn manager_units(m: *const EeGfxEffectManager) -> &'static obj::EffectOwner {
     inspect(m, |m| m.units)
 }
 

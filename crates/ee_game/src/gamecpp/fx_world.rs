@@ -51,18 +51,6 @@ use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
 
-impl ee_render::gfx::effect_obj::EffectUnits for crate::sim_world::WorldCell {
-    fn retain(&self, unit: u64) -> Option<ee_sim::ids::UnitId> {
-        ee_sim::units::cu_fwd_view::unit_reference_in(self, unit)
-    }
-    fn release(&self, unit: u64) {
-        ee_sim::units::cu_fwd_view::release_unit_ref_in(self, unit);
-    }
-    fn by_id(&self, id: u32) -> u64 {
-        self.inspect(std::panic::Location::caller(), |world| ee_sim::units::uu_cases::world_unit_in(world, id))
-    }
-}
-
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),

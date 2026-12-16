@@ -36,6 +36,24 @@ pub fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit
     let _ = release_and_read_in(owner, unit, |_, _| ());
 }
 
+impl dyn crate::world::game_hooks::GameWorld + '_ {
+    /// A retained effect must release the same generation even if the arena
+    /// recycled its backing allocation during a map change.
+    pub fn retain_effect_unit(&self, unit: u64) -> Option<crate::ids::UnitId> {
+        unit_reference_in(self, unit)
+    }
+
+    pub fn release_effect_unit(&self, unit: u64, generation: Option<crate::ids::UnitId>) {
+        if generation.is_some() {
+            release_checked(self, unit, generation, |_, _| ());
+        }
+    }
+
+    pub fn effect_unit_by_id(&self, id: u32) -> u64 {
+        self.inspect(|world| crate::units::uu_cases::world_unit_in(world, id))
+    }
+}
+
 /// Copy fields from a surviving unit while releasing the creator's holder.
 /// The projection only reads the supplied records. A last dereference can
 /// reenter unit teardown, so dispatch that after releasing the world.
@@ -44,8 +62,22 @@ pub(crate) fn release_and_read_in<R>(
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
+    release_checked(owner, unit, None, inspect)
+}
+
+fn release_checked<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    generation: Option<crate::ids::UnitId>,
+    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+) -> Option<R> {
     use super::cu_records::Release;
-    match UnitStep::for_owner(owner, unit, |step| step.release(inspect))? {
+    match UnitStep::for_owner(owner, unit, |step| {
+        if generation.is_some() && generation != step.key {
+            return None;
+        }
+        step.release(inspect)
+    })? {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Complex(pending) => {
             crate::units::cu_small::last_dereference(

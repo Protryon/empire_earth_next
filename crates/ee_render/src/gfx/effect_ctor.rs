@@ -300,7 +300,7 @@ fn between_units(
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
-            (*e).target_id = if to == 0 { None } else { units.retain(to) };
+            (*e).target_id = if to == 0 { None } else { units.retain_effect_unit(to) };
         }
         if to != 0 {
             rec(e).tracer.target_point = pick_point(e, to);
@@ -360,7 +360,7 @@ fn between_units(
 /// linked effects along it; rain and snow over the tiles, centred on them; the water ripple at a transformation, the
 /// battlefield decal at its point.
 pub(crate) fn construct(
-    units: &'static dyn obj::EffectUnits,
+    units: &'static obj::EffectOwner,
     token: EffectScope<'_>,
     a: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,

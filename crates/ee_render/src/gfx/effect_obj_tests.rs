@@ -34,6 +34,12 @@ pub(crate) fn unused<F: Copy>() -> F {
     unsafe { std::mem::transmute_copy(&(never as fn())) }
 }
 
+pub trait MockEffectOwner: ee_sim::world::game_hooks::GameWorld {
+    fn retain_effect_unit(&self, unit: u64) -> Option<UnitId>;
+    fn release_effect_unit(&self, unit: u64, generation: Option<UnitId>);
+    fn effect_unit_by_id(&self, id: u32) -> u64;
+}
+
 pub(crate) struct MockUnits;
 impl ee_sim::world::game_hooks::GameWorld for MockUnits {
     fn read(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&ee_sim::World)) {
@@ -44,15 +50,15 @@ impl ee_sim::world::game_hooks::GameWorld for MockUnits {
     }
 }
 
-impl EffectUnits for MockUnits {
-    fn retain(&self, u: u64) -> Option<UnitId> {
+impl MockEffectOwner for MockUnits {
+    fn retain_effect_unit(&self, u: u64) -> Option<UnitId> {
         log(format!("unit+ {u:x}"));
         Some(UnitId::from_parts(u as u32, 3))
     }
-    fn release(&self, u: u64) {
+    fn release_effect_unit(&self, u: u64, _: Option<UnitId>) {
         log(format!("unit- {u:x}"));
     }
-    fn by_id(&self, id: u32) -> u64 {
+    fn effect_unit_by_id(&self, id: u32) -> u64 {
         log(format!("unit? {id}"));
         if id == 7 {
             0
@@ -423,14 +429,14 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     unsafe { ee_gfx_effect_release(e) };
 }
 
-impl EffectUnits for crate::gfx::effect_reads::tests::TestArena {
-    fn retain(&self, unit: u64) -> Option<UnitId> {
+impl MockEffectOwner for crate::gfx::effect_reads::tests::TestArena {
+    fn retain_effect_unit(&self, unit: u64) -> Option<UnitId> {
         Some(UnitId::from_parts(unit as u32, 9))
     }
-    fn release(&self, unit: u64) {
+    fn release_effect_unit(&self, unit: u64, _: Option<UnitId>) {
         log(format!("released {unit}"));
     }
-    fn by_id(&self, id: u32) -> u64 {
+    fn effect_unit_by_id(&self, id: u32) -> u64 {
         u64::from(id) + 100
     }
 }

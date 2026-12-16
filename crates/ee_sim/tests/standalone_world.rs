@@ -530,3 +530,42 @@ fn effects_and_volcanoes_advance_only_their_own_session() {
     assert_eq!(b.effect_random.random(), initial);
     assert_eq!(a.random.seed(), physics);
 }
+
+#[test]
+fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
+    use ee_sim::world::effect_store::{plan, EffectEntry, EffectStore};
+    use ee_sim::world::Unit;
+
+    fn run(store: &WorldStore) -> (u32, u32, u32) {
+        let owner: &dyn GameWorld = store;
+        let mut effects = EffectStore::new();
+        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        assert!(plan(EffectEntry::Unit, 9, true, true, false).create);
+        let first = effects.add(1, true, 0);
+        let held = owner.retain_effect_unit(unit);
+        assert_eq!(held, Some(id));
+        assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(2));
+
+        let (next, reused) = owner.update(|w| {
+            let old = w.units_mut().remove(id).unwrap();
+            w.units_mut().insert(old.unit, false)
+        });
+        assert_eq!(unit, reused);
+        assert_ne!(next, id);
+        let second = effects.add(2, true, 0);
+        let current = owner.retain_effect_unit(reused);
+        assert_eq!(current, Some(next));
+        effects.queue_destroy(first);
+        assert_eq!(effects.take_destroyed(), Some(first));
+        owner.release_effect_unit(unit, held);
+        effects.unlink(effects.find(first));
+        assert!(effects.erase(first));
+        assert_eq!(effects.head(), effects.find(second));
+        assert_eq!(owner.inspect(|w| w.units().holders(next)), Some(2));
+        owner.release_effect_unit(reused, current);
+        (first, second, owner.inspect(|w| w.units().holders(next).unwrap()))
+    }
+
+    assert_eq!(run(&WorldStore::default()), (1, 2, 1));
+    assert_eq!(run(&WorldStore::default()), (1, 2, 1));
+}

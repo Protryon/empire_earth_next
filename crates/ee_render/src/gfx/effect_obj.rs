@@ -146,7 +146,7 @@ pub(crate) struct Effect {
     pub head: EeGfxEffectHead,
     pub parts: Vec<Part>,
     media: Option<EffectMedia>,
-    units: &'static dyn EffectUnits,
+    units: &'static EffectOwner,
     pub regions: Vec<(i64, i64)>,
 }
 
@@ -186,10 +186,18 @@ pub struct EeGfxEffectAsk {
 
 /// An effect retains its original unit arena across swaps, save repair
 /// and final release, even if a later game changes the registered world.
-pub trait EffectUnits: ee_sim::world::game_hooks::GameWorld {
-    fn retain(&self, unit: u64) -> Option<UnitId>;
-    fn release(&self, unit: u64);
-    fn by_id(&self, id: u32) -> u64;
+#[cfg(not(test))]
+pub type EffectOwner = dyn ee_sim::world::game_hooks::GameWorld;
+
+#[cfg(test)]
+pub type EffectOwner = dyn tests::MockEffectOwner;
+
+fn release_endpoint(owner: &EffectOwner, unit: u64) {
+    // The legacy marching-line endpoints are stored without generation IDs.
+    #[cfg(not(test))]
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+    #[cfg(test)]
+    owner.release_effect_unit(unit, None);
 }
 
 /// The game services registered for new effects.
@@ -327,7 +335,7 @@ fn obj<'a>(e: EffectPtr) -> &'a mut Effect {
     unsafe { &mut *(e as *mut Effect) }
 }
 
-pub(super) fn effect_units(e: EffectPtr) -> &'static dyn EffectUnits {
+pub(super) fn effect_units(e: EffectPtr) -> &'static EffectOwner {
     obj(e).units
 }
 
@@ -343,7 +351,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 
 /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
 /// reference.
-pub fn ee_gfx_effect_new(units: &'static dyn EffectUnits) -> EffectPtr {
+pub fn ee_gfx_effect_new(units: &'static EffectOwner) -> EffectPtr {
     let e = Box::new(Effect {
         units,
         head: EeGfxEffectHead {
@@ -420,7 +428,7 @@ pub fn ee_gfx_effect_attach(
     let units = effect_units(e);
     rec(e).init();
     head(e).unit = unit;
-    head(e).unit_id = if unit == 0 { None } else { units.retain(unit) };
+    head(e).unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit) };
     head(e).graphic_effect = graphic_effect;
     if graphic_effect != 0 {
         obj(e).media = Some(EffectMedia::retain(token, graphic_effect as usize));
@@ -500,15 +508,15 @@ unsafe fn destroy(e: EffectPtr) {
     }
     let h = head(e);
     if h.target != 0 && h.target != NO_TARGET_SAVED {
-        units.release(h.target);
+        units.release_effect_unit(h.target, h.target_id);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
     if h.from_unit != 0 && !h.unit_is_saved_id {
-        units.release(h.from_unit);
+        release_endpoint(units, h.from_unit);
     }
     if h.to_unit != 0 && !h.unit_is_saved_id {
-        units.release(h.to_unit);
+        release_endpoint(units, h.to_unit);
     }
     release_model(std::mem::take(&mut h.volcano_model));
     for &m in &models[1..] {
@@ -543,7 +551,7 @@ fn release_base(e: EffectPtr) {
     }
     let h = head(e);
     if h.unit != 0 && !h.unit_is_saved_id {
-        units.release(h.unit);
+        units.release_effect_unit(h.unit, h.unit_id);
     }
     h.unit = 0;
     h.unit_id = None;
@@ -841,9 +849,9 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
     let keeps = rec(e).keeps_unit;
     let h = head(e);
     if h.unit == old && !keeps {
-        units.release(h.unit);
+        units.release_effect_unit(h.unit, h.unit_id);
         h.unit = new;
-        h.unit_id = units.retain(h.unit);
+        h.unit_id = units.retain_effect_unit(h.unit);
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -853,9 +861,13 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
             _ => &mut h.target,
         };
         if moves && old == *end {
-            units.release(*end);
+            if i == 2 {
+                units.release_effect_unit(*end, h.target_id);
+            } else {
+                release_endpoint(units, *end);
+            }
             *end = new;
-            let held = units.retain(new);
+            let held = units.retain_effect_unit(new);
             if i == 2 {
                 h.target_id = held;
             }
@@ -1044,13 +1056,13 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
         head(e).unit = 0;
         head(e).unit_id = None;
     } else {
-        let u = units.by_id(id);
+        let u = units.effect_unit_by_id(id);
         head(e).unit = u;
         head(e).unit_id = if u == 0 {
             res = REMOVE;
             None
         } else {
-            units.retain(u)
+            units.retain_effect_unit(u)
         };
     }
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
@@ -1064,12 +1076,12 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     if k == kind::TRACER_BEAM {
         let h = head(e);
         if res == 0 && h.target != NO_TARGET_SAVED {
-            h.target = units.by_id(h.target as u32);
+            h.target = units.effect_unit_by_id(h.target as u32);
             h.target_id = if h.target == 0 {
                 res = REMOVE;
                 None
             } else {
-                units.retain(h.target)
+                units.retain_effect_unit(h.target)
             };
         } else {
             h.target = 0;
@@ -1081,10 +1093,10 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
         let h = head(e);
         if res == 0 {
             if h.from_unit as u32 > 0 {
-                h.from_unit = units.by_id(h.from_unit as u32);
+                h.from_unit = units.effect_unit_by_id(h.from_unit as u32);
             }
             if h.to_unit as u32 > 0 {
-                h.to_unit = units.by_id(h.to_unit as u32);
+                h.to_unit = units.effect_unit_by_id(h.to_unit as u32);
             }
         } else {
             // port: a failed repair drops the effect; its ends are ids, not units
