@@ -750,7 +750,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
 
     fn swap_create(&mut self, primary: SurfaceId, native: &NativeWindow) -> bool {
         let instance = &self.core().instance;
-        let surface = if native.kind == PLAT_NATIVE_APPKIT {
+        let surface = if native.kind == NativeKind::AppKit {
             // wgpu attaches a CAMetalLayer to the NSView. AppKit requires that work on
             // the main thread even when the first present comes from the graphics thread.
             // The synchronous call completes before the window can be released.
@@ -758,7 +758,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
             let view = native.window.expose_provenance();
             ee_base::plat_winit::dispatch_main(move || {
                 let native = NativeWindow {
-                    kind: PLAT_NATIVE_APPKIT,
+                    kind: NativeKind::AppKit,
                     window: std::ptr::with_exposed_provenance_mut(view),
                     ..Default::default()
                 };
@@ -921,26 +921,26 @@ fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
         Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle: display, raw_window_handle: window })
     };
     match native.kind {
-        PLAT_NATIVE_WIN32 => {
+        NativeKind::Win32 => {
             let mut window = Win32WindowHandle::new(std::num::NonZeroIsize::new(native.window as isize)?);
             window.hinstance = std::num::NonZeroIsize::new(native.display as isize);
             handles(RawDisplayHandle::Windows(WindowsDisplayHandle::new()), RawWindowHandle::Win32(window))
         }
-        PLAT_NATIVE_X11 => {
+        NativeKind::X11 => {
             let window = XlibWindowHandle::new(window.as_ptr() as usize as std::ffi::c_ulong);
             let display = XlibDisplayHandle::new(Some(NonNull::new(native.display)?), 0);
             handles(RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(window))
         }
-        PLAT_NATIVE_WAYLAND => {
+        NativeKind::Wayland => {
             let window = WaylandWindowHandle::new(window);
             let display = WaylandDisplayHandle::new(NonNull::new(native.display)?);
             handles(RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window))
         }
-        PLAT_NATIVE_APPKIT => handles(
+        NativeKind::AppKit => handles(
             RawDisplayHandle::AppKit(AppKitDisplayHandle::new()),
             RawWindowHandle::AppKit(AppKitWindowHandle::new(window)),
         ),
-        _ => None,
+        NativeKind::Absent => None,
     }
 }
 
@@ -997,11 +997,11 @@ mod tests {
     #[test]
     fn native_kinds_without_a_surface_are_refused() {
         assert!(surface_target(&NativeWindow::default()).is_none());
-        for kind in [PLAT_NATIVE_WIN32, PLAT_NATIVE_X11, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_APPKIT] {
+        for kind in [NativeKind::Win32, NativeKind::X11, NativeKind::Wayland, NativeKind::AppKit] {
             assert!(surface_target(&NativeWindow { kind, ..Default::default() }).is_none());
         }
-        // No display for Xlib or Wayland, and the retired Metal layer tag must never be read as a view.
-        for kind in [PLAT_NATIVE_X11, PLAT_NATIVE_WAYLAND, 4] {
+        // No display for Xlib or Wayland.
+        for kind in [NativeKind::X11, NativeKind::Wayland] {
             let n = NativeWindow { kind, window: std::ptr::dangling_mut(), ..Default::default() };
             assert!(surface_target(&n).is_none());
         }
@@ -1017,24 +1017,26 @@ mod tests {
             let Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle, raw_window_handle }) =
                 surface_target(&native)
             else {
-                panic!("missing raw handles for kind {kind}")
+                panic!("missing raw handles for kind {kind:?}")
             };
             (raw_display_handle, raw_window_handle)
         };
 
-        let (Display::Windows(_), Window::Win32(win)) = pair(1) else { panic!("expected Win32") };
+        let (Display::Windows(_), Window::Win32(win)) = pair(NativeKind::Win32) else { panic!("expected Win32") };
         assert_eq!(win.hwnd.get(), window as isize);
         assert_eq!(win.hinstance.unwrap().get(), display as isize);
 
-        let (Display::Xlib(x), Window::Xlib(win)) = pair(2) else { panic!("expected Xlib") };
+        let (Display::Xlib(x), Window::Xlib(win)) = pair(NativeKind::X11) else { panic!("expected Xlib") };
         assert_eq!(x.display.unwrap().as_ptr(), display);
         assert_eq!(win.window, window as usize as std::ffi::c_ulong);
 
-        let (Display::Wayland(wl), Window::Wayland(win)) = pair(3) else { panic!("expected Wayland") };
+        let (Display::Wayland(wl), Window::Wayland(win)) = pair(NativeKind::Wayland) else {
+            panic!("expected Wayland")
+        };
         assert_eq!(wl.display.as_ptr(), display);
         assert_eq!(win.surface.as_ptr(), window);
 
-        let (Display::AppKit(_), Window::AppKit(view)) = pair(5) else { panic!("expected AppKit") };
+        let (Display::AppKit(_), Window::AppKit(view)) = pair(NativeKind::AppKit) else { panic!("expected AppKit") };
         assert_eq!(view.ns_view.as_ptr(), window);
     }
 

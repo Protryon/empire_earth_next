@@ -16,7 +16,7 @@ use winit::window::Fullscreen;
 use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
 use super::{on_main, services};
-use crate::plat_ui::window::*;
+use crate::plat_ui::window::{NativeKind, NativeWindow};
 
 /// Why a window operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,7 +93,7 @@ fn simulated() -> bool {
 // to the window's owning thread. These addresses are borrowed until window teardown.
 #[derive(Clone, Copy)]
 struct Native {
-    kind: i32,
+    kind: NativeKind,
     display: usize,
     window: usize,
 }
@@ -108,16 +108,16 @@ impl Native {
     fn from_handles(display: RawDisplayHandle, handle: RawWindowHandle) -> Option<Self> {
         let (kind, display, window) = match (display, handle) {
             (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(w)) => {
-                (PLAT_NATIVE_WIN32, w.hinstance.map_or(0, |value| value.get() as usize), w.hwnd.get() as usize)
+                (NativeKind::Win32, w.hinstance.map_or(0, |value| value.get() as usize), w.hwnd.get() as usize)
             }
             (RawDisplayHandle::Xlib(d), RawWindowHandle::Xlib(w)) if w.window != 0 => {
-                (PLAT_NATIVE_X11, d.display?.as_ptr().expose_provenance(), w.window as usize)
+                (NativeKind::X11, d.display?.as_ptr().expose_provenance(), w.window as usize)
             }
             (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) => {
-                (PLAT_NATIVE_WAYLAND, d.display.as_ptr().expose_provenance(), w.surface.as_ptr().expose_provenance())
+                (NativeKind::Wayland, d.display.as_ptr().expose_provenance(), w.surface.as_ptr().expose_provenance())
             }
             (RawDisplayHandle::AppKit(_), RawWindowHandle::AppKit(w)) => {
-                (PLAT_NATIVE_APPKIT, 0, w.ns_view.as_ptr().expose_provenance())
+                (NativeKind::AppKit, 0, w.ns_view.as_ptr().expose_provenance())
             }
             _ => return None,
         };
@@ -272,7 +272,7 @@ impl GameWindow {
                 native,
                 fullscreen: options.fullscreen,
                 fixed: false,
-                restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind == PLAT_NATIVE_X11),
+                restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind == NativeKind::X11),
             });
             state.window = Some(window);
             Ok(Self(id))
@@ -474,12 +474,12 @@ mod tests {
         let surface = NonNull::from(&mut b).cast();
         let export = |d, w| Native::from_handles(d, w).unwrap().export();
         let wayland = export(WaylandDisplayHandle::new(display).into(), WaylandWindowHandle::new(surface).into());
-        assert_eq!(wayland.kind, PLAT_NATIVE_WAYLAND);
+        assert_eq!(wayland.kind, NativeKind::Wayland);
         assert_eq!(wayland.display, display.as_ptr());
         assert_eq!(wayland.window, surface.as_ptr());
 
         let x11 = export(XlibDisplayHandle::new(Some(display), 0).into(), XlibWindowHandle::new(42).into());
-        assert_eq!(x11.kind, PLAT_NATIVE_X11);
+        assert_eq!(x11.kind, NativeKind::X11);
         assert_eq!(x11.display, display.as_ptr());
         assert_eq!(x11.window.addr(), 42);
         assert!(
@@ -492,10 +492,10 @@ mod tests {
         let mut handle = Win32WindowHandle::new(NonZeroIsize::new(99).unwrap());
         handle.hinstance = NonZeroIsize::new(37);
         let win32 = export(WindowsDisplayHandle::new().into(), handle.into());
-        assert_eq!((win32.kind, win32.display.addr(), win32.window.addr()), (PLAT_NATIVE_WIN32, 37, 99));
+        assert_eq!((win32.kind, win32.display.addr(), win32.window.addr()), (NativeKind::Win32, 37, 99));
 
         let apple = export(AppKitDisplayHandle::new().into(), AppKitWindowHandle::new(surface).into());
-        assert_eq!(apple.kind, PLAT_NATIVE_APPKIT);
+        assert_eq!(apple.kind, NativeKind::AppKit);
         assert!(apple.display.is_null());
         assert_eq!(apple.window, surface.as_ptr());
     }

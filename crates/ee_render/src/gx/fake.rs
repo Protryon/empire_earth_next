@@ -37,7 +37,7 @@ impl Platform for FakePlatform {
     }
     fn native_window(&self, _window: *mut c_void) -> NativeWindow {
         NativeWindow {
-            kind: crate::gx::abi::PLAT_NATIVE_WIN32,
+            kind: crate::gx::abi::NativeKind::Win32,
             display: std::ptr::dangling_mut(),
             window: 2 as *mut c_void,
         }
