@@ -203,7 +203,7 @@ impl DamageHost for World {
         self.effect
     }
 
-    fn deliver(&mut self, hit: Hit, react: bool) {
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let Hit { source, target, amount, .. } = hit;
         self.log.push((Event::Hit, target, source, amount));
         let hp = self.reads.entry((Field::HitPoints, target)).or_default();
@@ -211,8 +211,7 @@ impl DamageHost for World {
         if react {
             self.log.push((Event::React, target, source, amount));
         }
-    }
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
+
         if self.hit_points(hit.target) <= 0 {
             self.log.push((Event::Experience, hit.source, 0, 0));
         }

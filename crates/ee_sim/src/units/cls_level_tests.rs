@@ -97,12 +97,14 @@ impl RunwayHost for Construction<'_> {
         self.log.push(format!("create {x} {y} after {creator}"));
         100 + self.log.len() as u64
     }
-    fn link_part(&mut self, unit: u64, other: u64) {
-        self.log.push(format!("link {unit} {other}"));
-    }
-    fn set_facing(&mut self, unit: u64, facing: u64) {
+    fn finish(&mut self, chain: RunwayChain) {
         assert!(self.world.shared.camera.following());
-        self.log.push(format!("facing {unit} {facing}"));
+        for (unit, other) in chain.links() {
+            self.log.push(format!("link {unit} {other}"));
+        }
+        for unit in chain.parts {
+            self.log.push(format!("facing {unit} {}", chain.heading));
+        }
     }
 }
 
@@ -143,4 +145,42 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
         ]
     );
     assert!(!world.shared.camera.following());
+}
+
+#[test]
+fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
+    let (_header, mut world, _, mesh) = fixture(T_GRANARY, 1);
+    world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mTileX = 16;
+    unit.rts.mTileY = 16;
+    unit.unit.mUnitClass = Some(ClassId::new(1));
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut z = 9.;
+    LevelSite::Placed(handle).level(&mut world, mesh, &mut z);
+    assert_eq!(z, 6. / 4. + 0.01);
+    world.units_mut().remove(id);
+    z = 9.;
+    LevelSite::Placed(handle).level(&mut world, mesh, &mut z);
+    assert_eq!(z, 9.);
+}
+
+#[test]
+fn new_runway_links_retain_neighbors_and_defer_existing_links() {
+    let mut world = World::new();
+    let [airport, a, b, c] =
+        std::array::from_fn(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1);
+    let chain = RunwayChain { airport, parts: [a, b, c], heading: 3 };
+    let id = world.units().id_of_handle(b).unwrap();
+    let before = world.units().holders(id).unwrap();
+    assert!(chain.attach_new(&mut world));
+    assert_eq!(world.units().holders(id), Some(before + 2));
+    for (part, previous) in chain.links() {
+        let u = world.units().get_by_handle(part).unwrap();
+        assert_eq!(u.complex.mPreviousPart, world.units().id_of_handle(previous));
+        assert_eq!(u.complex.mFacing, 3);
+        assert_eq!(world.units().get_by_handle(previous).unwrap().complex.mNextPart, world.units().id_of_handle(part));
+    }
+    assert!(!chain.attach_new(&mut world));
+    assert_eq!(world.units().holders(id), Some(before + 2));
 }
