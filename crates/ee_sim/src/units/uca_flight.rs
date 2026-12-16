@@ -315,7 +315,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         FloatField::Range.live_in(self.records.owner, unit)
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
-        crate::combat::cg_query::cgq_hit_distance_squared(unit, enemy, -10000., -10000.)
+        crate::combat::cg_query::hit_distance_squared_for(Some(self.records.owner), unit, enemy, (-10000., -10000.))
     }
     fn transform(&mut self, unit: u64) -> GeTransformation {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)

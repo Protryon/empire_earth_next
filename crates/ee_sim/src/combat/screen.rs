@@ -87,6 +87,7 @@ pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32)
 /// as an `int32_t`, as `EECombatCapture` wrote it).
 #[cfg(not(test))]
 pub fn ee_units_melee_screen(
+    world_owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     owner: &crate::app::capture::Recording,
     unit: u64,
     candidate: u64,
@@ -94,7 +95,7 @@ pub fn ee_units_melee_screen(
     range: f32,
 ) -> bool {
     let (record, accepted) = melee_screen(hit_points, range, || {
-        crate::combat::cg_query::cgq_hit_distance_squared(unit, candidate, -10000.0, -10000.0)
+        crate::combat::cg_query::hit_distance_squared_for(world_owner, unit, candidate, (-10000.0, -10000.0))
     });
     if owner.active() {
         let mut r = crate::app::capture_record::Payload::default();
