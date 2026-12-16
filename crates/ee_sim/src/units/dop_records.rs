@@ -326,17 +326,11 @@ impl RecordUpdate for NewImage {
 /// Register an image after its nested load and before attaching its tile.
 /// The queue only appends an ID here. Actual repair runs later, outside
 /// both the queue lock and the arena borrow.
-pub(super) struct QueueImage {
-    pub tile: u64,
-}
-
-impl RecordUpdate for QueueImage {
-    type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
-        let Some(id) = doppelganger_id(target) else { return };
-        world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
-        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, target);
-    }
+pub(super) fn queue_loaded_image(world: &mut World, target: u64, tile: u64) -> Option<crate::ids::DoppelgangerId> {
+    let id = doppelganger_id(target)?;
+    world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
+    super::dm_dop::Links { tile: Some(tile), ..Default::default() }.apply(world, target);
+    Some(id)
 }
 
 impl RecordUpdate for super::dm_dop::Links {
@@ -467,8 +461,8 @@ mod tests {
         let image = NewImage::Saved(true).apply(&mut w, 0);
         let id = doppelganger_id(image.id).unwrap();
         w.shared.restorables.push(Restorable::Effects(3));
-        QueueImage { tile }.apply(&mut w, 0);
-        QueueImage { tile }.apply(&mut w, image.id);
+        assert_eq!(queue_loaded_image(&mut w, 0, tile), None);
+        assert_eq!(queue_loaded_image(&mut w, image.id, tile), Some(id));
         assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
         assert_eq!(w.shared.restorables.at(0), Some(Restorable::Effects(3)));
         assert_eq!(w.shared.restorables.at(1), Some(Restorable::Doppelganger(id)));

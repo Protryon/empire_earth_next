@@ -1,5 +1,6 @@
 //! Ownership of image links, unit references and media during load and repair.
 use super::dm_body::{free, DmHost, Records};
+use ee_base::fs::field_io::FieldIo;
 
 /// Only supplied links are changed. A supplied zero clears a link.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,8 +25,6 @@ pub trait ImageRecord: DmHost {
     fn media(&mut self, unit: u64, load: bool);
     fn restore_source(&mut self, image: u64, id: u32) -> u64;
     fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, super::dm_body::Image);
-    fn write_flag(&mut self, flag: bool) -> i64;
-    fn write_id(&mut self, id: u32) -> i64;
 }
 
 /// Retain the image's media owner before invoking any release callbacks.
@@ -81,16 +80,17 @@ pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, p
     target.complex.is_some()
 }
 
-pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, LinkedImage) {
-    let status = h.set_file(file);
-    if status != 0 {
-        return (status, LinkedImage::default());
-    }
-    let id = h.read_value();
-    h.update(d, Links { unit: Some(u64::from(id)), ..Default::default() });
-    let (status, index) = h.read_coordinate();
-    let image = h.update(d, Links { player: Some(index as u64), ..Default::default() });
-    (status, image)
+/// The saved unit ID is transferred even on a short read. Only the
+/// viewer index status controls whether a complex tail follows.
+pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo) -> (i32, LinkedImage) {
+    use super::dop_records::RecordUpdate;
+    let mut id = 0;
+    file.read_u32(&mut id);
+    Links { unit: Some(u64::from(id)), ..Default::default() }.apply(world, image);
+    let mut index = 0;
+    let status = file.read_i32(&mut index);
+    let linked = Links { player: Some(index as u64), ..Default::default() }.apply(world, image);
+    (status, linked)
 }
 
 #[derive(Default, Clone, Copy)]
@@ -135,18 +135,14 @@ pub(super) trait SaveView {
 /// The scalar file writes go directly to disk or memory. Copy all fields
 /// before starting I/O, and stop at the first failed write. A missing live
 /// ID skips the base only, leaving a complex image's tail intact.
-pub(super) fn save<T>(image: SaveRecord<T>, h: &mut (impl ImageRecord + ?Sized), file: u64) -> Result<Option<T>, i64> {
-    let status = h.set_file(file);
-    if status != 0 {
-        return Err(status);
-    }
+pub(super) fn save<T>(image: SaveRecord<T>, file: &mut impl FieldIo) -> Result<Option<T>, i32> {
     if let Some((unit, viewer)) = image.ids {
-        let status = h.write_flag(image.tail.is_some());
+        let status = file.write_u8(u8::from(image.tail.is_some()));
         if status != 0 {
             return Err(status);
         }
         for id in [unit, viewer] {
-            let status = h.write_id(id);
+            let status = file.write_u32(id);
             if status != 0 {
                 return Err(status);
             }
