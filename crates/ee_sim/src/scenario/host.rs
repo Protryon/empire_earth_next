@@ -276,9 +276,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
         // Object-parent recursion and RNG both run outside this borrow.
-        self.scene
-            .owner()
-            .inspect(|world| super::object::eligible_classes(&mut super::world_views::Catalog(world), family))
+        self.scene.records(|records| super::object::eligible_classes(&mut records.catalog(), family))
     }
 
     fn map_size(&mut self) -> (i32, i32) {
@@ -294,16 +292,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
-        use super::lists::ScenarioElementKind;
-        let view = self.scene.view.expect("placement world");
-        let manager = self.scene.manager().expect("placement manager");
-        self.scene.owner().inspect(|world| {
-            let store = world.scenario();
-            let id =
-                store.manager(manager).expect("live manager").lists.list(ScenarioElementKind::Objects)[object as usize];
-            let units = &store.element(id).and_then(|e| e.as_object()).expect("live object").mUnits.items;
-            units.iter().map(|&id| super::world_views::placement_source(world, view, id, mode)).collect()
-        })
+        self.scene.records(|records| records.placement_sources(object as usize, mode))
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
@@ -364,16 +353,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             }
             PlayerChange::PendingPopulation(id, amount) => {
                 let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                self.scene.owner().update(|world| {
-                    let manager = crate::scenario::entry::current_manager_in(world).expect("live manager");
-                    crate::scenario::read_compose::pending_population(
-                        world.scenario_mut(),
-                        manager,
-                        source,
-                        id,
-                        amount,
-                    );
+                let queued = crate::scenario::entry::edit_current_scenario(self.scene, |store, manager| {
+                    crate::scenario::read_compose::pending_population(store, manager, source, id, amount);
                 });
+                assert!(queued, "live manager");
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
                 if let Some(handle) = self.scene.player(player as usize) {
@@ -440,7 +423,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
     }
     fn can_favor(&mut self, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
-        self.scene.owner().inspect(|w| crate::scenario::world_views::can_favor(w, slot, class))
+        self.scene.records(|records| records.catalog().can_favor(slot, class))
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
         let (graphic, table) = G::load_graphic(index)?;

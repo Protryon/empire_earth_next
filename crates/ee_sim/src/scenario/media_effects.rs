@@ -325,7 +325,10 @@ mod live {
                     scene.owner(),
                     request,
                     |object| {
-                        entry::evaluate_object::<G>(scene, object, false);
+                        let seed = scene.capturing().then(|| scene.seed());
+                        let start =
+                            scene.current_lists(|lists| crate::scenario::objeval::Start::read(&lists, object, seed));
+                        entry::evaluate_object::<G>(scene, start, false);
                     },
                     G::sound_path,
                     || scene.manager(),

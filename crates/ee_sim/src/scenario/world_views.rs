@@ -306,7 +306,7 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
 impl super::host::Host for Catalog<'_> {
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        super::unit_views::class_read(self.0, op).expect("scenario class filter query")
+        self.query(op).expect("scenario class filter query")
     }
 }
 
@@ -370,6 +370,54 @@ pub(super) fn placement_source(
     }
 }
 
+fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
+    crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
+}
+
+/// A snapshot source for the published scenario. The retained view selects
+/// the player buckets and manager. Arena references stay inside this read.
+pub(super) struct ScenarioRecords<'a> {
+    world: &'a crate::World,
+    view: Option<WorldView<'a>>,
+}
+
+impl<'a> ScenarioRecords<'a> {
+    pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), published_manager(self.view))
+    }
+
+    pub(super) fn live_lists(&self) -> super::store::ScenarioLists<'a> {
+        let manager = published_manager(self.view).expect("live manager");
+        super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
+    }
+
+    pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
+        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
+        super::unit_views::read_attribute(self.world, handle, attribute, percent)
+    }
+
+    pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
+        let view = self.view.expect("placement world");
+        let lists = self.lists();
+        let units = &lists.object(object).expect("live object").mUnits.items;
+        units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
+    }
+
+    pub(super) fn catalog(&self) -> Catalog<'a> {
+        Catalog(self.world)
+    }
+}
+
+impl Catalog<'_> {
+    pub(super) fn query(&self, op: ScenarioRead) -> Option<i64> {
+        super::unit_views::class_read(self.0, op)
+    }
+
+    pub(super) fn can_favor(&self, slot: super::effect_types::Favorite, class: i32) -> bool {
+        can_favor(self.0, slot, class)
+    }
+}
+
 /// Published fields can be read without acquiring the unit and scenario arenas.
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     let Some(w) = scene.view else {
@@ -416,14 +464,15 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | ScenarioRead::ObjectFirstUnitType(_)
         | ScenarioRead::UnitClassType(_)
         | ScenarioRead::UnitPlayer(_)
-        | ScenarioRead::UnitCommand(_) => Some(scene.owner().inspect(|world| read_records(world, w, op))),
+        | ScenarioRead::UnitCommand(_) => Some(scene.records(|records| read_records(records, w, op))),
         _ => None,
     }
 }
 
 /// Resolve object metadata and the first unit's player bucket from the same
 /// generation. A missing parent unit returns -1, a missing class returns 0.
-fn read_records(world: &crate::World, w: WorldView<'_>, op: ScenarioRead) -> i64 {
+fn read_records(records: ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
+    let world = records.world;
     let id = match op {
         ScenarioRead::EpochCount => return i64::from(world.tech().epoch_count()),
         ScenarioRead::Epoch(slot) => {
@@ -436,8 +485,7 @@ fn read_records(world: &crate::World, w: WorldView<'_>, op: ScenarioRead) -> i64
         | ScenarioRead::ObjectSelectOnMap(a)
         | ScenarioRead::ObjectSelectedByCheck(a)
         | ScenarioRead::ObjectFirstUnitType(a) => {
-            let manager = crate::ids::ScenarioManagerId::from_raw(w.fields().get().mScenarioManager as usize as u64);
-            let lists = super::store::ScenarioLists::new(world.scenario(), manager);
+            let lists = records.lists();
             let object = lists.object(a as u32 as usize);
             match op {
                 ScenarioRead::ObjectExists(_) => return i64::from(object.is_some()),
@@ -541,6 +589,12 @@ impl<'w> ScenarioContext<'w> {
             ..Default::default()
         }
     }
+    /// Read from the retained publication, even when a nested operation
+    /// changes the World's current publication. No record outlives this phase.
+    pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R) -> R {
+        self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view }))
+    }
+
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
         self.owner.expect("live scenario effect requires its session owner")
     }
@@ -610,7 +664,7 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
-        crate::ids::ScenarioManagerId::from_raw(self.view?.fields().get().mScenarioManager as usize as u64)
+        published_manager(self.view)
     }
     pub fn cinematic(self) -> bool {
         self.view.is_some_and(|view| view.in_cinematic())

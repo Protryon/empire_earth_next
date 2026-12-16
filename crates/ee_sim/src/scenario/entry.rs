@@ -171,12 +171,12 @@ pub mod game {
     pub(crate) fn edit_current_scenario(
         scene: v::ScenarioContext<'_>,
         edit: impl FnOnce(&mut store::ScenarioStore, crate::ids::ScenarioManagerId),
-    ) {
+    ) -> bool {
         scene.owner().update(|world| {
-            if let Some(manager) = current_manager_in(world) {
-                edit(world.scenario_mut(), manager);
-            }
-        });
+            let Some(manager) = current_manager_in(world) else { return false };
+            edit(world.scenario_mut(), manager);
+            true
+        })
     }
 
     pub(crate) fn current_element(
@@ -422,21 +422,22 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
+    pub(crate) fn evaluate_indexed<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        include_dead: bool,
+    ) -> Option<bool> {
+        let seed = scene.capturing().then(|| scene.seed());
+        let start = scene.current_lists(|lists| objeval::Start::at(&lists, index, seed))?;
+        Some(evaluate_object::<G>(scene, start, include_dead))
+    }
+
     pub(crate) fn evaluate_object<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        id: ScenarioElementId,
+        start: objeval::Start,
         include_dead: bool,
     ) -> bool {
-        let seed = scene.capturing().then(|| scene.seed());
-        let (fields, before) = scene.current_lists(|lists| {
-            let object = lists.object_by_id(id);
-            let fields = object.map(|o| o.mFields).unwrap_or_default();
-            let before = seed.map(|seed| {
-                let units = object.map_or(&[][..], |o| o.mUnits.items.as_slice());
-                sm_capture::object_before(units, seed)
-            });
-            (fields, before)
-        });
+        let objeval::Start { id, fields, before } = start;
         let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
         let mut h = host::<G>(&mut ctx, scene.for_object());
         let result = objeval::evaluate_from(&mut h, include_dead, fields);
@@ -488,8 +489,8 @@ pub mod game {
         location: &mut [f32; 2],
         random: bool,
     ) -> bool {
-        let (obj_fields, record) = scene.owner().inspect(|world| {
-            let lists = store::ScenarioLists::new(world.scenario(), scene.manager());
+        let (obj_fields, record) = scene.records(|records| {
+            let lists = records.lists();
             let fields = lists.object_by_id(elem_id(o)).expect("live object").mFields;
             let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
             (fields, area)
