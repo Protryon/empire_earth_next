@@ -275,21 +275,20 @@ pub struct EeDx7Surface {
 /// # Safety
 /// `p` is live; the reference is not held across a host call.
 unsafe fn sf<'a>(p: *mut EeDx7Surface) -> &'a mut EeDx7Surface {
-    // SAFETY: the caller's contract
-    unsafe { &mut *p }
+    &mut *p
 }
 
-/// Pixel `index` of `width` bytes (2 or 4, little-endian) in `image`; 0 outside it.
-fn read_pixel(image: &[Cell<u8>], index: i64, width: usize) -> u32 {
-    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(width));
-    let pixel = at.and_then(|at| image.get(at..at.checked_add(width)?));
+/// Pixel `index` of `WIDTH` bytes (2 or 4, little-endian) in `image`; 0 outside it.
+fn read_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: i64) -> u32 {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    let pixel = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?));
     pixel.map_or(0, |bytes| bytes.iter().rev().fold(0, |v, c| v << 8 | u32::from(c.get())))
 }
 
-/// Stores pixel `index` of `width` bytes in `image`; dropped outside it.
-fn write_pixel(image: &[Cell<u8>], index: u64, width: usize, value: u32) {
-    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(width));
-    if let Some(pixel) = at.and_then(|at| image.get(at..at.checked_add(width)?)) {
+/// Stores pixel `index` of `WIDTH` bytes in `image`; dropped outside it.
+fn write_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: u64, value: u32) {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    if let Some(pixel) = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?)) {
         for (n, c) in pixel.iter().enumerate() {
             c.set((value >> (8 * n)) as u8);
         }
@@ -300,12 +299,12 @@ fn write_pixel(image: &[Cell<u8>], index: u64, width: usize, value: u32) {
 fn pixels_read_and_write_little_endian_inside_the_image() {
     let mut bytes = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66];
     let image = Cell::from_mut(&mut bytes[..]).as_slice_of_cells();
-    assert_eq!(read_pixel(image, 0, 4), 0x4433_2211);
-    assert_eq!(read_pixel(image, 2, 2), 0x6655);
-    assert_eq!((read_pixel(image, 3, 2), read_pixel(image, 1, 4), read_pixel(image, -1, 2)), (0, 0, 0));
-    write_pixel(image, 1, 2, 0xbeef);
-    write_pixel(image, 3, 2, 0xffff); // outside: dropped
-    write_pixel(image, u64::MAX, 4, 0xffff_ffff);
+    assert_eq!(read_pixel::<4>(image, 0), 0x4433_2211);
+    assert_eq!(read_pixel::<2>(image, 2), 0x6655);
+    assert_eq!((read_pixel::<2>(image, 3), read_pixel::<4>(image, 1), read_pixel::<2>(image, -1)), (0, 0, 0));
+    write_pixel::<2>(image, 1, 0xbeef);
+    write_pixel::<2>(image, 3, 0xffff); // outside: dropped
+    write_pixel::<4>(image, u64::MAX, 0xffff_ffff);
     assert_eq!(bytes, [0x11, 0x22, 0xef, 0xbe, 0x55, 0x66]);
 }
 
@@ -532,11 +531,13 @@ impl EeDx7Surface {
                 Some(t) => t.locked_cells(),
                 None => from,
             };
-            let width = if wide { 4 } else { 2 };
-            let read = |i: i64| read_pixel(from, i, width);
-            let write = |i: u64, v: u32| write_pixel(to, i, width, v);
-            let width32 = width as u32;
-            copy_with_filter(&ops, s, d, source_pitch / width32, target_pitch / width32, read, write);
+            if wide {
+                let (read, write) = (|i| read_pixel::<4>(from, i), |i, v| write_pixel::<4>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 4, target_pitch / 4, read, write);
+            } else {
+                let (read, write) = (|i| read_pixel::<2>(from, i), |i, v| write_pixel::<2>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 2, target_pitch / 2, read, write);
+            }
             match target {
                 Some(t) => t.unlock(gx, host),
                 None => source.unlock(gx, host),
