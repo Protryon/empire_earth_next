@@ -132,8 +132,6 @@ pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
     }
 }
 
-use crate::ai::units_state::Retirement;
-
 #[path = "next_host.rs"]
 pub mod next_host;
 
@@ -446,31 +444,12 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
     Box::into_raw(Box::new(NextState::default())).cast()
 }
 
-/// Closing Lua can call the game, so detach the interpreter before dropping it.
-pub(crate) fn retire_scripts_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    reason: Retirement,
-) -> bool {
-    use crate::ai::units_state::{Pause, RetirePlayer};
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut retire = match reason {
-        Retirement::Reset => RetirePlayer::Detach(reason),
-        Retirement::Destroy => RetirePlayer::Delete,
-    };
-    loop {
-        match owner.update(|world| retire.advance(world, me)) {
-            None => return false,
-            Some(Break(released)) => {
-                drop(released);
-                return true;
-            }
-            Some(Continue(Pause::DrainLists)) => crate::cp::player_game::release_lists_in(owner, me.0),
-            Some(Continue(Pause::Close(s))) => {
-                // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
-                unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
-            }
-        }
+impl super::units_state::DetachedVm {
+    /// Lua finalizers run only after releasing the player borrow.
+    pub(crate) fn close(self) {
+        // SAFETY: the VM was allocated by ee_ai_next_state_new and only
+        // Retirement::detach transfers its ownership into this token.
+        unsafe { drop(Box::from_raw(self.0.cast::<NextState>())) }
     }
 }
 

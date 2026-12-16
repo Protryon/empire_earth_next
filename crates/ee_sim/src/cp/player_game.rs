@@ -254,12 +254,6 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
-pub(crate) fn release_lists_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    if let Some((ctx, ())) = try_context_in(owner, player, |_, _| ()) {
-        pg::release_list_entries_in(&Cp { owner, ctx });
-    }
-}
-
 /// Install the controller in the same edit as its reset and technology-tree binding.
 pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
     let difficulty = WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty);
