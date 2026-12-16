@@ -177,15 +177,7 @@ pub(crate) fn emit_unit_effect(
 
 pub(super) use super::uu_cases::linked_tail_in;
 
-/// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
-const POWER_INSURANCE: i32 = 45;
-const POWER_CAMOUFLAGE: i32 = 49;
-const POWER_PARATROOPERS: i32 = 52;
-
-/// `gCivPowersManager.HasPower(unit's player, id)`
-pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, id: i32) -> bool {
-    super::player_civ::power_in(owner, super::player_units::Roster::OwnerOf(unit), id)
-}
+const POWER_CAMOUFLAGE: i32 = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
 
 /// Scan until the next minimap callback. The unit can change during that
 /// callback, so only carry the next effect index across the boundary.
@@ -815,22 +807,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn has_camouflage(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_CAMOUFLAGE)
-    }
-    fn camouflage_set(&mut self, _unit: u64) -> u64 {
-        crate::units::uu_cases::power_set_in(crate::units::cu_body::CuHost::world_owner(self), POWER_CAMOUFLAGE, 0)
-    }
-
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
-    fn has_insurance(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_INSURANCE)
-    }
-    fn has_paratroopers(&mut self, unit: u64) -> bool {
-        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)

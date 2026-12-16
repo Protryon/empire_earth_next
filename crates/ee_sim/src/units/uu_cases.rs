@@ -72,14 +72,6 @@ pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
 }
 
-/// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, power: i32, missing: usize) -> u64 {
-    read_records_in(owner, |v| {
-        let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(v.0, index)
-    })
-}
-
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> u64 {

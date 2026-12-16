@@ -450,7 +450,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
     let [stats, other_stats] = copy_records(s.h, pair, |records| records.upgrades());
-    let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
+    let camouflage = s.h.read_record(s.unit, CamouflageSet);
     copy_records(s.h, pair, |records| {
         let copy_cloakable = camouflage != 0
             && records.source(Query::SetHasType(camouflage)) != 0

@@ -179,7 +179,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
     fn pulse(&mut self, unit: u64) {
-        super::player_body::PulseTargets::Exploration(unit).run(&super::group_host::GameGroups::for_owner(self.owner));
+        super::player_body::PulseTargets::Exploration { player: self.player as u64, unit }
+            .run(&super::group_host::GameGroups::for_owner(self.owner));
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
@@ -1284,9 +1285,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     fn exploration_pulse(&mut self, unit: u64, unit_type: u32) {
-        if self.h.civ_power(POWER_EXPLORATION) && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL) {
-            self.h.changes().pulse(unit);
+        if unit_type != TYPE_TOWN_CENTER && unit_type != TYPE_CAPITOL {
+            return;
         }
+        #[cfg(test)]
+        if !self.h.civ_power(POWER_EXPLORATION) {
+            return;
+        }
+        self.h.changes().pulse(unit);
     }
     #[cfg(test)]
     fn is_wonder_node(&mut self, node: u64) -> bool {

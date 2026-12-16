@@ -734,21 +734,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.record(Trace::WorldBordering, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
 
-    fn has_camouflage(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasCamouflage, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn camouflage_set(&mut self, unit: u64) -> u64 {
-        self.record(Trace::CamouflageSet, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-
     fn model(&mut self, unit: u64) -> super::AnimationModel {
         super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
-    }
-    fn has_insurance(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn has_paratroopers(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasParatroopers, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         self.record(Trace::ResetStatistics, unit, 0, series, 0, &mut [0.0; 4]);

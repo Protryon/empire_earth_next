@@ -295,7 +295,7 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
-    let set = if h.has_camouflage(unit) { h.camouflage_set(unit) } else { 0 };
+    let set = h.read_record(unit, CamouflageSet);
     if set == 0 || h.read_record(unit, Query::SetHasType(set)) == 0 {
         h.write_records(unit, [Change::Field(Field::CamouflageTimer(0)), Change::Field(Field::U32C(0))]);
         return;

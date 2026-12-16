@@ -886,7 +886,7 @@ impl SightPulse {
 /// Each step still resolves the unit's current part, tile and sight.
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
-    Exploration(u64),
+    Exploration { player: u64, unit: u64 },
     Placed { player: usize, kind: i32, radius: f32 },
 }
 
@@ -894,7 +894,10 @@ impl PulseTargets {
     fn collect(self, world: &crate::World) -> Pulses {
         let mut units = Vec::new();
         let radius = match self {
-            Self::Exploration(unit) => {
+            Self::Exploration { player, unit } => {
+                if !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION) {
+                    return Pulses { units: units.into_iter(), radius: 0., current: None };
+                }
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
                 let handle = super::uu_cases::world_unit_in(world, id);
@@ -2600,10 +2603,13 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
     );
-    let mut pulse = PulseTargets::Exploration(source).collect(&world);
+    let targets = PulseTargets::Exploration { player: handle, unit: source };
+    assert!(targets.collect(&world).advance(&mut world).is_none());
+    super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
+    let mut pulse = targets.collect(&world);
     assert!(!pulse.advance(&mut world).unwrap().on);
     world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;
-    assert!(PulseTargets::Exploration(source).collect(&world).advance(&mut world).is_none());
+    assert!(targets.collect(&world).advance(&mut world).is_none());
     for on in [true, false, true] {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }

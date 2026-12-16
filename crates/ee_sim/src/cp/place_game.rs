@@ -139,11 +139,12 @@ impl PlaceHost for Game<'_> {
         self.cp.select(Owner::Player(self.cp.me()), players::wonders).unwrap_or_default()
     }
     fn has_pathfinding(&mut self) -> bool {
-        crate::units::player_civ::has_power(
-            self.cp.owner,
-            self.cp.me() as usize,
-            crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
-        )
+        let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
+        self.cp
+            .select(Owner::Player(self.cp.me()), |world, player| {
+                crate::units::player_civ::has_power(world.data(), player, power)
+            })
+            .unwrap_or(false)
     }
     fn claim_range_on(&mut self) -> bool {
         self.cp.session().switches().claim_range_on(self.cp.ctx.player_id as u64)
