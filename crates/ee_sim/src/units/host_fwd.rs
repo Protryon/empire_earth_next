@@ -91,15 +91,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
-fn goal_cast(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
-    if goal != 0 && owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize)) == kind as u8 {
-        goal
-    } else {
-        0
-    }
-}
-
 pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u64 {
     if class == 0 {
         return 0;
@@ -525,28 +516,22 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 }
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
-pub(crate) fn pursuing(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    candidate: u64,
-    target: u64,
-    include_gather: bool,
-) -> bool {
-    super::unit_queries::UnitQueries { unit: candidate, class: 0 }.inspect_target_for(owner, |query| {
-        let Some(unit) = query.unit() else { return false };
-        if include_gather && unit.complex.mLauncherClass.is_some() {
-            return false;
-        }
-        let goal = query.current_goal();
-        if goal.is_kind(K::kGoalAttackUnit) {
-            let attacked = match goal.record.map(|g| &g.state) {
-                Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
-                _ => 0,
-            };
-            return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
-                == target;
-        }
-        include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
-    })
+pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, include_gather: bool) -> bool {
+    let query = super::unit_queries::UnitQueries { unit: candidate, class: 0 }.resolve(world);
+    let Some(unit) = query.unit() else { return false };
+    if include_gather && unit.complex.mLauncherClass.is_some() {
+        return false;
+    }
+    let goal = query.current_goal();
+    if goal.is_kind(K::kGoalAttackUnit) {
+        let attacked = match goal.record.map(|g| &g.state) {
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            _ => 0,
+        };
+        return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
+            == target;
+    }
+    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
 }
 
 pub(super) fn deposit_resource(
@@ -1044,12 +1029,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         ) != 0
     }
     fn set_unload_transport(&mut self, unit: u64, goal: u64) {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal_cast(crate::units::cu_body::CuHost::world_owner(self), goal, K::kGoalUnloadTransport),
-            crate::units::rust_goal::GoalAction::UnloadSetTransport,
-            (unit, 0),
-        );
+        use crate::units::{goal_obj::GoalCall, rust_goal::GoalAction};
+        let owner = self.world_owner();
+        // Resolve the cast and snapshot the unload body together. A failed
+        // cast dispatches on the null goal, just as the old cast did.
+        let call = owner.inspect(|world| {
+            let record = world.goals().get_raw(goal).filter(|r| goal != 0 && r.kind == K::kGoalUnloadTransport as u8);
+            GoalCall::from_record(if record.is_some() { goal } else { 0 }, GoalAction::UnloadSetTransport, record)
+        });
+        call.invoke_in(owner, (unit, 0));
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)

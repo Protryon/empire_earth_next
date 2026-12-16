@@ -71,9 +71,6 @@ impl super::uu::SearchHost for Session<'_> {
     fn continent_number(&mut self, continent: u64) -> u16 {
         self.0.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
     }
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        super::step::UnitStep::for_owner(self.0, unit, |step| step.farm_candidate(player, free_only))
-    }
 }
 
 impl Session<'_> {
@@ -122,10 +119,6 @@ impl UuHost for Session<'_> {
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
             .unwrap_or(false)
-    }
-    #[allow(clippy::unnecessary_cast)]
-    fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
-        self.read_map(super::rec::MapSource::Installed(map), |_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         self.read_map(rec::MapSource::terrain(map), |_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")

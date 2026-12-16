@@ -575,7 +575,6 @@ pub trait UbHost {
     fn attack_goal(&self, unit: u64) -> u64;
     fn visibility(&self, unit: u64, player: u64) -> u32;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
-    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
@@ -1058,9 +1057,32 @@ fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], uni
     tile
 }
 
+/// Check candidate commands and goals after the tile capture and random draw.
+pub trait WaitingWorkers {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
+}
+
+impl WaitingWorkers for super::uu_cases::View<'_> {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
+        use crate::units::{gather, goal_obj, script};
+        let w = self.0;
+        let u = w.units().get_by_handle(unit)?;
+        let complex = w.units().get(u.unit.mComplexUnit?)?;
+        const WAIT_FOR_OPEN_POSITION: u32 = 4026;
+        if script::command_kind(w, complex.complex.mCommand) != WAIT_FOR_OPEN_POSITION {
+            return None;
+        }
+        let goal = complex.complex.mGoalState?.to_raw();
+        if goal_obj::goal_kind_at_in(w, goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
+            return None;
+        }
+        Some((complex.as_handle(), gather::resource_of_in(w, goal)))
+    }
+}
+
 /// `EEGetWaitingGatherer(unit)`: a unit around the given one (searched in a random rotation) whose gather goal
 /// waits to work on it.
-pub fn waiting_gatherer<H: UbHost + ?Sized>(h: &mut H, unit: u64, mut units: Vec<u64>, random: f32) -> u64 {
+pub fn waiting_gatherer<H: WaitingWorkers + ?Sized>(h: &mut H, unit: u64, mut units: Vec<u64>, random: f32) -> u64 {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
@@ -1787,37 +1809,18 @@ pub mod game {
             Some(Cast { target, origin, range })
         }
 
-        fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
-            use crate::units::{gather, goal_obj, player_units::UnitQuery, script};
-            self.query_unit(UnitQuery::Unit(unit), |w, handle| {
-                let u = w.units().get_by_handle(handle)?;
-                let complex = w.units().get(u.unit.mComplexUnit?)?;
-                const WAIT_FOR_OPEN_POSITION: u32 = 4026;
-                if script::command_kind(w, complex.complex.mCommand) != WAIT_FOR_OPEN_POSITION {
-                    return None;
-                }
-                let goal = complex.complex.mGoalState?.to_raw();
-                if goal_obj::goal_kind_at_in(w, goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
-                    return None;
-                }
-                Some((complex.as_handle(), gather::resource_of_in(w, goal)))
-            })?
-        }
-
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
             self.inspect_world(|w| Producers(class).query_in(w, player))
         }
 
         fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
-            let Some(pid) =
-                self.inspect_world(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id() as i32))
-            else {
-                units.clear();
-                return false;
-            };
-            let count = crate::units::uu_ffi::player_units_of_type_in(self.owner, unit_type as i32, pid, units);
-            count > 0
+            crate::units::uu_ffi::units_of_player(
+                self.owner,
+                unit_type as i32,
+                crate::units::uu_ffi::PlayerSource::Handle(player),
+                units,
+            ) > 0
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
