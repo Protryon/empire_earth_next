@@ -2506,6 +2506,7 @@ mod work_site_tests {
         citizen.fields.mCategory = 6;
         world.unit_classes_mut().insert(citizen_id, citizen);
         let mut passenger = Box::new(Unit::new(true));
+        passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         passenger.unit.mUnitClass = Some(citizen_id);
         let (first, passenger) = world.units_mut().insert(passenger, true);
         let mut ship = Box::new(Unit::new(true));

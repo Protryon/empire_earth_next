@@ -1261,6 +1261,7 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
     definition.fields.mUnitType = TYPE_CAPITOL;
     world.unit_classes_mut().insert(class, definition);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     let flags = || {

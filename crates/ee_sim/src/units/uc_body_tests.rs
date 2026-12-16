@@ -786,6 +786,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
 fn health_restoration_reads_the_units_current_upgrade() {
     let mut world = crate::World::new();
     let mut record = Box::new(crate::world::Unit::new(true));
+    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mHitPoints = 3;
     let (id, unit) = world.units_mut().insert(record, false);
     assert!(restore_health_in(&mut world, unit).is_none());
