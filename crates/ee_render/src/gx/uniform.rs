@@ -23,8 +23,8 @@ pub struct BlitUniform {
 /// 32-bit words as the shader's bytes (native order, as the GPU reads a buffer written from this machine).
 fn word_bytes<const N: usize>(words: impl IntoIterator<Item = u32>) -> [u8; N] {
     let mut out = [0; N];
-    for (bytes, word) in out.chunks_exact_mut(4).zip(words) {
-        bytes.copy_from_slice(&word.to_ne_bytes());
+    for (bytes, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        *bytes = word.to_ne_bytes();
     }
     out
 }

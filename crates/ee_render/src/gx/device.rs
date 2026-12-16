@@ -346,8 +346,7 @@ pub fn draw<B: Backend, P: Platform>(
             }
         });
         let u = uniform::build_fixed_function(&device.state(has_key));
-        device.uniform_offset =
-            gx.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256);
+        device.uniform_offset = gx.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256);
         device.uniform_serial = gx.serial;
         device.uniform_dirty = false;
     }
