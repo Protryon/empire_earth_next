@@ -39,20 +39,6 @@ pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<boo
     })
 }
 
-/// `EERuleFloat(n)` (ee/EERulesWorld.h): a constant, or the world table's value it names.
-fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
-    if n.world_row < 0 {
-        return n.float;
-    }
-    let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
-    match n.world_value {
-        0 => e.mFloatValue,
-        1 => e.mFloatValue2,
-        2 => e.mLongValue as u32 as f32,
-        _ => e.mLongValue2 as f32,
-    }
-}
-
 pub(super) fn damage_inputs(
     owner: &dyn GameWorld,
     source: u64,
@@ -60,19 +46,26 @@ pub(super) fn damage_inputs(
     factors: Option<(i32, i32)>,
     i: &mut crate::combat::EeCombatDamageIn,
 ) {
-    if let Some((ammo, weapon)) = factors {
+    if let Some((ammo, _)) = factors {
         i.attack_factor = crate::combat::captured::attack_factor_for(owner, source, target, Some(ammo));
-        let column = unit(owner, target, |w, u| u.class_in(w).map(|k| k.unit_class().fields.mWeapon)).unwrap_or(0);
-        i.weapon_factor = ee_data::tables::weapon_to_hit_factor(column as usize, weapon as usize);
     }
-    let rules = &crate::tech::civ::rules().combat;
-    i.minimum_damage = rules.minimum_damage as i32;
-    i.fanatic_factor = rule_float(&rules.fanatic_factor);
-    i.elevation_step = rules.elevation_step;
-    i.ally_factor = rules.ally_factor;
-    i.herd_ally_factor = rules.herd_ally_factor;
-    i.trample_damage = rules.trample_damage as i32;
-    i.trample_threshold = rules.trample_threshold;
+    owner.inspect(|world| {
+        let data = &world.data;
+        if let Some((_, weapon)) = factors {
+            let column = UnitView::from_world_handle(world, target)
+                .and_then(|u| u.class_in(world))
+                .map_or(0, |class| class.unit_class().fields.mWeapon);
+            i.weapon_factor = data.weapon_to_hit_factor(column as usize, weapon as usize);
+        }
+        let rules = &data.rules.combat;
+        i.minimum_damage = rules.minimum_damage as i32;
+        i.fanatic_factor = data.rule_float(&rules.fanatic_factor);
+        i.elevation_step = rules.elevation_step;
+        i.ally_factor = rules.ally_factor;
+        i.herd_ally_factor = rules.herd_ally_factor;
+        i.trample_damage = rules.trample_damage as i32;
+        i.trample_threshold = rules.trample_threshold;
+    });
 }
 
 pub(super) fn notify_damage(owner: &dyn GameWorld, victim: u64) {

@@ -82,7 +82,7 @@ pub struct EeUnitsPmUnit {
     pub obj: u64,
 }
 
-/// The tick's values (`gPhysics`'s, `gWorld`'s and the unit's globals), read once per call from the C++.
+/// Clock, collision settings and movement constants for one simulation step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTick {
     /// `mTickSeconds`, `mTicksPerGameSecond`, `GetTickTime()` (the tick in game ms, a float)
@@ -1903,6 +1903,7 @@ impl EeUnitsPmTick {
             out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
         }
         out.collision_period = world.collision_period;
+        out.trample_min = super::pm_flight::trample_min(world);
         out.height_epsilon = 0.01; // kHeightEpsilon
         out
     }
@@ -1939,8 +1940,7 @@ impl StepStart {
             // Neither flight model has an AfterStep operation.
             Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
             Self::Missile(time) => super::pm_flight::launch_missile(&mut host, obj, time),
-            Self::Movement(mut t) => {
-                t.trample_min = super::pm_flight::trample_min();
+            Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
                 match full_step {

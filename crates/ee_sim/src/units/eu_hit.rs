@@ -182,7 +182,7 @@ pub mod game {
             let mut target = self.unit;
             let mut defense = Defense::default();
             let mut trace = None;
-            let (positive, negative) = loop {
+            let morale = loop {
                 // Only the first read follows the hit part to its complex unit.
                 // A graphic can change the list, so resume on the original
                 // complex unit while keeping the hit's initial defenses.
@@ -214,12 +214,18 @@ pub mod game {
                         return Some(Continue(graphic));
                     }
                     // A graphic may have replaced the original target's complex link.
-                    Some(Break(
-                        rec::UnitKey::ComplexOf(self.unit)
-                            .resolve(world)
-                            .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
-                            .unwrap_or_default(),
-                    ))
+                    let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
+                        .resolve(world)
+                        .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
+                        .unwrap_or_default();
+                    let rules = &world.data.rules.combat;
+                    Some(Break(crate::combat::EeCombatMoraleIn {
+                        value: pass.value,
+                        positive,
+                        negative,
+                        positive_share: rules.positive_morale,
+                        negative_share: rules.negative_morale,
+                    }))
                 })
                 .flatten();
                 match step {
@@ -228,14 +234,7 @@ pub mod game {
                     Some(Break(morale)) => break morale,
                 }
             };
-            let rules = &crate::tech::civ::rules().combat;
-            let damage = trace.expect("damage pass visited its target").morale(&crate::combat::EeCombatMoraleIn {
-                value: pass.value,
-                positive,
-                negative,
-                positive_share: rules.positive_morale,
-                negative_share: rules.negative_morale,
-            });
+            let damage = trace.expect("damage pass visited its target").morale(&morale);
             (defense, damage)
         }
         fn forward(&mut self, previous: u64, hit: Hit) {
