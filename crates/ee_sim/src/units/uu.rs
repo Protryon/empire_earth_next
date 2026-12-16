@@ -675,6 +675,11 @@ impl<H: UuHost + ?Sized> PlacementRead for H {}
 /// The pure part of a tile search. A blocked line may call back into the
 /// game, so the candidate scan stops before testing that line.
 pub trait SearchTerrain: PlacementReader {
+    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16;
+    /// `gWorld.mMap->GetGroundPoint(point, out)`, `GetTerrainPitch` / `GetTerrainRoll(transformation)`
+    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
+    fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;
+
     fn build_continent(&mut self, at: Tile) -> u16;
     fn build_region(&mut self, id: u16) -> u64;
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)>;
@@ -748,8 +753,6 @@ pub trait UuHost {
     /// `GetID()`, `AreConnected`, `AreConnectedForUnit`, `GetTileFlag`, `mTileFlags[row * mFlagsWidth + column]`
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn continent_by_id(&mut self, id: u16) -> u64;
-    fn continent_at(&mut self, x: i32, y: i32) -> u64;
-    fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool;
     #[cfg(test)]
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
@@ -765,9 +768,6 @@ pub trait UuHost {
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         self.read_placement(|r| r.reservation(group, point))
     }
-    /// `gWorld.mMap->GetGroundPoint(point, out)`, `GetTerrainPitch` / `GetTerrainRoll(transformation)`
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
-    fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;
     /// the player's `mEnemies[id] != 0`, `IsHuman()`
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.read_placement(|reader| reader.hostile(player, other_id))
@@ -808,13 +808,6 @@ pub trait UuHost {
     fn stats_range(&mut self, unit: u64) -> f32;
     /// `complex->AddCenterOffset(x, y)`
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
-    /// Mesh and shoreline coordinates use the source's distinct unsigned and signed rounding.
-    fn open_water_tile(&mut self, mesh: [u32; 2], shore: Tile) -> bool;
-    /// Continent manager lookups for placement and footprints.
-    fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16;
-    fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16;
-    fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool;
-    fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool;
     /// where a unit dropped onto the target stands: a dead complex unit's model top point (scaled, in its frame),
     /// else `GetPosition`
     fn drop_point(&mut self, target: u64) -> [f32; 3];
@@ -2327,19 +2320,21 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
             yaw = um_arctan2(-(point[0] - location[0]), point[1] - location[1]);
         }
         m.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        let ground = h.ground_point(location);
-        m.m[0][3] = ground[0];
-        m.m[1][3] = ground[1];
-        m.m[2][3] = ground[2];
-        let mut pitch = 0.0;
-        let mut roll = 0.0;
-        if cls.pitches_with_terrain() {
-            pitch = h.terrain_tilt(m, false);
-        }
-        if cls.rolls_with_terrain() {
-            roll = h.terrain_tilt(m, true);
-        }
-        m.set_orientation(RotationOrder::Ypr, yaw, pitch, roll);
+        h.search_terrain(|h| {
+            let ground = h.ground_point(location);
+            m.m[0][3] = ground[0];
+            m.m[1][3] = ground[1];
+            m.m[2][3] = ground[2];
+            let mut pitch = 0.0;
+            let mut roll = 0.0;
+            if cls.pitches_with_terrain() {
+                pitch = h.terrain_tilt(m, false);
+            }
+            if cls.rolls_with_terrain() {
+                roll = h.terrain_tilt(m, true);
+            }
+            m.set_orientation(RotationOrder::Ypr, yaw, pitch, roll);
+        });
     }
     !searching
 }
