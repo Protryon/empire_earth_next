@@ -467,6 +467,16 @@ impl<'a> ScenarioRecords<'a> {
         ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
     }
 
+    /// Dialogue speakers are resolved against the currently installed
+    /// player roster after the object evaluation returns.
+    pub(super) fn dialogue(
+        &self,
+        effect: crate::ids::ScenarioElementId,
+        object: crate::ids::ScenarioElementId,
+    ) -> super::media_effects::DialogueMedia {
+        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
+    }
+
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
     }
