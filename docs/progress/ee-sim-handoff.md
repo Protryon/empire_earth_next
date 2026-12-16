@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 111, 2026-12-16. Code checkpoint `ae6fee0b01`. Fetch `origin/rust`
+Round 114, 2026-12-16. Code checkpoint `b19036be36`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -113,6 +113,9 @@ removed from the count before measuring round 65.
 | 109 (`6616c881fb`) | 0 | 0 | 0 | 0 | 0 |
 | 110 (`1ebb7182b9`) | 0 | 0 | 0 | 0 | 0 |
 | 111 (`ae6fee0b01`) | 0 | 0 | 0 | 0 | 0 |
+| 112 (`9ce976ee87`) | 0 | 0 | 0 | 0 | 0 |
+| 113 (`13df96afae`) | 0 | 0 | 0 | 0 | 0 |
+| 114 (`b19036be36`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -526,6 +529,9 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 109 | 34 | 46 | 80 | 1,175 |
 | 110 | 30 | 37 | 67 | 1,148 |
 | 111 | 23 | 31 | 54 | 1,130 |
+| 112 | 19 | 20 | 39 | 1,116 |
+| 113 | 18 | 18 | 36 | 1,105 |
+| 114 | 18 | 19 | 37 | 1,104 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -809,6 +815,18 @@ Game drivers now handle player creation, retirement and camera delivery. Map sav
 
 Player statistics now record cause and counters during the same edit, distinguishing killed cargo from the garrisoning player. Combined report counters, cast attempts and cost. Moved AI scheduling, network framing, localized text and path maintenance into explicit borrowed phases under their drivers. Batched group and region reads and sight workflows. Integrated renderer merge 0f25f5e438 before workspace verification. Rounds 105–110 were tested on their individual simulation branches before renderer integration.
 
+## Round 112
+
+Roster changes, placement, births and active list updates now advance under typed phases. Final releases and placement notifications run outside each edit. The game archives player lists and drives upgrade media. Standalone media runs the same cursor using one concrete store read and one write site. Transport, movement and aircraft decisions now retain their placement inputs through a single observation.
+
+## Round 113
+
+Immediate path queries finish their capture inside the initiating edit. Player economy, diplomacy and roster edits use the same borrowed records. The game drives player events and loads tile images from the intended session. A blocked route now prepares the landing check during removal. The [expanded compiler probe](ee-sim-ownership-pivot.md#measuring-the-last-shared-helpers) measures callers independently of direct acquisitions. UnitStep callers fell from 278 to 276. Computer player selection fell from 56 to 49, while notifications grew from 51 to 52.
+
+## Round 114
+
+Building completion gained a direct edit to carry payment, sight, replant and notification work up to each callback. This increased the direct count by one. UnitStep callers fell from 276 to 258, with_unit_in from 86 to 61 and player reads from 41 to 35. Loading successive fields now retains partial writes and the next field's prior value in one borrow. Map setup keeps the installed terrain's row bounds through script loading.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -869,6 +887,12 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 114 evidence.** The focused suite passed 4,301 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
+
+**Round 113 evidence.** The focused suite passed 4,283 tests after two new fixtures supplied the unit kind required by their typed records. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
+
+**Round 112 evidence.** The focused suite passed 4,272 simulation tests and three game tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. Calamity seed 2 matched 111 golden digests with four unbaselined. All 28 scenarios, the long reload and the 16 save/load expectation cases passed.
 
 **Round 111 evidence.** The focused suite passed 4,259 simulation tests. The first workspace gate exposed stale test expectations. The empty AI roster returns a warning for delivery after unlocking. A valid cursor and rejected indices are covered in world_save_tests. Deleting the last clause restores the preceding operator to END. Tests now check both stages. The full Rust gate rerun, live tour, two AI and LAN passed. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. Calamity seed 2 matched 111 golden digests with four unbaselined.
 
