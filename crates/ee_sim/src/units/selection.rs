@@ -50,6 +50,10 @@ pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, fla
         go::clear(h, g);
     }
     let old = h.viewed_unit(player);
+    replace_view(h, player, old, unit);
+}
+
+fn replace_view(h: &mut impl SelectionHost, player: u64, old: u64, unit: u64) {
     if old != 0 {
         h.dereference_unit(old);
     }
@@ -107,12 +111,41 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
 
 /// `SelectUnit(id, flag, new_group)`.
 pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool, new_group: bool) {
-    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
-    select_resolved(h, player, unit, flag, new_group);
+    select_id(h, player, id as u32, flag, GroupChoice::Explicit(new_group));
 }
 
-fn select_resolved(h: &mut impl SelectionHost, player: u64, unit: u64, flag: bool, new_group: bool) {
-    update_selection(h, player, 0, true);
+/// Adding a unit starts a new selection when its owner differs.
+pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
+    select_id(h, player, id as u32, flag, GroupChoice::ByOwner);
+}
+
+enum GroupChoice {
+    Explicit(bool),
+    ByOwner,
+}
+
+fn select_id(h: &mut impl SelectionHost, player: u64, id: u32, flag: bool, choice: GroupChoice) {
+    let Some((unit, viewed, new_group)) = h.inspect(|world, records| {
+        let unit = records.member_by_id(id);
+        let reset = match choice {
+            GroupChoice::Explicit(reset) => reset,
+            GroupChoice::ByOwner if unit == 0 => return None,
+            GroupChoice::ByOwner if flag => {
+                let owner = records.player_id(records.snapshot(unit).player);
+                let first = go::first_unit(world, records.selection_pair(player).active as G);
+                owner != records.player_id(player)
+                    || first == 0
+                    || records.player_id(records.snapshot(first).player) != owner
+            }
+            GroupChoice::ByOwner => false,
+        };
+        Some((unit, records.viewed_unit(player), reset))
+    }) else {
+        return;
+    };
+    // Releasing the old view can replace both the group and the candidate.
+    // Keep the original handle and check its eligibility after the release.
+    replace_view(h, player, viewed, 0);
     if new_group {
         let g = active(h, player);
         go::clear(h, g);
@@ -138,7 +171,7 @@ fn select_resolved(h: &mut impl SelectionHost, player: u64, unit: u64, flag: boo
     }) else {
         return;
     };
-    if let Some(choice) = first {
+    let selected_owner = if let Some(choice) = first {
         let selected = choice.apply(h, player, unit);
         let Some(owner) = owner else {
             return;
@@ -147,44 +180,21 @@ fn select_resolved(h: &mut impl SelectionHost, player: u64, unit: u64, flag: boo
             h.play_sound(player, Speaker::Unit(unit), Sound::Selection);
             return;
         }
-        if selected && h.inspect(|_, records| records.player_id(owner) == 0) {
-            return;
-        }
-    }
+        selected.then_some(owner)
+    } else {
+        None
+    };
     // A living resource can be tried again after selection effects changed visibility.
     if resource {
         let fallback = h.inspect(|world, records| {
-            (!records.has_doppelganger(player, unit))
-                .then(|| Selection::decide(world, records, player, &records.snapshot(unit), flag))
+            (selected_owner.is_none_or(|owner| records.player_id(owner) != 0)
+                && !records.has_doppelganger(player, unit))
+            .then(|| Selection::decide(world, records, player, &records.snapshot(unit), flag))
         });
         if let Some(choice) = fallback {
             choice.apply(h, player, unit);
         }
     }
-}
-
-/// `AddUnitToSelectedGroup(id, flag)`: selected, a new selection when adding (flag) a unit of another player than
-/// the player's or the selection's.
-pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
-    let Some((unit, new_group)) = h.inspect(|world, records| {
-        let unit = records.member_by_id(id as u32);
-        if unit == 0 {
-            return None;
-        }
-        let owner_id = records.player_id(records.snapshot(unit).player);
-        Some((
-            unit,
-            flag && {
-                let first = go::first_unit(world, records.selection_pair(player).active as G);
-                owner_id != records.player_id(player)
-                    || first == 0
-                    || records.player_id(records.snapshot(first).player) != owner_id
-            },
-        ))
-    }) else {
-        return;
-    };
-    select_resolved(h, player, unit, flag, new_group);
 }
 
 /// `AddUnitsToSelectedGroup(ids)` (`toggle` false) and `AddAndRemoveUnitsFromSelectedGroup(ids)` (true): the
@@ -268,20 +278,33 @@ impl Deselect {
 
 /// `DeselectUnit(unit)`: remove from both groups or release the viewed unit.
 pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
-    if let Some(change) = h.inspect(|_, records| Deselect::decide(records, player, unit)) {
-        change.apply(h, player);
-    }
+    deselect(h, player, DeselectTarget::Handle(unit));
 }
 
-/// `RemoveUnitFromSelectedGroup(id)`.
 pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
-    if let Some(change) = h.inspect(|_, records| {
-        let unit = records.member_by_id(id as u32);
-        if unit == 0 {
-            return None;
-        }
+    deselect(h, player, DeselectTarget::Saved(id as u32));
+}
+
+enum DeselectTarget {
+    Handle(u64),
+    Saved(u32),
+}
+
+fn deselect(h: &mut impl SelectionHost, player: u64, target: DeselectTarget) {
+    let change = h.inspect(|_, records| {
+        let unit = match target {
+            DeselectTarget::Handle(unit) => unit,
+            DeselectTarget::Saved(id) => {
+                let unit = records.member_by_id(id);
+                if unit == 0 {
+                    return None;
+                }
+                unit
+            }
+        };
         Deselect::decide(records, player, unit)
-    }) {
+    });
+    if let Some(change) = change {
         change.apply(h, player);
     }
 }
