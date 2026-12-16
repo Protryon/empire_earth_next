@@ -696,10 +696,37 @@ impl ScriptHost for ReadHost<'_> {
     }
 }
 
+/// Script loading can change grid settings, but the installed terrain
+/// keeps its shape. Retain only its row bounds while reading the script.
+#[derive(Default)]
+struct GridLayout {
+    dimensions: crate::app::map::EeAppMapDims,
+    rows: Vec<(u32, u32)>,
+}
+
+impl GridLayout {
+    fn capture(map: &crate::world::Map) -> Self {
+        let rows = map.terrain.point_rows().iter().map(|row| (row.start, row.count)).collect();
+        Self { dimensions: views::dimensions(map), rows }
+    }
+
+    fn valid_points(&self, n: u32) -> (Grid<u8>, u32) {
+        let mut points = Grid::new(n, 0);
+        let mut total = 0;
+        for (y, &(start, count)) in self.rows.iter().take(n as usize).enumerate() {
+            for x in start..start.saturating_add(count).min(n) {
+                points.set(x, y as u32, 1);
+                total += 1;
+            }
+        }
+        (points, total)
+    }
+}
+
 impl RandomMap {
     /// `InitializeValues`: the seeds, the map dimensions and size class, the players, the start epoch, and the unit,
     /// terrain and cliff names (spaces removed) the scripts refer to.
-    fn initialize_values(&mut self, world: World, seed: u32) -> crate::app::map::EeAppMapDims {
+    fn initialize_values(&mut self, world: World, seed: u32) -> GridLayout {
         self.sc.seed = seed as u32;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
@@ -723,7 +750,7 @@ impl RandomMap {
         // borrowing the world for the script's class and terrain bindings.
         let (grid, tile_unit) =
             crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
-                .edit(world.owner, |map| (views::dimensions(map), map.rts.mF1955F4))
+                .edit(world.owner, |map| (GridLayout::capture(map), map.rts.mF1955F4))
                 .unwrap_or_default();
         self.tile_unit = tile_unit;
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
@@ -845,7 +872,8 @@ impl RandomMap {
 
     /// `CreateGrids`: the grids at the power of two above the map (64 to 1024), at the initial elevation, and the
     /// player, neutral and moon rings.
-    fn create_grids(&mut self, dimensions: crate::app::map::EeAppMapDims) {
+    fn create_grids(&mut self, layout: GridLayout) -> u32 {
+        let dimensions = layout.dimensions;
         let (height, width, size) = (dimensions.l195610, dimensions.l195614, dimensions.size);
         self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size as u32) as u32;
         let n = (self.sc.grid_size as u32).wrapping_add(1);
@@ -853,7 +881,8 @@ impl RandomMap {
         self.tiles = Grid::new(n, 0);
         self.heights = Grid::new(n, self.sc.initial_elevation);
         self.flat_tiles = Grid::new(n, 0);
-        self.valid_tiles = Grid::new(n, 0);
+        let (valid_tiles, count) = layout.valid_points(n);
+        self.valid_tiles = valid_tiles;
         let radii = EeRmapGameRadii {
             player_inner: self.sc.player_inner_radius,
             player_outer: self.sc.player_outer_radius,
@@ -865,25 +894,7 @@ impl RandomMap {
         self.ring = r.ring;
         self.neutral_ring = r.neutral_ring;
         self.moon_ring = r.moon_ring;
-    }
-
-    /// `CreateValidMap`: which grid points are terrain-mesh points (the count logged).
-    pub fn create_valid_map(&mut self, world: World) {
-        let n = (self.sc.grid_size as u32).wrapping_add(1);
-        let count = MapSource::Installed(world.map as u64)
-            .read(world.owner, |_, map| {
-                let mut count = 0u32;
-                for x in 0..n {
-                    for y in 0..n {
-                        let valid = u8::from(map.terrain.is_valid_point(x, y));
-                        self.valid_tiles.set(x, y, valid);
-                        count += u32::from(valid);
-                    }
-                }
-                count
-            })
-            .unwrap_or_default();
-        world.game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
+        count
     }
 
     /// `CreateTeams`: each player not yet placed starts a team with the later players it is not at war with.
@@ -927,8 +938,8 @@ impl RandomMap {
         };
         let effective = if self.aoi { b"Continental" } else { script };
         self.set_random_map_values(effective, |name| world.game.script(name));
-        self.create_grids(grid);
-        self.create_valid_map(world);
+        let count = self.create_grids(grid);
+        world.game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         self.create_teams(world);
     }
 
@@ -1321,6 +1332,26 @@ mod tests {
             assert_eq!(map.teams.len(), expected);
             assert_eq!(map.teams.iter().flat_map(|t| t.players.iter().copied()).collect::<Vec<_>>(), [1, 2]);
         }
+    }
+
+    #[test]
+    fn script_grid_uses_the_bound_mesh_even_when_the_grid_clips_a_row() {
+        let mut map = crate::world::Map::new(1.0);
+        map.terrain.create_flat_mesh(8, 4);
+        let layout = GridLayout::capture(&map);
+        for n in [0, 3, 8, 17] {
+            let (points, count) = layout.valid_points(n);
+            let mut expected = 0;
+            for x in 0..n {
+                for y in 0..n {
+                    let valid = u8::from(map.terrain.is_valid_point(x, y));
+                    assert_eq!(points.get(x, y), valid);
+                    expected += u32::from(valid);
+                }
+            }
+            assert_eq!(count, expected);
+        }
+        assert_eq!(GridLayout::default().valid_points(3), (Grid::new(3, 0), 0));
     }
 
     #[test]
