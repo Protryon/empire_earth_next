@@ -284,8 +284,18 @@ mod live {
                 ui.saved_group(i64::from(index));
             }
         }
-        fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
-            self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
+        fn release_groups(&mut self, player: u64, which: go::GroupTeardown) {
+            let mut release = None;
+            while let Some(callback) = self.update_world(|world| {
+                let pass = release.get_or_insert_with(|| which.begin(world, player));
+                let callback = pass.advance(world);
+                if callback.is_none() && matches!(which, go::GroupTeardown::Running) {
+                    lists_mut(world, player).running.clear();
+                }
+                callback
+            }) {
+                callback.deliver(self);
+            }
         }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
