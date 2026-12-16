@@ -417,17 +417,25 @@ mod live {
             &mut self,
             player: u64,
             cursor: &mut crate::units::selection::UpgradeCursor,
-        ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-            let next =
-                self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
-            let before = next.before;
-            let Some(media) = next.media else {
-                return Some((before, before));
-            };
-            for (slot, value) in media {
-                crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+        ) -> Option<crate::units::selection::UpgradeBatch> {
+            loop {
+                let next =
+                    self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
+                let before = next.before;
+                let Some(media) = next.media else {
+                    continue;
+                };
+                for (slot, value) in media {
+                    crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+                }
+                let batch = self.update_world(|world| {
+                    let after = next.finish(world);
+                    crate::units::selection::UpgradeBatch::prepare(world, player, before, after)
+                });
+                if batch.is_some() {
+                    return batch;
+                }
             }
-            Some((before, self.update_world(|world| next.finish(world))))
         }
         fn upgrade_member(
             &mut self,
