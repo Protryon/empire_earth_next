@@ -743,3 +743,42 @@ fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
     let unit = world.units().get(id).unwrap();
     assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
 }
+
+#[test]
+fn class_actions_read_links_and_edits_in_the_supplied_world() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+
+    struct Actions(TestOwner);
+    impl UcHost for Actions {
+        fn action_owner(&self) -> &dyn GameWorld {
+            &self.0
+        }
+
+        fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+            self.action_owner().update(|world| edit.apply_in(world, unit)).unwrap();
+        }
+    }
+
+    let mut host = Actions(TestOwner::default());
+    let mut other = Actions(TestOwner::default());
+    let (unit, part) = host.action_owner().update(|world| {
+        let class = crate::ids::ClassId::new(1);
+        let mut wall = crate::world::UnitClass::new();
+        wall.fields.mIsWall = true;
+        world.unit_classes_mut().insert(class, wall);
+        let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(class);
+        u.complex.mNextPart = Some(id);
+        (world.units_mut().insert(u, false).1, part)
+    });
+
+    host.edit_unit(unit, UnitEdit::Height(2.5));
+    assert!(host.unit_is_wall(unit));
+    assert_eq!(host.next_part(unit), part);
+    assert_eq!(host.flight_height(unit), 2.5);
+    assert!(!other.unit_is_wall(unit));
+    assert_eq!(other.next_part(unit), 0);
+    assert_eq!(other.flight_height(unit), 0.0);
+}
