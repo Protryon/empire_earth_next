@@ -385,15 +385,7 @@ impl AreaRead for AreaMap<'_> {
             .map_or(0, |u| u.complex_unit_handle_in(self.world))
     }
     fn distance(&self, other: u64) -> f32 {
-        use crate::world::UnitView;
-        let position = |unit| {
-            let m = UnitView::from_world_handle(self.world, unit)?.transform_in(self.world);
-            Some([m[0][3], m[1][3]])
-        };
-        match (position(self.unit), position(other)) {
-            (Some(from), Some(to)) => crate::units::u12a_small::distance_squared(from, to),
-            _ => 0.,
-        }
+        super::query_views::distance_squared_in(self.world, self.unit, other)
     }
     fn targetable(&self, other: u64) -> bool {
         super::reads::targetable_in(self.world, self.unit, other)
