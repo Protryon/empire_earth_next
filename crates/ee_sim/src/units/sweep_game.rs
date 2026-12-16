@@ -6,11 +6,11 @@ use crate::units::{
     ag_sweep::{ActiveGroups, GroupCapture},
     group_host::GameGroups,
     group_obj as go,
-    unit_sweep::{Order, PlacementHost, Producer, UnitOrders},
+    unit_sweep::{Order, Producer},
 };
 
 use crate::units::goal_calls as goals;
-pub(super) struct UnitSweepHost<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+pub struct UnitSweepHost<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
 fn position(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
@@ -24,22 +24,8 @@ fn position(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32;
     })
 }
 
-impl PlacementHost for UnitSweepHost<'_> {
-    fn create_unit(&mut self, class: u64, player_id: i32, (x, y): (i64, i64)) -> u64 {
-        crate::units::uck_dispatch::game::create_unit(self.0, class, 0, [x as i32, y as i32], player_id, false) as u64
-    }
-    fn add_pending(&mut self, player: u64) {
-        crate::units::player_units::add_pending_units(self.0, player, false, true);
-    }
-    fn flush_placements(&mut self) {
-        crate::units::placement::flush_in(self.0);
-    }
-    fn place_on_ground(&mut self, unit: u64) {
-        crate::units::cu_more::game::place_unit_on_ground(self.0, unit);
-    }
-}
-impl UnitOrders for UnitSweepHost<'_> {
-    fn produce(&mut self, producer: Producer, class: u64) -> bool {
+impl UnitSweepHost<'_> {
+    pub fn produce(&mut self, producer: Producer, class: u64) -> bool {
         crate::units::uc_produce::produce_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.0),
             producer.class,
@@ -48,7 +34,7 @@ impl UnitOrders for UnitSweepHost<'_> {
             false,
         )
     }
-    fn order(&mut self, unit: u64, order: Order) {
+    pub fn order(&mut self, unit: u64, order: Order) {
         let goal = match order {
             Order::Attack(target) => goals::attack_in(self.0, true, unit, target, false),
             Order::Move([x, y, z]) => goals::goal_new_location_in(

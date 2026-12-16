@@ -107,7 +107,7 @@ pub trait Game: Send + Sync {
     fn close_scenario_dialog(&self);
     fn unit_sweep(
         &self,
-        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
     );
@@ -209,13 +209,11 @@ impl Game for CppGame {
     }
     fn unit_sweep(
         &self,
-        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
     ) {
-        sweep.run(owner, world, |unit| {
-            ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true);
-        });
+        sweep.run(owner, world);
     }
     fn capture_five_minutes(
         &self,

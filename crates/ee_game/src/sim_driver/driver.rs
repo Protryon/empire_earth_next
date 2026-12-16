@@ -161,7 +161,7 @@ struct Ticks {
     casts: i32,
     casts_aligned: bool,
     next_unit_sweep_ms: i32,
-    unit_sweep: ee_sim::units::unit_sweep::UnitSweep,
+    unit_sweep: super::unit_sweep::UnitSweep,
     next_minimap_ms: i32,
     app_sweeps: i32,
     swept: bool,

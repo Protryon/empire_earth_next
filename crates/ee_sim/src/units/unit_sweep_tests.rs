@@ -1,7 +1,6 @@
 //! unit_sweep.rs: the sweep's pure choices.
 
 use super::*;
-use std::panic::Location;
 
 #[test]
 fn the_rings_go_row_sides_row() {
@@ -92,72 +91,6 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class
     world.units_mut().remove(second);
     assert_eq!(produced_unit(&world, p, handle, 10), Some((head, false)));
-}
-
-#[test]
-fn completion_runs_after_placement_and_before_grounding() {
-    // try_lock exposes a borrow accidentally held across placement, finish or grounding.
-    struct Fixture(std::sync::Mutex<crate::World>);
-    impl GameWorld for Fixture {
-        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            f(&self.0.try_lock().unwrap());
-        }
-        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            f(&mut self.0.try_lock().unwrap());
-        }
-    }
-
-    struct Placement<'a> {
-        owner: &'a Fixture,
-        unit: u64,
-        player: u64,
-        placed: bool,
-    }
-    impl PlacementHost for Placement<'_> {
-        fn create_unit(&mut self, class: u64, player_id: i32, tile: (i64, i64)) -> u64 {
-            assert_eq!((class, player_id, tile), (1, 2, (3, 4)));
-            self.unit
-        }
-        fn add_pending(&mut self, player: u64) {
-            assert_eq!(player, self.player);
-        }
-        fn flush_placements(&mut self) {
-            self.owner.write(Location::caller(), &mut |w| {
-                let u = w.units_mut().get_by_handle_mut(self.unit).unwrap();
-                u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(u64::from(self.placed));
-            });
-        }
-        fn place_on_ground(&mut self, unit: u64) {
-            assert_eq!(unit, self.unit);
-            self.owner.read(Location::caller(), &mut |w| {
-                assert_eq!(w.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
-            });
-        }
-    }
-    let mut world = crate::World::new();
-    let mut p = Box::new(crate::world::Player::new());
-    p.rts.mPlayerID = 2;
-    let slot = crate::ids::PlayerId::new(2).unwrap();
-    world.set_player(slot, p);
-    let player = world.player_handle(slot);
-    let mut u = Box::new(crate::world::unit::Unit::new(true));
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mUnitID = 7;
-    let (id, unit) = world.units_mut().insert(u, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let owner = Fixture(std::sync::Mutex::new(world));
-    let mut host = Placement { owner: &owner, unit, player, placed: false };
-    let mut finish = |complex| {
-        assert_eq!(complex, unit);
-        owner.write(Location::caller(), &mut |w| {
-            let u = w.units_mut().get_by_handle_mut(complex).unwrap();
-            assert!(u.rts.mTileNode.is_some());
-            u.rts.mUnitID += 1;
-        });
-    };
-    assert_eq!(create(&mut host, &owner, 1, player, (3, 4), &mut finish), 7);
-    host.placed = true;
-    assert_eq!(create(&mut host, &owner, 1, player, (3, 4), &mut finish), 8);
 }
 
 #[test]
