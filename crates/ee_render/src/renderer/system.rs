@@ -11,13 +11,16 @@ use std::sync::OnceLock;
 use parking_lot::{ReentrantMutex, ReentrantMutexGuard};
 
 use crate::gx::ffi::Display;
-use crate::gx::gx::OverlayTarget;
+use crate::gx::gx::{OverlayTarget, PresentHook, PresentRequest, PresentedFrame};
+use crate::gx::plat::gx_log;
+use crate::renderer::present::{Present, Presenter};
 use crate::renderer::{FrameTargets, Renderer};
 
-/// The renderer and the display, each borrowed on its own (a pass gets both).
+/// The renderer, the display and the presenter, each borrowed on its own (a pass gets the first two).
 pub(crate) struct System {
     pub(crate) renderer: RefCell<Renderer>,
     pub(crate) display: RefCell<Display>,
+    pub(crate) presenter: RefCell<Presenter>,
 }
 
 // SAFETY: every access holds the system's lock (below); the wgpu objects are Send, and the platform window pointers
@@ -32,6 +35,7 @@ pub(crate) fn lock() -> ReentrantMutexGuard<'static, System> {
             ReentrantMutex::new(System {
                 renderer: RefCell::new(Renderer::default()),
                 display: RefCell::new(Display::new()),
+                presenter: RefCell::new(Presenter::new(gx_log)),
             })
         })
         .lock()
@@ -79,6 +83,37 @@ pub fn draw_overlay(draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
     let guard = lock();
     let mut display = guard.display.borrow_mut();
     display.gx.draw_overlay(draw)
+}
+
+/// A frame for its window: the capture hook sees it first (with nothing borrowed: it reads the frame back), then
+/// the display makes it current on the GPU and the presenter shows it.
+pub(crate) fn present(system: &System, request: &PresentRequest) {
+    let hook = system.presenter.borrow().hook;
+    if let Some(hook) = hook {
+        hook(PresentedFrame(request.source));
+    }
+    let mut display = system.display.borrow_mut();
+    let Some(frame) = display.gx.prepare_present(request) else { return };
+    let backend = &display.gx.backend;
+    let (Some(gpu), Some((view, frame_size))) = (backend.gpu(), backend.sampled_view(frame.texture)) else { return };
+    let shown = system.presenter.borrow_mut().present(
+        gpu,
+        &Present {
+            window: frame.window,
+            client: frame.client,
+            frame: view,
+            frame_size,
+            wait: frame.wait,
+            gamma: frame.gamma,
+            frame_limit: frame.frame_limit,
+        },
+    );
+    display.gx.presented(shown);
+}
+
+/// TEST ONLY: the capture hook, run before every presented frame (ee_game's fixture writes `frame.bmp` from it).
+pub fn set_capture_hook(hook: Option<PresentHook>) {
+    lock().presenter.borrow_mut().hook = hook;
 }
 
 /// A line in the game's log (the debugger's output): the renderer's stats.
