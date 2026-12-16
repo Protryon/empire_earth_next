@@ -308,7 +308,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         })
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.scene.tile(x, y, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        self.scene.records(|records| {
+            records.geography().tile(x, y).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+        })
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
@@ -410,7 +412,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::entry::area_center(self.scene, index)
     }
     fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-        self.scene.tile(x, y, crate::world::Tile::height)
+        self.scene.records(|records| records.geography().tile(x, y).map(crate::world::Tile::height))
     }
     fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
         self.scene.saved_unit(id as i32, crate::scenario::world_views::flare_tile)
@@ -437,17 +439,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn place_graphic(&mut self, graphic: usize, (x, y): (i32, i32)) {
         use crate::scenario::world_views::placement_point;
-        let point = self
-            .scene
-            .tile(x, y, |tile| placement_point(x, y, tile.height(), tile.terrain_type()))
-            .unwrap_or_else(|| placement_point(x, y, 0., 0));
+        let point = self.scene.records(|records| {
+            records.geography().tile(x, y).map_or_else(
+                || placement_point(x, y, 0., 0),
+                |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
+            )
+        });
         self.ctx.run_state_mut().expect("effect run").mPoint = point;
         G::placed(&point, graphic);
     }
     fn graphic_between(&mut self, graphic: usize, ids: [u32; 2]) {
-        let units = self
-            .scene
-            .saved_unit(ids[0] as i32, |world, first| [first, crate::units::uu_cases::world_unit_in(world, ids[1])]);
+        let units = self.scene.records(|records| records.endpoints(ids.map(Some)));
         G::between(units, graphic)
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {

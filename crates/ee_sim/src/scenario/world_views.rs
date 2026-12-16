@@ -403,6 +403,23 @@ impl<'a> ScenarioRecords<'a> {
         units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
     }
 
+    pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
+        super::area::Geography::new(self.world, self.view)
+    }
+
+    /// Group handles must still be live in the installed arena, even if a
+    /// retained publication has a staged player in the requested slot.
+    fn selection(&self, index: u32) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
+        let handle = self.view?.player(index as usize)?.handle();
+        let objects = &self.world.player_by_handle(handle)?.objects;
+        Some([objects.mSelectedGroup, objects.mActiveGroup])
+    }
+
+    /// Camera and graphic callbacks receive endpoints from one player roster.
+    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [u64; 2] {
+        ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
+    }
+
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
     }
@@ -645,11 +662,6 @@ impl<'w> ScenarioContext<'w> {
     #[cfg(not(test))]
     pub(super) fn complex_unit(self, id: u32) -> u64 {
         self.complex(ScenarioUnit::PlayerBucket(id), |_, handle, _| handle).unwrap_or_default()
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn tile<R>(self, x: i32, y: i32, inspect: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-        self.owner().inspect(|world| world.map()?.tile(x.into(), y.into()).map(inspect))
     }
 
     pub(super) fn for_object(self) -> Self {
@@ -979,12 +991,7 @@ pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
 }
 #[cfg(not(test))]
 pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
-    let groups = scene.owner().inspect(|world| {
-        let handle = scene.player(index as usize)?;
-        let o = &world.player_by_handle(handle)?.objects;
-        Some((o.mSelectedGroup, o.mActiveGroup))
-    });
-    if let Some((selected, active)) = groups {
+    if let Some([selected, active]) = scene.records(|records| records.selection(index)) {
         crate::units::group_obj::copy_selection(
             &mut crate::units::group_host::GameGroups::for_owner(scene.owner()),
             selected.cast(),

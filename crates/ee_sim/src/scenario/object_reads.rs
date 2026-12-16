@@ -45,7 +45,9 @@ pub(super) fn compose(scene: super::world_views::ScenarioContext<'_>, op: Scenar
         ScenarioRead::AreaContainsUnit(index, unit) => {
             area_result(entry::area_contains_unit(scene, index as u32, unit))
         }
-        ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
+        ScenarioRead::MapTileDry(x, y) => scene.records(|records| {
+            i64::from(dry_tile(records.geography().tile(x, y).map(crate::world::Tile::terrain_type)))
+        }),
         _ => return None,
     })
 }

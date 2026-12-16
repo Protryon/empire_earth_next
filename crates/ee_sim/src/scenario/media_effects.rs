@@ -395,9 +395,7 @@ mod live {
             level: f32,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let units = self.scene.owner().inspect(|world| {
-                [end, start].map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id) as usize))
-            });
+            let units = self.scene.records(|records| records.endpoints([end, start])).map(|unit| unit as usize);
             G::move_camera(units, [state.mEnd, state.mStart], tracking, duration as f32, level);
         }
     }
