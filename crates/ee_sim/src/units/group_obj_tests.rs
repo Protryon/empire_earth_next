@@ -474,15 +474,15 @@ fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_i
     let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
     set_saved_group_in(&w, raw_of(group), 7);
     let mut file = File::default();
-    for word in [KEEP_FORMATION, 2, 55] {
-        assert_eq!(file.write_ulong(word), OK);
+    for word in [8, 2, 55] {
+        assert_eq!(file.write_ulong(word), 0);
     }
     assert_eq!(w.update_world(|world| load(world, group, &mut file)), 2);
     w.inspect(|world, _| {
         assert_eq!(units(world, group), [55, 0]);
         assert_eq!(saved_group_of(world, raw_of(group)), 7);
     });
-    w.update_world(|world| live_group(world, group).units.clear());
+    w.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear());
     dereference(&mut w, group);
 }
 
