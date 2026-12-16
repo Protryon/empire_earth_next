@@ -92,7 +92,8 @@ impl UuHost for Game {
         crate::units::unit_geom::position_of_for(&crate::astar::world_view::RegisteredWorld, obj)
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        crate::units::unit_calls::game::is_passable_by(obj, by)
+        use super::uu::PlacementRead;
+        self.read_placement(|view| view.passable(obj, by))
     }
     fn is_foundation(&mut self, obj: u64) -> bool {
         (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)

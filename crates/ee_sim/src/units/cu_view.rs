@@ -184,17 +184,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
+            &mut crate::units::uu_body::game::Search(self.owner),
             unit,
             [x, y],
             radius,
         )
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(
-            &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
-            unit,
-        )
+        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
     }
     fn goal_state(&mut self, unit: u64) -> u64 {
         rec::with_unit_in(self.owner, unit, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0)

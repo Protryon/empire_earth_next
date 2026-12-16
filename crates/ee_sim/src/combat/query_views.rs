@@ -286,7 +286,9 @@ mod live {
     }
 
     pub(super) fn passable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::unit_calls::game::is_passable_by(object, unit))
+        source(h).is_some_and(|unit| {
+            inspect(h, |world| crate::units::unit_calls::game::is_passable_by_in(world, object, unit))
+        })
     }
 
     pub(super) fn in_unit_set(h: &Host<'_>, object: u64, set: i32) -> bool {

@@ -367,6 +367,8 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    #[cfg(not(test))]
+    fn passable(&self, obj: u64, by: u64) -> bool;
     fn capture(&self) -> crate::units::uu_line::CombatCapture;
     fn class_record_for(&mut self, handle: u64) -> EeUnitsUuClass;
     fn map_handle(&mut self) -> u64;
@@ -386,6 +388,10 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    #[cfg(not(test))]
+    fn passable(&self, obj: u64, by: u64) -> bool {
+        super::unit_calls::game::is_passable_by_in(self.0, obj, by)
+    }
     fn capture(&self) -> crate::units::uu_line::CombatCapture {
         crate::units::uu_line::CombatCapture::new(&self.0.shared.recording)
     }

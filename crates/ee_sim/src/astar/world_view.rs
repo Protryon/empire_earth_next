@@ -26,7 +26,7 @@ use std::sync::atomic::Ordering;
 // ---- the C++ facts
 
 #[cfg(not(test))]
-use crate::units::pm_host::passable_by;
+use crate::units::unit_calls::game::is_passable_by_in as passable_by;
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
@@ -44,7 +44,7 @@ fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
 
 #[cfg(test)]
 pub(crate) mod cpp {
-    pub(super) fn passable_by(_u: u64, _w: u64) -> bool {
+    pub(super) fn passable_by(_: &crate::World, _u: u64, _w: u64) -> bool {
         true
     }
 }
@@ -717,12 +717,10 @@ fn can_move_on(v: &EeAStarWorldView, walker: Unit, terrain: i32) -> bool {
 }
 
 /// Read the ordered occupants and their classes from one map generation.
-/// The virtual passability checks can reenter the simulation, so run them
-/// only after releasing the world. Avoid an allocation for a single occupant.
 fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
-    let (first, rest) = read_world(|world| {
+    let a = read_world(|world| {
         let Some(tile) = v.map_in(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
-            return (None, Vec::new());
+            return true;
         };
         let tile = TileView::from_tile(tile);
         let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
@@ -733,9 +731,8 @@ fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) 
             };
             (!skipped).then(|| u.handle())
         });
-        (occupants.next(), occupants.collect::<Vec<_>>())
+        occupants.all(|unit| passable_by(world, unit, walker as u64))
     });
-    let a = first.into_iter().chain(rest).all(|unit| passable_by(unit, walker as u64));
     if skip != Skip::None {
         // `ArePassableExcept` is a modifier's read: not noted
         return a;

@@ -459,7 +459,7 @@ fn armed_units(player: usize) -> Vec<usize> {
 /// half the range again. Only its CBSL records are written (not the CBAF, CBLB, CBDP, CBHD records of the tests it
 /// calls), and each unit's ignored targets are put back after it (IgnoreTarget, the expired entries' erase): the game
 /// is over and no other record follows it.
-fn list_search_sweep(recording: &cap::Recording) {
+fn list_search_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, recording: &cap::Recording) {
     capture_only(recording, tag(b"CBSL"));
     for p in 1..h(O::NumPlayers, 0, &[]) {
         let player = crate::tech_tree::objects::world_player(p);
@@ -472,11 +472,16 @@ fn list_search_sweep(recording: &cap::Recording) {
             let saved = crate::gamecpp::records::cx(a).mIgnoredTargets.clone();
             let (x, y) =
                 ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
-            hf(O::SearchAlongList, a, &[x, y], &[1.0]);
+            ee_sim::units::uu_search::game::search_along_list_in(owner, a as u64, [x as i32, y as i32], 1.0);
             crate::gamecpp::records::cx(a).mIgnoredTargets.clone_from(&saved);
             let (x, y) =
                 ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
-            hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
+            ee_sim::units::uu_search::game::search_along_list_in(
+                owner,
+                a as u64,
+                [(x + 2) as i32, (y - 2) as i32],
+                1.5,
+            );
             crate::gamecpp::records::cx(a).mIgnoredTargets = saved;
         }
     }
@@ -787,7 +792,7 @@ pub(super) fn end_sweep(
         return;
     }
     if arg & 1 != 0 {
-        list_search_sweep(recording);
+        list_search_sweep(arena, recording);
     }
     if arg & 8 != 0 {
         // EEMap's sight and out-of-synch checksum (MAPS, MAPK; their TSGT): no game reaches them. The changed sight

@@ -22,36 +22,15 @@ pub(super) fn read_records_in<R>(
 pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     read_records_in(&crate::astar::world_view::RegisteredWorld, read)
 }
-pub(super) fn read_records_for<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    read: impl FnOnce(&mut View<'_>) -> R,
-) -> R {
-    read_records_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), read)
-}
 
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
     read_records_in(owner, |v| v.0.sight_updates_enabled)
 }
 
-/// Whether visibility updates are permitted during the current phase.
-pub fn sight_updates_enabled_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>) -> bool {
-    read_records_for(owner, |v| v.0.sight_updates_enabled)
-}
-
-/// Whether visibility updates are permitted during the current phase.
-pub fn sight_updates_enabled() -> bool {
-    sight_updates_enabled_in(&crate::astar::world_view::RegisteredWorld)
-}
-
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
     owner.update(|w| w.enable_sight(enabled));
-}
-
-/// Suspend updates during load or editing without changing player visibility.
-pub fn set_sight_updates(enabled: bool) {
-    set_sight_updates_in(&crate::astar::world_view::RegisteredWorld, enabled);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -95,22 +74,12 @@ pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
 }
 
-/// Resolve the unit, owner, sight radius and switch in a single world read.
-pub(super) fn sight_ready(unit: u64) -> i64 {
-    sight_ready_in(&crate::astar::world_view::RegisteredWorld, unit)
-}
-
 /// Resolve the civilization power and its linked unit set before releasing the world.
 pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, power: i32, missing: usize) -> u64 {
     read_records_in(owner, |v| {
         let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
         crate::app::unit_sets::set_handle_in(v.0, index)
     })
-}
-
-/// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set(power: i32, missing: usize) -> u64 {
-    power_set_in(&crate::astar::world_view::RegisteredWorld, power, missing)
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -312,11 +281,6 @@ pub(super) fn clear_garrison_in(owner: &dyn crate::world::game_hooks::GameWorld,
     owner.update(|w| crate::units::step::UnitStep::for_tick(w, unit).change(Change::Field(Field::ClearGarrison)));
 }
 
-#[cfg(not(test))]
-pub(super) fn clear_garrison(unit: u64) {
-    clear_garrison_in(&crate::astar::world_view::RegisteredWorld, unit);
-}
-
 impl UnitStep<'_> {
     /// Only placed sites are paid. Resolve the complex unit after payment
     /// callbacks, using its generation even if the source is a simple part.
@@ -398,10 +362,6 @@ pub(super) fn last_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, 
         let resource = unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource));
         (resource, Attachment::capture(v.0, unit))
     })
-}
-
-pub(super) fn last_resource(unit: u64) -> (u64, Attachment) {
-    last_resource_in(&crate::astar::world_view::RegisteredWorld, unit)
 }
 
 #[cfg(not(test))]

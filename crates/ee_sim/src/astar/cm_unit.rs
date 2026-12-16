@@ -205,7 +205,7 @@ mod game {
         }
         fn planet(&mut self) -> u16 {
             if self.planet == 0 {
-                self.planet = crate::units::uu_cloak::game::set_land_planet(self.complex).expect("live aircraft");
+                self.planet = crate::units::uu_cloak::game::set_land_planet(None, self.complex).expect("live aircraft");
             }
             self.planet
         }

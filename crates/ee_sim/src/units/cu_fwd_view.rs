@@ -194,7 +194,7 @@ pub(crate) fn transport_class(unit: u64) -> u64 {
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn set_land_planet(&mut self, unit: u64) {
-        crate::units::uu_cloak::game::set_land_planet(unit);
+        crate::units::uu_cloak::game::set_land_planet(Some(self.world_owner()), unit);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
@@ -318,7 +318,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         eu_more::load_media(&mut Simple::for_owner(self.world_owner()), unit, foundation);
     }
     fn remove_cloak_effect(&mut self, unit: u64) {
-        crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Game, unit);
+        crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Cloak(self.world_owner()), unit);
     }
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool {
         let mut out = [0.0f32; 2];

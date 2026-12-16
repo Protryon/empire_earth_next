@@ -33,7 +33,9 @@ pub(crate) fn sh_has_user_interface() -> bool {
 }
 pub(crate) fn ug_sight_on() {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();
-    ee_sim::units::uu_cases::set_sight_updates(true);
+    if let Some(ui) = super::ui_objects::ui() {
+        ee_sim::units::uu_cases::set_sight_updates_in(ui.owner, true);
+    }
 }
 
 // ---- other modules' exports

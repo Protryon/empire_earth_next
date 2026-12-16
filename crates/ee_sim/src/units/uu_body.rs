@@ -479,6 +479,13 @@ pub enum Removal {
     Replaced,
 }
 
+/// Target searches release the profile read before walking the candidate lists.
+pub trait TargetSearchHost {
+    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
+    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
+    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
+}
+
 pub trait UbHost {
     fn health(&self, unit: u64) -> Health;
     fn set_hit_points(&mut self, unit: u64, value: i32);
@@ -533,9 +540,6 @@ pub trait UbHost {
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
-    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
     fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
 
@@ -1135,15 +1139,15 @@ pub(super) fn linked_graphic(
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
+pub fn find_target_near<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
     search(h, unit, Some(tile), scale)
 }
 
-pub fn find_nearby_target<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     search(h, unit, None, 1.)
 }
 
-fn search<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
+fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
     match h.target_search(unit, tile, scale) {
         Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
         Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
@@ -1387,18 +1391,22 @@ pub mod game {
 
     /// Transfer only the garrison above the receiving class's initial count,
     /// then empty the source after the receiver has applied its capacity limit.
-    pub(crate) fn take_over_load(unit: u64, other: u64) {
+    pub(crate) fn take_over_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) {
         use crate::units::{cu_body, cu_cargo, rec};
-        let (amount, population) =
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, _, class| {
-                let (count, pop) = rec::unit_in(w, other)
-                    .map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-                let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-                (count - initial, pop)
-            })
-            .unwrap_or_default();
-        cu_cargo::add_garrison(&mut cu_body::game::Game::default(), unit, i64::from(amount), i64::from(population));
-        crate::units::uu_cases::clear_garrison(other);
+        let (amount, population) = rec::with_unit_and_class_in(owner, unit, |w, _, class| {
+            let (count, pop) =
+                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
+            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
+            (count - initial, pop)
+        })
+        .unwrap_or_default();
+        cu_cargo::add_garrison(
+            &mut cu_body::game::Game::for_owner(owner),
+            unit,
+            i64::from(amount),
+            i64::from(population),
+        );
+        crate::units::uu_cases::clear_garrison_in(owner, other);
     }
 
     fn board(unit: u64, cargo: u64, conversion: bool) {
@@ -1584,6 +1592,7 @@ pub mod game {
                 })
                 .unwrap_or_default();
             uu_search::game::find_new_target_screened(
+                self.owner,
                 publication,
                 &uu_search::TargetScreen::NearOld { target, range: 25.0 },
                 goal,
@@ -1733,10 +1742,8 @@ pub mod game {
         }
 
         fn clear_garrison(&mut self, unit: u64) {
-            match self.owner {
-                Some(owner) => crate::units::uu_cases::clear_garrison_in(owner, unit),
-                None => crate::units::uu_cases::clear_garrison(unit),
-            }
+            use crate::units::cu_records::{Change, Field};
+            self.step_unit(unit, |mut step| step.change(Change::Field(Field::ClearGarrison)));
         }
         fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
             let (source, target, effects, provider) =
@@ -1823,8 +1830,13 @@ pub mod game {
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::host_fwd::unit_transform(unit)
         }
+    }
+
+    pub(crate) struct Search<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl TargetSearchHost for Search<'_> {
         fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            self.inspect_world(|world| {
+            self.0.inspect(|world| {
                 let u = crate::units::rec::unit_in(world, unit)?;
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
@@ -1845,16 +1857,10 @@ pub mod game {
             scale: f32,
         ) -> u64 {
             let area = [left, top, right, bottom];
-            match self.owner {
-                Some(owner) => crate::units::uu_search::game::search_target_in(owner, unit, area, tile, scale),
-                None => crate::units::uu_search::game::ee_units_sr_search_target(unit, area, tile, scale),
-            }
+            crate::units::uu_search::game::search_target_in(self.0, unit, area, tile, scale)
         }
-        fn search_list(&mut self, unit: u64, [x, y]: [i32; 2]) -> u64 {
-            match self.owner {
-                Some(owner) => crate::units::uu_search::game::search_along_list_in(owner, unit, [x, y], 1.),
-                None => crate::units::uu_search::game::ee_units_sr_search_along_list(unit, x, y, 1.),
-            }
+        fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
+            crate::units::uu_search::game::search_along_list_in(self.0, unit, tile, 1.)
         }
     }
 
@@ -1883,13 +1889,11 @@ pub mod game {
         over || !uu_line::line_blocked_in_game(unit, target)
     }
 
-    pub(crate) fn can_priest_convert(unit: u64, target: u64) -> bool {
+    pub(crate) fn can_priest_convert(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
         use crate::units::{rec, ucp_people};
         target != 0
-            && rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, class| {
-                class.is_some_and(|c| c.fields.is_priest())
-            })
-            .unwrap_or(false)
+            && rec::with_unit_and_class_in(owner, unit, |_, _, class| class.is_some_and(|c| c.fields.is_priest()))
+                .unwrap_or(false)
             && ucp_people::game::conversion(unit, target).0
     }
 

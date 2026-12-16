@@ -27,8 +27,7 @@ pub enum EeSimDriverSim {
     ComplexIsPriest,
     ComplexPosition = Self::ComplexIsPriest as u32 + 2,
     ComplexSetGoal,
-    SearchAlongList,
-    NewAttackUnit,
+    NewAttackUnit = Self::ComplexSetGoal as u32 + 2,
     NewAttackGround,
     // the unit classes
     ClassCreateUnit = Self::NewAttackGround as u32 + 4,
@@ -68,12 +67,6 @@ pub enum EeSimDriverSim {
 }
 
 use EeSimDriverSim as O;
-
-/// cbindgen:ignore
-mod sys {
-
-    pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_along_list;
-}
 
 fn call(op: O, p: usize, a: &[i64], f: &[f32], _s: Option<&str>) -> i64 {
     let mut ai = [0i64; 6];
@@ -120,10 +113,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
             ee_sim::units::goals::ee_units_unit_set_goal(p as u64, a[0] as u64, false, 0);
-            0
-        }
-        O::SearchAlongList => {
-            sys::ee_units_sr_search_along_list(p as u64, a[0] as i32, a[1] as i32, f[0]);
             0
         }
         O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
