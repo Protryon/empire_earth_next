@@ -799,7 +799,14 @@ fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
-pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major: u32, minor: u32, file: Pf) -> i32 {
+pub fn pch_load(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    db: &ee_sim::tech::calamity_record::Calamities,
+    helper: P,
+    major: u32,
+    minor: u32,
+    file: Pf,
+) -> i32 {
     let list = pch(helper).staged.insert(Vec::new());
     let mut count: i32 = 0;
     file.read_long(&mut count);
@@ -811,7 +818,7 @@ pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
-        &mut crate::gamecpp::calamity_io::GameContagion,
+        &mut crate::gamecpp::calamity_io::GameContagion(owner),
         file.0 as u64,
         major,
         minor,
@@ -821,7 +828,7 @@ pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn pch_repair(helper: P) -> i32 {
+pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -> i32 {
     let Some(staged) = pch(helper).staged.take() else {
         return 0;
     };
@@ -871,13 +878,14 @@ pub fn pch_repair(helper: P) -> i32 {
     let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
     pch(helper).calamities = Some(list);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
-    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::GameContagion, &ids);
+    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::GameContagion(owner), &ids);
     0
 }
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
+pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
+    let source = pch(source).save_source.expect("calamity save source");
     let world_helper = super::records::g_fields().mCalamityHelper as P;
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
@@ -906,7 +914,7 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     // the world's contagions (gWorld.GetContagionManager(): its calamity chunk's)
     // the world's chunk's contagion manager and the open file (EEContagionManager::Save)
     pch(world_helper).contagion_manager().save(
-        &mut crate::gamecpp::calamity_io::GameContagion,
+        &mut crate::gamecpp::calamity_io::GameContagion(source),
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         &list,
@@ -921,6 +929,7 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
 #[repr(C)]
 pub(super) struct PchRecord {
     tag: i32,
+    save_source: Option<&'static crate::sim_world::WorldCell>,
     pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
     // Owned only until repair. Failed or interrupted loads drop these records directly.
     staged: Option<Vec<ee_sim::world::heads::CalamityHead>>,
@@ -963,10 +972,18 @@ impl PchRecord {
     }
 }
 
-/// A new calamity chunk (`new EEPCalamityHelper`): no calamities, a new contagion manager.
+/// A save chunk borrows the same live session as the map and players.
+pub(super) fn save_calamities(owner: &'static crate::sim_world::WorldCell) -> P {
+    let chunk = new_calamities();
+    pch(chunk).save_source = Some(owner);
+    chunk
+}
+
+/// An empty calamity chunk with a fresh contagion manager.
 pub(super) fn new_calamities() -> P {
     let mut c = Box::new(PchRecord {
         tag: super::persist_save::PS_TAG_CALAMITIES as i32,
+        save_source: None,
         owner: None,
         staged: None,
         calamities: None,
@@ -1099,15 +1116,16 @@ mod tests {
 
     #[test]
     fn repair_preserves_missing_class_slots_without_loading_media() {
+        let owner = crate::sim_world::WorldCell::isolated();
         let helper = new_calamities();
         let missing = super::super::calamity_objects::empty_calamity();
         let mut missing_with_caster = super::super::calamity_objects::empty_calamity();
         missing_with_caster.fields.mOriginatingUnitID = 123;
         pch(helper).staged = Some(vec![missing, missing_with_caster]);
-        assert_eq!(pch_repair(helper), 0);
+        assert_eq!(pch_repair(&owner, helper), 0);
         assert!(pch(helper).staged.is_none());
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
-        assert_eq!(pch_repair(helper), 0);
+        assert_eq!(pch_repair(&owner, helper), 0);
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
         delete_calamities(helper);
     }

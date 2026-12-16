@@ -399,7 +399,10 @@ pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Cala
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
-pub fn ee_gamecpp_capture_contagion_save(db: &ee_sim::tech::calamity_record::Calamities) {
+pub fn ee_gamecpp_capture_contagion_save(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    db: &ee_sim::tech::calamity_record::Calamities,
+) {
     if !db.recording.active() {
         return;
     }
@@ -407,17 +410,17 @@ pub fn ee_gamecpp_capture_contagion_save(db: &ee_sim::tech::calamity_record::Cal
     let m = super::calamity_objects::contagion_rust();
     let mut r = Record::default();
     r.u32(1);
-    r.u32(m.checksum(&mut GameContagion) as u32);
+    r.u32(m.checksum(&mut GameContagion(owner)) as u32);
     r.u32(m.helpers().len() as u32);
     for helper in m.helpers() {
-        r.u32(helper.checksum(&mut GameContagion) as u32);
+        r.u32(helper.checksum(&mut GameContagion(owner)) as u32);
     }
     let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-    r.i32(m.save(&mut GameContagion, file as u64, true, &db.active_handles()) as i32);
+    r.i32(m.save(&mut GameContagion(owner), file as u64, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut GameContagion, file as u64, 0, minor, true) as i32);
+    r.i32(copy.load(&mut GameContagion(owner), file as u64, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -435,23 +438,26 @@ pub fn ee_gamecpp_capture_contagion_save(db: &ee_sim::tech::calamity_record::Cal
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers_mut().next() {
         let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-        r.i32(first.save(&mut GameContagion, helper_file as u64) as i32);
+        r.i32(first.save(&mut GameContagion(owner), helper_file as u64) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut GameContagion, helper_file as u64, 0, 0xe6) as i32);
+        r.i32(old.load(&mut GameContagion(owner), helper_file as u64, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
         super::persistent::MemFile::free_handle(helper_file);
     }
-    copy.delete_helpers(&mut GameContagion);
+    copy.delete_helpers(&mut GameContagion(owner));
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
     super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
-pub fn ee_gamecpp_capture_calamity_saves(db: &ee_sim::tech::calamity_record::Calamities) {
+pub fn ee_gamecpp_capture_calamity_saves(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    db: &ee_sim::tech::calamity_record::Calamities,
+) {
     if !db.recording.active() {
         return;
     }
@@ -462,11 +468,12 @@ pub fn ee_gamecpp_capture_calamity_saves(db: &ee_sim::tech::calamity_record::Cal
     for (i, c) in list.into_iter().enumerate() {
         ee_gamecpp_capture_calamity_save(db, c as *mut c_void, i as u32);
     }
-    ee_gamecpp_capture_contagion_save(db);
+    ee_gamecpp_capture_contagion_save(owner, db);
 }
 
 /// CALK every five seconds of a calamity's life (its time alive crossing a multiple of 5000).
 pub fn ee_gamecpp_capture_calamity_aged(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     db: &ee_sim::tech::calamity_record::Calamities,
     k: *mut c_void,
     index: u32,
@@ -478,7 +485,7 @@ pub fn ee_gamecpp_capture_calamity_aged(
         return;
     }
     ee_gamecpp_capture_calamity_save(db, k, index);
-    ee_gamecpp_capture_contagion_save(db);
+    ee_gamecpp_capture_contagion_save(owner, db);
 }
 
 // ---- the calamity records of the runs (was EETechCapture.cpp's calamity part): CALW, CCAS, CALT, CONT
@@ -853,7 +860,7 @@ pub(crate) fn helper_update(
 ) {
     let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass as P).mIsBlockedByImmunity;
     let params = super::calamity_objects::functor(helper.functor as P).params(blocked);
-    helper.update(owner, &mut GameContagion, &params, elapsed, random);
+    helper.update(owner, &mut GameContagion(owner), &params, elapsed, random);
 }
 
 fn helper_calamity(helper: &EeContagionHelper) -> P {
@@ -926,12 +933,16 @@ pub fn ee_gamecpp_capture_contagion(
 
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by
 /// each computer player's first living unit on (or at, or for) the next player's (CALI first, CALK each time).
-pub fn ee_gamecpp_capture_cast_calamities(env: &ee_sim::world::environment::Environment, call: i32) {
+pub fn ee_gamecpp_capture_cast_calamities(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    env: &ee_sim::world::environment::Environment,
+    call: i32,
+) {
     if call == 0 {
         ee_gamecpp_capture_calamity_classes(env); // CALI (ee/EECalamityCapture.h)
     }
     let db = &env.calamities;
-    ee_gamecpp_capture_calamity_saves(db); // CALK
+    ee_gamecpp_capture_calamity_saves(owner, db); // CALK
     if !db.loaded() {
         return;
     }

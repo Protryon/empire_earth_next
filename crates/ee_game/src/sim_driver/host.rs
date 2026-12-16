@@ -76,7 +76,12 @@ pub trait Game: Send + Sync {
         shared: &ee_sim::world::game_hooks::SharedWorld,
     );
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording);
-    fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32);
+    fn cast_calamities(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        world: Option<ee_sim::world::WorldView<'_>>,
+        n: i32,
+    );
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
     fn capture_storms(
         &self,
@@ -225,11 +230,16 @@ impl Game for CppGame {
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep(recording)
     }
-    fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32) {
+    fn cast_calamities(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        world: Option<ee_sim::world::WorldView<'_>>,
+        n: i32,
+    ) {
         if let Some(env) =
             world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper as usize))
         {
-            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(&env, n);
+            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n);
         }
     }
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {

@@ -898,7 +898,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
-            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion(frame.owner), file as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
@@ -1531,7 +1531,7 @@ fn queue_message(p: P, message: P) {
 fn swap_unit(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
     crate::gamecpp::camera_io::swap_unit(frame.owner, camera, old, new);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut crate::gamecpp::calamity_io::GameContagion,
+        &mut crate::gamecpp::calamity_io::GameContagion(frame.owner),
         old as u64,
         new as u64,
     );

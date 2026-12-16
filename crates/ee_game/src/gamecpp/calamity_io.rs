@@ -207,12 +207,12 @@ pub fn class_run(
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
     let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(owner, env, &mut host, s, c);
     let r = match phase {
-        Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
+        Phase::Start => ee_calamity_start(owner, params, &mut state, call) as i32,
         Phase::Stop => {
-            ee_calamity_stop(params, &mut state, call);
+            ee_calamity_stop(owner, params, &mut state, call);
             0
         }
-        Phase::Update { elapsed } => ee_calamity_update(params, &mut state, elapsed, call) as i32,
+        Phase::Update { elapsed } => ee_calamity_update(owner, params, &mut state, elapsed, call) as i32,
     };
     ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
     r
@@ -220,7 +220,7 @@ pub fn class_run(
 
 /// Simulation owns the helpers and runs the spread algorithm. Game operations
 /// run synchronously so capture events and unit reference changes stay ordered.
-pub(crate) struct GameContagion;
+pub(crate) struct GameContagion<'a>(pub(crate) &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl ContagionArea for crate::sim_world::WorldCell {
     fn near(&self, unit: u64, radius: f32, out: &mut Vec<u64>) {
@@ -239,7 +239,20 @@ impl ContagionArea for crate::sim_world::WorldCell {
     }
 }
 
-impl ContagionWorld for GameContagion {
+impl ContagionWorld for GameContagion<'_> {
+    fn unit(&mut self, unit: u64) -> ContagionUnit {
+        if unit == 0 {
+            return ContagionUnit::default();
+        }
+        self.0.inspect(|world| unit_in(world, unit))
+    }
+    fn enemies(&mut self, player: u64, other_player: u64) -> bool {
+        player != 0 && other_player != 0 && self.0.inspect(|world| enemies_in(world, player, other_player))
+    }
+    fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32 {
+        self.0.inspect(|world| held_distance_in(world, unit, other))
+    }
+
     fn reference(&mut self, unit: u64, on: bool) {
         if on {
             super::unit_reference(unit as P)
@@ -249,7 +262,7 @@ impl ContagionWorld for GameContagion {
     }
 
     fn mark(&mut self, unit: u64, calamity: u64, on: bool) {
-        let cx = super::records::complex_of(unit as P);
+        let cx = self.unit(unit).complex as P;
         if cx != 0 {
             let class = super::records::cal_links(calamity as P).mClass as P;
             let flags = super::records::kl_mut(class).mClassFlags;

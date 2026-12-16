@@ -45,7 +45,7 @@ pub struct ContagionUnit {
 
 /// Read the arena once. The snapshot contains no references, so later
 /// operations may move or destroy either unit.
-fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
+pub fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
     let Some(u) = world.units().get_by_handle(unit) else { return ContagionUnit::default() };
     ContagionUnit {
         alive: u.unit.mHitPoints > 0,
@@ -55,7 +55,18 @@ fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
     }
 }
 
-fn held_distance_in(world: &crate::World, unit: u64, other: u64) -> f32 {
+/// Read the near player's relation to the held unit's player.
+pub fn enemies_in(world: &crate::World, player: u64, other_player: u64) -> bool {
+    let (Some(pid), Some(oid)) =
+        (world.player_id_of_addr(player as usize), world.player_id_of_addr(other_player as usize))
+    else {
+        return false;
+    };
+    let (Some(p), Some(o)) = (world.player(pid), world.player(oid)) else { return false };
+    p.saved.mEnemies.get(o.rts.mPlayerID as usize).copied().unwrap_or(0) != 0
+}
+
+pub fn held_distance_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     use ee_base::math::types::GeTransformation;
     let units = world.units();
     let held = units.get_by_handle(unit).and_then(|u| units.get(u.unit.mComplexUnit?));
@@ -75,29 +86,9 @@ pub trait ContagionArea {
 /// The world a helper works on (module docs). Units, functors, calamities and files are the C++ objects' addresses.
 pub trait ContagionWorld {
     /// The unit's plain members.
-    fn unit(&mut self, unit: u64) -> ContagionUnit {
-        if unit == 0 {
-            return ContagionUnit::default();
-        }
-        crate::scenario::world_views::read_world(|w| unit_in(w, unit))
-    }
-    /// `mPlayer->mEnemies[inOther's player id] != 0` of the near unit's player against the held unit's.
-    fn enemies(&mut self, player: u64, other_player: u64) -> bool {
-        if player == 0 || other_player == 0 {
-            return false;
-        }
-        crate::scenario::world_views::read_world(|w| {
-            let (Some(pid), Some(oid)) =
-                (w.player_id_of_addr(player as usize), w.player_id_of_addr(other_player as usize))
-            else {
-                return false;
-            };
-            let (Some(p), Some(o)) = (w.player(pid), w.player(oid)) else {
-                return false;
-            };
-            p.saved.mEnemies.get(o.rts.mPlayerID as usize).copied().unwrap_or(0) != 0
-        })
-    }
+    fn unit(&mut self, unit: u64) -> ContagionUnit;
+    /// The near unit's player considers the held unit's player an enemy.
+    fn enemies(&mut self, player: u64, other_player: u64) -> bool;
     /// `Reference()` (`inOn`) or `Dereference()`.
     fn reference(&mut self, unit: u64, on: bool);
     /// The calamity class's flags set on (`inOn`) or cleared from the unit's complex unit, if it has one.
@@ -116,9 +107,7 @@ pub trait ContagionWorld {
     fn immune(&mut self, unit: u64) -> bool;
     /// Follow the held unit's complex link and sample both transforms together.
     /// Missing units use the zero transform, including a missing complex link.
-    fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32 {
-        crate::scenario::world_views::read_world(|world| held_distance_in(world, unit, other))
-    }
+    fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32;
     /// `gWorld.GetUnit(inID)` (0 for none).
     fn unit_by_id(&mut self, id: u32) -> u64;
     /// The calamity's `GetOutOfSynchChecksum`.
