@@ -55,6 +55,9 @@ pub struct EeUnitsCzUnit {
 /// Map and goal data available while a search holds the arena.
 pub trait CitizenRecords {
     fn can_gather(&mut self, u: u64, target: u64, tile: CzTile) -> bool;
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>);
+    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
+    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>);
     fn tile(&mut self, x: i32, y: i32) -> u64;
@@ -87,9 +90,6 @@ pub trait CzHost {
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
     #[cfg(test)]
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>);
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream);
     #[cfg(test)]
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
@@ -167,8 +167,10 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
             if best == 0 {
                 break;
             }
-            h.side_tiles(x, y, size, &mut inner);
-            h.ring_corners(1, x, y, size, size, &mut outer);
+            h.read(|r| {
+                r.side_tiles(x, y, size, &mut inner);
+                r.ring_corners(1, x, y, size, size, &mut outer);
+            });
             size += 2;
             x -= 1;
             y -= 1;
@@ -401,43 +403,33 @@ fn is_water(terrain: i32) -> bool {
 /// tiles when farming, the corners when needed, not on a wall piece of the type being built), else the footprint's
 /// corner; z from the map.
 pub fn find_gather_point<H: CzHost + ?Sized>(h: &mut H, u: u64, x: u32, y: u32, size_x: i32, size_y: i32) -> [f32; 3] {
-    let (s, f) = h.read(|r| {
+    h.read(|r| {
         let s = r.unit(u);
         let farm = if s.goal_kind == GOAL_GATHER && s.goal_state != 0 { r.active_resource(s.goal_state) } else { 0 };
-        (s, (farm != 0).then(|| r.unit(farm)))
-    });
-    let mut tiles: Vec<CzTile> = Vec::new();
-    match f {
-        Some(f) if f.unit_type == UNIT_TYPE_FARM => {
-            let mut fx = f.tile_x;
-            while fx < f.tile_size.wrapping_add(f.tile_x) {
-                let mut fy = f.tile_y;
-                while fy < f.tile_size.wrapping_add(f.tile_y) {
-                    tiles.push([fx, fy]);
-                    fy += 1;
+        let f = (farm != 0).then(|| r.unit(farm));
+        let mut tiles: Vec<CzTile> = Vec::new();
+        match f {
+            Some(f) if f.unit_type == UNIT_TYPE_FARM => {
+                let mut fx = f.tile_x;
+                while fx < f.tile_size.wrapping_add(f.tile_x) {
+                    let mut fy = f.tile_y;
+                    while fy < f.tile_size.wrapping_add(f.tile_y) {
+                        tiles.push([fx, fy]);
+                        fy += 1;
+                    }
+                    fx += 1;
                 }
-                fx += 1;
             }
+            _ => r.square_ring(x as i32, y as i32, size_x, size_y, &mut tiles),
         }
-        _ => h.square_ring(x as i32, y as i32, size_x, size_y, &mut tiles),
-    }
-    let origin = [x as i32, y as i32];
-    let mut water = false;
-    let point = h.read(|r| {
+        let origin = [x as i32, y as i32];
         filter_tiles(r, &mut tiles, false);
         let center = r.tile(origin[0], origin[1]);
-        water = center != 0 && is_water(r.tile_terrain(center));
+        let water = center != 0 && is_water(r.tile_terrain(center));
         if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && (water || tiles.is_empty()) {
-            return None;
+            r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
+            filter_tiles(r, &mut tiles, water);
         }
-        Some(nearest_point(r, &s, origin, &mut tiles))
-    });
-    if let Some(point) = point {
-        return point;
-    }
-    h.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
-    h.read(|r| {
-        filter_tiles(r, &mut tiles, water);
         nearest_point(r, &s, origin, &mut tiles)
     })
 }

@@ -310,8 +310,6 @@ pub trait BuildHost: GoalHost {
     fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool;
     /// whether another goal than `goal` that is no automatic waypoint is queued in the unit's queue 0
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
-    /// Gatherers already have a resource handle, independent of any build goal.
-    fn resource_site(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32);
     /// The target and, only for farms, its current worker count.
     fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)>;
     /// a new gather goal of the resource and storage
@@ -1502,9 +1500,6 @@ pub(crate) mod tests {
         }
         fn other_goal_queued(&mut self, _u: u64, _g: u64) -> bool {
             self.queued
-        }
-        fn resource_site(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
-            (self.build_unit(unit), self.users as u32)
         }
         fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
             let Held::Object(unit) = get(goal).target else { return None };

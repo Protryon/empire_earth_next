@@ -29,6 +29,15 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         crate::units::eu_body::gather_class_in(&self.0, (u, target), (i64::from(x), i64::from(y)), (false, false))
             .is_some()
     }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, size, size, true);
+    }
+    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, width, height, false);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
@@ -112,15 +121,6 @@ impl CzHost for Game<'_> {
     }
     fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
         self.0.update(|w| f(&mut Arena(w)))
-    }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, size, size, true);
-    }
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::ring_corners(self.0, corners, x, y, width, height, false);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, width, height, false);
     }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));

@@ -26,24 +26,7 @@ fn note_in(owner: &dyn GameWorld, tag: u32) -> Note<'static> {
     Note::for_session(tag, Some(super::uu_cases::read_records_in(owner, |view| Session::from_world(view.0))))
 }
 
-/// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
-pub(crate) fn square_ring(
-    recording: &crate::app::capture::Recording,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    square: bool,
-) -> Vec<Tile> {
-    let n = Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(recording)));
-    n.i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
-    let tiles = uu_tiles::square_ring(x, y, width, height);
-    n.t(&tiles);
-    tiles
-}
+pub(crate) use super::uu_direct::square_ring;
 
 /// `EEGetSquareRingTiles` (33).
 pub(crate) fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: i32, radius: i32) -> Vec<Tile> {
@@ -202,14 +185,7 @@ pub(crate) fn ring_corners(
     square: bool,
 ) -> Vec<Tile> {
     super::uu_cases::read_records_in(owner, |reader| {
-        let n = Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(&reader.0.shared.recording)));
-        n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
-        if !square {
-            n.i(height.into());
-        }
-        let tiles = uu::ring_corners_in(reader, corners, [x, y], [width, height]);
-        n.t(&tiles);
-        tiles
+        super::uu_direct::corners_in(reader.0, corners, [x, y], [width, height], square)
     })
 }
 

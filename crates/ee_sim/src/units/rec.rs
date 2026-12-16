@@ -252,10 +252,6 @@ impl TileSource {
     }
 
     /// Preserve one position per entry, including null and stale handles.
-    pub(super) fn unit_handles(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Vec<u64>> {
-        owner.inspect(|world| self.unit_handles_in(world))
-    }
-
     pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<u64>> {
         let tile = self.in_world(world)?;
         Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
@@ -483,8 +479,8 @@ mod terrain_tests {
         let src = TileSource::Handle(tile);
         assert_eq!(src.handle(a), tile);
         assert_eq!(src.handle(b), 0);
-        assert_eq!(src.unit_handles(a), Some(vec![]));
-        assert_eq!(src.unit_handles(b), None);
+        assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
+        assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| ()).is_none());
         assert!(source.edit(b, |_| panic!("wrong session")).is_none());

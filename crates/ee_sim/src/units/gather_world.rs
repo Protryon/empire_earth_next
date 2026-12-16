@@ -26,7 +26,7 @@ const NEAR_BUILDING_KIND: i32 = 1;
 /// Side tiles contribute two spaces and corners one. Blocked tiles and units
 /// subtract one apiece using the simulation's wrapping unsigned arithmetic.
 #[derive(Clone, Copy)]
-pub struct GatherSpace(u32);
+struct GatherSpace(u32);
 
 impl GatherSpace {
     fn around(sides: usize, corners: usize) -> Self {
@@ -62,8 +62,6 @@ pub trait GatherWorldHost: WorldHost {
     ) -> u64;
     /// Reject a mine once its user count reaches the player's limit.
     fn mine_full(&mut self, player: u64, resource: u64) -> bool;
-    /// Check available tiles and the worker's mining limit after tile callbacks.
-    fn open_spot(&mut self, worker: u64, resource: u64, space: GatherSpace) -> bool;
     /// `EEAIRandomShuffle` of the units
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream);
     fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>);
@@ -73,13 +71,6 @@ pub trait GatherWorldHost: WorldHost {
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)>;
     /// `EEFindPlaceOnTile(unit, class, x, y, 1, x, y, 1, &zero)`
     fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool;
-    /// `EEGetSideTiles(x, y, size)` and `EEGetCornerTiles(0, x, y, size)`
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)>;
-    fn corner_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)>;
-    /// the map tile's units in its list's order (0 for a node without one); None off the map
-    fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>>;
-    /// `unit->IsPassableBy(by)` (a virtual)
-    fn passable_by(&mut self, unit: u64, by: u64) -> bool;
 }
 
 /// `EETileDistanceLess(center)(a, b)` on units: the farther tile first (the sort puts the nearest last)
@@ -163,7 +154,7 @@ impl super::step::UnitStep<'_> {
         users >= limit
     }
 
-    pub(super) fn open_spot(self, worker: u64, space: GatherSpace) -> bool {
+    fn open_spot(self, worker: u64, space: GatherSpace) -> bool {
         let mining = crate::units::rec::unit_in(self.world, worker)
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| self.world.player(id))
@@ -257,37 +248,43 @@ pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
     }
 }
 
-/// 0x623757 `HasGatherRoom`: a farm takes one gatherer; another resource its side tiles (counted twice) and its
-/// corner tiles, less those off the map or under a unit that is no citizen and does not let the gatherer pass,
-/// capped by the player's mining limit (the counts unsigned, as the original's).
-pub fn has_gather_room(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
-    let (r, users) = h.resource_site(resource);
-    if r.unit_type == UNIT_TYPE_FARM {
-        return users < 1;
-    }
-    let sides = h.side_tiles(r.tile_x, r.tile_y, r.tile_size);
-    let corners = h.corner_tiles(r.tile_x, r.tile_y, r.tile_size);
-    let mut space = GatherSpace::around(sides.len(), corners.len());
-    for (x, y) in sides.into_iter().chain(corners) {
-        match h.map_tile_units(x, y) {
-            None => space.block(),
-            Some(units) => {
-                for other in units {
-                    if other == 0 {
-                        continue;
-                    }
-                    let category = h.build_unit(other).category;
-                    if category != CATEGORY_LAND_CITIZEN
-                        && category != CATEGORY_NAVAL_CITIZEN
-                        && !h.passable_by(other, unit)
-                    {
-                        space.block();
-                    }
-                }
+impl GatherSpace {
+    /// Off-map tiles and each impassable non-citizen cost one space each.
+    /// Keep separate entries for co-located units, even when space reaches zero.
+    fn visit(&mut self, world: &crate::World, worker: u64, occupants: Option<Vec<u64>>) {
+        let Some(units) = occupants else { return self.block() };
+        for other in units.into_iter().filter(|u| *u != 0) {
+            let (unit, class) = super::rec::unit_and_class_in(world, other).expect("live occupant");
+            let category = class.map_or(0, |c| c.fields.mCategory as i32);
+            if category != CATEGORY_LAND_CITIZEN
+                && category != CATEGORY_NAVAL_CITIZEN
+                && !super::unit_calls::unit_is_passable_by(world, unit, class, worker)
+            {
+                self.block();
             }
         }
     }
-    h.open_spot(unit, resource, space)
+}
+
+impl super::step::UnitStep<'_> {
+    /// 0x623757 `HasGatherRoom`: resolve the resource, perimeter, occupants and
+    /// worker limit together. Neither tile geometry nor passability calls out.
+    pub(super) fn has_gather_room(self, worker: u64) -> bool {
+        use super::goal_obj::GoalMutation;
+        let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
+        if r.unit_type == UNIT_TYPE_FARM {
+            return users < 1;
+        }
+        let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
+        let sides = super::uu_direct::square_ring(&self.world.shared.recording, x, y, size, size, true);
+        let corners = super::uu_direct::corners_in(self.world, 0, [x, y], [size, size], true);
+        let mut space = GatherSpace::around(sides.len(), corners.len());
+        for [x, y] in sides.into_iter().chain(corners) {
+            let occupants = super::rec::TileSource::Published(x.into(), y.into()).unit_handles_in(self.world);
+            space.visit(self.world, worker, occupants);
+        }
+        self.open_spot(worker, space)
+    }
 }
 
 #[cfg(test)]
@@ -330,9 +327,6 @@ mod tests {
         fn mine_full(&mut self, _player: u64, resource: u64) -> bool {
             self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3
         }
-        fn open_spot(&mut self, _worker: u64, _resource: u64, space: GatherSpace) -> bool {
-            space.available(self.users as u32, 3)
-        }
         fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
             (crate::units::build::BuildHost::build_unit(self, unit).player, Default::default())
         }
@@ -348,18 +342,6 @@ mod tests {
         fn place_on_tile(&mut self, _u: u64, _c: u64, x: i32, y: i32) -> bool {
             self.log.push(format!("place {x},{y}"));
             true
-        }
-        fn side_tiles(&mut self, x: i32, y: i32, _s: i32) -> Vec<(i32, i32)> {
-            vec![(x - 1, y), (x + 1, y)]
-        }
-        fn corner_tiles(&mut self, x: i32, y: i32, _s: i32) -> Vec<(i32, i32)> {
-            vec![(x - 1, y - 1)]
-        }
-        fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-            (x >= 0).then(|| self.blocking.get(&(x, y)).cloned().unwrap_or_default())
-        }
-        fn passable_by(&mut self, _u: u64, _b: u64) -> bool {
-            false
         }
     }
 
@@ -416,21 +398,30 @@ mod tests {
     }
 
     #[test]
-    fn the_room_counts_the_free_sides_twice_and_the_corners() {
-        let mut w = World::default();
-        *w.unit(0xa) = EeUnitsBuildUnit { player: 0x50, ..Default::default() };
-        *w.unit(0x40) = EeUnitsBuildUnit { tile_x: 5, tile_y: 5, tile_size: 1, ..Default::default() };
-        // sides (4,5), (6,5); corner (4,4): one blocker on (6,5)
-        w.blocking.insert((6, 5), vec![0x41]);
-        *w.unit(0x41) = EeUnitsBuildUnit { category: 3, ..Default::default() };
-        // count 2 * 2 + 1 - 1 = 4, capped at the mining limit 3
-        w.users = 2;
-        assert!(has_gather_room(&mut w, 0xa, 0x40));
-        w.users = 3;
-        assert!(!has_gather_room(&mut w, 0xa, 0x40));
-        *w.unit(0x40) = EeUnitsBuildUnit { unit_type: UNIT_TYPE_FARM, ..Default::default() };
-        w.users = 0;
-        assert!(has_gather_room(&mut w, 0xa, 0x40));
+    fn room_counts_sides_twice_and_ignores_both_kinds_of_citizen() {
+        let mut world = crate::World::new();
+        let mut add = |index, category| {
+            let id = crate::ids::ClassId::new(index);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mCategory = category as _;
+            class.fields.mBlocksTile = true;
+            world.unit_classes_mut().insert(id, class);
+            let mut unit = Box::new(crate::world::Unit::new(false));
+            unit.unit.mUnitClass = Some(id);
+            unit.unit.mHitPoints = 10;
+            world.units_mut().insert(unit, false).1
+        };
+        let land = add(1, CATEGORY_LAND_CITIZEN);
+        let boat = add(2, CATEGORY_NAVAL_CITIZEN);
+        let blocker = add(3, 3);
+        let mut space = GatherSpace::around(2, 1);
+        space.visit(&world, land, Some(vec![0, land, boat, blocker]));
+        assert_eq!(space.0, 4);
+        space.visit(&world, land, None);
+        assert!(space.available(2, 3));
+        assert!(!space.available(3, 3));
+        space.visit(&world, land, Some(vec![blocker, blocker]));
+        assert_eq!(space.0, 1);
     }
 
     #[test]
@@ -456,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn mine_capacity_uses_the_selected_player_and_rechecks_after_tile_callbacks() {
+    fn mine_capacity_uses_the_selected_player_and_farm_capacity_only_counts_workers() {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
@@ -485,5 +476,9 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.mIsTree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
+        world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_FARM as _;
+        assert!(!UnitStep::new(&mut world, r, false).has_gather_room(h));
+        world.units_mut().set_gathering(h, false);
+        assert!(UnitStep::new(&mut world, r, false).has_gather_room(h));
     }
 }
