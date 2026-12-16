@@ -371,6 +371,24 @@ pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries:
     }
 }
 
+enum CreationPlayer {
+    Explicit(i64),
+    Producer,
+    Handle(u64),
+}
+
+impl CreationPlayer {
+    fn resolve(self, world: &crate::World, creator: u64) -> Option<i64> {
+        Some(match self {
+            Self::Explicit(id) => id,
+            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Handle(player) => {
+                i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
+            }
+        })
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -548,11 +566,6 @@ pub mod game {
         }
     }
 
-    enum CreationPlayer {
-        Explicit(i64),
-        Producer,
-    }
-
     enum Site {
         Tile([i32; 2]),
         Matrix([[f32; 4]; 4]),
@@ -592,10 +605,7 @@ pub mod game {
                 Site::Tile(xy) => Some(xy),
                 Site::Matrix(_) => None,
             };
-            let slot = match player {
-                CreationPlayer::Explicit(id) => id,
-                CreationPlayer::Producer => i64::from(crate::units::uc_body::spawn_owner_in(world, creator)? as i32),
-            };
+            let slot = player.resolve(world, creator)?;
             Some((site, slot, creation_at(world, class, tile)?))
         })?;
         let foundation = found != 0;
@@ -670,6 +680,24 @@ pub mod game {
             i64::from(foundation),
         )
         .expect("creation by handle")
+    }
+
+    pub(in crate::units) fn create_wall(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        player: u64,
+        tile: [i32; 2],
+        foundation: bool,
+    ) -> u64 {
+        create_resolved(
+            owner,
+            class.into(),
+            0,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Handle(player),
+            i64::from(foundation),
+        )
+        .expect("creation by handle") as u64
     }
 
     pub(in crate::units) fn produce_at(
