@@ -121,11 +121,9 @@ fn new_string() -> UString {
 /// `EEDbCopyName(name, from)`: the record's name copied in (`Copy(text, 0, length, 0, true)`).
 fn copy_name(name: &mut UString, from: &EeDataName) {
     let b = from.as_bytes();
-    if !b.is_empty() {
-        if name.is_allocated() {
-            name.assign_bytes(b);
-            name.compact();
-        }
+    if !b.is_empty() && name.is_allocated() {
+        name.assign_bytes(b);
+        name.compact();
     }
 }
 

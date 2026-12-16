@@ -50,8 +50,7 @@ pub fn ends_in_extension(file: &UString, extension: &UString) -> bool {
     let tail = bytes.get(start as usize..).map_or(&[][..], |s| &s[..s.len().min(n as usize)]);
     let mut ending = UString::from_bytes(tail);
     ending.change_case(false);
-    let same = ee_base::ustring::compare(ending.bytes(), extension.bytes()) == 0;
-    same
+    ee_base::ustring::compare(ending.bytes(), extension.bytes()) == 0
 }
 
 /// Check the configured extension against the live file's name.
@@ -59,8 +58,7 @@ pub fn is_scenario_file(file_bytes: &[u8]) -> bool {
     let f = UString::from_bytes(file_bytes);
     let ext_bytes = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as usize);
     let e = UString::from_bytes(&ext_bytes);
-    let same = ends_in_extension(&f, &e);
-    same
+    ends_in_extension(&f, &e)
 }
 
 #[cfg(test)]
