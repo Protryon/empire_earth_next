@@ -767,6 +767,24 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
 }
 
 #[test]
+fn shared_data_uses_each_worlds_selected_variant() {
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+    let mut record = FakeWorld::default();
+    record.options.mVariant = 1;
+    let mut game = crate::World::new();
+    game.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let mut standalone = crate::World::new();
+    let mut data = SimulationData::default();
+    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 1.0, ..Default::default() });
+    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 2.0, ..Default::default() });
+    let data = std::sync::Arc::new(data);
+    game.install_data(data.clone());
+    standalone.install_data(data);
+    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+}
+
+#[test]
 fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     let mut a = FakeWorld::default();
     a.rts.mNumPlayers = 3;
