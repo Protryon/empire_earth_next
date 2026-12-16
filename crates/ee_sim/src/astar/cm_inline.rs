@@ -370,9 +370,9 @@ mod tests {
     #[test]
     fn specialized_areas_can_draw_from_their_base_without_recursion() {
         use crate::astar::objects;
-        let owner = crate::astar::cm_passes::Fixture;
-        let town = objects::new_town_storage(0);
-        let herd = objects::new_herd(9);
+        let owner = crate::world::game_hooks::TestOwner::default();
+        let town = objects::new_town_storage(&owner, 0);
+        let herd = objects::new_herd(&owner, 9);
         for h in [town, herd] {
             RegionOwner(&owner).update(|w| {
                 objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 6, y: 11 }])).unwrap();
@@ -380,34 +380,35 @@ mod tests {
             let picked = sample_point(&owner, h);
             assert_eq!((picked.mX, picked.mY), (6, 11));
         }
-        objects::delete_town_storage(town);
-        objects::delete_herd_storage(herd);
+        objects::delete_town_storage(&owner, town);
+        objects::delete_herd_storage(&owner, herd);
     }
 
     #[test]
     fn random_draw_can_reenter_and_free_the_source_area() {
-        let owner = crate::astar::cm_passes::Fixture;
-        let h = crate::astar::objects::new_object(EeAStarCmTable::RectangleAreas);
-        RegionOwner(&owner).update(|w| {
+        let owner = Arc::new(crate::world::game_hooks::TestOwner::default());
+        let h = crate::astar::objects::new_object(owner.as_ref(), EeAStarCmTable::RectangleAreas);
+        RegionOwner(owner.as_ref()).update(|w| {
             crate::astar::objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }])).unwrap();
         });
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
         };
-        let random = RegionOwner(&owner).inspect(|w| w.shared.random.clone());
+        let random = RegionOwner(owner.as_ref()).inspect(|w| w.shared.random.clone());
         let draws = Arc::new(AtomicUsize::new(0));
         let observed = draws.clone();
+        let callback_owner = owner.clone();
         random.set_trace(Some(Arc::new(move |_, _| {
             if observed.fetch_add(1, Ordering::Relaxed) == 0 {
-                crate::astar::objects::free_object(h);
+                crate::astar::objects::free_object(callback_owner.as_ref(), h);
             }
         })));
-        let picked = sample_point(&owner, h);
+        let picked = sample_point(owner.as_ref(), h);
         assert_eq!((picked.mX, picked.mY), (2, 7));
         let before = draws.load(Ordering::Relaxed);
         assert!(before > 0);
-        let missing = sample_point(&owner, h);
+        let missing = sample_point(owner.as_ref(), h);
         random.set_trace(None);
         assert_eq!((missing.mX, missing.mY), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), before);

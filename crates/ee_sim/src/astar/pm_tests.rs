@@ -1,7 +1,7 @@
 //! The path manager over a fake host: the queues, the pools, the budgets, the cancels, the saved game's layouts.
 
 use super::*;
-use crate::astar::world_view::write_world;
+use crate::world::game_hooks::{GameWorld, TestOwner};
 use std::collections::HashMap;
 
 /// A machine of the fake host: it runs `runs` more times before it is done, `steps` per run.
@@ -29,6 +29,7 @@ enum Event {
 /// The fake world: units by id (pointer = id + 0x1000), machines by handle (>= 0x100), the calls in order.
 #[derive(Default)]
 pub(in crate::astar) struct Fake {
+    owner: Arc<TestOwner>,
     short_runs: usize,
     snaps: usize,
     pending: Vec<u64>,
@@ -66,6 +67,11 @@ impl Fake {
     fn new(runs: i64, steps: i64) -> Fake {
         Fake { next: 0x100, runs_per_search: runs, steps, ..Fake::default() }
     }
+    fn update(&mut self, manager: &mut PathManager) {
+        let owner = self.owner.clone();
+        manager.update(self, owner.as_ref());
+    }
+
     fn machine(&mut self, graph: bool) -> u64 {
         self.next += 1;
         let m =
@@ -80,8 +86,8 @@ impl Fake {
         self.log.push(event);
         if self.cancel_on.is_some_and(|(trigger, _)| trigger == event) {
             let (_, unit) = self.cancel_on.take().unwrap();
-            with_manager(&crate::astar::cm_passes::Fixture, |manager, _| manager.cancel_paths(self, unit, true))
-                .unwrap();
+            let owner = self.owner.clone();
+            with_manager(owner.as_ref(), |manager, _| manager.cancel_paths(self, unit, true)).unwrap();
         }
     }
     fn run(&mut self, h: u64, event: Event) -> bool {
@@ -103,7 +109,7 @@ impl Fake {
 }
 impl SearchSession for Fake {
     fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        &crate::astar::cm_passes::Fixture
+        self.owner.as_ref()
     }
 }
 impl PathHost for Fake {
@@ -141,11 +147,11 @@ fn tile_search_runs_until_done() {
     assert_eq!(host.short_runs, 1);
     assert!(!m.is_path_done(&mut host, unit(7)));
     assert_eq!(m.path_goal(&mut host, unit(7)), Some((5, 6)));
-    m.update(&mut host, &crate::astar::cm_passes::Fixture);
+    host.update(&mut m);
     // the second run is still running: the step limit grew from 0xf to 0x10, back in the queue
     let mach = m.node(m.paths[0]).path_machine;
     assert_eq!(host.machines[&mach].rev_limit, 0x10);
-    m.update(&mut host, &crate::astar::cm_passes::Fixture);
+    host.update(&mut m);
     assert!(m.paths.is_empty());
     // the short search's result and the tile search's: each snaps the unit's last waypoint
     assert_eq!(host.snaps, 2);
@@ -166,7 +172,7 @@ fn update_spends_32_steps() {
         m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, 0, false);
     }
     let first: Vec<u32> = m.paths.iter().copied().collect();
-    m.update(&mut host, &crate::astar::cm_passes::Fixture);
+    host.update(&mut m);
     // four runs of 10 steps: the first four moved to the back in order
     let after: Vec<u32> = m.paths.iter().copied().collect();
     assert_eq!(after, [first[4], first[0], first[1], first[2], first[3]]);
@@ -267,7 +273,7 @@ fn region_updates() {
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 501);
     host.time = 501;
-    m.update(&mut host, &crate::astar::cm_passes::Fixture);
+    host.update(&mut m);
     // the fake's rebuild answers 0: not done, again in 0.1 s
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 601);
@@ -365,13 +371,13 @@ fn loaded_searches_go_first() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    use crate::world::game_hooks::{GameWorld, TestOwner, WorldFixup};
+    use crate::world::game_hooks::WorldFixup;
     let a = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let b = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn GameWorld = &a;
     let other: &dyn GameWorld = &b;
     for session in [owner, other] {
-        session.update(|w| install(w, test_services().closest_tile));
+        session.update(|w| install(w, unexpected_tile));
     }
     call(other, PathCall::AddPending { unit: 42, tile: (8, 9) });
     let fixups = owner.inspect(|world| world.shared.fixups.clone());
@@ -422,12 +428,12 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
 
 #[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
-    install_for_test();
+    let owner = install_for_test();
     let result = std::panic::catch_unwind(|| {
-        with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
+        with_manager(owner.as_ref(), |m, _| {
             m.lcc = 7;
             m.during_callback(|| {
-                with_manager(&crate::astar::cm_passes::Fixture, |inner, _| {
+                with_manager(owner.as_ref(), |inner, _| {
                     assert_eq!(inner.lcc, 7);
                     inner.lcc = 13;
                     panic!("host unwound");
@@ -436,15 +442,15 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
         });
     });
     assert!(result.is_err());
-    assert_eq!(with_manager(&crate::astar::cm_passes::Fixture, |m, _| m.lcc), Some(13));
+    assert_eq!(with_manager(owner.as_ref(), |m, _| m.lcc), Some(13));
 }
 
 #[test]
 fn cancelling_the_running_search_leaves_the_next_unit_queued() {
-    install_for_test();
+    let owner = install_for_test();
     for graph in [false, true] {
-        with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
-            let mut host = Fake::new(3, 32);
+        with_manager(owner.as_ref(), |m, _| {
+            let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
             for id in [7, 8] {
                 m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, 0, false);
             }
@@ -453,7 +459,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
             let (run, release) =
                 if graph { (Event::GraphRun, Event::GraphRelease) } else { (Event::TileRun, Event::TileRelease) };
             host.cancel_on = Some((run, unit(7)));
-            m.update(&mut host, &crate::astar::cm_passes::Fixture);
+            host.update(m);
             assert!(host.cancel_on.is_none());
             assert_eq!(m.queued(), [before[1]]);
             assert_eq!(host.count(release), 1);
@@ -467,9 +473,9 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
 
 #[test]
 fn cancellation_during_release_does_not_free_a_machine_twice() {
-    install_for_test();
-    with_manager(&crate::astar::cm_passes::Fixture, |m, _| {
-        let mut host = Fake::new(3, 32);
+    let owner = install_for_test();
+    with_manager(owner.as_ref(), |m, _| {
+        let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
         for id in [7, 8] {
             m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, 0, false);
         }
@@ -484,18 +490,23 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
     .unwrap();
 }
 
-fn install_for_test() {
-    write_world(|world| install(world, test_services().closest_tile));
+fn unexpected_tile(_: u64, _: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
+    panic!("unexpected tile lookup")
+}
+fn install_for_test() -> Arc<TestOwner> {
+    let mut world = crate::World::new();
+    install(&mut world, unexpected_tile);
+    Arc::new(TestOwner(Mutex::new(world)))
 }
 
 #[test]
 fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    install(&mut first, test_services().closest_tile);
+    install(&mut first, unexpected_tile);
     let slot = first.path_manager.as_ref().unwrap().slot.clone();
-    install(&mut first, test_services().closest_tile);
-    install(&mut second, test_services().closest_tile);
+    install(&mut first, unexpected_tile);
+    install(&mut second, unexpected_tile);
     let a = first.path_manager.as_ref().unwrap();
     let b = second.path_manager.as_ref().unwrap();
     assert!(Arc::ptr_eq(&slot, &a.slot));
@@ -504,12 +515,8 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
     assert!(Arc::ptr_eq(&b.recording, &second.shared.recording));
 }
 
-fn test_services() -> PathServices<'static> {
-    PathServices {
-        owner: &crate::astar::cm_passes::Fixture,
-        recording: Default::default(),
-        closest_tile: |_, _| panic!("unexpected tile lookup"),
-    }
+fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
+    PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()), closest_tile: unexpected_tile }
 }
 
 #[test]
@@ -518,11 +525,10 @@ fn equal_search_and_request_handles_are_isolated_by_session() {
         graph_search::{graph_search_info, GraphMachines},
         path_search::{bounded_handle, Bounded},
     };
-    use crate::world::game_hooks::TestOwner;
     let a = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let b = TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let mut first = PathServices { owner: &a, ..test_services() };
-    let mut second = PathServices { owner: &b, ..test_services() };
+    let mut first = test_services(&a);
+    let mut second = test_services(&b);
     let graph = first.new_graph(1, 6);
     assert_eq!(graph, second.new_graph(2, 6));
     let bounded = first.prepare_bounded(17);
@@ -545,10 +551,11 @@ fn equal_search_and_request_handles_are_isolated_by_session() {
 
 #[test]
 fn bounded_searches_use_the_manager_session_recording() {
-    install_for_test();
-    let recording = read_world(|world| world.shared.recording.clone());
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let recording = owner.inspect(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
-    with_path_host(&crate::astar::cm_passes::Fixture, |services| {
+    with_path_host(owner, |services| {
         assert!(std::sync::Arc::ptr_eq(&recording, &services.recording));
         assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &services.recording));
     })
@@ -557,28 +564,26 @@ fn bounded_searches_use_the_manager_session_recording() {
 
 #[test]
 fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
-    let services = PathServices {
-        owner: &crate::astar::cm_passes::Fixture,
-        recording: Default::default(),
-        closest_tile: |map, point| {
-            assert_eq!(map, 0x7000);
-            let second = read_world(|world| world.reported_missing_path_unit);
-            assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
-            write_world(|world| world.reported_missing_path_unit = true);
-            if second {
-                (4, 5)
-            } else {
-                (-7, 9)
-            }
-        },
-    };
-    assert_eq!(services.endpoints(0x7000, [(-2, 4), (7, 8)]), Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
-    assert!(read_world(|world| world.reported_missing_path_unit));
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let endpoints = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], |map, point| {
+        assert_eq!(map, 0x7000);
+        let second = owner.inspect(|world| world.reported_missing_path_unit);
+        assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
+        owner.update(|world| world.reported_missing_path_unit = true);
+        if second {
+            (4, 5)
+        } else {
+            (-7, 9)
+        }
+    });
+    assert_eq!(endpoints, Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
+    assert!(owner.inspect(|world| world.reported_missing_path_unit));
 }
 
 #[test]
 fn request_endpoints_resolve_the_current_map_before_clamping() {
-    let services = test_services();
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let services = test_services(owner);
     let tiles = [(1, 2), (2, 3)];
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: 0, tiles });
     let mut map = Box::new(crate::world::Map::new(1.0));
@@ -590,10 +595,10 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
         let (idx, _) = map.take_next_tile(2.5).unwrap();
         map.set_grid_slot(x as usize, y as usize, Some(idx));
     }
-    let handle = write_world(|world| world.install_map(map));
+    let handle = owner.update(|world| world.install_map(map));
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
-    write_world(|world| world.remove_map(handle));
+    owner.update(|world| world.remove_map(handle));
 }
 
 impl crate::astar::path_search::Bounded for Fake {

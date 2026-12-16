@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
         let mut services = PathServices {
-            owner: &crate::astar::cm_passes::Fixture,
+            owner: &crate::world::game_hooks::TestOwner::default(),
             recording: Default::default(),
             closest_tile: |_, _| unreachable!(),
         };

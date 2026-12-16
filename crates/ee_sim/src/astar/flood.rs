@@ -810,6 +810,7 @@ mod tests {
     use super::*;
 
     fn continents(cb: &EeAStarViewCallbacks) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
+        let owner = crate::world::game_hooks::TestOwner::default();
         let n = cb.view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
         f.init(n, n);
@@ -819,7 +820,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), cb, &crate::astar::cm_passes::Fixture);
+                f.run((x, y), (n, n), cb, &owner);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();

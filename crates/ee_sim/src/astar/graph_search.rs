@@ -774,13 +774,14 @@ mod tests {
 
     /// A row of sub sectors 1..=n (sector = id, center (10 id, 0)), each a neighbour of the next; kinds land (1).
     struct Row {
+        owner: crate::world::game_hooks::TestOwner,
         n: i64,
         refs: Vec<(bool, u64)>,
     }
 
     impl SearchSession for Row {
         fn session(&self) -> &dyn GameWorld {
-            &crate::astar::cm_passes::Fixture
+            &self.owner
         }
     }
     impl GraphWorld for Row {
@@ -842,7 +843,7 @@ mod tests {
     }
     #[test]
     fn graph_start_returns_clamped_tiles_and_uses_sector_centers_for_the_goal() {
-        let mut row = Row { n: 5, refs: Vec::new() };
+        let mut row = Row { owner: Default::default(), n: 5, refs: Vec::new() };
         let machine = row.new_graph(1, 6);
         let args = GraphStart {
             target: GraphTarget { unit: 0x900, request: 0 },
@@ -875,7 +876,7 @@ mod tests {
 
     #[test]
     fn a_running_search_can_call_back_into_the_manager() {
-        let mut row = Row { n: 5, refs: Vec::new() };
+        let mut row = Row { owner: Default::default(), n: 5, refs: Vec::new() };
         let first = row.new_graph(1, 6);
         let second = with_search(&mut row, first, |search, row| {
             assert_eq!(graph_search_info(row.session(), first), EeAStarGraphSearchInfo::default());
@@ -894,7 +895,7 @@ mod tests {
 
     #[test]
     fn a_saved_planner_outlives_its_handle_and_restores_its_weights() {
-        let mut row = Row { n: 5, refs: Vec::new() };
+        let mut row = Row { owner: Default::default(), n: 5, refs: Vec::new() };
         let mut search = GraphSearch::new(1, 6);
         search.st.init(6);
         search.goal.from = 1;
@@ -920,7 +921,7 @@ mod tests {
 
     #[test]
     fn a_graph_search_walks_the_row() {
-        let mut row = Row { n: 5, refs: Vec::new() };
+        let mut row = Row { owner: Default::default(), n: 5, refs: Vec::new() };
         let mut s = GraphSearch::new(1, 6);
         s.set_unit(&mut row, 0x900);
         {

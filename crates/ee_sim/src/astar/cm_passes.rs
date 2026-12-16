@@ -86,18 +86,6 @@ impl RegionOwner<'_> {
     }
 }
 
-#[cfg(test)]
-pub(super) struct Fixture;
-#[cfg(test)]
-impl crate::world::game_hooks::GameWorld for Fixture {
-    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-        crate::world::game_hooks::with_world(f);
-    }
-    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-        crate::world::game_hooks::with_world_mut(f);
-    }
-}
-
 /// Capture the pass geometry, never a map reference across a fill or capture.
 /// The caller's handle enables the callbacks. The RTS header chooses the map,
 /// which may be older than the most recently installed map during loading.
@@ -1620,13 +1608,15 @@ mod tests {
         let mut record = EeAStarCmRecord::new();
         record.last_serial = 20;
         let mut cm = Cm(NonNull::from(&mut record));
-        let land = objects::publish(RegionOwner(&Fixture), AreaPayload::Continent(Default::default()));
-        let second = objects::publish(RegionOwner(&Fixture), AreaPayload::Hill(Default::default()));
-        let first = objects::publish(RegionOwner(&Fixture), AreaPayload::Hill(Default::default()));
+        let owner = crate::world::game_hooks::TestOwner::default();
+        let session = RegionOwner(&owner);
+        let land = objects::publish(session, AreaPayload::Continent(Default::default()));
+        let second = objects::publish(session, AreaPayload::Hill(Default::default()));
+        let first = objects::publish(session, AreaPayload::Hill(Default::default()));
         cm.resize(EeAStarCmTable::Continents, 2);
         cm.set(EeAStarCmTable::Continents, 1, land);
         cm.resize(EeAStarCmTable::Hills, 4);
-        RegionOwner(&Fixture).update(|w| {
+        session.update(|w| {
             cm.register_areas(
                 w.areas_mut(),
                 BTreeMap::from([(3, (second, 1)), (1, (first, 1))]),
@@ -1637,17 +1627,14 @@ mod tests {
         assert_eq!(cm.rec().table(EeAStarCmTable::Hills), &[0, first, 0, second]);
         for (serial, handle) in [(21, first), (22, second)] {
             assert_eq!(cm.rec().tables().area(serial), handle);
-            assert_eq!(
-                RegionOwner(&Fixture).inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)),
-                Some(serial)
-            );
+            assert_eq!(session.inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)), Some(serial));
         }
-        let ids = RegionOwner(&Fixture).inspect(|w| {
+        let ids = session.inspect(|w| {
             objects::inspect_continent_in(w, land, |c| c.lists().unwrap().ids(EeAStarContinentList::Hills).to_vec())
         });
         assert_eq!(ids, Some(vec![1, 3]));
         for handle in [first, second, land] {
-            objects::free_object(handle);
+            session.update(|w| assert!(w.areas_mut().free_by_handle(handle)));
         }
     }
 
@@ -1664,9 +1651,11 @@ mod tests {
         map.tile_mut(0, 1).unwrap().set_terrain_type(3);
         let published = owner.install_map(map);
         let handle = owner.install_map(Box::new(crate::world::Map::new(1.)));
+        let recording = owner.shared.recording.clone();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(owner));
         let pass = Pass {
-            session: RegionOwner(&Fixture),
-            recording: owner.shared.recording.clone(),
+            session: RegionOwner(&owner),
+            recording,
             handle,
             published,
             size: 2,
@@ -1676,18 +1665,20 @@ mod tests {
             step: 1.,
         };
         let mut row = Vec::new();
-        pass.row_in(&owner, 0, &mut row);
+        pass.row(0, &mut row);
         assert!(row[0].is_none());
         let cell = row[1].unwrap();
         assert_eq!((cell.kind, cell.height), (3, -0.5));
-        assert!(pass.tile_in(&owner, 0, 1).is_some());
-        owner.map_by_handle_mut(published).unwrap().tile_mut(0, 1).unwrap().set_height(1.);
-        pass.row_in(&owner, 0, &mut row);
+        assert!(pass.session.inspect(|w| pass.tile_in(w, 0, 1).is_some()));
+        pass.session.update(|w| w.map_by_handle_mut(published).unwrap().tile_mut(0, 1).unwrap().set_height(1.));
+        pass.row(0, &mut row);
         assert_eq!(row[1].unwrap().height, 1.);
-        owner.remove_map(published).unwrap();
-        pass.row_in(&owner, 0, &mut row);
+        pass.session.update(|w| {
+            w.remove_map(published).unwrap();
+        });
+        pass.row(0, &mut row);
         assert!(row.iter().all(Option::is_none));
-        assert!(pass.tile_in(&owner, 0, 1).is_none());
+        assert!(pass.session.inspect(|w| pass.tile_in(w, 0, 1).is_none()));
     }
 
     #[test]

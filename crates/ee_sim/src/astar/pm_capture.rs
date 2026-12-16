@@ -346,7 +346,7 @@ mod tests {
         let mut inner = Vec::new();
         let bytes = recorded(|owner| {
             let mut services = PathServices {
-                owner: &crate::astar::cm_passes::Fixture,
+                owner: &crate::world::game_hooks::TestOwner::default(),
                 recording: owner.clone(),
                 closest_tile: |_, _| unreachable!(),
             };
@@ -355,7 +355,7 @@ mod tests {
             assert!(open_call(&m, &mut services, &PathCall::Reset).is_none());
             inner = recorded_as("path", |other| {
                 let mut nested = PathServices {
-                    owner: &crate::astar::cm_passes::Fixture,
+                    owner: &crate::world::game_hooks::TestOwner::default(),
                     recording: other.clone(),
                     closest_tile: |_, _| unreachable!(),
                 };

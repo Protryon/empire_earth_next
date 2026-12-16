@@ -282,14 +282,14 @@ pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SESSION: &dyn GameWorld = &crate::astar::cm_passes::Fixture;
 
     #[test]
     fn a_new_request_is_not_done_and_its_flags_player_is_zero() {
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let mut f = [false; 17];
         f[3] = true;
-        let h = new(SESSION, 7, 2, [1, 2], [3, 4], &f);
-        let rr = record(SESSION, h);
+        let h = new(session, 7, 2, [1, 2], [3, 4], &f);
+        let rr = record(session, h);
         assert_eq!(rr.r.id, 7);
         assert_eq!(rr.r.player, 2);
         assert_eq!(rr.r.from, [1, 2]);
@@ -297,41 +297,44 @@ mod tests {
         assert_eq!(rr.r.flags_player, 0);
         assert!(rr.r.flags[3] && !rr.r.flags[2]);
         assert!(!rr.r.done && rr.path.is_empty() && rr.r.length == 0);
-        dereference(SESSION, h);
+        dereference(session, h);
     }
 
     #[test]
     fn releasing_player_routes_rejects_removed_requests_and_retains_shared_paths() {
-        let shared = new(SESSION, 1, 1, [0, 0], [1, 1], &[true; 17]);
-        let unique = new(SESSION, 2, 1, [0, 0], [1, 1], &[true; 17]);
-        reference(SESSION, shared);
-        SESSION.update(|world| {
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let shared = new(session, 1, 1, [0, 0], [1, 1], &[true; 17]);
+        let unique = new(session, 2, 1, [0, 0], [1, 1], &[true; 17]);
+        reference(session, shared);
+        session.update(|world| {
             release_in(world, unique);
             release_in(world, unique);
             release_in(world, 0);
             release_in(world, shared);
         });
-        assert_eq!(references(SESSION, shared), Some(1));
-        assert_eq!(references(SESSION, unique), None);
-        dereference(SESSION, shared);
+        assert_eq!(references(session, shared), Some(1));
+        assert_eq!(references(session, unique), None);
+        dereference(session, shared);
     }
 
     #[test]
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
-        let h = new(SESSION, 1, 1, [0, 0], [9, 9], &[true; 17]);
-        reference(SESSION, h);
-        set_path(SESSION, h, &[(1, 1), (5, 6), (9, 9)], 42);
-        assert!(is_done(SESSION, h));
-        assert_eq!(path_tiles(SESSION, h), vec![[1, 1], [5, 6], [9, 9]]);
-        assert_eq!(record(SESSION, h).r.length, 42);
-        dereference(SESSION, h);
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let h = new(session, 1, 1, [0, 0], [9, 9], &[true; 17]);
+        reference(session, h);
+        set_path(session, h, &[(1, 1), (5, 6), (9, 9)], 42);
+        assert!(is_done(session, h));
+        assert_eq!(path_tiles(session, h), vec![[1, 1], [5, 6], [9, 9]]);
+        assert_eq!(record(session, h).r.length, 42);
+        dereference(session, h);
         // still one reference
-        assert_eq!(with_request(SESSION, h, |q| q.refs), Some(1));
-        dereference(SESSION, h);
+        assert_eq!(with_request(session, h, |q| q.refs), Some(1));
+        dereference(session, h);
     }
 
     #[test]
     fn a_loaded_request_keeps_every_field() {
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let rr = RequestRecord {
             r: EePathRequestRecord {
                 from: [1, 2],
@@ -345,9 +348,9 @@ mod tests {
             },
             path: vec![[1, 2], [3, 4]],
         };
-        let h = from_record(SESSION, &rr);
-        assert_eq!(record(SESSION, h), rr);
-        dereference(SESSION, h);
+        let h = from_record(session, &rr);
+        assert_eq!(record(session, h), rr);
+        dereference(session, h);
     }
 
     #[test]
@@ -364,7 +367,7 @@ mod tests {
     #[test]
     fn the_waits_resolve_in_id_order_and_a_second_owner_replaces_the_first() {
         use std::sync::{Arc, Mutex};
-        let session: &dyn GameWorld = &crate::astar::cm_passes::Fixture;
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let got: Arc<Mutex<Vec<(i64, u64)>>> = Arc::default();
         let mk = |tag: i64| -> Attach {
             let g = got.clone();
@@ -387,7 +390,7 @@ mod tests {
         finish_resolve(session);
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
         // the queue was taken once; the resolve clears it
-        SESSION.update(|w| {
+        session.update(|w| {
             assert!(w.path_waits.queued);
             w.path_waits.queued = false;
         });
