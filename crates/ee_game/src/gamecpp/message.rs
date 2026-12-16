@@ -1272,7 +1272,7 @@ pub fn msg_player_act(
         }
         PlayerCommand::IncrementEpic => {
             // pl->mTechnologies->Walk(AdvanceEpoch)
-            crate::tech_tree::host::Game.tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
+            crate::tech_tree::host::tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
         }
         PlayerCommand::Jit | PlayerCommand::UpdateJit => {
             // (JIT falls through)

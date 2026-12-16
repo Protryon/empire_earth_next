@@ -143,8 +143,7 @@ pub trait PlayerArchive: PlayerSaveHost {
     type Technology;
     fn tech_header(&mut self) -> (u32, Option<Self::Technology>);
     fn reset_tech(&mut self, goal_counter: Option<u32>);
-    type TreeGame;
-    fn load_tech(&mut self, game: Self::TreeGame) -> i32;
+    fn load_tech(&mut self) -> i32;
     fn save_tech(&mut self, tree: Self::Technology) -> i32;
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]);
     fn clear_patrols(&mut self);
@@ -267,7 +266,7 @@ fn has_live_state(major: u32, minor: u32) -> bool {
 }
 
 /// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32, game: H::TreeGame) -> i32 {
+pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32) -> i32 {
     // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
     let era = match (major, minor) {
         (0, m) if m < 0xd7 => 1,
@@ -311,7 +310,7 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
     result = h.read_bool(&mut have_tech_tree);
     if result == OK {
         if have_tech_tree {
-            result = h.load_tech(game);
+            result = h.load_tech();
         }
         if result == OK {
             result = rec.read(h, |h, s| h.read_long(&mut s.mPopLimit));
@@ -892,12 +891,7 @@ fn verify(value: u32) {
 /// Load into a detached queue, then publish it even on a partial load. No
 /// world borrow survives entry to a member's own file transfer.
 #[cfg(not(test))]
-pub fn player_load(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    file: SaveFile,
-    game: impl crate::tech::nodes::TechGame + 'static,
-) -> i32 {
+pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
     let mut queued =
         owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
     let r = load(
@@ -905,7 +899,6 @@ pub fn player_load(
         Rec::Player(owner, player),
         file.major,
         file.minor,
-        std::sync::Arc::new(game),
     );
     owner.update(|w| {
         if let Some(pl) = w.player_by_handle_mut(player) {

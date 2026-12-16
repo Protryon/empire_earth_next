@@ -21,17 +21,35 @@ impl UnitSwap {
 
 #[derive(Debug, PartialEq)]
 pub enum Output {
-    Effect { request: EffectRequest<'static>, reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>> },
+    Effect {
+        request: EffectRequest<'static>,
+        reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>>,
+    },
     DestroyEffect(EffectHandle),
-    Replant { unit_id: u32 },
+    Replant {
+        unit_id: u32,
+    },
     SwapCameraAndContagion(UnitSwap),
     SwapEffects(UnitSwap),
     RefreshGroup,
-    WonderStarted { player: Vec<u8>, name_id: i32 },
+    WonderStarted {
+        player: Vec<u8>,
+        name_id: i32,
+    },
     MayNotUnpack,
     UpdateJit,
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
+    ShowEpochName,
+    TechMedia {
+        player: usize,
+        kind: crate::tech::node_media::Media,
+        id: i32,
+        load: bool,
+    },
+    ScenarioSound(std::num::NonZeroUsize),
+    #[cfg(test)]
+    Researched(i32),
 }
 
 impl crate::World {
@@ -39,6 +57,41 @@ impl crate::World {
     pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
         if crate::units::player_units::Roster::Current.resolve(self) == player {
             self.outputs.push(event);
+        }
+    }
+
+    pub(crate) fn tech_media(&mut self, player: usize, kind: crate::tech::node_media::Media, id: i32, load: bool) {
+        self.outputs.push(Output::TechMedia { player, kind, id, load });
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
+        self.outputs.push(Output::ScenarioSound(sound));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn researched(&mut self, id: i32) {
+        self.outputs.push(Output::Researched(id));
+    }
+
+    /// Keep the epoch title in the owning tree before notifying the local UI.
+    pub(crate) fn show_epoch_name(&mut self, tree: crate::ids::TechTreeId, epoch: i32) {
+        let title = self.tech().epoch_title_id(epoch);
+        self.tech_mut().tree_fields_mut(tree).mEpochNameID = title;
+        self.outputs.push(Output::ShowEpochName);
+    }
+
+    pub fn update_tech_interface(&mut self, tree: crate::ids::TechTreeId, changed: bool) {
+        let Some(current) = super::WorldView::from_world(self).and_then(|v| v.current_player()) else { return };
+        let fields = self.tech().tree_fields(tree);
+        let player_id = self.player_by_handle(current.handle()).map_or(0, |p| p.raw_id());
+        if i64::from(fields.mPlayerIndex) != i64::from(player_id) {
+            return;
+        }
+        if changed {
+            self.show_epoch_name(tree, fields.mCurrentEpoch);
+        } else {
+            self.refresh_group();
         }
     }
 

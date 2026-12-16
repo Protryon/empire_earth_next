@@ -163,7 +163,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                 (epoch > tech.tree_fields(id).mCurrentEpoch).then_some(id)
             });
             if let Some(tree) = tree {
-                ee_sim::tech::nodes::TreeWalk::in_owner(&crate::tech_tree::host::Game, owner, tree).set_epoch(epoch);
+                ee_sim::tech::nodes::TreeWalk::in_owner(owner, tree).set_epoch(epoch);
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {

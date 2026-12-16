@@ -229,9 +229,8 @@ impl PlayerArchive for PlayerFile<'_> {
             }
         });
     }
-    type TreeGame = std::sync::Arc<dyn crate::tech::nodes::TechGame>;
-    fn load_tech(&mut self, game: Self::TreeGame) -> i32 {
-        let id = self.owner.update(|w| crate::units::player_body::game::CreateTechTree(self.player, game).apply_in(w));
+    fn load_tech(&mut self) -> i32 {
+        let id = self.owner.update(|w| crate::units::player_body::game::CreateTechTree(self.player).apply_in(w));
         tree::copy_database_in(self.owner, id);
         let loaded = self.owner.update(|w| ArchiveTree::AfterCopy { player: self.player }.resolve(w));
         crate::tech::nodes::load_player_tree_in(

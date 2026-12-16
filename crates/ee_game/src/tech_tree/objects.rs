@@ -153,7 +153,7 @@ pub fn ee_gamecpp_tech_obj_media(
             let _ = player;
         }
         _ => {
-            if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&super::host::Game, owner, node) {
+            if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(owner, node) {
                 walk.node_media(node, player as P, true);
             }
         }
@@ -202,14 +202,6 @@ pub(crate) fn class_type(class: P) -> i64 {
 /// `gWorld.GetPlayer(i)` (0: none).
 pub fn world_player(i: i64) -> P {
     crate::gamecpp::records::PublishedWorld::capture().at(i)
-}
-
-/// A player's `mPlayerID`.
-pub(crate) fn player_id(player: P) -> i64 {
-    if player == 0 {
-        return 0;
-    }
-    read_tech(|w| w.player_by_handle(player as u64).map_or(0, |p| i64::from(p.raw_id())))
 }
 
 /// The tree's `mCurrentEpoch`.

@@ -230,8 +230,7 @@ impl PlayerArchive for Mock {
         }
         self.log.push((Trace::TechDelete, 0, 0));
     }
-    type TreeGame = ();
-    fn load_tech(&mut self, (): Self::TreeGame) -> i32 {
+    fn load_tech(&mut self) -> i32 {
         self.obj("tech", 0)
     }
     fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
@@ -401,7 +400,7 @@ fn loaded(major: u32, minor: u32, file: &[Tok], start: EeUnitsPlayerSaved) -> (i
     let mut rec = start;
     let mut h = Mock { input: file.iter().cloned().collect(), ..Default::default() };
     // SAFETY: a local record
-    let r = load(&mut h, Rec::new(&mut rec), major, minor, ());
+    let r = load(&mut h, Rec::new(&mut rec), major, minor);
     (r, rec, h)
 }
 

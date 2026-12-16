@@ -492,7 +492,6 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         owner,
         new as u64,
         ee_sim::units::player_save::SaveFile { file, major, minor },
-        crate::tech_tree::host::Game,
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(owner);
@@ -1077,7 +1076,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
-            crate::tech_tree::host::Game.tree(tree).reset_epoch_range(start as i32, end as i32);
+            crate::tech_tree::host::tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
         loop {
@@ -1370,10 +1369,10 @@ pub fn ee_gamecpp_world_move_to_slot(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             pl as u64,
         );
-        crate::tech_tree::host::ee_gamecpp_tech_update_interface(
-            crate::tech_tree::objects::player_tree(pl) as *mut std::ffi::c_void,
-            true,
-        );
+        owner.update(std::panic::Location::caller(), |world| {
+            let tree = ee_sim::tech::nodes::active_tree(world, pl as u64).expect("local player's technology tree");
+            world.update_tech_interface(tree, true);
+        });
         ui_post_update_background();
         owner.shared().camera.set_following(false);
     }

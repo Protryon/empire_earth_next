@@ -21,11 +21,6 @@ pub(crate) fn player_index(tree: P) -> i32 {
     ob::with_tree(tree, |t| t.mPlayerIndex)
 }
 
-/// The tree's player pointer (`mPlayer`; 0 when none is set).
-pub(crate) fn player_pointer(tree: P) -> P {
-    ob::with_tree(tree, |t| t.mPlayer.raw() as P)
-}
-
 /// Read the complete entry before borrowing the database. As in the original,
 /// the class count supplies the status, even if a later class read fails.
 fn read_record(data: &ee_data::tables::SimulationData, f: Pf) -> (DatabaseEntry, i64) {

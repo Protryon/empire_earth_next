@@ -8,7 +8,7 @@ use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
-impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<'_, C> {
+impl EventEffects for EeScenarioEvGame<'_> {
     fn loading(&mut self) -> bool {
         self.scene.view.is_some_and(|w| w.loading_saved_game())
     }
@@ -151,10 +151,10 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         );
     }
     fn sound(&mut self, index: i32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(C::scenario_sound(index as u32))
+        NonZeroUsize::new(self.owner.sounds.handle(index as u32))
     }
     fn play(&mut self, sound: NonZeroUsize) {
-        C::play_scenario_sound(sound.get());
+        self.scene.owner().update(|world| world.scenario_sound(sound));
     }
     fn obsolete(&mut self, player: u64, technology: i32) {
         let owner = self.scene.owner();

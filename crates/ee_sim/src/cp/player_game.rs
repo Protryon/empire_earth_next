@@ -1568,14 +1568,12 @@ pub fn ee_cp_pl_load(
     major: u32,
     minor: u32,
     file: u64,
-    game: impl crate::tech::nodes::TechGame + 'static,
 ) -> i32 {
     let cp = file_player(owner, player);
     let r = crate::units::player_save::player_load(
         owner,
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
-        game,
     );
     let mut stream = Stream(file as usize);
     let mut c = SaveCtx { owner, cp, file, major, minor };

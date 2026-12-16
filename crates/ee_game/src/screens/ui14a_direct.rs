@@ -872,7 +872,7 @@ pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
     i64::from(depends)
 }
 pub(crate) fn sh_tree_set_obsoleted(tree: usize, technology: i64, obsoleted: bool) {
-    crate::tech_tree::host::Game.tree(tree).set_editor_obsoleted(tree_node(tree, technology), obsoleted, true);
+    crate::tech_tree::host::tree(tree).set_editor_obsoleted(tree_node(tree, technology), obsoleted, true);
 }
 /// `tree->Get(technology)->mEpoch <= tree->mCurrentEpoch`.
 pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: i64) -> bool {

@@ -1363,18 +1363,17 @@ impl EventActor {
 
 /// Apply live effects and collect capture records for one event.
 #[cfg(not(test))]
-pub struct EeScenarioEvGame<'a, C> {
+pub struct EeScenarioEvGame<'a> {
     pub(super) scene: super::world_views::ScenarioContext<'a>,
     // Keep the original world's registration alive, but look up the active
     // UI for each dispatch: earlier effects can replace it.
     pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    game: std::marker::PhantomData<C>,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
 
 #[cfg(not(test))]
-impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioEvGame<'_, C> {
+impl EvHost for EeScenarioEvGame<'_> {
     fn capturing(&mut self) -> bool {
         self.recording.active()
     }
@@ -1429,31 +1428,31 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
 /// `EEEvent::Trigger`: runs every effect of event `event` for a player (a given player's own index wins); the last
 /// effect's result.
 #[cfg(not(test))]
-pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+pub(crate) fn ee_scenario_ev_trigger(
     arena: &dyn crate::world::game_hooks::GameWorld,
-    view: Option<crate::world::WorldView<'_>>,
     tree: crate::ids::TechTreeId,
     event: i32,
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first, owner, recording) = arena.inspect(|world| {
+    let (actor, first, owner, recording, publication) = arena.inspect(|world| {
         (
             EventActor::from_tree(world, tree, unit),
             world.tech().events.event_step(event, Some(0), None),
             world.shared.clone(),
             world.shared.recording.clone(),
+            crate::world::view::WorldPublication::from_world(world),
         )
     });
-    let mut host = EeScenarioEvGame::<Game> {
+    let read = publication.read_for(arena);
+    let mut host = EeScenarioEvGame {
         scene: super::world_views::ScenarioContext {
             owner: Some(arena),
-            view,
+            view: read.view(),
             random: Some(&owner.random),
             recording: Some(&owner.recording),
         },
         owner: owner.clone(),
-        game: std::marker::PhantomData,
         recording,
         unit_steps: Default::default(),
     };

@@ -140,7 +140,7 @@ fn init_game(
     owner.update(std::panic::Location::caller(), |world| {
         let store = world.tech_mut();
         let tree = store.global_tree();
-        store.initialize_tree(tree, Some(std::sync::Arc::new(tech_tree::host::Game)));
+        store.initialize_tree(tree);
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]
