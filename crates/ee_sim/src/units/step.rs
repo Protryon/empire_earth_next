@@ -181,6 +181,19 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
     }
 }
 
+/// Commands name live units by registry ID. Resolve them under the same
+/// borrow as the step so an action cannot race replacement of the mapping.
+pub(crate) enum StepUnit {
+    Handle(u64),
+    Live(u32),
+}
+
+impl From<u64> for StepUnit {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
 /// Unit identity, diagnostics and the mutable store belong to one transaction.
 /// A step must finish before any gameplay callbacks can run.
 pub(crate) struct UnitStep<'w> {
@@ -205,10 +218,16 @@ impl<'w> UnitStep<'w> {
 
     pub(crate) fn for_owner<R>(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        handle: u64,
+        unit: impl Into<StepUnit>,
         apply: impl FnOnce(UnitStep<'_>) -> R,
     ) -> R {
-        owner.update(|world| apply(UnitStep::for_tick(world, handle)))
+        owner.update(|world| {
+            let handle = match unit.into() {
+                StepUnit::Handle(handle) => handle,
+                StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            };
+            apply(UnitStep::for_tick(world, handle))
+        })
     }
 
     #[cfg(test)]

@@ -583,10 +583,15 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     before.credit(&mut world, handle);
     assert_eq!(world.player(key).unwrap().saved.mInsuranceRefunds, [309, 10, 0, 0, 0]);
     let mut notice = NextNotice { player: handle, before: before.totals, start: 0 };
-    assert_eq!(notice.resolve(&world, 0), Some((0, 300)));
+    let first = notice.resolve(&world, 0).unwrap();
+    assert_eq!((first.index, first.shown), (0, 300));
+    assert_eq!(first.colour, Some(crate::world::PlayerView::from_player(world.player(key).unwrap()).color()));
     notice.start = 1;
     world.player_mut(key).unwrap().saved.mInsuranceRefunds[1] = 19;
-    assert_eq!(notice.resolve(&world, 0), Some((1, 19)));
+    world.player_mut(key).unwrap().objects.mColor.red = 0.75;
+    let second = notice.resolve(&world, 0).unwrap();
+    assert_eq!((second.index, second.shown), (1, 19));
+    assert_eq!(second.colour.unwrap()[0], 0.75);
     notice.start = 2;
     assert_eq!(notice.resolve(&world, 0), None);
 }

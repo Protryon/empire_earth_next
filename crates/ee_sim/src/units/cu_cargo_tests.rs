@@ -253,6 +253,40 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
 }
 
 #[test]
+fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
+    use crate::units::step::StepUnit;
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(actor).unwrap().unit.mComplexUnit = Some(linked);
+    world.unit_ids.register(10, handle as usize);
+    let mut site = |id| {
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.unit_ids.register(id, handle as usize);
+        (key, handle)
+    };
+    let (first, _) = site(11);
+    let (second, target) = site(12);
+    let holders = world.units().holders(second).unwrap();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    for id in [11, 12, 12] {
+        UnitStep::for_owner(owner, StepUnit::Live(10), |mut step| step.queue_build(id));
+    }
+    UnitStep::for_owner(owner, worker, |mut step| {
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
+        assert!(queue.mHasShiftQueuedBuild);
+        assert!(step.world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
+        step.prioritize(target);
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
+        assert!(!queue.mHasShiftQueuedBuild);
+        assert_eq!(step.world.units().holders(second), Some(holders + 1));
+    });
+}
+
+#[test]
 fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
     order_repair(&mut h, 1, 9);

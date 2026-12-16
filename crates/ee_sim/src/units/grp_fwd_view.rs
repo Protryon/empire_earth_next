@@ -118,15 +118,8 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             .unwrap_or(0) as u64
     }
     fn add_build_target(&mut self, id: u32, target: u32) {
-        if let Some((actor, target)) =
-            self.inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
-        {
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                actor,
-                target,
-            );
-        }
+        use crate::units::step::{StepUnit, UnitStep};
+        UnitStep::for_owner(self.0, StepUnit::Live(id), |mut step| step.queue_build(target));
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         if let Some((actor, target)) =
