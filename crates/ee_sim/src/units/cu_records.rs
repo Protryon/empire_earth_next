@@ -80,6 +80,7 @@ pub enum ClassField {
     Pitches,
     Rolls,
     Weight,
+    #[cfg(test)]
     Technology,
     #[cfg(test)]
     AiKind,
@@ -110,6 +111,7 @@ impl ClassField {
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
             Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
             Self::Weight => i64::from(cls.fields.mWeight),
+            #[cfg(test)]
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
