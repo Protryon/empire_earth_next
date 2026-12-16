@@ -346,6 +346,39 @@ pub fn queue_len(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, ind
     with_queue(owner, unit, index, |q| q.goals.len())
 }
 
+/// Per-command marker selection. Carriers and airports compare their last
+/// orders against the latest creation time seen across the whole group.
+/// Equal timestamps select the later queue. Ordinary members reset only
+/// the queue index, leaving the timestamp intact.
+pub struct MarkerQueue {
+    pub index: u32,
+    pub latest: u32,
+}
+
+impl MarkerQueue {
+    pub fn last(&mut self, world: &crate::World, unit: &crate::world::Unit, scan: bool) -> (u64, u8) {
+        if unit.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return (0, 0);
+        }
+        let back = |index: usize| unit.owned_goal_queue(index).and_then(|q| q.goals.last().copied()).unwrap_or(0);
+        if scan {
+            for i in 0..unit.goal_queues().len() {
+                let goal = back(i);
+                if goal == 0 {
+                    continue;
+                }
+                let created = goal_obj::goal_creation_time_in(world, goal);
+                if self.latest <= created {
+                    self.latest = created;
+                    self.index = i as u32;
+                }
+            }
+        }
+        let goal = back(self.index as usize);
+        (goal, goal_obj::goal_kind_at_in(world, goal as usize))
+    }
+}
+
 /// Queue file operations and the goals' save and load methods. Zero means success.
 pub trait GoalQueueHost {
     fn write_u32(&mut self, value: u32) -> i32;
@@ -526,7 +559,7 @@ impl GoalQueueHost for FileRecords<'_> {
         load_goal_record(self, kind, goal)
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
-        goal_obj::goal_kind_at(self.owner, goal as usize)
+        self.owner.inspect(|world| goal_obj::goal_kind_at_in(world, goal as usize))
     }
 }
 
@@ -1027,6 +1060,28 @@ mod tests {
         assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);
         assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(7));
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(7, &[])));
+    }
+
+    #[test]
+    fn group_marker_keeps_the_latest_time_and_breaks_ties_by_queue_order() {
+        let mut world = crate::World::new();
+        let mut carrier = crate::world::Unit::new(true);
+        carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        grow_unit_goal_queues(&mut carrier, 3);
+        let older = world.goals_mut().alloc(1, false, 7).to_raw();
+        let first = world.goals_mut().alloc(4, false, 9).to_raw();
+        let second = world.goals_mut().alloc(6, false, 9).to_raw();
+        carrier.owned_goal_queue_mut(0).unwrap().goals.extend([first, older]);
+        carrier.owned_goal_queue_mut(1).unwrap().goals.push(first);
+        carrier.owned_goal_queue_mut(2).unwrap().goals.push(second);
+        let mut selection = MarkerQueue { index: 0, latest: 0 };
+        assert_eq!(selection.last(&world, &carrier, false), (older, 1));
+        assert_eq!(selection.last(&world, &carrier, true), (second, 6));
+        assert_eq!((selection.index, selection.latest), (2, 9));
+        carrier.owned_goal_queue_mut(2).unwrap().goals.clear();
+        carrier.owned_goal_queue_mut(1).unwrap().goals.clear();
+        assert_eq!(selection.last(&world, &carrier, true), (0, 0));
+        assert_eq!((selection.index, selection.latest), (2, 9));
     }
 
     fn queue(unit: u64, goals: &[u64]) -> EeUnitsGoalQueue {

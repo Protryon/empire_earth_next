@@ -652,9 +652,13 @@ impl super::rec::ClassUnit<'_> {
 
 /// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
 pub fn create_remains_unit<H: PlacementHost + UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(RemainsSite { class: remains, transform: mut t, tile, size, human }) = h.remains_site(class, unit) else {
-        return;
-    };
+    if let Some(site) = h.remains_site(class, unit) {
+        spawn_remains(h, unit, site);
+    }
+}
+
+pub(super) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
+    let RemainsSite { class: remains, transform: mut t, tile, size, human } = site;
     let p = FindPlacement {
         point: position(&t),
         unit: 0,

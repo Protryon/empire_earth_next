@@ -833,9 +833,9 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     {
         let mut records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
         assert!(records.shared_queue(0));
-        assert_eq!(records.goal(0, 0), Some((goal, true)));
-        assert_eq!(records.goal(0, 1), Some((0, false)));
-        assert_eq!(records.goal(0, 2), None);
+        assert_eq!(records.goal(0, 0).map(|(id, call)| (id, call.is_some())), Some((goal, true)));
+        assert!(matches!(records.goal(0, 1), Some((0, None))));
+        assert!(records.goal(0, 2).is_none());
         records.copy(CopyStep::Production);
         assert_eq!(records.retain(Query::HomeBase), src);
         records.copy(CopyStep::Container);
@@ -845,7 +845,7 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     let _ = w.units_mut().get_mut(other).unwrap().pop_owned_goal_queue();
     let records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
     assert!(!records.shared_queue(0));
-    assert_eq!(records.goal(0, 0), None);
+    assert!(records.goal(0, 0).is_none());
 }
 
 #[test]

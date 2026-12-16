@@ -449,14 +449,10 @@ mod game {
             );
         }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
-            crate::units::uck_dispatch::game::create_unit(
-                self.0,
-                class,
-                0,
-                [x, y],
-                host_fwd::player_id_of(self.0, player) as i32,
-                foundation,
-            ) as u64
+            let id =
+                read_records_in(self.0, |view| crate::units::player::with_player_in(view.0, player, |pl| pl.raw_id()))
+                    .unwrap_or(0);
+            crate::units::uck_dispatch::game::create_unit(self.0, class, 0, [x, y], id as i32, foundation) as u64
         }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
             crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount));

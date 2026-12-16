@@ -932,7 +932,7 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
 fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     if !(uf(cx).mHitPoints > 0)
-        || (goal != 0 && (ee_sim::units::goal_obj::goal_kind_at(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
+        || (goal != 0 && (crate::gamecpp::goal_kind(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {
         return;
     }

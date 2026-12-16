@@ -24,11 +24,6 @@ pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.kind)
 }
 
-/// A goal object's `mKind` (0 for none/stale).
-pub fn goal_kind_at(owner: &dyn crate::world::game_hooks::GameWorld, goal: usize) -> u8 {
-    owner.inspect(|world| goal_kind_at_in(world, goal))
-}
-
 /// A goal object's `mID` in `w` (0 for none/stale).
 pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
@@ -112,11 +107,6 @@ pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
 pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.creation_time)
-}
-
-/// A goal object's `mCreationTime` (0 for none/stale).
-pub fn goal_creation_time(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u32 {
-    owner.inspect(|world| goal_creation_time_in(world, goal))
 }
 
 /// Sets a goal object's `mAction` in `w`.
@@ -651,16 +641,8 @@ pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: 
 
 /// Use the caller's diagnostic buffer with the arena that supplied the kind.
 pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
-    let order = GoalOrder::read_for(owner, goal);
-    let kind = order.base.map_or(0, |base| base.kind);
-    crate::units::rust_goal::run_goal_in(
-        owner,
-        (GoalAction::Dump, kind),
-        goal,
-        (0, 0),
-        &mut EeUnitsGoalIo::default(),
-        host,
-    );
+    let (_, _, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, GoalAction::Dump);
+    call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), host);
 }
 
 #[cfg(not(test))]
