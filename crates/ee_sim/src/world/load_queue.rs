@@ -72,7 +72,7 @@ impl LoadQueue {
                     .filter_map(|id| Some((id, world.tech().tree_get(tree, id)?)))
                     .collect();
                 for (id, node) in nodes {
-                    world.tech_mut().fields_mut(node).mIsAllowed = disabled.binary_search(&id).is_err();
+                    world.tech_mut().fields_mut(node).mIsAllowed = crate::order::search(disabled, &id).is_err();
                 }
             }
         }));
@@ -250,4 +250,30 @@ fn host_records_share_restore_order_and_cannot_outlive_discard() {
     );
     assert_eq!(shared.random.seed(), 13);
     assert_eq!(queue.run_for(&owner, |r| assert!(matches!(r, RestoreRecord::Dump(path) if path == "later"))), 1);
+}
+
+#[test]
+fn restoring_restrictions_uses_the_installed_tree_even_without_game_records() {
+    let owner = super::WorldStore::default();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let queue = owner.shared().fixups.clone();
+    queue.restore_technologies(vec![vec![], vec![1000, 1000]]);
+    let node = owner.update(|w| {
+        let store = w.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.mID = 1000;
+        store.fields_mut(node).mIsAllowed = true;
+        store.index_database_node(epoch, 0, node);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        w.set_player(slot, player);
+        node
+    });
+    queue.run_for(&owner, |_| panic!());
+    assert!(!owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+    queue.restore_technologies(vec![vec![], vec![]]);
+    queue.run_for(&owner, |_| panic!());
+    assert!(owner.inspect(|w| w.tech().fields(node).mIsAllowed));
 }
