@@ -23,7 +23,7 @@ use crate::app::capture::Recording;
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
-    EeRmapGameWall, Game, GameHost, Rows,
+    EeRmapGameWall, Game, GameHost, HeightMesh, Rows, TileGrid,
 };
 use crate::rmap::generator::{run_step, Step};
 use crate::rmap::map::{
@@ -36,6 +36,7 @@ use crate::rmap::rmv::{
     ScriptTables,
 };
 use crate::rmap::views;
+use crate::units::rec::MapSource;
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_tiles::{self, Tile};
 
@@ -92,6 +93,7 @@ pub struct RandomMap {
     pub cliff_names: Vec<(Vec<u8>, i32)>,
     pub terrain_names: Vec<(Vec<u8>, i32)>,
     pub space_terrain: i32,
+    tile_unit: f32,
     /// Port: "Age of AI" biome texture indices (found in `initialize_values`), -1 when absent.
     pub aoi_snow: i32,
     pub aoi_grass: i32,
@@ -276,24 +278,13 @@ pub trait MapGame {
         Box::new(|| {})
     }
     fn debug_out(&self, _line: &str) {}
-    fn is_edge_tile(&self, tile: [i32; 2]) -> bool;
     fn paint_terrain(&self, tile: [i32; 2], texture: i32);
     fn set_cliff_texture(&self, texture: i32);
     fn update_cliffs(&self);
-    fn tile_unit(&self) -> f32;
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32;
-    fn mesh_z(&self, x: u32, y: u32) -> f32;
-    fn mesh_set_z(&self, x: u32, y: u32, z: f32);
-    fn mesh_valid_point(&self, x: u32, y: u32) -> bool;
-    fn mesh_valid_tile(&self, x: u32, y: u32) -> bool;
-    fn mesh_set_water_color_set(&self, x: u32, y: u32);
-    fn mesh_vertex_normal(&self, x: u32, y: u32);
-    fn mesh_set_is_water(&self, x: u32, y: u32, is_water: bool);
-    fn mesh_shorelines(&self, x: u32, y: u32);
     fn max_starting_citizens(&self, player: usize) -> i32;
     fn enemies(&self, player: usize, other: usize) -> bool;
-    fn animation(&self, unit: usize) -> i32;
     /// Supply the same bytes for repeated requests during a map generation.
     fn script(&self, name: &[u8]) -> Option<Vec<u8>>;
     fn age_of_ai_options(&self) -> Option<Vec<u8>> {
@@ -340,15 +331,108 @@ struct PassHost<'a> {
     water_points: &'a mut Vec<Point>,
 }
 
-impl GameHost for PassHost<'_> {
+/// A full terrain scan holds one immutable borrow. Passes which create
+/// units or paint instead use PassHost to reacquire the live tile.
+struct TilePass<'a> {
+    world: &'a crate::World,
+    map: usize,
+    water_points: &'a mut Vec<Point>,
+}
+
+impl TileGrid for TilePass<'_> {
     fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+        views::tile(self.world, self.map, x.into(), y.into())
+            .map(|t| EeRmapGameTile { terrain_type: t.terrain_type, height: t.height })
+    }
+    fn push_water_point(&mut self, point: Point) {
+        self.water_points.push(point);
+    }
+}
+
+struct Surface<'a> {
+    map: &'a mut crate::world::Map,
+    active: bool,
+}
+
+impl Surface<'_> {
+    fn installed(world: &mut crate::World, handle: usize) -> Option<Surface<'_>> {
+        let active = world.map().is_some_and(|m| m.as_handle() == handle as u64);
+        Some(Surface { map: world.map_by_handle_mut(handle as u64)?, active })
+    }
+}
+
+impl HeightMesh for Surface<'_> {
+    fn mesh_z(&mut self, x: u32, y: u32) -> f32 {
+        self.map.terrain.z(x, y)
+    }
+    fn mesh_set_z(&mut self, x: u32, y: u32, z: f32) {
+        self.map.terrain.set_z(x, y, z);
+    }
+    fn mesh_valid_point(&mut self, x: u32, y: u32) -> bool {
+        self.map.terrain.is_valid_point(x, y)
+    }
+    fn mesh_valid_tile(&mut self, x: u32, y: u32) -> bool {
+        self.map.terrain.is_valid_tile(x, y)
+    }
+    fn mesh_set_water_color_set(&mut self, x: u32, y: u32) {
+        self.map.terrain.set_water_color_set(x, y);
+    }
+    fn mesh_vertex_normal(&mut self, x: u32, y: u32) {
+        self.map.terrain.compute_vertex_normal(x, y);
+    }
+    fn mesh_set_is_water(&mut self, x: u32, y: u32, water: bool) {
+        self.map.terrain.set_is_water(x, y, water);
+    }
+    fn mesh_shorelines(&mut self, x: u32, y: u32) {
+        self.map.terrain.compute_shorelines(x, y);
+    }
+    fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
+        if self.active {
+            if let Some(tile) = self.map.tile_mut(x.into(), y.into()) {
+                tile.set_height(height);
+            }
+        }
+    }
+}
+
+impl PassHost<'_> {
+    fn scan<R>(&mut self, pass: impl FnOnce(&mut TilePass<'_>) -> R) -> R {
         self.world
             .owner
-            .inspect(|w| views::tile(w, self.world.map, x as i64, y as i64))
-            .map(|tile| EeRmapGameTile { terrain_type: tile.terrain_type, height: tile.height })
+            .inspect(|world| pass(&mut TilePass { world, map: self.world.map, water_points: self.water_points }))
     }
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        self.world.game.is_edge_tile([x, y])
+    fn apply_heights(&mut self, game: &mut Game) {
+        let mut next = [0, 0];
+        while let Some((tile, texture)) =
+            self.world.owner.update(|w| game.apply_heights(&mut Surface::installed(w, self.world.map)?, &mut next))
+        {
+            self.world.game.paint_terrain(tile, texture);
+        }
+    }
+}
+
+impl TileGrid for PassHost<'_> {
+    fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+        self.scan(|map| map.tile(x, y))
+    }
+    fn push_water_point(&mut self, point: Point) {
+        self.water_points.push(point);
+    }
+}
+
+impl GameHost for PassHost<'_> {
+    fn interior_tile(&mut self, x: i32, y: i32) -> Option<EeRmapGameTile> {
+        self.scan(|grid| {
+            let tile = grid.tile(x as u32, y as u32)?;
+            let map = grid.world.map_by_handle(grid.map as u64)?;
+            (!crate::terrain::ground::is_edge_tile(&map.rts, x, y)).then_some(tile)
+        })
+    }
+    fn highest_corner(&mut self, x: u32, y: u32) -> f32 {
+        self.scan(|grid| {
+            let map = grid.world.map_by_handle(grid.map as u64).expect("installed map");
+            super::game::highest_corner(x, y, |x, y| map.terrain.z(x, y))
+        })
     }
     fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
         self.world.game.paint_terrain([x, y], texture)
@@ -358,39 +442,6 @@ impl GameHost for PassHost<'_> {
     }
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32 {
         self.world.game.terrain_unit_class(texture, index)
-    }
-    fn mesh_z(&mut self, x: u32, y: u32) -> f32 {
-        self.world.game.mesh_z(x, y)
-    }
-    fn mesh_set_z(&mut self, x: u32, y: u32, z: f32) {
-        self.world.game.mesh_set_z(x, y, z)
-    }
-    fn mesh_valid_point(&mut self, x: u32, y: u32) -> bool {
-        self.world.game.mesh_valid_point(x, y)
-    }
-    fn mesh_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        self.world.game.mesh_valid_tile(x, y)
-    }
-    fn mesh_set_water_color_set(&mut self, x: u32, y: u32) {
-        self.world.game.mesh_set_water_color_set(x, y)
-    }
-    fn mesh_vertex_normal(&mut self, x: u32, y: u32) {
-        self.world.game.mesh_vertex_normal(x, y)
-    }
-    fn mesh_set_is_water(&mut self, x: u32, y: u32, is_water: bool) {
-        self.world.game.mesh_set_is_water(x, y, is_water)
-    }
-    fn mesh_shorelines(&mut self, x: u32, y: u32) {
-        self.world.game.mesh_shorelines(x, y)
-    }
-    fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
-        if self.world.map != 0 {
-            crate::units::rec::MapSource::Active(self.world.map as u64).edit(self.world.owner, |map| {
-                if let Some(tile) = map.tile_mut(x as i64, y as i64) {
-                    tile.set_height(height);
-                }
-            });
-        }
     }
     fn unit_class_count(&mut self) -> u32 {
         self.classes.len() as u32
@@ -432,9 +483,6 @@ impl GameHost for PassHost<'_> {
     }
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
         *out = wall_line_tiles(self.recording, start, end).iter().map(|t| (t[0], t[1])).collect();
-    }
-    fn push_water_point(&mut self, point: Point) {
-        self.water_points.push(point);
     }
 }
 
@@ -507,68 +555,69 @@ pub fn wall_line_tiles(recording: Option<&Recording>, start: Point, end: Point) 
     tiles
 }
 
-/// `EERandomMap::PlaceWall`: drops the cliff and edge tiles of the line, places the shaped pieces on the free dry tiles
-/// and joins the player's fortifications already on it.
-fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Point, end: Point, player: usize) {
-    let mut tiles = wall_line_tiles(recording, start, end);
-    let mut j = 0usize;
-    while j < tiles.len() {
-        let [x, y] = tiles[j];
-        let tile = world
-            .owner
-            .inspect(|w| w.map_by_handle(world.map as u64)?.tile(x.into(), y.into()).map(|t| t.terrain_type()));
-        if tile.is_none_or(|terrain| terrain == TERRAIN_CLIFF) || world.game.is_edge_tile([x, y]) {
-            tiles.remove(j);
-        } else {
-            j += 1;
-        }
-    }
-    let corners = pick_wall_pieces(world.owner, world.map as u64, &tiles);
-    let mut units: Vec<u64> = Vec::new();
-    let mut placed: Vec<Tile> = Vec::new();
-    for (k, &[x, y]) in tiles.iter().enumerate() {
-        let Some((terrain, occupied)) = world.owner.inspect(|w| views::wall_site(w, world.map, x as i64, y as i64))
-        else {
-            continue;
-        };
-        if let Some(u) = occupied {
-            let complex = u.complex;
-            if u.player == player
-                && u.ai_kind == AI_KIND_FORTIFICATION
-                && complex != 0
-                && world.game.animation(complex) != ANIMATION_WALL_BUILDING
-            {
-                units.push(complex as u64);
-            }
-        } else {
-            if terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER {
-                continue;
-            }
-            let unit = create_unit(world, class, player, Site::Tile(x, y), 3.1415927);
-            let complex = unit.complex;
-            world.complete_building(complex);
-            placed.push([x, y]);
-            let raised = world
-                .owner
-                .inspect(|w| w.map_by_handle(world.map as u64).map(|m| m.raised_corners(x as u32, y as u32)))
-                .unwrap_or(0);
-            shape_wall(world.owner, complex as u64, corners.get(k).copied().unwrap_or(0), raised);
-        }
-    }
-    make_wall_junctions(world.owner, &units, &placed, player as u64, world.map as u64);
+/// Filter and choose pieces once, then scan until the next creation.
+#[derive(Default)]
+struct WallLine {
+    tiles: Vec<Tile>,
+    corners: Vec<i32>,
+    next: usize,
+    existing: Vec<u64>,
+    placed: Vec<Tile>,
 }
 
-/// The unit utilities PlaceWall calls (their world is the game's): `EEPickWallPieces`, `EEMakeWallJunctions` and
-/// `shape_wall_in` (its note 76 with it).
+impl WallLine {
+    fn next_site(&mut self, world: &crate::World, map: usize, player: usize) -> Option<(Tile, i32)> {
+        if self.next == 0 {
+            let installed = world.map_by_handle(map as u64)?;
+            self.tiles.retain(|&[x, y]| {
+                installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != TERRAIN_CLIFF)
+                    && !crate::terrain::ground::is_edge_tile(&installed.rts, x, y)
+            });
+            self.corners = crate::units::uu::pick_wall_pieces_in(world, map as u64, &self.tiles);
+        }
+        while let Some(&[x, y]) = self.tiles.get(self.next) {
+            let corner = self.corners[self.next];
+            self.next += 1;
+            let Some((terrain, occupied)) = views::wall_site(world, map, x.into(), y.into()) else { continue };
+            if let Some(u) = occupied {
+                if u.player == player
+                    && u.ai_kind == AI_KIND_FORTIFICATION
+                    && u.complex != 0
+                    && u.animation != ANIMATION_WALL_BUILDING
+                {
+                    self.existing.push(u.complex as u64);
+                }
+            } else if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER {
+                return Some(([x, y], corner));
+            }
+        }
+        None
+    }
+}
+
+/// Creation, completion and shaping may all change the following sites.
+/// Read the slope only after completion, never before a building callback.
+fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Point, end: Point, player: usize) {
+    let mut line = WallLine { tiles: wall_line_tiles(recording, start, end), ..Default::default() };
+    while let Some(([x, y], corner)) = world.owner.inspect(|w| line.next_site(w, world.map, player)) {
+        let unit = create_unit(world, class, player, Site::Tile(x, y), 3.1415927);
+        world.complete_building(unit.complex);
+        line.placed.push([x, y]);
+        let raised = MapSource::Installed(world.map as u64)
+            .read(world.owner, |_, map| map.raised_corners(x as u32, y as u32))
+            .unwrap_or(0);
+        shape_wall(world.owner, unit.complex as u64, corner, raised);
+    }
+    make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64);
+}
+
+/// Junctions and wall shaping, including the note 76 capture, run after the map borrow.
 #[cfg(not(test))]
 mod walls {
     use crate::units::uu;
     use crate::units::uu_host::Session;
     use crate::units::uu_tiles::Tile;
 
-    pub fn pick_wall_pieces(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, tiles: &[Tile]) -> Vec<i32> {
-        uu::pick_wall_pieces(&mut Session(owner), map, tiles)
-    }
     pub fn make_wall_junctions(
         owner: &dyn crate::world::game_hooks::GameWorld,
         units: &[u64],
@@ -588,9 +637,6 @@ mod walls {
 mod walls {
     use crate::units::uu_tiles::Tile;
 
-    pub fn pick_wall_pieces(_: &dyn crate::world::game_hooks::GameWorld, _: u64, _: &[Tile]) -> Vec<i32> {
-        panic!("no C++ in the tests (pick_wall_pieces)")
-    }
     pub fn make_wall_junctions(_: &dyn crate::world::game_hooks::GameWorld, _: &[u64], _: &[Tile], _: u64, _: u64) {
         panic!("no C++ in the tests (make_wall_junctions)")
     }
@@ -598,7 +644,7 @@ mod walls {
         panic!("no C++ in the tests (shape_wall)")
     }
 }
-use walls::{make_wall_junctions, pick_wall_pieces, shape_wall};
+use walls::{make_wall_junctions, shape_wall};
 
 /// Scripts are host inputs. Random draws always use the map's own streams.
 struct ReadHost<'a> {
@@ -627,7 +673,7 @@ impl RandomMap {
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
         let dimensions =
-            world.owner.inspect(|w| w.map_by_handle(world.map as u64).map(views::dimensions)).unwrap_or_default();
+            MapSource::Installed(world.map as u64).read(world.owner, |_, m| views::dimensions(m)).unwrap_or_default();
         let height = i64::from(dimensions.l195610);
         self.sc.maximum_y = (height << 1) as u32;
         self.sc.maximum_x = (i64::from(dimensions.l195614) << 1) as u32;
@@ -644,13 +690,11 @@ impl RandomMap {
         self.terrain_names = world.game.terrain_names();
         // Terrain metadata comes from the game database. Finish those reads before
         // borrowing the world for the script's class and terrain bindings.
-        let grid = world
-            .owner
-            .update(|w| {
-                crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
-                    .edit_in(w, |map| views::dimensions(map))
-            })
-            .unwrap_or_default();
+        let (grid, tile_unit) =
+            crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
+                .edit(world.owner, |map| (views::dimensions(map), map.rts.mF1955F4))
+                .unwrap_or_default();
+        self.tile_unit = tile_unit;
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
             self.terrain_names
@@ -795,16 +839,19 @@ impl RandomMap {
     /// `CreateValidMap`: which grid points are terrain-mesh points (the count logged).
     pub fn create_valid_map(&mut self, world: World) {
         let n = (self.sc.grid_size as u32).wrapping_add(1);
-        let mut count = 0u32;
-        for x in 0..n {
-            for y in 0..n {
-                let valid = u8::from(world.game.mesh_valid_point(x, y));
-                self.valid_tiles.set(x, y, valid);
-                if valid != 0 {
-                    count += 1;
+        let count = MapSource::Installed(world.map as u64)
+            .read(world.owner, |_, map| {
+                let mut count = 0u32;
+                for x in 0..n {
+                    for y in 0..n {
+                        let valid = u8::from(map.terrain.is_valid_point(x, y));
+                        self.valid_tiles.set(x, y, valid);
+                        count += u32::from(valid);
+                    }
                 }
-            }
-        }
+                count
+            })
+            .unwrap_or_default();
         world.game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
     }
 
@@ -920,7 +967,7 @@ impl RandomMap {
             num_terrain_bands: m.num_terrain_bands as u32,
             terrain_band_offset: m.terrain_band_offset as u32,
             max_loop_count: m.max_loop_count as u32,
-            tile_unit: world.game.tile_unit(),
+            tile_unit: self.tile_unit,
             space_terrain: self.space_terrain,
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
@@ -965,7 +1012,7 @@ impl RandomMap {
     /// `EERMArePlayersConnected`: every start dry, non-space land and no two players too close.
     pub fn players_connected(&mut self, world: World) -> bool {
         let seeds = (self.random.0.seed, self.random_integers.0.seed);
-        let connected = self.pass(world, |g, host| g.players_connected(host));
+        let connected = self.pass(world, |g, host| host.scan(|grid| g.players_connected(grid)));
         // (the C++ read a view of its own and kept its seeds)
         self.random.0.seed = seeds.0;
         self.random_integers.0.seed = seeds.1;
@@ -993,7 +1040,7 @@ impl RandomMap {
         // (the neutral land and water step does nothing)
         progress(0.22);
         self.water_points.clear();
-        self.pass(world, |g, host| g.water_points(host));
+        self.pass(world, |g, host| host.scan(|grid| g.water_points(grid)));
         self.run_step(Step::FlatMap);
         progress(0.26);
         self.run_step(Step::HeightMap);
@@ -1004,7 +1051,7 @@ impl RandomMap {
             self.run_step(Step::FilterHeightMap);
         }
         progress(0.38);
-        self.pass(world, |g, host| g.smooth_heights(host));
+        self.pass(world, |g, host| host.scan(|grid| g.smooth_heights(grid)));
         if self.aoi {
             // "Age of AI": the plateaus and rivers, after the smoothing (which would fill a one-tile channel) and
             // before the mesh. The rivers carve through the plateaus.
@@ -1012,7 +1059,7 @@ impl RandomMap {
             self.run_step(Step::AoiRivers);
         }
         world.game.set_cliff_texture(self.sc.cliff_texture as i32);
-        self.pass(world, |g, host| g.apply_heights(host));
+        self.pass(world, |g, host| host.apply_heights(g));
         if !self.players_connected(world) {
             return false;
         }
@@ -1189,9 +1236,6 @@ mod tests {
         hostile: bool,
     }
     impl MapGame for TestGame {
-        fn is_edge_tile(&self, _tile: [i32; 2]) -> bool {
-            unreachable!()
-        }
         fn paint_terrain(&self, _tile: [i32; 2], _texture: i32) {
             unreachable!()
         }
@@ -1201,37 +1245,10 @@ mod tests {
         fn update_cliffs(&self) {
             unreachable!()
         }
-        fn tile_unit(&self) -> f32 {
-            unreachable!()
-        }
         fn terrain(&self, _texture: i32) -> Option<EeRmapGameTerrainInfo> {
             unreachable!()
         }
         fn terrain_unit_class(&self, _texture: i32, _index: u32) -> i32 {
-            unreachable!()
-        }
-        fn mesh_z(&self, _x: u32, _y: u32) -> f32 {
-            unreachable!()
-        }
-        fn mesh_set_z(&self, _x: u32, _y: u32, _z: f32) {
-            unreachable!()
-        }
-        fn mesh_valid_point(&self, _x: u32, _y: u32) -> bool {
-            unreachable!()
-        }
-        fn mesh_valid_tile(&self, _x: u32, _y: u32) -> bool {
-            unreachable!()
-        }
-        fn mesh_set_water_color_set(&self, _x: u32, _y: u32) {
-            unreachable!()
-        }
-        fn mesh_vertex_normal(&self, _x: u32, _y: u32) {
-            unreachable!()
-        }
-        fn mesh_set_is_water(&self, _x: u32, _y: u32, _is_water: bool) {
-            unreachable!()
-        }
-        fn mesh_shorelines(&self, _x: u32, _y: u32) {
             unreachable!()
         }
         fn max_starting_citizens(&self, _player: usize) -> i32 {
@@ -1240,9 +1257,6 @@ mod tests {
         fn enemies(&self, player: usize, other: usize) -> bool {
             assert_eq!((player, other), (41, 52));
             self.hostile
-        }
-        fn animation(&self, _unit: usize) -> i32 {
-            unreachable!()
         }
         fn script(&self, _: &[u8]) -> Option<Vec<u8>> {
             unreachable!()
@@ -1317,13 +1331,13 @@ mod tests {
         assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
         assert_eq!(generator.space_terrain, 17);
         assert_eq!(generator.classes.len(), 1);
-        host.set_tile_height(1, 1, 7.5);
+        owner.update(|w| Surface::installed(w, installed).unwrap().set_tile_height(1, 1, 7.5));
         assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
         assert_eq!(owner.update(|w| views::start_location(w, installed, None, Some(17))), [1.5, 1.5, 1.0]);
         assert_eq!(owner.update(|w| views::start_location(w, installed, None, None)), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
         assert_eq!(removed.fields.mMapCharacteristics, 17);
-        host.set_tile_height(1, 1, 7.5);
+        owner.update(|w| Surface::installed(w, installed).unwrap().set_tile_height(1, 1, 7.5));
         assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
         assert!(host.tile(u32::MAX, 0).is_none());
     }
@@ -1343,6 +1357,31 @@ mod tests {
         m.run_step(Step::Shallows);
         assert_eq!(m.water_points, vec![Point::new(1.0, 2.0)]);
         assert_eq!(m.tree_types, vec![4]);
+    }
+
+    #[test]
+    fn wall_planning_filters_edges_and_rechecks_occupancy_after_completion() {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.terrain.create_flat_mesh(2, 2);
+        map.rts.mSize = 4;
+        map.rts.mL195608 = 1;
+        map.rts.mL19560C = 8;
+        map.rts.mL195610 = 7;
+        map.reserve_tiles(4);
+        map.reset_grid(16);
+        for x in 0..4 {
+            let (i, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, 1, Some(i));
+        }
+        map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
+        let handle = world.install_map(map) as usize;
+        let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
+        assert_eq!(line.next_site(&world, handle, 0), Some(([1, 1], 0)));
+        assert_eq!(line.tiles, [[1, 1], [2, 1]]);
+        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
+        assert_eq!(line.next_site(&world, handle, 0), None);
+        assert!(line.existing.is_empty());
     }
 
     #[test]
