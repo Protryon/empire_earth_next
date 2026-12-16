@@ -546,7 +546,8 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     }
     world.shared.graphic_effects.replace(rows);
     let fx = ConversionEffects::read(&world, world.units().get_by_handle(unit));
-    assert!(fx.show(&mut world, class, unit, unit).is_some());
+    let result = fx.indicator(&mut world, unit);
+    assert!(fx.show(&mut world, class, unit, result).is_some());
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
     let (swirl, smoke) = (fields.mCloaked, fields.mGrowTime);
     assert_ne!(swirl, 0);
@@ -748,11 +749,49 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     record.unit.mComplexUnit = Some(other);
     let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
     let mut area = ConversionArea { converted: unit, stats: Some(5), near: vec![unit, unit, unit, 0] };
-    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), Some((unit, unit)));
+    let next = |area: &mut ConversionArea, world: &crate::World| {
+        let player = query.resolve(world).view().and_then(|u| u.player_in(world));
+        area.next_visible(world, player.as_ref())
+    };
+    assert_eq!(next(&mut area, &world), Some((unit, unit)));
     world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(id);
-    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), Some((unit, priest)));
+    assert_eq!(next(&mut area, &world), Some((unit, priest)));
     world.player_mut(owner).unwrap().rts.mSeesAll = false;
-    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), None);
+    assert_eq!(next(&mut area, &world), None);
     assert!(area.near.is_empty());
     assert_eq!(area.stats, Some(5));
+}
+
+#[test]
+fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
+    use crate::world::{effects::EffectHandle, outputs::Output};
+    struct Sink {
+        world: crate::World,
+        unit: u64,
+        seen: Vec<(u32, u32, u32)>,
+    }
+    impl crate::units::eu_more::UnitRecords for Sink {
+        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+            let result = change(&mut self.world);
+            if let Some(outputs) = self.world.take_outputs() {
+                let [Output::DestroyEffect(EffectHandle(handle))] = outputs.as_slice() else {
+                    panic!("expected one destruction")
+                };
+                let fields = &self.world.units().get_by_handle(self.unit).unwrap().complex;
+                self.seen.push((*handle, fields.mCloaked, fields.mGrowTime));
+                if *handle == 7 {
+                    UnitEdit::GrowTime(11).apply_in(&mut self.world, self.unit);
+                }
+            }
+            result
+        }
+    }
+    let (mut world, class, unit) = temple_world();
+    UnitEdit::Cloaked(7).apply_in(&mut world, unit);
+    UnitEdit::GrowTime(8).apply_in(&mut world, unit);
+    let mut sink = Sink { world, unit, seen: Vec::new() };
+    hide_conversion(&mut sink, class, unit);
+    assert_eq!(sink.seen, [(7, 7, 8), (11, 0, 11)]);
+    let fields = &sink.world.units().get_by_handle(unit).unwrap().complex;
+    assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));
 }
