@@ -27,8 +27,9 @@ fn an_icbm_waits_stopped() {
 #[test]
 fn a_projectile_launches_at_the_ballistic_pitch() {
     let mut h = Mock::default();
-    h.shots.speed = 10.;
-    assert!(projectile_launch(&mut h, 1, 2, [5.0, 5.0, 0.0]));
+    let input = crate::combat::EeCombatBallisticIn { speed: 10., to_x: 5., to_y: 5., ..Default::default() };
+    let launch = Launch::Projectile { transform: GeTransformation::IDENTITY, arc: Some((input, Default::default())) };
+    assert!(launch.apply(&mut h, 2));
     assert!(h.edited(2, UnitEdit::FlightTime(0)));
     assert!(h.shots.events.contains(&Event::Pitch([5., 5., 0.])));
     // the identity faces y: yaw 0; the pitch 0 (the host wrote none): full launch speed
@@ -39,9 +40,9 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
 #[test]
 fn a_bomb_drops_pitched_down_by_its_tilt() {
     let mut h = Mock::default();
-    h.shots.speed = 4.;
-    h.shots.pitch = -0.25;
-    assert!(bomb_launch(&mut h, 1, 2));
+    let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: 0 };
+    let launch = Launch::Bomb(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher });
+    assert!(launch.apply(&mut h, 2));
     let pitch = h.orientation(2).pitch;
     assert_eq!(pitch, um_arccos(-0.0) - HALF_PI - 0.25);
     assert!(h.edited(2, UnitEdit::Velocity(um_cos(pitch) * 4.)));
@@ -50,7 +51,9 @@ fn a_bomb_drops_pitched_down_by_its_tilt() {
 #[test]
 fn a_missile_waits_its_launch_delay() {
     let mut h = Mock::default();
-    assert!(missile_launch(&mut h, 1, 2));
+    let launch =
+        Launch::Missile(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher: Default::default() });
+    assert!(launch.apply(&mut h, 2));
     assert!(h.edited(2, UnitEdit::LaunchTimers));
     assert_eq!(h.edits, [(h.log.len(), 2, UnitEdit::LaunchTimers), (h.log.len(), 2, UnitEdit::Velocity(0.))]);
     assert_eq!(h.tile_updates, [(2, 0, [0.; 3])]);
@@ -157,4 +160,24 @@ fn projectile_uses_its_owners_high_arc_even_without_an_upgrade() {
     let (_, input) = projectile_input(&world, handle, [2., 3., 4.]);
     let input = input.unwrap();
     assert_eq!((input.high, input.speed, input.from_z, input.to_z), (1, 0., 7., 4.));
+}
+
+#[test]
+fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut plan = |category| {
+        let mut class = UnitClass::new();
+        class.fields.mCategory = category;
+        let dispatch = world.unit_classes_mut().insert(crate::ids::ClassId::new(category as u16), class);
+        Launch::read(&world, dispatch, unit, [1.; 3])
+    };
+    assert!(matches!(plan(11), Some(Launch::Bomb(_))));
+    assert!(matches!(plan(12), Some(Launch::Missile(_))));
+    assert!(matches!(plan(20), Some(Launch::Missile(_))));
+    let mut h = Mock::default();
+    assert!(!plan(9).unwrap().apply(&mut h, unit));
+    assert!(h.edited(unit, UnitEdit::Velocity(0.)));
+    assert!(plan(1).is_none());
 }

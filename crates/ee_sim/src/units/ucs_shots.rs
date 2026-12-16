@@ -39,11 +39,84 @@ impl LaunchSnapshot {
     }
 }
 
-pub(crate) struct ProjectileLaunch {
-    transform: GeTransformation,
-    reached: bool,
-    angle: f32,
-    speed: f32,
+/// Read the dispatch class, then only the launch parameters for its kind.
+/// Arc capture and movement are both deferred until the borrow ends.
+enum Launch {
+    Bomb(LaunchSnapshot),
+    Missile(LaunchSnapshot),
+    Projectile {
+        transform: GeTransformation,
+        arc: Option<(crate::combat::EeCombatBallisticIn, super::uu_line::CombatCapture)>,
+    },
+}
+
+impl Launch {
+    fn read(world: &crate::World, class: u64, unit: u64, to: [f32; 3]) -> Option<Self> {
+        use super::kinds::*;
+        let kinds = super::uck_dispatch::class_kinds(world, class);
+        if kinds & EE_CLASS_KIND_BOMB != 0 {
+            Some(Self::Bomb(LaunchSnapshot::read(world, unit)))
+        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+            Some(Self::Missile(LaunchSnapshot::read(world, unit)))
+        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+            let (transform, input) = projectile_input(world, unit, to);
+            let arc = input.map(|i| (i, super::uu_line::CombatCapture::new(&world.shared.recording)));
+            Some(Self::Projectile { transform, arc })
+        } else {
+            None
+        }
+    }
+
+    fn apply<H: ShotHost + ?Sized>(self, h: &mut H, unit: u64) -> bool {
+        let (mut t, yaw, pitch, speed, reached) = match self {
+            Self::Missile(LaunchSnapshot { transform, launcher }) => {
+                let mut rotation = GeTransformation::IDENTITY;
+                rotation.set_orientation(RotationOrder::Ypr, 0., launcher.pitch, 0.);
+                let t = transform.compose(&rotation);
+                h.update_unit_tile(unit, &t.m);
+                h.launch_edits(unit, [UnitEdit::LaunchTimers, UnitEdit::Velocity(0.)]);
+                return true;
+            }
+            Self::Bomb(LaunchSnapshot { transform, launcher }) => {
+                let (direction, yaw) = forward(&transform);
+                let pitch = (um_arccos(-direction.z) - HALF_PI + launcher.pitch).clamp(-HALF_PI, 0.);
+                (transform, yaw, pitch, launcher.speed.unwrap_or_default(), true)
+            }
+            Self::Projectile { transform, arc } => {
+                let (reached, angle, speed) = arc.map_or((false, 0., 0.), |(input, capture)| {
+                    let (reached, angle) = h.resolve_arc(input, capture);
+                    (reached, angle, input.speed)
+                });
+                let (_, yaw) = forward(&transform);
+                (transform, yaw, angle, speed, reached)
+            }
+        };
+        let velocity = um_cos(pitch) * speed;
+        h.launch_edits(
+            unit,
+            [
+                UnitEdit::FlightTime(0),
+                UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0. }),
+                UnitEdit::ProjectileStart(position(&t)),
+                UnitEdit::Velocity(velocity),
+            ],
+        );
+        t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.);
+        h.update_unit_tile(unit, &t.m);
+        reached
+    }
+}
+
+#[cfg(not(test))]
+pub fn launch_projectile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    location: [f32; 3],
+) -> bool {
+    let mut host = crate::units::uc_body::game::Game::for_owner(owner);
+    let launch = host.map_records(|world| Launch::read(world, class, unit, location));
+    launch.is_some_and(|launch| launch.apply(&mut host, unit))
 }
 
 /// Resolve the source and its firing arc while the projectile placement is still borrowed.
@@ -67,19 +140,11 @@ fn projectile_input(
 }
 
 pub(crate) trait ShotHost: PlacementHost {
-    fn projectile(&mut self, unit: u64, to: [f32; 3]) -> ProjectileLaunch;
-    fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
-    fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-        let mut t = GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut t.m);
-        (t, self.launcher(unit))
-    }
-    fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
-        let pitch = self.launcher(unit).pitch;
-        let mut t = GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut t.m);
-        (pitch, t)
-    }
+    fn resolve_arc(
+        &mut self,
+        input: crate::combat::EeCombatBallisticIn,
+        capture: super::uu_line::CombatCapture,
+    ) -> (bool, f32);
     fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
         for edit in edits {
             self.edit_unit(unit, edit);
@@ -148,69 +213,10 @@ pub(crate) fn missile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u
     advance(&mut s);
 }
 
-/// The launch's end: the flight time reset, the orientation, the start point, the speed, the turned placement
-fn launch<H: ShotHost + ?Sized>(
-    s: &mut UnitContext<'_, H>,
-    t: &mut GeTransformation,
-    yaw: f32,
-    pitch: f32,
-    velocity: f32,
-) {
-    let unit = s.unit;
-    let start = position(t);
-    s.h.launch_edits(
-        unit,
-        [
-            UnitEdit::FlightTime(0),
-            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 }),
-            UnitEdit::ProjectileStart(start),
-            UnitEdit::Velocity(velocity),
-        ],
-    );
-    t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-    s.h.update_unit_tile(unit, &t.m);
-}
-
 /// The unit's forward direction (its transformation's y axis) and the yaw it gives
 fn forward(t: &GeTransformation) -> (GeVector, f32) {
     let direction = t.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
     (direction, um_arctan2(-direction.x, direction.y))
-}
-
-/// `ProjectileLaunchProjectile(unit, location)`: the projectile launched at the ballistic pitch for its launcher's
-/// stats; whether there is one.
-pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
-    let mut s = UnitContext { h, class, unit };
-    let ProjectileLaunch { transform: mut t, reached: result, angle, speed } = s.h.projectile(unit, location);
-    let (_, yaw) = forward(&t);
-    launch(&mut s, &mut t, yaw, angle, um_cos(angle) * speed);
-    result
-}
-
-/// `BombLaunchProjectile(unit, location)`: the bomb dropped along its carrier's heading, pitched down by the
-/// launcher's tilt (0 to -90 degrees), with the launch speed's horizontal part; true.
-pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = UnitContext { h, class, unit };
-    let (mut t, launcher) = s.h.launch_input(unit);
-    let speed = launcher.speed.unwrap_or_default();
-    let (direction, yaw) = forward(&t);
-    let tilt = launcher.pitch;
-    // held to 0..-90 degrees (a NaN stays one, as in the original's two tests)
-    let pitch = (um_arccos(-direction.z) - HALF_PI + tilt).clamp(-HALF_PI, 0.0);
-    launch(&mut s, &mut t, yaw, pitch, um_cos(pitch) * speed);
-    true
-}
-
-/// `MissileLaunchProjectile(unit, location)`: the missile tilted to its launcher's launch pitch, its launch delay and
-/// a 300 s lifetime started; true.
-pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let mut rotation = GeTransformation::IDENTITY;
-    let (pitch, here) = h.missile_input(unit);
-    rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
-    let t = here.compose(&rotation);
-    h.update_unit_tile(unit, &t.m);
-    h.launch_edits(unit, [UnitEdit::LaunchTimers, UnitEdit::Velocity(0.)]);
-    true
 }
 
 /// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
@@ -310,30 +316,13 @@ mod game {
     use super::*;
     use crate::units::{rec, uc_body::game::SessionGame};
     impl ShotHost for SessionGame<'_> {
-        fn projectile(&mut self, unit: u64, to: [f32; 3]) -> ProjectileLaunch {
-            use crate::units::uu_line::LfHost;
+        fn resolve_arc(
+            &mut self,
+            input: crate::combat::EeCombatBallisticIn,
+            capture: crate::units::uu_line::CombatCapture,
+        ) -> (bool, f32) {
             let mut line = crate::units::uu_line::game::Game::for_owner(self.records.owner);
-            let (transform, shot) = self.map_records(|world| {
-                let (transform, input) = projectile_input(world, unit, to);
-                (transform, input.map(|input| (input, line.active_capture(world))))
-            });
-            let Some((input, recording)) = shot else {
-                return ProjectileLaunch { transform, reached: false, angle: 0., speed: 0. };
-            };
-            let speed = input.speed;
-            let (reached, angle) = crate::units::uu_fill::resolve_ballistic(&mut line, input, recording);
-            ProjectileLaunch { transform, reached, angle, speed }
-        }
-        fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
-            self.launch_input(unit).1
-        }
-        fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-            let state = self.map_records(|world| LaunchSnapshot::read(world, unit));
-            (state.transform, state.launcher)
-        }
-        fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
-            let (transform, launcher) = self.launch_input(unit);
-            (launcher.pitch, transform)
+            crate::units::uu_fill::resolve_ballistic(&mut line, input, capture)
         }
         fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
             crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
