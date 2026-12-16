@@ -943,9 +943,9 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
         // SAFETY: a live calamity and the open file (EECalamity::Save)
         super::calamity_io_call(active, calamity, file.0, false);
     }
-    // Snapshot before file operations and unit lookups reenter the world.
-    source.inspect(std::panic::Location::caller(), |world| world.contagions.clone()).save(
-        &mut crate::gamecpp::calamity_io::contagion(source),
+    // Resolve the held IDs before any file operation can reenter the world.
+    source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
+        &mut crate::gamecpp::calamity_io::GameContagion,
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         &list,

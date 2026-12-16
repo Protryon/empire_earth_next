@@ -412,16 +412,17 @@ pub fn ee_gamecpp_capture_contagion_save(
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
-    let mut m = owner.inspect(|world| world.contagions.clone());
+    let m = owner.inspect(|world| world.contagions.archive(world.units()));
+    let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();
     r.u32(1);
-    r.u32(m.checksum(&mut contagion(owner)) as u32);
+    r.u32(m.checksum(&mut io) as u32);
     r.u32(m.helpers().len() as u32);
     for helper in m.helpers() {
-        r.u32(helper.checksum(&mut contagion(owner)) as u32);
+        r.u32(helper.checksum(&mut io) as u32);
     }
     let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-    r.i32(m.save(&mut contagion(owner), file as u64, true, &db.active_handles()) as i32);
+    r.i32(m.save(&mut io, file as u64, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
@@ -441,9 +442,9 @@ pub fn ee_gamecpp_capture_contagion_save(
         r.u32(helper.units.len() as u32);
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
-    if let Some(first) = m.helpers_mut().next() {
+    if let Some(first) = m.helpers().next() {
         let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-        r.i32(first.save(&mut contagion(owner), helper_file as u64) as i32);
+        r.i32(first.save(&mut io, helper_file as u64) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
         r.i32(old.load(&mut contagion(owner), helper_file as u64, 0, 0xe6) as i32);
