@@ -53,7 +53,7 @@ use crate::sim_world::WorldScope;
 /// during dispatch, so read them at the point of use.
 pub(super) struct ScreenWorld<'t> {
     pub(super) owner: Option<&'t crate::sim_world::WorldCell>,
-    pub(super) token: &'t WorldRead,
+    pub(super) token: &'t WorldRead<'t>,
     pub(super) live: Option<ee_sim::world::WorldView<'t>>,
     /// Only queued actions run with the UI thread’s session.
     #[cfg(not(test))]
@@ -92,7 +92,7 @@ impl<'t> ScreenWorld<'t> {
 struct HudWorld<'t> {
     rts: EeRtsWorldFields,
     fields: EeWorldFields,
-    token: &'t WorldRead,
+    token: &'t WorldRead<'t>,
 }
 
 #[cfg(test)]

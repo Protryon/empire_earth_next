@@ -382,7 +382,7 @@ pub fn is_locked_on_current_thread() -> bool {
 /// borrowed from it expire before the corresponding lock can be released.
 pub(crate) struct WorldScope {
     pub(crate) owner: Option<&'static WorldCell>,
-    token: ee_sim::world::WorldRead,
+    token: ee_sim::world::WorldRead<'static>,
     _guard: Option<AccessMode>,
 }
 
@@ -442,16 +442,16 @@ impl WorldScope {
         #[cfg(not(test))]
         let (token, owner) = if ee_sim::world::game_hooks::is_installed() {
             let owner = cell();
-            (WorldRead::from_publication(&owner.publication()), Some(owner))
+            (WorldRead::from_publication(owner, &owner.publication()), Some(owner))
         } else {
             (WorldRead::unpublished(), None)
         };
         #[cfg(test)]
-        let (token, owner) = (WorldRead::unpublished(), Some(cell()));
+        let (token, owner) = (WorldRead::unpublished_for(cell()), Some(cell()));
         Self { token, owner, _guard: guard }
     }
 
-    pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {
+    pub(crate) fn token(&self) -> &ee_sim::world::WorldRead<'_> {
         &self.token
     }
 

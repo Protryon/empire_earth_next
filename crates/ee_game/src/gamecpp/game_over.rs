@@ -5,7 +5,7 @@ use ee_sim::world::{PlayerView, WorldRead, WorldView};
 
 struct Game<'t> {
     owner: &'t crate::sim_world::WorldCell,
-    token: &'t WorldRead,
+    token: &'t WorldRead<'t>,
     world: WorldView<'t>,
 }
 
@@ -96,7 +96,11 @@ impl GameOverHost for Game<'_> {
     }
 }
 
-pub(crate) fn result<'t>(owner: &'t crate::sim_world::WorldCell, token: &'t WorldRead, world: WorldView<'t>) -> i64 {
+pub(crate) fn result<'t>(
+    owner: &'t crate::sim_world::WorldCell,
+    token: &'t WorldRead<'t>,
+    world: WorldView<'t>,
+) -> i64 {
     if world.in_cinematic() {
         return 0;
     }

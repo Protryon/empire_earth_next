@@ -69,7 +69,7 @@ fn call_text_is_copied_before_the_next_operation() {
 
 #[test]
 fn cursor_snapshot_preserves_the_previous_target() {
-    let token = ee_sim::world::WorldRead::unpublished();
+    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
     let mut read = EeScreensCursorRead::empty(&token);
     let previous = read.target;
     let mut item = 0u8;
@@ -144,7 +144,7 @@ fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
 #[test]
 fn the_cursor_reads_answer_zero_without_units() {
     use crate::screens::cursor::*;
-    let token = ee_sim::world::WorldRead::unpublished();
+    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
     let read = EeScreensCursorRead::empty(&token);
     let mut f = [1.0f32; 3];
     for op in [

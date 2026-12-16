@@ -377,7 +377,7 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
 pub struct EeScreensCursorRead<'a> {
     // The frame owns the world throughout one cursor update, including pick and release.
     pub(super) owner: Option<&'a crate::sim_world::WorldCell>,
-    pub(super) token: &'a ee_sim::world::WorldRead,
+    pub(super) token: &'a ee_sim::world::WorldRead<'a>,
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,
     pub(crate) first: *mut c_void,
@@ -386,7 +386,7 @@ pub struct EeScreensCursorRead<'a> {
 
 #[cfg(test)]
 impl<'a> EeScreensCursorRead<'a> {
-    pub(crate) fn empty(token: &'a ee_sim::world::WorldRead) -> Self {
+    pub(crate) fn empty(token: &'a ee_sim::world::WorldRead<'a>) -> Self {
         let null = core::ptr::null_mut();
         Self { owner: None, token, player: null, group: null, first: null, target: null }
     }

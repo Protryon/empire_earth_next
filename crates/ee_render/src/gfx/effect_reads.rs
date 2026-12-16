@@ -351,7 +351,7 @@ pub struct EeGfxEffectRefs {
 /// during teardown and reentrant callbacks, independently of arena reads.
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
-    pub world: &'a ee_sim::world::WorldRead,
+    pub world: &'a ee_sim::world::WorldRead<'a>,
     pub session: &'a ee_sim::world::game_hooks::SharedWorld,
 }
 

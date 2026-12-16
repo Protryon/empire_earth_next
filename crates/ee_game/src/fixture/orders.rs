@@ -162,7 +162,7 @@ fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bo
     unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| std::ptr::eq(cx, unit))
 }
 
-fn unit_by_id(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
+fn unit_by_id<'a>(t: &'a WorldRead<'a>, id: i64) -> Option<UnitView<'a>> {
     let h = (crate::gamecpp::map::world_unit(id) as i64) as u64;
     // SAFETY: the world's lookup names a live unit (the caller holds the world's lock)
     {
@@ -171,7 +171,7 @@ fn unit_by_id(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
 }
 
 /// `gWorld.GetUnit(id)` when it is its own complex unit.
-fn own_complex(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
+fn own_complex<'a>(t: &'a WorldRead<'a>, id: i64) -> Option<UnitView<'a>> {
     unit_by_id(t, id).filter(|u| u.complex_unit_handle() == u.handle())
 }
 

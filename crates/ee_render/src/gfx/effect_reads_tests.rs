@@ -64,9 +64,31 @@ fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
     GRAPHIC.with(|g| g.get())
 }
 
-struct World {
+/// Independent unit arena for an effect scope. The graphics fixtures
+/// install their test objects in the shared session before opening the scope.
+pub(crate) struct TestArena(std::sync::Mutex<ee_sim::World>);
+
+impl TestArena {
+    pub(crate) fn new() -> Self {
+        let mut world = ee_sim::World::new();
+        world.shared = ee_sim::world::game_hooks::test_shared();
+        Self(std::sync::Mutex::new(world))
+    }
+}
+
+impl ee_sim::world::game_hooks::GameWorld for TestArena {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&ee_sim::World)) {
+        f(&self.0.try_lock().expect("effect test arena already borrowed"));
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut ee_sim::World)) {
+        f(&mut self.0.try_lock().expect("effect test arena already borrowed"));
+    }
+}
+
+struct World<'a> {
+    owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-    token: ee_sim::world::WorldRead,
+    token: ee_sim::world::WorldRead<'a>,
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<u64>,
     _class: Box<FClass>,
@@ -86,9 +108,9 @@ struct World {
     plane: u64,
 }
 
-impl Drop for World {
+impl Drop for World<'_> {
     fn drop(&mut self) {
-        ee_sim::world::game_hooks::with_world_mut(|w| {
+        self.owner.update(|w| {
             for &id in &self.unit_ids {
                 w.units_mut().remove(id);
             }
@@ -109,7 +131,7 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
-fn world(kind: i32) -> World {
+fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'_> {
     register();
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
@@ -182,7 +204,7 @@ fn world(kind: i32) -> World {
     u0.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*command));
     u1.rts.mTileX = 4;
     u1.rts.mTileY = 6;
-    let (id0, h0, id1, h1) = ee_sim::world::game_hooks::with_world_mut(|w| {
+    let (id0, h0, id1, h1) = owner.update(|w| {
         w.set_player(player_id, sim_player);
         let mut c = FClass::new();
         c.fields.mTileSize = 2;
@@ -199,7 +221,8 @@ fn world(kind: i32) -> World {
     let kept = graphic as u64;
     World {
         session: ee_sim::world::game_hooks::test_shared(),
-        token: ee_sim::world::WorldRead::unpublished(),
+        owner,
+        token: ee_sim::world::WorldRead::unpublished_for(owner),
         unit_ids,
         unit_handles,
         _class: class,
@@ -250,7 +273,8 @@ fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
 
 #[test]
 fn the_kept_objects_members_and_records() {
-    let w = world(0x1a);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x1a);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.texture_at(1), EeGfxTexture::loaded(crate::renderer::textures::AnimatedTextureId::from_raw(0x7100)));
@@ -271,7 +295,8 @@ fn the_kept_objects_members_and_records() {
 
 #[test]
 fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
-    let w = world(0x40);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x40);
     let handle = w.unit_handles[0];
     let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
     for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
@@ -285,7 +310,8 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
 
 #[test]
 fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
-    let w = world(0x40);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x40);
     let id = w.unit_ids[0];
     let unit = EffectUnit {
         token: EffectScope { world: &w.token, session: &w.session },
@@ -293,11 +319,11 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
         id: Some(id),
     };
     let before = unit.read(|_, u| u.hit_points());
-    ee_sim::world::game_hooks::with_world_mut(|world| {
+    w.owner.update(|world| {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints += 1;
     });
     assert_eq!(unit.read(|_, u| u.hit_points()), before + 1);
-    ee_sim::world::game_hooks::with_world_mut(|world| {
+    w.owner.update(|world| {
         world.units_mut().remove(id).unwrap();
     });
     assert!(unit.with_views(|v| v.source().is_none()));
@@ -305,8 +331,9 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
 
 #[test]
 fn swept_endpoints_resolve_physical_positions_and_defer_missing_tiles() {
-    let w = world(0x1a);
-    ee_sim::world::game_hooks::with_world(|sim| {
+    let owner = TestArena::new();
+    let w = world(&owner, 0x1a);
+    w.owner.inspect(|sim| {
         let [placed, orphan] = [0, 1].map(|i| UnitView::from_world_id(sim, w.unit_ids[i]).unwrap());
         assert_eq!(try_unit_position_in(sim, &placed), Some(Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }));
         assert_eq!(try_unit_position_in(sim, &orphan), None);
@@ -315,7 +342,8 @@ fn swept_endpoints_resolve_physical_positions_and_defer_missing_tiles() {
 
 #[test]
 fn the_unit_reads_its_physical_model() {
-    let w = world(0x1a);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x1a);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.unit_frame(), EeGfxUnitFrame { frame: 7, animation: 2 });
@@ -329,7 +357,8 @@ fn the_unit_reads_its_physical_model() {
 
 #[test]
 fn without_tag_points_the_readers_take_the_units_own_place() {
-    let w = world(0x1a);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x1a);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
@@ -358,7 +387,8 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
 
 #[test]
 fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
-    let w = world(0x40);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x40);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     let ends = a.tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
@@ -369,7 +399,8 @@ fn the_tracer_without_a_list_starts_at_the_stats_default_point() {
 
 #[test]
 fn the_icons_and_glows_read_the_owner_and_the_tile() {
-    let w = world(0x2d);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x2d);
     let r = refs(&w);
     let icon = ask(&w, &r, 0).icon_unit();
     assert!(icon.has_unit && icon.land_building && icon.has_player);
@@ -387,7 +418,8 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
 
 #[test]
 fn the_members_positions_and_ids() {
-    let w = world(0x2d);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x2d);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.plane_model(), ge(0x7500));
@@ -411,7 +443,8 @@ fn the_members_positions_and_ids() {
 
 #[test]
 fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
-    let w = world(0x2d);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x2d);
     let fixed = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };
     for (from, to, expected) in [
@@ -426,7 +459,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
 
 #[test]
 fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
-    let w = world(0x40);
+    let owner = TestArena::new();
+    let w = world(&owner, 0x40);
     let r = EeGfxEffectRefs { target: &w.unit_handles[0], ..refs(&w) };
     let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(ends.has_target);
