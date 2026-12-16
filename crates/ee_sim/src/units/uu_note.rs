@@ -235,13 +235,12 @@ impl<'a> Note<'a> {
         self
     }
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
-    pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
+    pub(crate) fn foot(&self, owner: &dyn crate::world::game_hooks::GameWorld, x: i64, y: i64, size: i64) -> &Self {
         if self.on && size > 0 {
             // A region edit may move or remove units. Walk the published
             // tile chains only after the operation and release the world
             // before appending words to the note stream.
-            let words = super::uu_cases::read_records(|reader| {
-                let world = reader.0;
+            let words = owner.inspect(|world| {
                 let map = crate::units::rec::MapSource::Published.select(world);
                 let mut words = Vec::new();
                 for tx in x..x + size {
@@ -518,7 +517,8 @@ mod tests {
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)
             let n = Note::begin(14);
-            n.p([1.0, 2.0, 3.0]).m(&[[0.5; 4]; 4]).ps(&[[4.0, 5.0, 6.0]]).foot(0, 0, 2);
+            let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+            n.p([1.0, 2.0, 3.0]).m(&[[0.5; 4]; 4]).ps(&[[4.0, 5.0, 6.0]]).foot(&owner, 0, 0, 2);
         }
         let mut second = vec![14u32, 1.5f32.to_bits(), 1, 1, 2, 2, (-2i32) as u32, 5, (-2i32) as u32, 4];
         second.extend([14, 1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]);
