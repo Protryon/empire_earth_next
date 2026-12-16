@@ -1303,13 +1303,13 @@ impl HealthWalk {
         Some(unit)
     }
 
+    fn linked_unit(w: &crate::World, unit: u64) -> Option<&crate::world::Unit> {
+        w.units().get(w.units().get_by_handle(unit)?.unit.mComplexUnit?)
+    }
+
     fn advance(mut self, w: &mut crate::World) -> Option<HealthUpgrade> {
         while let Some(unit) = self.next(w) {
-            let Some(complex) =
-                w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).and_then(|id| w.units().get(id))
-            else {
-                continue;
-            };
+            let Some(complex) = Self::linked_unit(w, unit) else { continue };
             let kind = complex.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
             let foundation = complex.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                 && complex.complex.mIsFoundation;
