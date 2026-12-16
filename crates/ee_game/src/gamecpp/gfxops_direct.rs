@@ -90,14 +90,13 @@ mod imp {
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
-    use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+    use ee_base::math::types::Ge3DPoint;
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::ge::cppobj::plain;
-    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
     };
-    use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
+    use ee_render::ge::prim::ScreenLine;
     use ee_render::ge::smallobj::ee_ge_win_size;
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use ee_render::gfx::effect_reads::Gobj;
@@ -229,18 +228,11 @@ mod imp {
         unsafe {
             match cmd {
                 GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1) => {
-                    let mut prim = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line);
-                    ee_ge_prim_set_xy(prim, 0, &Ge2DPoint { x: x0, y: y0 });
-                    ee_ge_prim_set_xy(prim, 1, &Ge2DPoint { x: x1, y: y1 });
-                    ee_ge_prim_set_opacities(prim, 2, op0, op1, 0.0, 0.0);
-                    let r = ee_dx7r_draw_lines(
-                        rast::rasterizer_objects().1,
-                        screen_index(),
-                        core::ptr::addr_of_mut!(prim).cast(),
-                        1,
-                    );
-                    ee_ge_prim_destroy(prim);
-                    r as i64
+                    let line = ScreenLine::new([x0, y0], [x1, y1], [op0, op1]);
+                    // the 2D path reads a `GELine*` array: here one element
+                    let mut lines: [*const ScreenLine; 1] = [&line];
+                    ee_dx7r_draw_lines(rast::rasterizer_objects().1, screen_index(), lines.as_mut_ptr().cast(), 1)
+                        as i64
                 }
                 GfxCmd::WindowSize(height) => {
                     let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
