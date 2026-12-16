@@ -49,6 +49,45 @@ impl WallFacing {
 }
 
 pub trait GateConstruction: GateHost {
+    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
+    fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
+    fn created(&mut self, class: u64, unit: u64);
+    fn close_head(&mut self, class: u64, unit: u64);
+    fn complete_space(&mut self, unit: u64);
+    fn post(&mut self, piece: u64) -> [f32; 3];
+    fn height(&mut self, x: f32, y: f32) -> f32;
+    fn place_post(&mut self, piece: u64, point: [f32; 3]);
+    fn set_health(&mut self, piece: u64, health: f32);
+    fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
+    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
+}
+
+pub trait GateHost {
+    fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan;
+    fn wall_type(&mut self, unit: u64) -> Option<u32>;
+    fn condition(&mut self, unit: u64) -> f32;
+    fn player_id(&mut self, player: u64) -> u32;
+    fn rotate(&mut self, piece: u64, direction: i32, index: i32);
+    fn link_parts(&mut self, a: u64, b: u64);
+    fn start(&mut self, piece: u64, action: u32);
+    fn replacement(&mut self, unit: u64) -> (u64, i32);
+    fn complex(&mut self, unit: u64) -> u64;
+    fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
+    fn owner(&mut self, unit: u64) -> u32;
+    fn command(&mut self, unit: u64) -> u32;
+    fn all_built_alive(&mut self, units: &[u64]) -> bool;
+    fn tile(&mut self, unit: u64) -> [i32; 2];
+    fn face(&mut self, unit: u64, facing: WallFacing);
+    fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64>;
+    fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
+    fn targetable(&mut self, unit: u64) -> bool;
+    fn previous(&mut self, unit: u64) -> u64;
+    fn next(&mut self, unit: u64) -> u64;
+    fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
+    fn sinking(&mut self, unit: u64) -> bool;
+    fn waypoint(&mut self, unit: u64) -> [f32; 3];
+
+    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
     fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]>;
 }
 
@@ -406,47 +445,18 @@ pub mod game {
     }
 
     impl GateConstruction for OwnedGate<'_> {
-        fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
-        fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
-
-        fn created(&mut self, class: u64, unit: u64);
-        fn close_head(&mut self, class: u64, unit: u64);
-        fn complete_space(&mut self, unit: u64);
-        fn post(&mut self, piece: u64) -> [f32; 3];
-        fn height(&mut self, x: f32, y: f32) -> f32;
-        fn place_post(&mut self, piece: u64, point: [f32; 3]);
-        fn set_health(&mut self, piece: u64, health: f32);
-        fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
-        fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
-    }
-
-    pub trait GateHost {
-        fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan;
-        fn wall_type(&mut self, unit: u64) -> Option<u32>;
-        fn condition(&mut self, unit: u64) -> f32;
-        fn player_id(&mut self, player: u64) -> u32;
-        fn rotate(&mut self, piece: u64, direction: i32, index: i32);
-        fn link_parts(&mut self, a: u64, b: u64);
-        fn start(&mut self, piece: u64, action: u32);
-        fn replacement(&mut self, unit: u64) -> (u64, i32);
-        fn complex(&mut self, unit: u64) -> u64;
-        fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
-        fn owner(&mut self, unit: u64) -> u32;
-        fn command(&mut self, unit: u64) -> u32;
-        fn all_built_alive(&mut self, units: &[u64]) -> bool;
-        fn tile(&mut self, unit: u64) -> [i32; 2];
-        fn face(&mut self, unit: u64, facing: WallFacing);
-        fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64>;
-        fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
-        fn targetable(&mut self, unit: u64) -> bool;
-        fn previous(&mut self, unit: u64) -> u64;
-        fn next(&mut self, unit: u64) -> u64;
-        fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
-        fn sinking(&mut self, unit: u64) -> bool;
-        fn waypoint(&mut self, unit: u64) -> [f32; 3];
-
-        fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
-
+        fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
+            if let Some(kind) = kind {
+                crate::units::uu_ffi::units_of_type_on_tiles_in(self.0, tiles, kind, units);
+            } else {
+                crate::units::uu_ffi::units_on_in(self.0, tiles, units);
+            }
+        }
+        fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64> {
+            let mut out = Vec::new();
+            crate::units::uu_ffi::player_units_of_type_in(self.0, kind, player, &mut out);
+            out
+        }
         fn created(&mut self, class: u64, unit: u64) {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit)
         }
@@ -644,18 +654,6 @@ pub mod game {
         fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut out = Vec::new();
             crate::units::ucn_noted::wall_gate_tiles_into(x, y, direction, &mut out);
-            out
-        }
-        fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
-            if let Some(kind) = kind {
-                crate::units::uu_ffi::units_of_type_on_tiles_in(self.0, tiles, kind, units);
-            } else {
-                crate::units::uu_ffi::units_on_in(self.0, tiles, units);
-            }
-        }
-        fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64> {
-            let mut out = Vec::new();
-            crate::units::uu_ffi::player_units_of_type_in(self.0, kind, player, &mut out);
             out
         }
         fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {
