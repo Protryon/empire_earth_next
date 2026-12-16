@@ -2112,6 +2112,9 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let (first_id, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (last_id, last) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(first_id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        world.units_mut().get_mut(last_id).unwrap().rts.mObjectKind.mValue =
+            crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().get_mut(first_id).unwrap().rts.mNext = Some(last_id);
         world.units_mut().get_mut(last_id).unwrap().unit.mComplexUnit = Some(last_id);
         let mut pl = Box::new(Player::new());
