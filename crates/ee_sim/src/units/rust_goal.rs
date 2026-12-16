@@ -1027,26 +1027,46 @@ impl PatrolHost for OpHost<'_> {
     }
 }
 
-/// Resolve only the target kind in use. Location and global casts can carry
-/// a stale target, and the paying unit need not be the caster.
-fn cast_order(
-    world: &crate::World,
-    kind: i64,
+struct PendingCast {
     class: u32,
     caster: u32,
-    target: u64,
-    tile: (i32, i32),
-    unit: u64,
-) -> crate::tech::calamity_record::CastOrder {
-    use crate::tech::calamity_record::{CastOrder, CastTarget};
-    let player =
-        crate::world::UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map_or(0, |p| p.id());
-    let target = match kind {
-        3 => CastTarget::Unit(crate::world::UnitView::from_world_handle(world, target).expect("a unit handle").id()),
-        2 => CastTarget::Location(tile.0, tile.1),
-        _ => CastTarget::Global,
-    };
-    CastOrder { class, caster, player, target }
+    payer: u64,
+    target: CastAim,
+}
+
+enum CastAim {
+    Unit(u64),
+    Location(i32, i32),
+    Global,
+}
+
+impl PendingCast {
+    /// Resolve only the requested target. Location and global casts can
+    /// carry a stale handle, and the paying unit need not be the caster.
+    fn resolve(self, world: &crate::World) -> crate::tech::calamity_record::CastOrder {
+        use crate::tech::calamity_record::{CastOrder, CastTarget};
+        let player = crate::world::UnitView::from_world_handle(world, self.payer)
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.id());
+        let target = match self.target {
+            CastAim::Unit(handle) => {
+                CastTarget::Unit(crate::world::UnitView::from_world_handle(world, handle).expect("a unit handle").id())
+            }
+            CastAim::Location(x, y) => CastTarget::Location(x, y),
+            CastAim::Global => CastTarget::Global,
+        };
+        CastOrder { class: self.class, caster: self.caster, player, target }
+    }
+}
+
+impl CastAim {
+    fn from_goal(mode: i64, handle: u64, tile: (i32, i32)) -> Self {
+        match mode {
+            3 => Self::Unit(handle),
+            2 => Self::Location(tile.0, tile.1),
+            _ => Self::Global,
+        }
+    }
 }
 
 /// Capture class and original owner together before replacement can transfer ownership.
@@ -1117,7 +1137,13 @@ impl CalamityHost for OpHost<'_> {
         unit: u64,
     ) -> bool {
         super::step::UnitStep::for_owner(self.owner, source, |step| {
-            let order = cast_order(step.world, kind, calamity as u32, step.id, target, tile, unit);
+            let order = PendingCast {
+                class: calamity as u32,
+                caster: step.id,
+                payer: unit,
+                target: CastAim::from_goal(kind, target, tile),
+            }
+            .resolve(step.world);
             order.issue(step.world)
         })
     }
@@ -2448,7 +2474,10 @@ mod work_site_tests {
         let mut victim = Box::new(crate::world::Unit::new(true));
         victim.rts.mUnitID = 0x206;
         let (_, target) = world.units_mut().insert(victim, false);
-        let cast = |kind, target| cast_order(&world, kind, 17, 0x104, target, (30, -31), unit);
+        let cast = |kind, target| {
+            PendingCast { class: 17, caster: 0x104, payer: unit, target: CastAim::from_goal(kind, target, (30, -31)) }
+                .resolve(&world)
+        };
         let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
         assert_eq!(cast(3, target), expected);
         assert_eq!(cast(2, 0), CastOrder { target: CastTarget::Location(30, -31), ..expected });

@@ -1219,9 +1219,9 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(a.1 as usize);
     player.objects.mLastUnit = UnitPtrHandle::from_raw(b.1 as usize);
     let handle = world.register_unplaced_player(player);
-    Capacity::Flight(20).rescale(&mut world, handle, 7, 12);
-    Capacity::Power(50).rescale(&mut world, handle, 7, 40);
-    Capacity::Power(0).rescale(&mut world, handle, 7, 0);
+    Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(7), 12);
+    Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(7), 40);
+    Capacity::Power(0).rescale(&mut world, handle, ImprovedUnits(7), 0);
     assert_eq!(
         [a, b, c].map(|(id, _)| {
             let record = &world.units().get(id).unwrap().complex;

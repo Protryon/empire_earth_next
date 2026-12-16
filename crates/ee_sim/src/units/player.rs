@@ -1400,7 +1400,7 @@ impl PlayerMutation for ChangeLevel {
                 super::player_units::Capacity::from_stats(stats).rescale(
                     world,
                     self.player,
-                    self.unit_type as u32,
+                    super::player_units::ImprovedUnits(self.unit_type as u32),
                     capacity,
                 );
                 None

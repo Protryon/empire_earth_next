@@ -87,12 +87,12 @@ impl Capacity {
 
     /// Updating flight time and power never triggers callbacks. The saved
     /// class and all matching complex units change under the same borrow.
-    pub(super) fn rescale(self, world: &mut crate::World, player: u64, ty: u32, old: i32) {
+    pub(super) fn rescale(self, world: &mut crate::World, player: u64, matching: ImprovedUnits, old: i32) {
         use super::player::PlayerQuery;
         if old == 0 {
             return;
         }
-        for (_, info) in ImprovedUnits(ty).read(world, player) {
+        for (_, info) in matching.read(world, player) {
             let Some(unit) = super::rec::unit_mut_in(world, info.complex) else { continue };
             let field = match self {
                 Self::Flight(_) => &mut unit.complex.mFlightTime,
