@@ -119,6 +119,7 @@ pub(super) enum TurnCursor {
     #[default]
     Start,
     Strategy(Tick),
+    Engine,
     Kills,
     AfterKill(usize),
     AfterRelease(usize),
@@ -158,7 +159,17 @@ impl TurnCursor {
         world.player_by_handle_mut(player)
     }
 
+    /// Flee orders, centre lookups and price capture can each pause a
+    /// strategy step. Its kill list becomes visible only after Lua returns.
+    pub fn finish_engine(&mut self) {
+        debug_assert!(matches!(self, Self::Engine));
+        *self = Self::Kills;
+    }
+
     pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
+        if matches!(self, Self::Engine) {
+            return Some(TurnAction::Engine);
+        }
         if matches!(self, Self::AfterRelease(0)) {
             return None;
         }
@@ -174,7 +185,7 @@ impl TurnCursor {
                     return Some(TurnAction::Population);
                 }
                 Tick::Engine => {
-                    *self = Self::Kills;
+                    *self = Self::Engine;
                     return Some(TurnAction::Engine);
                 }
                 Tick::Skip => *self = Self::Kills,
@@ -185,7 +196,7 @@ impl TurnCursor {
         let kills = &p.computer().expect("computer player").fields.lists().kill;
         let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
         let remaining = match *self {
-            Self::Start | Self::Strategy(_) => unreachable!(),
+            Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),
             Self::AfterKill(i) => {
                 *self = Self::AfterRelease(i);
@@ -616,7 +627,17 @@ mod tests {
         w.unit_ids.register(2, 202);
         assert!(cursor.begin_in(&mut w, player, None).is_none());
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Population));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+        // Movement and capture can resume the engine multiple times. A
+        // later callback may append a kill before Lua completes.
+        for _ in 0..3 {
+            assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+            assert!(cursor.begin_in(&mut w, player, None).is_none());
+        }
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
+        w.unit_ids.register(3, 303);
+        cursor.finish_engine();
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(303)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(303)));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
     }
 
